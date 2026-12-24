@@ -40,6 +40,16 @@ class Systems(MudTestCase):
         self.assertEqual(self.entries("alpha"), [])
         # The lockfile is the same on every system.
         self.assertIn('name = "alpha"', (proj / "mud.lock").read_text(encoding="utf-8"))
+        # Said by the commands that show what the project has, and no build is asked for.
+        status = self.mud("status", cwd=proj)
+        self.assertOk(status)
+        self.assertRegex(
+            status.out, rf"alpha +not built here: the index builds it on {OTHER} only\n"
+        )
+        tree = self.mud("tree", cwd=proj)
+        self.assertOk(tree)
+        self.assertEqual(tree.err, "", msg=repr(tree))
+        self.assertEqual(tree.out, f"names-alpha v0.1.0\n  alpha 1.0.0 ({OTHER} only)\n")
 
     def test_an_optional_lookup_is_not_found(self):
         self.registry({"alpha": self.elsewhere()})

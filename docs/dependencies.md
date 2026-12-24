@@ -275,7 +275,7 @@ $ mud tree --why fmt
 hello v0.1.0 -> fmt 12.2.1
 ```
 
-`mud tree` marks `(override)`, `(FetchContent)` or `(FetchContent, built with the project)`, and `(not built)` when a package has not been built yet.
+`mud tree` marks `(override)`, `(FetchContent)` or `(FetchContent, built with the project)`, `(not built)` when a package has not been built yet, and `(windows only)` or the like when the index builds it on other systems only.
 
 ## The lockfile (`mud.lock`)
 

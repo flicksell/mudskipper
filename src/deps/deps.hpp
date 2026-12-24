@@ -74,6 +74,10 @@ std::filesystem::path lockfile_path(const std::filesystem::path& project_root);
 // is not followed.
 Result<Lockfile> load_project_lockfile(const std::filesystem::path& project_root);
 
+// The systems a pinned package is built on, as text ("windows", "linux and macos"), when the index
+// entry it was pinned with leaves out the one mud runs on (index.md, "Systems"); else empty.
+std::string built_elsewhere(const LockedPackage& package);
+
 // One package of the graph: fetched, built and in the store.
 struct ResolvedPackage {
   std::string name;

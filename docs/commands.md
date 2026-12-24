@@ -152,7 +152,7 @@ Fetches the library index from `MUD_INDEX` into `~/.mud/index/` and prints the c
 
 ### `mud tree [--why <name>]`
 
-Prints `[dependencies]` and `[dev-dependencies]` as an indented tree from the last build (builds nothing), marking `(override)`, `(FetchContent)`, `(FetchContent, built with the project)`, and `(not built)`. `--why <name>` prints every path from the project to `<name>`.
+Prints `[dependencies]` and `[dev-dependencies]` as an indented tree from the last build (builds nothing), marking `(override)`, `(FetchContent)`, `(FetchContent, built with the project)`, `(not built)`, and `(windows only)` or the like for one the index builds on other systems only. `--why <name>` prints every path from the project to `<name>`.
 
 ### `mud search [<text>]`
 

@@ -47,6 +47,8 @@ struct Graph {
   std::set<std::string> in_tree;                 // declared, built in the project's own build
   bool recorded = false;                         // a build recorded its entries
 };
+  // Packages the index builds on other systems only -> those, as text. No build here has them.
+  std::map<std::string, std::string> elsewhere;
 
 // "<name> <version>", "<name> <first 10 of the commit>", or "<name>" for an archive.
 std::string label_of(const std::string& name, const LockedPackage* locked,
@@ -155,6 +157,9 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
   for (const LockedPackage& locked : lockfile->packages) {
     if (locked.declared) {
       graph.declared_all.insert(locked.name);
+    if (std::string systems = built_elsewhere(locked); !systems.empty()) {
+      graph.elsewhere[locked.name] = std::move(systems);
+    }
       if (locked.in_tree || !locked.populate.empty()) {
         graph.in_tree.insert(locked.name);
       }
@@ -191,7 +196,7 @@ bool built(const Graph& graph, const std::string& name) {
   return graph.edges.contains(name) || graph.in_tree.contains(name);
 }
 
-// The label with the marks of cli.md: (override), (FetchContent), (not built).
+// The label with the marks of cli.md: (override), (FetchContent), (<systems> only), (not built).
 std::string marked(const Graph& graph, const std::string& name) {
   std::string text = graph.labels.at(name);
   if (graph.members.contains(name)) {
@@ -205,7 +210,9 @@ std::string marked(const Graph& graph, const std::string& name) {
   } else if (graph.declared_all.contains(name)) {
     text += " (FetchContent)";
   }
-  if (!built(graph, name)) {
+  if (const auto systems = graph.elsewhere.find(name); systems != graph.elsewhere.end()) {
+    text += " (" + systems->second + " only)";
+  } else if (!built(graph, name)) {
     text += " (not built)";
   }
   return text;
@@ -259,7 +266,8 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
   for (const Top& top : graph.tops) {
     for (const auto* list : {&top.roots, &top.dev_roots, &top.declared}) {
       for (const std::string& name : *list) {
-        if (!built(graph, name) && std::ranges::find(unbuilt, name) == unbuilt.end()) {
+        if (!built(graph, name) && !graph.elsewhere.contains(name) &&
+            std::ranges::find(unbuilt, name) == unbuilt.end()) {
           unbuilt.push_back(name);
         }
       }
