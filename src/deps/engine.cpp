@@ -1418,9 +1418,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         }
       }
     }
-    configure.args = {"-S", cmake_source.string(), "-B", build_dir.string(), "-G", "Ninja",
-                      "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.string(),
-                      "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.string(),
+    configure.args = {"-S", cmake_source.generic_string(), "-B", build_dir.generic_string(), "-G", "Ninja",
+                      "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.generic_string(),
+                      "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.generic_string(),
                       "-DCMAKE_BUILD_TYPE=" + build.build_type,
                       "-DCMAKE_INSTALL_PREFIX=" +
                           layout_.entry_dir(name, build.key).generic_string()};
@@ -1772,7 +1772,7 @@ Result<std::pair<Pin, std::string>> Engine::pin_declared_archive(
     Command command;
     command.program = tools_.cmake;
     command.args = {"-DALGORITHM=" + hash->algorithm, "-DFILE=" + file.generic_string(), "-P",
-                    script.string()};
+                    script.generic_string()};
     auto computed = capture(command);
     if (!computed) {
       return std::unexpected(computed.error());
@@ -1923,7 +1923,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   Command compile;
   compile.program = tools_.cmake;
   compile.base_env = *env;
-  compile.args = {"--build", build_dir.string()};
+  compile.args = {"--build", build_dir.generic_string()};
   if (request_.jobs) {
     compile.args.insert(compile.args.end(), {"-j", std::to_string(*request_.jobs)});
   }
@@ -1992,7 +1992,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   Command install;
   install.program = tools_.cmake;
   install.base_env = *env;
-  install.args = {"--install", build_dir.string()};
+  install.args = {"--install", build_dir.generic_string()};
 #ifdef _WIN32
   install.base_env->erase("DESTDIR");
 #else
@@ -2244,26 +2244,31 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
 #else
   const fs::path stage = stage_dir(layout_, name, build.key);
 #endif
+  std::map<std::string, fs::path> paths = {
+      {"prefix", layout_.entry_dir(name, build.key)},
+      {"destdir", stage},
+      {"source", build.work_dir},
+      {"build", build_dir},
+      {"cc", compiler_.cc},
+      {"cxx", compiler_.cxx},
+  };
+  for (const std::string& dep : recipe.deps) {
+    paths["deps." + dep] = built_.at(dep).prefix;
+  }
   std::map<std::string, std::string> values = {
-      {"prefix", layout_.entry_dir(name, build.key).string()},
-      {"destdir", stage.string()},
-      {"source", build.work_dir.string()},
-      {"build", build_dir.string()},
       {"jobs", std::to_string(request_.jobs.value_or(static_cast<int>(processors)))},
-      {"cc", compiler_.cc.string()},
-      {"cxx", compiler_.cxx.string()},
       {"cflags", flags.cflags},
       {"cxxflags", flags.cxxflags},
       {"ldflags", flags.ldflags},
   };
-  for (const std::string& dep : recipe.deps) {
-    values["deps." + dep] = built_.at(dep).prefix.string();
-  }
 
   for (const auto& [step, verb] :
        {std::pair{&recipe.configure, "configuring"}, std::pair{&recipe.build, "building"},
         std::pair{&recipe.install, "installing"}}) {
     for (const CommandsRecipe::Command& words : *step) {
+      for (const auto& [placeholder, path] : paths) {
+        values[placeholder] = deps::command_path(path.string(), words.front(), current_os());
+      }
       auto expanded = deps::expand_command(words, values);
       if (!expanded) {
         return std::unexpected(about(name, expanded.error()));

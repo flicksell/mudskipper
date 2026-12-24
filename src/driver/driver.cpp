@@ -1174,7 +1174,7 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
       if (auto written = write_file_if_changed(file, text); !written) {
         return std::unexpected(written.error());
       }
-      request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.string());
+      request.arguments.push_back("-DCMAKE_TOOLCHAIN_FILE=" + file.generic_string());
       // The environment names the project's, which is not written yet: newer CMakes (4.5) take
       // that one for the compiler check inside this configure.
       for (const auto& [name, value] : nested_cmake_environment(file, tools.ninja)) {
@@ -1199,16 +1199,16 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
   configure.program = tools.cmake;
   configure.base_env = *env;
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
-  configure.args = {"-S", source_dir.string(), "-B", build_dir.string(), "-G", "Ninja"};
+  configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(), "-G", "Ninja"};
   const std::size_t unset_pos = configure.args.size();
   // User options come first so mud's own arguments always take precedence as a second defence.
   for (const auto& [name, value] : package.manifest.cmake_options) {
     configure.args.push_back("-D" + name + "=" + option_text(value));
   }
-  configure.args.push_back("-DCMAKE_MAKE_PROGRAM=" + tools.ninja.string());
+  configure.args.push_back("-DCMAKE_MAKE_PROGRAM=" + tools.ninja.generic_string());
   if (!open || !chained.empty()) {
     configure.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" +
-                             (open ? chained : toolchain_path).string());
+                             (open ? chained : toolchain_path).generic_string());
   }
   configure.args.insert(configure.args.end(),
                         {"-DCMAKE_BUILD_TYPE=" + profile.build_type,
@@ -1279,7 +1279,8 @@ Result<void> regenerate(const BuildOptions& options, const Package& package, con
     populated_packages.push_back(dep.name);
   }
   if (wrapped && has_manifest(options.project_root)) {
-    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + (dir / "gen" / wrapped_file).string());
+    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" +
+                             (dir / "gen" / wrapped_file).generic_string());
   }
   if (wrapped) {
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
@@ -1949,7 +1950,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Package package,
     Command build;
     build.program = tools.cmake;
     build.base_env = std::move(*env);
-    build.args = {"--build", build_dir.string()};
+    build.args = {"--build", build_dir.generic_string()};
     if (options.jobs) {
       build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
     }
@@ -2176,7 +2177,7 @@ std::string exact_names(const std::set<std::string>& names) {
 Result<std::vector<wrapped::Test>> list_tests(const Tools& tools, const fs::path& build_dir) {
   Command ctest;
   ctest.program = tools.cmake.parent_path() / "ctest";
-  ctest.args = {"--show-only=json-v1", "--test-dir", build_dir.string()};
+  ctest.args = {"--show-only=json-v1", "--test-dir", build_dir.generic_string()};
   detail(display(ctest));
   auto listed = capture(ctest);
   if (!listed) {
@@ -2296,7 +2297,7 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   Command build;
   build.program = tools.cmake;
   build.base_env = std::move(*env);
-  build.args = {"--build", built.build_dir.string(), "--target", target};
+  build.args = {"--build", built.build_dir.generic_string(), "--target", target};
   if (options.jobs) {
     build.args.insert(build.args.end(), {"-j", std::to_string(*options.jobs)});
   }
@@ -2477,7 +2478,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   Command ctest;
   // CTest is installed beside CMake.
   ctest.program = tools->cmake.parent_path() / "ctest";
-  ctest.args = {"--test-dir", built->build_dir.string(), "--output-on-failure"};
+  ctest.args = {"--test-dir", built->build_dir.generic_string(), "--output-on-failure"};
   if (!selected.empty()) {
     ctest.args.insert(ctest.args.end(), {"-R", exact_names(selected)});
   }
