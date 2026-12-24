@@ -56,8 +56,9 @@ A file `mud` writes in the project (`compile_commands.json`, `mud.toml`, `mud.lo
    Every source and include path is written as `"${MUD_PROJECT_DIR}/<relative path>"` with `/` separators.
 4. Deterministic order: library, then executables sorted by name, then tests sorted by name. Sources sorted by path.
 5. Every path and every free-form value from the manifest (defines, the script path, output names, the package version) is quoted and escaped for CMake. Package, target and test names are written bare: they are restricted to letters, digits and `_ . + -`, which need no quoting.
-6. `LANGUAGES` lists `CXX` when any target has a C++ source or the package has no sources, and `C` when any target has a C source. With both, the order is `CXX C`.
-7. Escaping: `\`, `"` and `$` are backslash-escaped; newline, carriage return and tab become `\n`, `\r`, `\t`. A `;` is escaped as `\;` where the value lands in a CMake list (sources, include directories, defines) and left alone in `include()`.
+6. `LANGUAGES` lists `CXX` when any target has a C++ source, the package has no sources, it has dependencies or it has an escape-hatch script, and `C` when any target has a C source or there is a script. With both, the order is `CXX C`. A dependency may be written in C++ whatever the package is, and CMake links the C++ runtime only where the language is enabled; a script may add sources of either language.
+7. Escaping, in every CMake file `mud` writes, is that of `util/cmake_text.hpp`: `\`, `"` and `$` are backslash-escaped; newline, carriage return and tab become `\n`, `\r`, `\t`. A `;` is escaped as `\;` where the value lands in a CMake list (sources, include directories, defines) and left alone in `include()`. Inside a generator expression a `>` is `$<ANGLE-R>`. A path in `install()` is escaped twice, because CMake writes it as it is into `cmake_install.cmake`.
+8. A definition that holds a `#` is written with `target_compile_options` as `"-D<definition>"`, with the same scope, because CMake drops it from `target_compile_definitions`. What no compiler can be given (`$<`, `$(NAME)`, a line break, a `\` at the end) is an error where the definition is read ([manifest.md](manifest.md)).
 
 ## Structure of `CMakeLists.txt`
 

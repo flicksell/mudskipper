@@ -193,6 +193,10 @@ Settings settings_on_system(const Settings& top, const std::map<std::string, Set
 // every source of settings: the manifest, the index, and check_build_settings.
 std::string check_subdir(std::string_view subdir);
 
+// Why a definition (NAME or NAME=VALUE) cannot reach a compiler as it is written, or an empty
+// string. The same rule for the manifest's `defines` and those of a `sources` recipe.
+std::string_view define_problem(std::string_view define);
+
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,
 // globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "intercept/intercept.hpp"
+#include "util/cmake_text.hpp"
 #include "util/cmake_reader.hpp"
 #include "util/fs.hpp"
 #include "util/process.hpp"
@@ -55,18 +56,6 @@ std::string ascii_upper(std::string_view text) {
       out.push_back(ch);
     }
   }
-  return out;
-}
-
-std::string cmake_quoted(std::string_view text) {
-  std::string out = "\"";
-  for (const char ch : text) {
-    if (ch == '\\' || ch == '"' || ch == '$') {
-      out.push_back('\\');
-    }
-    out.push_back(ch);
-  }
-  out.push_back('"');
   return out;
 }
 
@@ -1823,18 +1812,6 @@ void append_findings(Discovery& discovery, const PassResult& pass) {
   }
 }
 
-// Text for a CMake quoted argument that holds `text` as one list item.
-std::string escaped_item(std::string_view text) {
-  std::string out;
-  for (const char ch : text) {
-    if (ch == '\\' || ch == '"' || ch == '$' || ch == ';') {
-      out.push_back('\\');
-    }
-    out.push_back(ch);
-  }
-  return out;
-}
-
 } // namespace
 
 Result<void> write_target_includes(const fs::path& prefix,
@@ -1852,10 +1829,10 @@ Result<void> write_target_includes(const fs::path& prefix,
                      "variables, for its targets that have none.\n";
   text += "get_filename_component(_mud_prefix \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n";
   for (const TargetIncludes& item : includes) {
-    const std::string target = "\"" + escaped_item(item.target) + "\"";
+    const std::string target = cmake_quoted_item(item.target);
     std::string dirs;
     for (const std::string& dir : item.dirs) {
-      dirs += (dirs.empty() ? "" : ";") + std::string("${_mud_prefix}/") + escaped_item(dir);
+      dirs += (dirs.empty() ? "" : ";") + std::string("${_mud_prefix}/") + cmake_escaped_item(dir);
     }
     text += "if(TARGET " + target + ")\n";
     text += "  get_target_property(_mud_dirs " + target + " INTERFACE_INCLUDE_DIRECTORIES)\n";

@@ -8,6 +8,7 @@
 - **Types:** wrong types report the key, expected type, found type, and line number (for example `cpp = 20`, not `"20"`).
 - **Names:** `package.name`, `[[bin]].name`, and `[[test]].name` match `^[a-z][a-z0-9_-]{0,63}$`. Dependency, override, and `vendor` names match `^[a-z0-9][a-z0-9_.+-]*$`.
 - **Paths:** relative to the folder holding `mud.toml`, using `/` on every platform (`\` is an error). Absolute paths and `..` escaping the project are rejected, except for `[dependencies]` / `[overrides]` `path` dependencies (which may use `..` to point to a sibling folder) and `[cmake] toolchain` (which may start with `$env{NAME}`).
+- **Defines:** any text in a value reaches the compiler as you wrote it (`#`, `;`, `$`, quotes, spaces). `$<`, `$(NAME)`, a line break and a `\` at the end are rejected.
 - **No generator expressions:** `$<` is rejected in defines, paths (including `subdir`), `targets`, `aliases`, and files belonging to a target.
 - **Identifiers:**
   - Option names (`[cmake].options`, dependency `options`, `find-variables`) match `^[A-Za-z_][A-Za-z0-9_.-]*$`.

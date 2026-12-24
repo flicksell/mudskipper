@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "driver/uses.hpp"
+#include "util/cmake_text.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
@@ -20,26 +21,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view stamp_file = "stamp.txt";
-
-std::string cmake_string(std::string_view text) {
-  std::string out = "\"";
-  for (const char c : text) {
-    if (c == '"' || c == '\\' || c == '$') out += '\\';
-    out += c;
-  }
-  return out + "\"";
-}
-
-// A word of a `.pc` file's Cflags or Libs.
-std::string pc_word(std::string_view word) {
-  std::string out;
-  for (const char c : word) {
-    if (std::string_view(" \"'\\#()").find(c) != std::string_view::npos) out += '\\';
-    if (c == '$') out += '$';
-    out += c;
-  }
-  return out;
-}
 
 // A folder as CMake writes one: its FindPkgConfig reads a backslash as the start of an escape.
 std::string slashed(const std::string& folder) { return fs::path(folder).generic_string(); }
@@ -79,14 +60,14 @@ std::string project_text(const std::vector<const ResolvedPackage*>& packages) {
         if (!target.component.empty()) components.push_back(target.component);
       }
       if (!wanted) continue;
-      text += "find_package(" + cmake_string(exported.find) + (exported.module_mode ? " MODULE" : "") +
+      text += "find_package(" + cmake_quoted(exported.find) + (exported.module_mode ? " MODULE" : "") +
               " REQUIRED";
       if (!components.empty()) text += " COMPONENTS";
-      for (const std::string& component : components) text += " " + cmake_string(component);
+      for (const std::string& component : components) text += " " + cmake_quoted(component);
       text += ")\n";
     }
     for (const std::string& target : package.link_targets) {
-      text += "target_link_libraries(" + target_of(i) + " PRIVATE " + cmake_string(target) + ")\n";
+      text += "target_link_libraries(" + target_of(i) + " PRIVATE " + cmake_quoted(target) + ")\n";
     }
   }
   return text;

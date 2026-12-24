@@ -11,7 +11,7 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
 - All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths). A `\` in a path is an error on every platform. A dependency's `path` is the one exception to staying inside: it names a folder elsewhere ([Dependencies](#dependencies)).
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
-- The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
+- The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression. In a define, `$(NAME)`, a line break and a `\` at the end are errors too: they cannot be given to a compiler. Any other text arrives as it is written.
 - Option names, in `[cmake].options`, in a dependency's `options`, and in `find-variables`, must match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
 - CMake package names in `find` and `module-only`, and component names in `components`, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`.
 - `vendor` request names must match `^[a-z0-9][a-z0-9_.+-]*$`, as in [index.md](index.md): an upper-case letter is an error, not lowered. `FetchContent` compares names without regard to case, so the lower-case spelling answers any.

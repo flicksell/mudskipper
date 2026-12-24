@@ -7,6 +7,7 @@
 #include <system_error>
 #include <vector>
 
+#include "util/cmake_text.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -17,31 +18,9 @@ namespace {
 // util/names.hpp has deps_file (docs/notes/m1-workstreams.md, foundation).
 constexpr std::string_view deps_file = "mud-deps.cmake";
 
-// Text for the inside of a CMake cmake_quoted argument. `list_item` also escapes ';', which is
-// needed wherever the value becomes one element of a list (sources, include directories,
-// definitions) and wrong where it does not (include()).
-std::string escape(std::string_view value, bool list_item) {
-  std::string out;
-  for (char c : value) {
-    switch (c) {
-    case '\\': out += "\\\\"; break;
-    case '"': out += "\\\""; break;
-    case '$': out += "\\$"; break;
-    case '\n': out += "\\n"; break;
-    case '\r': out += "\\r"; break;
-    case '\t': out += "\\t"; break;
-    case ';': out += list_item ? "\\;" : ";"; break;
-    default: out += c;
-    }
-  }
-  return out;
-}
-
-std::string cmake_quoted(std::string_view value) { return '"' + escape(value, true) + '"'; }
-
-// A path relative to the project root, as a cmake_quoted list item.
+// A path relative to the project root, as a quoted list item.
 std::string project_path(std::string_view relative) {
-  return "\"${MUD_PROJECT_DIR}/" + escape(relative, true) + '"';
+  return "\"${MUD_PROJECT_DIR}/" + cmake_escaped_item(relative) + '"';
 }
 
 std::string joined(const std::vector<std::string>& items, std::string (*format)(std::string_view)) {
@@ -87,10 +66,10 @@ std::string header_line() {
 std::string finds_text(const std::vector<DependencyLinks::Find>& finds) {
   std::string out;
   for (const auto& find : finds) {
-    out += "find_package(\"" + escape(find.name, false) + "\"" +
+    out += "find_package(\"" + cmake_escaped(find.name) + "\"" +
            (find.module_mode ? " MODULE" : " CONFIG") + " REQUIRED";
     if (!find.components.empty()) {
-      out += " COMPONENTS" + joined(find.components, cmake_quoted);
+      out += " COMPONENTS" + joined(find.components, cmake_quoted_item);
     }
     out += ")\n";
   }
@@ -101,7 +80,7 @@ std::string finds_text(const std::vector<DependencyLinks::Find>& finds) {
 std::string dep_targets_text(const std::vector<std::string>& targets,
                              const std::vector<std::string>& dev_targets) {
   auto list = [](const std::vector<std::string>& targets) {
-    const std::string items = joined(targets, cmake_quoted);
+    const std::string items = joined(targets, cmake_quoted_item);
     return items.empty() ? std::string(" \"\"") : items;
   };
   return "set(MUD_DEP_TARGETS" + list(targets) + ")\n" + "set(MUD_DEV_DEP_TARGETS" +
@@ -166,7 +145,7 @@ Shape shape_of(const Package& package) {
 // A public include folder of a library that is installed: the source folder while it is
 // built, `include` once installed.
 std::string installable_path(std::string_view relative) {
-  return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + escape(relative, true) + ">\"";
+  return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + cmake_escaped_in_expression(relative) + ">\"";
 }
 
 // How the package is built: on its own, as an installed dependency, or as a member of a workspace.
@@ -210,10 +189,7 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
       }
       out += ")\n";
     }
-    if (!library->public_defines.empty()) {
-      out += "target_compile_definitions(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
-             joined(library->public_defines, cmake_quoted) + ")\n";
-    }
+    out += cmake_definitions(lib, header_only ? "INTERFACE" : "PUBLIC", library->public_defines);
     if (has_deps) {
       out += "target_link_libraries(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
              " ${MUD_DEP_TARGETS})\n";
@@ -316,7 +292,6 @@ std::string settings_text(const Package& package, const Shape& shape, bool enabl
   out += "else()\n";
   out += "  set(_mud_warnings " + flags.gnu + ")\n";
   out += "endif()\n";
-  const std::string defines = joined(manifest.defines, cmake_quoted);
   // [build] settings are private to this package. A header-only library compiles nothing
   // itself, and putting them on it as INTERFACE would push them onto every package that
   // uses it, so they go on this package's own executables and tests only.
@@ -324,9 +299,7 @@ std::string settings_text(const Package& package, const Shape& shape, bool enabl
                            : "foreach(_mud_target IN LISTS MUD_TARGETS)\n";
   out += per_target;
   out += "  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})\n";
-  if (!defines.empty()) {
-    out += "  target_compile_definitions(${_mud_target} PRIVATE" + defines + ")\n";
-  }
+  out += cmake_definitions("${_mud_target}", "PRIVATE", manifest.defines, "  ");
   out += "endforeach()\n";
   return out;
 }
@@ -419,7 +392,7 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   }
   if (package.script) {
     out += "\ncmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/" +
-           escape(*package.script, false) + "\")\n";
+           cmake_escaped(*package.script) + "\")\n";
   }
   return out;
 }
@@ -470,7 +443,7 @@ const std::string output_folders =
 
 std::string script_text(const Package& package) {
   return package.script
-             ? "\ninclude(\"${MUD_PROJECT_DIR}/" + escape(*package.script, false) + "\")\n"
+             ? "\ninclude(\"${MUD_PROJECT_DIR}/" + cmake_escaped(*package.script) + "\")\n"
              : std::string();
 }
 
@@ -512,7 +485,7 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += "  RUNTIME DESTINATION bin\n";
     out += ")\n";
     for (const std::string& folder : shape.library->public_includes) {
-      out += "install(DIRECTORY \"${MUD_PROJECT_DIR}/" + escape(folder, false) +
+      out += "install(DIRECTORY \"${MUD_PROJECT_DIR}/" + cmake_escaped_for_install(folder) +
              "/\" DESTINATION include PATTERN \".*\" EXCLUDE)\n";
     }
     out += "install(EXPORT " + manifest.name + "-targets NAMESPACE " + manifest.name +
@@ -554,10 +527,10 @@ std::string config_text(const Package& package, const DependencyLinks& links) {
     out += "include(CMakeFindDependencyMacro)\n";
   }
   for (const auto& find : links.finds) {
-    out += "find_dependency(\"" + escape(find.name, false) + "\"" +
+    out += "find_dependency(\"" + cmake_escaped(find.name) + "\"" +
            (find.module_mode ? " MODULE" : " CONFIG");
     if (!find.components.empty()) {
-      out += " COMPONENTS" + joined(find.components, cmake_quoted);
+      out += " COMPONENTS" + joined(find.components, cmake_quoted_item);
     }
     out += ")\n";
   }
@@ -655,7 +628,7 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     tests = tests || !member.package.tests.empty() || member.package.script;
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
-               (member.dir == "." ? "" : "/" + escape(member.dir, false)) + "\")\n";
+               (member.dir == "." ? "" : "/" + cmake_escaped(member.dir)) + "\")\n";
     parts += "add_subdirectory(" + member_part(name) + ")\n";
     generated.files[member_part(name) + "/CMakeLists.txt"] = member_text(member);
   }

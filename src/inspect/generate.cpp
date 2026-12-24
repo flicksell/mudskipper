@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "util/fs.hpp"
+#include "util/cmake_text.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -34,25 +35,6 @@ std::string lower(std::string_view text) {
   }
   return out;
 }
-
-// Text for a CMake quoted argument that holds `text` as one list item: `;` does not split it,
-// and no variable is expanded.
-std::string escaped(std::string_view text) {
-  std::string out;
-  for (const char ch : text) {
-    if (ch == '\n') {
-      out += "\\n";
-      continue;
-    }
-    if (ch == '\\' || ch == '"' || ch == '$' || ch == ';') {
-      out.push_back('\\');
-    }
-    out.push_back(ch);
-  }
-  return out;
-}
-
-std::string cmake_quoted(std::string_view text) { return "\"" + escaped(text) + "\""; }
 
 // A name made from an installed file name or a `.pc` file: it reaches target names and commands.
 bool is_valid_name(std::string_view name) {
@@ -147,9 +129,9 @@ public:
   // A path as the config file spells it: relative to the entry when it is inside it.
   std::string path(const fs::path& path) const {
     if (auto rel = relative_inside(path, root_)) {
-      return "${_mud_prefix}/" + escaped(*rel);
+      return "${_mud_prefix}/" + cmake_escaped_item(*rel);
     }
-    return escaped(path.generic_string());
+    return cmake_escaped_item(path.generic_string());
   }
 
   void depend_on(const std::string& find) {
@@ -166,12 +148,12 @@ public:
     if (!finds_.empty()) {
       out += "include(CMakeFindDependencyMacro)\n";
       for (const std::string& find : finds_) {
-        out += "find_dependency(" + cmake_quoted(find) + ")\n";
+        out += "find_dependency(" + cmake_quoted_item(find) + ")\n";
       }
     }
     out += "get_filename_component(_mud_prefix \"${CMAKE_CURRENT_LIST_DIR}/../../..\" ABSOLUTE)\n";
     for (const TargetDef& target : targets) {
-      const std::string name = cmake_quoted(target.name);
+      const std::string name = cmake_quoted_item(target.name);
       out += "if(NOT TARGET " + name + ")\n";
       out += "  add_library(" + name +
              (target.location.empty() ? " INTERFACE IMPORTED)\n" : " STATIC IMPORTED)\n");
@@ -276,7 +258,7 @@ void add_unique(std::vector<std::string>& list, std::string item) {
 // Links a target to `requirement`, and the package to what defines it.
 void link_requirement(TargetDef& target, const Requirement& requirement, Writer& writer) {
   for (const std::string& linked : requirement.targets) {
-    add_unique(target.link_libraries, escaped(linked));
+    add_unique(target.link_libraries, cmake_escaped_item(linked));
   }
   for (const std::string& find : requirement.finds) {
     writer.depend_on(find);
@@ -461,10 +443,10 @@ private:
         if (auto checked = check_flag(arg, rel); !checked) {
           return std::unexpected(checked.error());
         }
-        if (arg.starts_with("-D") && arg.size() > 2) {
-          target.definitions.push_back(escaped(arg.substr(2)));
+        if (arg.starts_with("-D") && arg.size() > 2 && !cmake_drops_definition(arg)) {
+          target.definitions.push_back(cmake_escaped_item(arg.substr(2)));
         } else {
-          target.compile_options.push_back(escaped(arg));
+          target.compile_options.push_back(cmake_escaped_item(arg));
         }
         continue;
       }
@@ -538,7 +520,7 @@ private:
       std::string span = "-Wl";
       const auto add_library = [&](const std::string& name) {
         const auto found = find_library(name);
-        span += "," + (found ? writer_.path(*found) : "-l" + escaped(name));
+        span += "," + (found ? writer_.path(*found) : "-l" + cmake_escaped_item(name));
       };
       for (std::size_t i = from; i < to; ++i) {
         const std::string& arg = libs[i];
@@ -555,13 +537,13 @@ private:
             if (option.starts_with("-l") && option.size() > 2) {
               add_library(option.substr(2));
             } else {
-              span += "," + escaped(option);
+              span += "," + cmake_escaped_item(option);
             }
           }
         } else if (arg.starts_with("-l") && arg.size() > 2) {
           add_library(arg.substr(2));
         } else if (arg.starts_with("-")) {
-          target.link_options.push_back(escaped(arg));
+          target.link_options.push_back(cmake_escaped_item(arg));
         } else if (const auto named = library_file(arg); !named) {
           return std::unexpected(named.error());
         } else if (*named) {
@@ -596,19 +578,19 @@ private:
                    std::ranges::any_of(allowed_.linker_dirs, [&](const fs::path& dir) {
                      return is_file(dir / system);
                    })) {
-          add_unique(flags, escaped(system)); // Visual C++'s linker ignores -l
+          add_unique(flags, cmake_escaped_item(system)); // Visual C++'s linker ignores -l
         } else {
-          add_unique(flags, escaped(arg));
+          add_unique(flags, cmake_escaped_item(arg));
         }
       } else if (arg == "-framework" && i + 1 < libs.size()) {
         if (!expression(libs[++i])) {
-          add_unique(flags, "-framework " + escaped(libs[i]));
+          add_unique(flags, "-framework " + cmake_escaped_item(libs[i]));
         }
       } else if (arg.starts_with("-")) {
         if (auto checked = check_flag(arg, rel); !checked) {
           return std::unexpected(checked.error());
         }
-        target.link_options.push_back(escaped(arg));
+        target.link_options.push_back(cmake_escaped_item(arg));
       } else if (arg.find('/') != std::string::npos || is_static_library(arg)) {
         const auto named = library_file(arg);
         if (!named) {
@@ -619,7 +601,7 @@ private:
           add_unique(own ? libraries : flags, writer_.path(**named));
         }
       } else {
-        add_unique(flags, escaped(arg));
+        add_unique(flags, cmake_escaped_item(arg));
       }
     }
     if (spans) {
@@ -638,7 +620,7 @@ private:
         continue;
       }
       if (local_.contains(module)) {
-        add_unique(target.link_libraries, escaped(name_ + "::" + module));
+        add_unique(target.link_libraries, cmake_escaped_item(name_ + "::" + module));
         continue;
       }
       for (const BuiltAgainst& dep : built_against_) {
