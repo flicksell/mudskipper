@@ -360,9 +360,9 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 A command that works on a project takes the nearest `mud.toml` from the starting folder (the current one, or `-C`) upwards. On Windows the starting folder is taken in the case it has on disk, as CMake takes it, so a project is the same one from `d:\app` and `D:\App`; links and short names stay as they are given.
 
 - The `mud.toml` in the starting folder is used whoever it belongs to: that folder was chosen.
-- Above it, on Linux and macOS, the folder and its `mud.toml` must belong to the user who runs `mud` or to the owner of the starting folder. The search ends at the first that does not: `/tmp/mud.toml` is not the project of whoever builds in `/tmp/x`. A `mud.toml` passed over is named in the error, exit 2. Two owners count because a container often runs as root on a folder of the host.
+- Above it, the folder and its `mud.toml` must belong to the user who runs `mud` or to the owner of the starting folder. The search ends at the first that does not: `/tmp/mud.toml` is not the project of whoever builds in `/tmp/x`. A `mud.toml` passed over is named in the error, exit 2. Two owners count because a container often runs as root on a folder of the host.
 - Nothing else ends it: not a `.git`, because a library in a submodule belongs to the project around it, and not a file system boundary, because a mounted folder does too. `cargo` searches the same way without looking at owners; `git` looks at owners and stops at both.
-- On Windows owners are not looked at: only administrators may write in the folders above a user's own.
+- On Windows the owner is the one of the folder's and the file's security information, a link's own. What belongs to the Administrators group, the system account or the Windows installer counts as the user's: they may change the user's files anyway, and what an administrator makes from an elevated prompt belongs to the group. The check is needed there too: a folder made directly on a drive (`C:\work`) lets every user of the machine add files. An owner that cannot be read counts as another user's.
 
 ## Exit codes
 
