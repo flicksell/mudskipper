@@ -327,8 +327,10 @@ class DepsBackends(MudTestCase):
                 CONFIGURE + ["--with-dep={deps.be-sources}"],
             ],
         )
+        # An entry of two libraries has .pc files.
+        two = dict(SOURCES, libraries={"Twice": {"files": ["extra/twice.c"], "include": ["extra"]}})
         self.registry(
-            {"be-sources": self.sources_entry(), "be-commands": self.commands_entry(commands=recipe)}
+            {"be-sources": self.sources_entry(sources=two), "be-commands": self.commands_entry(commands=recipe)}
         )
         proj = self.project(
             "by-name",
