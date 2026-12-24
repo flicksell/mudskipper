@@ -171,7 +171,7 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 
 ```json
 {
-  "mud_abi": 3,
+  "mud_abi": 4,
   "name": "libpng",
   "source": "git+https://github.com/pnggroup/libpng#<commit>",
   "settings": { "build": "cmake", "subdir": "", "find": ["PNG"], "module_only": [], "components": [],
@@ -192,7 +192,7 @@ An entry is used again when its key is the same, so whatever a build depends on 
 
 **How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 
-**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds.
+**`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds; `4` with the folders of the dependencies first for the linker and alone for pkg-config, since an entry built before may hold what a program linked with the machine's copy wrote.
 
 ### What the key holds
 
@@ -245,7 +245,7 @@ A CMake build that a library's build starts by itself (`ExternalProject`) is con
 ### Known gaps
 
 - **Programs a CMake build ran** (`perl`, `awk`, `bison`, Python) are recorded in the metadata (`tools_used`) and are not in the key. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
-- **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) without looking it up.
+- **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) that none of its dependencies provides; one that a dependency provides is the store's ([interception.md](interception.md), "Libraries linked by name").
 - **The rest of a Vulkan SDK.** An SDK whose header and loader are the same but whose other libraries (`shaderc`, SPIRV-Tools) were replaced alone is taken for the same.
 - **A library that appears** on the machine after a configure looked for it is noticed for the packages of the allowlist (`package <name>`), not for a file searched for by a bare `find_library`.
 - An entry is trusted only on the machine that built it. Sharing entries between machines (the remote cache, M4) has to close these first.

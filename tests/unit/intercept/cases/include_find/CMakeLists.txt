@@ -19,9 +19,13 @@ include(FindPkgConfig)
 if(COMMAND pkg_check_modules)
   message(STATUS "R pkg-config module=yes")
 endif()
-# Not found by the module of an allowlisted name: CMake goes on with its own search, which reaches
-# the hook's folder and ends there. Included later, the module is looked up again.
+# The module of an allowlisted name that does not say whether it found anything (CMake's FindPike)
+# ran, and that ends the lookup. Included later, the module is looked up again.
 find_package(Pike)
 message(STATUS "R PIKE_FOUND=${PIKE_FOUND}")
 include(FindPike)
 message(STATUS "R PIKE_FOUND after include=${PIKE_FOUND}")
+# One that says it did not: CMake goes on with its own search, which reaches the hook's folder and
+# ends there.
+find_package(Icotool)
+include(FindIcotool)
