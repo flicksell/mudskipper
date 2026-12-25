@@ -5,7 +5,6 @@ git = "https://github.com/SFML/SFML"
 tag = "3.1.0"
 rev = "8835b6b955c96fa1ad1278a8dae6f05c4143effc"
 
-find = ["SFML"]
 # SFMLConfig.cmake looks for the shared libraries unless told otherwise.
 find-variables = { SFML_STATIC_LIBRARIES = true }
 # SFML::Audio is built too; a project that wants it names it in its own `targets`.

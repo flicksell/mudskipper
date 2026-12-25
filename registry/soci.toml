@@ -5,7 +5,6 @@ git = "https://github.com/SOCI/soci"
 tag = "v4.1.4"
 rev = "3b09d4e8b544a35774d4779eeb805a8e589f3c05"
 
-find = ["SOCI"]
 targets = ["SOCI::SQLite3"]
 options = { SOCI_DB2 = false, SOCI_FIREBIRD = false, SOCI_MYSQL = false, SOCI_ODBC = false, SOCI_ORACLE = false, SOCI_POSTGRESQL = false, SOCI_SQLITE3_BUILTIN = false }
 deps = ["fmt", "sqlite3"]

@@ -6,5 +6,4 @@ tag = "v0.3.34"
 rev = "e0166008be8e466242aa76b2ff75ce3f0fbf574a"
 
 find = ["OpenBLAS", "BLAS", "LAPACK"]
-targets = ["OpenBLAS::OpenBLAS"]
-options = { BUILD_STATIC_LIBS = true, BUILD_SHARED_LIBS = false, C_LAPACK = true, NOFORTRAN = true, BUILD_TESTING = false }
+options = { C_LAPACK = true, NOFORTRAN = true }

@@ -9,11 +9,9 @@ targets = ["OpenSubdiv::osdCPU_static"]
 
 # The processor's evaluators only: the graphics ones each need their own API or SDK.
 [options]
-NO_DX = true
 NO_MACOS_FRAMEWORK = true
 NO_METAL = true
 NO_OMP = true
 NO_OPENCL = true
 NO_OPENGL = true
-NO_REGRESSION = true
 NO_TUTORIALS = true
