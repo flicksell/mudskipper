@@ -48,5 +48,4 @@ apt: xorg-dev libx11-xcb-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev
 ## Warnings
 
 - **LGPL and static linking.** This recipe builds Qt static. Under the LGPL, whoever gets your program must be able to relink it with another Qt, so ship your object files or your source, or hold a commercial licence. Read Qt's own terms before you distribute.
-- **The first build is long and large.** The times and the disk space are in the table of platforms. Later projects take it from the store.
 - **Every module must have the same version.** The Qt entries move together; do not pin one of them alone.

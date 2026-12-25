@@ -175,7 +175,9 @@ class Registry:
         found: set[str] = set()
         for each in [system] if system else SYSTEMS:
             settings = lib_site.on_system(lib["entry"], each)
-            found |= set(lib["deps"].get(each, []))
+            # A build that failed also says what it was made with; one of an older recipe does not.
+            if lib["systems"][each]["state"] in ("pass", "fail"):
+                found |= set(self.runs[name][lib["version"]][each].get("deps", []))
             for table in (settings, settings.get("sources", {}), settings.get("commands", {})):
                 found |= set(table.get("deps", []))
         return found & set(self.libraries)
@@ -241,7 +243,8 @@ class Registry:
         asked: dict[str, list[str]] = defaultdict(list)
         for system in SYSTEMS:
             for wanted in self.measured.get((name, system), {}).get("optional_not_found", []):
-                asked[wanted].append(system)
+                if not wanted.startswith("Wrap"):  # Qt's own modules around a name it also asks for
+                    asked[wanted].append(system)
         found: dict[str, dict[str, Any]] = {}
         for wanted, systems in asked.items():
             library = self.by_name.get(wanted.lower())

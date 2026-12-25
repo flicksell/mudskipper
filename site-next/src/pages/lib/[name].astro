@@ -47,6 +47,7 @@ const sameEverywhere = new Set(dependencies.map(([, list]) => list.join())).size
 const allDependencies = [...new Set(dependencies.flatMap(([, list]) => list))].sort();
 const indexed = defaults.optional.filter((o: any) => o.library);
 const elsewhere = defaults.optional.filter((o: any) => !o.library);
+const fails = lib.platforms.filter((p: any) => p.state === 'fail').map((p: any) => p.system);
 const install = Object.entries(lib.machine.install) as [string, string][];
 const measuredTimes = lib.platforms.some((p: any) => p.seconds);
 const measuredDisk = lib.platforms.some((p: any) => p.diskGib);
@@ -83,6 +84,11 @@ const contents = [
 			<h1 id="_top">{lib.name} <span class="version">{lib.version}</span></h1>
 			<p class="lead">{lib.description}</p>
 			<Command command={`mud add ${lib.name}`} />
+			{fails.length > 0 && (
+				<p class="notice">
+					The last measured build fails on {systems(fails)}. <a href="#platforms">Why</a>
+				</p>
+			)}
 		</header>
 
 		<aside class="facts" aria-label="About this library">
@@ -242,7 +248,7 @@ const contents = [
 								<>
 									<p>
 										A library gets an optional dependency only when your project names it. Add one of these and <code>mud</code>{' '}
-										builds {lib.name} again with it:
+										builds {lib.name} again and offers it:
 									</p>
 									<ul class="chips">
 										{indexed.map((o: any) => (

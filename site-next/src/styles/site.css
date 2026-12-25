@@ -471,6 +471,14 @@ dialog.search form button {
 	max-width: 26rem;
 	margin-top: 1.25rem;
 }
+.notice {
+	max-width: 44rem;
+	margin-top: 1rem;
+	padding: 0.5rem 0.875rem;
+	border: 1px solid var(--bad);
+	border-radius: 6px;
+	font-size: 0.9375rem;
+}
 .command {
 	display: flex;
 	align-items: center;
