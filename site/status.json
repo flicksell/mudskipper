@@ -9,7 +9,8 @@
     "51650531970": {"date": "2026-12-24T19:12:08Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
     "51650537288": {"date": "2026-12-24T19:12:10Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
     "51678290064": {"date": "2026-12-24T22:27:26Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "windows": {"compiler": "MSVC 19.52.37032.0", "image": "windows-2025-vs2026 20261213.340.1"}},
-    "51824130498": {"date": "2026-12-25T17:46:13Z", "commit": "b70d51948424d01f65f9fe06cff1ffaec0ea2cff", "linux": {"compiler": "GNU 13.3.0", "image": "ubuntu-24.04 20261129.29.1"}}
+    "51842629058": {"date": "2026-12-25T20:20:16Z", "commit": "efd485fcd4a79da12c673583937899891a129089", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "51843646625": {"date": "2026-12-25T20:29:01Z", "commit": "3d876fc836bb25bb558c2439d78cb00a39e267fe", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -578,9 +579,9 @@
     },
     "fluidsynth": {
       "2.6.4": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "b3079ece6ede", "seconds": 16.8, "disk_gib": [0.0, 0.0], "not_found": ["Doxygen", "Jack", "MidiShare", "Readline", "SDL3", "Systemd"], "tools": ["git", "pkg-config"], "system": ["libasound.so", "libdbus-1.so", "libgomp.so", "libm.so", "libpthread.a", "libpulse-simple.so", "libpulse.so"]},
+        "linux": {"result": "pass", "run": "51843646625", "of": "b3079ece6ede", "seconds": 13.6, "disk_gib": [0.0, 0.0], "not_found": ["Doxygen", "Jack", "MidiShare", "Readline", "SDL3", "Systemd"], "tools": ["git"], "system": ["libasound.so", "libdbus-1.so", "libgomp.so", "libm.so", "libpthread.a", "libpulse-simple.so", "libpulse.so"]},
         "macos": {"result": "pass", "run": "51650531970", "of": "b3079ece6ede", "seconds": 19.7, "disk_gib": [0.0, 0.0], "not_found": ["ALSA", "DBus1", "Doxygen", "Jack", "MidiShare", "PipeWire", "PulseAudio", "Readline", "SDL3"], "tools": ["git"], "system": ["libm.tbd"]},
-        "windows": {"result": "pass", "run": "51650424187", "of": "b3079ece6ede", "seconds": 37.1, "disk_gib": [0.1, 0.0], "not_found": ["ALSA", "DBus1", "Doxygen", "Jack", "MidiShare", "PipeWire", "PulseAudio", "Readline", "SDL3"], "tools": ["git"]}
+        "windows": {"result": "pass", "run": "51843646625", "of": "b3079ece6ede", "seconds": 28.3, "disk_gib": [0.0, 0.0], "not_found": ["ALSA", "DBus1", "Doxygen", "Jack", "MidiShare", "PipeWire", "PulseAudio", "Readline", "SDL3"], "tools": ["git"]}
       }
     },
     "fmt": {
@@ -1092,14 +1093,14 @@
     },
     "libpq": {
       "19.0": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "6f9ffc20981a", "seconds": 29.9, "disk_gib": [0.3, 0.2], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
+        "linux": {"result": "pass", "run": "51843646625", "of": "17349c79182e", "deps": ["openssl"], "seconds": 84.2, "built": ["libpq", "openssl"], "disk_gib": [0.9, 0.6], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
         "macos": {"result": "pass", "run": "51650531970", "of": "6f9ffc20981a", "seconds": 39.5, "disk_gib": [0.2, 0.2], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
-        "windows": {"result": "pass", "run": "51650424187", "of": "3ceac04da0f7", "seconds": 41.3, "disk_gib": [0.2, 0.2], "tools": ["cmd", "meson", "ninja", "perl"]}
+        "windows": {"result": "pass", "run": "51843646625", "of": "f594aa36edab", "deps": ["openssl"], "seconds": 246.4, "built": ["libpq", "openssl"], "disk_gib": [0.6, 0.5], "tools": ["cmd", "meson", "ninja", "perl"]}
       }
     },
     "libpqxx": {
       "8.0.2": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "b027726fbdd0", "deps": ["libpq"], "seconds": 68.6, "built": ["libpq", "libpqxx"], "disk_gib": [0.3, 0.2]},
+        "linux": {"result": "pass", "run": "51842629058", "of": "b027726fbdd0", "deps": ["libpq"], "seconds": 36.7, "disk_gib": [0.1, 0.1]},
         "macos": {"result": "pass", "run": "51650531970", "of": "b027726fbdd0", "deps": ["libpq"], "seconds": 30.7, "disk_gib": [0.1, 0.0]}
       }
     },
@@ -1871,16 +1872,16 @@
     },
     "qtsvg": {
       "6.12.1": {
-        "linux": {"result": "pass", "run": "51650428547", "of": "948a91114c04", "deps": ["qt"], "seconds": 20.3, "built": [], "disk_gib": [0.5, 0.5], "not_found": ["PlatformGraphics"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
+        "linux": {"result": "pass", "run": "51843646625", "of": "948a91114c04", "deps": ["qt"], "seconds": 1495.5, "built": ["qt", "qtsvg"], "disk_gib": [29.1, 5.4], "not_found": ["PlatformGraphics"], "tools": ["git", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
         "macos": {"result": "pass", "run": "51650537288", "of": "948a91114c04", "deps": ["qt"], "seconds": 7.9, "built": [], "disk_gib": [0.0, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
-        "windows": {"result": "pass", "run": "51650428547", "of": "948a91114c04", "deps": ["qt"], "seconds": 20.3, "built": [], "disk_gib": [0.5, 0.4], "tools": ["git"]}
+        "windows": {"result": "pass", "run": "51843646625", "of": "948a91114c04", "deps": ["qt"], "seconds": 1068.2, "built": ["qt", "qtsvg"], "disk_gib": [14.4, 3.4], "tools": ["git"]}
       }
     },
     "qttools": {
       "6.12.1": {
-        "linux": {"result": "pass", "run": "51824130498", "of": "536f562bfbc5", "deps": ["qt"], "seconds": 1865.0, "built": ["qt", "qtsvg", "qttools"], "disk_gib": [29.3, 11.0], "not_found": ["LLVM", "PlatformGraphics", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
+        "linux": {"result": "pass", "run": "51843646625", "of": "536f562bfbc5", "deps": ["qt"], "seconds": 446.3, "disk_gib": [13.7, 5.8], "not_found": ["LLVM", "PlatformGraphics", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
         "macos": {"result": "fail", "run": "51650537288", "of": "536f562bfbc5", "reason": "`corpus-qt-widgets` requires `Qt6Svg`, which the built `qtsvg` does not satisfy: Qt6Svg could not be found because dependency Qt6Gui could not be found; Qt6Gui could not be found because dependency WrapOpenGL could not be found", "deps": ["qt"], "seconds": 318.4, "disk_gib": [2.7, 0.7], "not_found": ["LLVM", "Qt6InputSupportPrivate", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
-        "windows": {"result": "fail", "run": "51678290064", "of": "536f562bfbc5", "reason": "`corpus-qt-widgets` requires `Qt6Svg`, which the built `qtsvg` does not satisfy: Qt6Svg could not be found because dependency Qt6Gui could not be found; Qt6Gui could not be found because dependency WrapPNG could not be found", "deps": ["qt"], "seconds": 1603.5, "built": ["qt", "qtsvg", "qttools"], "disk_gib": [14.5, 5.5], "not_found": ["LLVM", "Qt6AxContainer", "Qt6InputSupportPrivate", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git"]}
+        "windows": {"result": "pass", "run": "51843646625", "of": "536f562bfbc5", "deps": ["qt"], "seconds": 360.7, "disk_gib": [8.7, 2.9], "not_found": ["LLVM", "Qt6AxContainer", "Qt6InputSupportPrivate", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git"]}
       }
     },
     "qtwebchannel": {
