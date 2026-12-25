@@ -797,7 +797,7 @@ deps = ["freetype", "expat"]
 | lua | 51 | 19 | Its files, without its two programs, and a definition for each Unix |
 | basis_universal | 46 | 16 | Its files: upstream builds them into a program only |
 | cairo | 39 | 29 | Five dependencies and the features to turn on; on Windows a `.pc` file that libpng lacks there |
-| libpq | 37 | 41 | PostgreSQL has no build of its client library alone: five `make` steps, and its archives merged into one, OpenSSL's with them (which came between the two counts) |
+| libpq | 37 | 41 | PostgreSQL has no build of its client library alone: five `make` steps, and its archives merged into one, OpenSSL's with them (42 lines when that came, between the two counts) |
 | glib | 35 | 30 | On macOS and Windows its `.pc` file has to name the package of its libintl |
 | libmicrohttpd | 33 | 25 | On Windows the file list of its own Visual Studio project |
 | fontconfig | 32 | 22 | Its build without its programs and tests: which folders to build and install; a second build for Windows |

@@ -188,8 +188,16 @@ TEST_CASE("every text reaches the users of an installed library as it was writte
   recipe.all.defines = defines("REC");
   recipe.include = made.public_includes;
   recipe.libraries["extra"].include = {"more"};
-  auto layout = mud::deps::expand_sources("rec", "1.0", recipe, mud::Os::linux_os, source,
-                                          mud::list_files(source));
+  // The system it is linked on: a recipe links Linux's own libraries there.
+#ifdef _WIN32
+  constexpr mud::Os os = mud::Os::windows;
+#elif defined(__APPLE__)
+  constexpr mud::Os os = mud::Os::macos;
+#else
+  constexpr mud::Os os = mud::Os::linux_os;
+#endif
+  auto layout =
+      mud::deps::expand_sources("rec", "1.0", recipe, os, source, mud::list_files(source));
   REQUIRE_MESSAGE(layout.has_value(), (layout ? std::string() : layout.error().message));
   test::put(temp.path / "rgen/CMakeLists.txt", mud::deps::sources_cmakelists(*layout));
   build(temp.path / "rgen", temp.path / "rb", {install});
