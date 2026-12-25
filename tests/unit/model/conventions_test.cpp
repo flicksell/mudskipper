@@ -224,6 +224,34 @@ TEST_CASE("model: two discovered targets of one kind with the same name is an er
   CHECK(error.help == "`tests/parse.cc` and `tests/parse.cpp` need different names");
 }
 
+TEST_CASE("model: names that differ only in case are one name, on every system") {
+  mud::Error error = resolve_error({"tests/Parse.cc", "tests/parse.cpp"});
+  CHECK(error.message == "test `Parse` and test `parse` have the same program file");
+  CHECK(error.help.starts_with("`tests/Parse.cc` and `tests/parse.cpp` need different names: "));
+
+  error = resolve_error({"src/bin/Tool.cc", "src/bin/other.cpp", "src/bin/tool.cpp"});
+  CHECK(error.message == "executable `Tool` and executable `tool` have the same program file");
+  CHECK(error.help.starts_with("`src/bin/Tool.cc` and `src/bin/tool.cpp` need different names: "));
+
+  // One found in src/bin/ and the one named after the package.
+  error = resolve_error({"src/bin/Game.cpp", "src/main.cpp"});
+  CHECK(error.message == "executable `Game` and executable `game` have the same program file");
+}
+
+TEST_CASE("model: names of targets of different kinds may not come to one file or CMake target") {
+  mud::Error error = resolve_error({"src/bin/Test_x.cpp", "tests/x.cpp"});
+  CHECK(error.message == "executable `Test_x` and test `x` have the same program file");
+  CHECK(error.help.find("the program of the test is `test_x`") != std::string::npos);
+  CHECK_FALSE(mud::resolve_package(manifest(), {"src/bin/test_x.cpp", "tests/x.cpp"}).has_value());
+
+  mud::Manifest named = manifest();
+  named.name = "bin_tool";
+  error = resolve_error(named, {"src/a.cpp", "src/bin/tool.cpp"});
+  CHECK(error.message ==
+        "library `bin_tool` and executable `tool` are both the CMake target `bin_tool`");
+  CHECK(error.help == "give `src/bin/tool.cpp` another name, or the package");
+}
+
 TEST_CASE("model: a discovered name must be usable in a CMake target name") {
   mud::Error error = resolve_error({"tests/my test.cpp"});
   CHECK(error.message == "`my test` from `tests/my test.cpp` is not a valid test name");

@@ -1,7 +1,9 @@
 // [lib], [[bin]] and [[test]] tables: what each overrides, glob matching and their errors.
 #include "doctest/doctest.h"
 
+#include <array>
 #include <string>
+#include <vector>
 
 #include "helpers.hpp"
 
@@ -9,11 +11,17 @@ using namespace model_test;
 
 namespace {
 
-// The library sources that one glob picks out of `files`.
+// The library sources that one glob picks out of `files`: none is an error that names the glob.
 Strings glob(const std::string& pattern, const Strings& files) {
-  const mud::Package p = resolve_ok(manifest("[lib]\nsources = ['" + pattern + "']\n"), files);
-  REQUIRE(p.library.has_value());
-  return p.library->sources;
+  const mud::Manifest m = manifest("[lib]\nsources = ['" + pattern + "']\n");
+  if (const auto p = mud::resolve_package(m, files)) {
+    REQUIRE(p->library.has_value());
+    CHECK_FALSE(p->library->sources.empty());
+    return p->library->sources;
+  }
+  CHECK(resolve_error(m, files).message ==
+        "`sources` of library `game` matches no source file: `" + pattern + "`");
+  return {};
 }
 
 const Strings tree = {"a.cpp",       "lib/a.cpp",     "lib/a.hpp",   "lib/ab.cpp",
@@ -93,6 +101,48 @@ TEST_CASE("model: globs pick source files only, each once") {
   const mud::Package p = resolve_ok(
       manifest("[lib]\nsources = [\"lib/*\", \"lib/a.cpp\", \"other/**\", \"lib/*.cpp\"]\n"), tree);
   CHECK(p.library->sources == Strings{"lib/a.cpp", "lib/ab.cpp", "lib/b.cc", "other/f.cpp"});
+}
+
+TEST_CASE("model: every glob matches a source file, and is of a form there is") {
+  const Strings files = {"src/a.cpp", "src/b.cpp", "src/x.mm", "tools/t.cpp"};
+  const auto error = [&](const std::string& globs) {
+    return resolve_error(manifest("[lib]\nsources = [" + globs + "]\n"), files);
+  };
+  // One glob that matches nothing beside others that do, with what it may have been meant to be.
+  // The forms there are is said each time.
+  for (const auto& [globs, wrong, hint] : std::vector<std::array<std::string, 3>>{
+           {"'src/a.cpp', 'src/bb.cpp'", "src/bb.cpp", ""},
+           {"'src/*.cpp', '!src/b.cpp'", "!src/b.cpp", ""},
+           {"'src/{a,b}.cpp'", "src/{a,b}.cpp", ""},
+           {"'src/[ab].cpp'", "src/[ab].cpp", ""},
+           {"'src'", "src", "`src` is a folder: write `src/**`"},
+           {"'src/a.cpp', 'src/x.mm'", "src/x.mm", "`src/x.mm` is not one: source files end in"},
+           {"'src/*.mm'", "src/*.mm", "`src/x.mm` is not one: source files end in"},
+           {"'SRC/*.cpp'", "SRC/*.cpp", "`src/a.cpp` differs from it in upper and lower case"}}) {
+    CAPTURE(globs);
+    CHECK(error(globs).message ==
+          "`sources` of library `game` matches no source file: `" + wrong + "`");
+    CHECK(error(globs).help.starts_with(hint.empty() ? "a pattern is a path" : hint));
+    CHECK(error(globs).help.find("there is no `!`, `{}` or `[]`") != std::string::npos);
+  }
+  // `**` is a part of its own: beside other characters it would silently be a `*`.
+  CHECK(error("'src/**.cpp'").message ==
+        "`sources` of library `game` has `**` beside other characters: `src/**.cpp`");
+
+  // Executables and tests alike.
+  CHECK(resolve_error(manifest("[[bin]]\nname = 't'\nmain = 'tools/t.cpp'\n"
+                               "sources = ['src/utl.cpp']\n"),
+                      files)
+            .message == "`sources` of executable `t` matches no source file: `src/utl.cpp`");
+  CHECK(resolve_error(manifest("[[test]]\nname = 't'\nmain = 'tools/t.cpp'\n"
+                               "sources = ['helpers/*.cpp']\n"),
+                      files)
+            .message == "`sources` of test `t` matches no source file: `helpers/*.cpp`");
+
+  // A glob whose files all belong to an executable has matched them.
+  const mud::Package p = resolve_ok(
+      manifest("[lib]\nsources = ['src/**/*.cpp']\n"), {"include/game.hpp", "src/main.cpp"});
+  CHECK(p.library->lib_type == mud::LibType::header_only);
 }
 
 TEST_CASE("model: [lib].sources replaces the default source set") {
@@ -184,7 +234,7 @@ TEST_CASE("model: a library that is not header-only needs sources") {
     CHECK(error.message == "library `game` has no source files");
   }
   const mud::Error error = resolve_error(
-      manifest("[lib]\ntype = \"static\"\nsources = [\"lib/*.cpp\"]\n"), {"src/a.cpp"});
+      manifest("[lib]\ntype = \"static\"\nsources = []\n"), {"src/a.cpp"});
   CHECK(error.message == "library `game` has no source files");
 }
 

@@ -34,11 +34,15 @@ std::string error(const mud::Result<void>& result) {
 TEST_CASE("workspace: targets of different kinds may share a name, those of one kind may not") {
   CHECK(checked({"src/main.cpp", "src/x.cpp"}, {"src/bin/c.cpp", "tests/a.cpp"}).has_value());
   CHECK(error(checked({"src/main.cpp"}, {"src/bin/a.cpp"})) ==
-        "members `a` and `b` have targets of the same name: executable `a` and executable `a`");
+        "members `a` and `b` have targets of the same name: executable `a` "
+        "(`a/src/main.cpp`) and executable `a` (`b/src/bin/a.cpp`)");
   CHECK(error(checked({"tests/basic.cpp"}, {"tests/basic.cpp"})) ==
-        "members `a` and `b` have targets of the same name: test `basic` and test `basic`");
+        "members `a` and `b` have targets of the same name: test `basic` "
+        "(`a/tests/basic.cpp`) and test `basic` (`b/tests/basic.cpp`)");
   // One file on a disk that ignores case, and the program of a test.
-  CHECK_FALSE(checked({"src/bin/Tool.cpp"}, {"src/bin/tool.cpp"}).has_value());
+  CHECK(error(checked({"src/bin/Tool.cpp"}, {"src/bin/tool.cpp"})) ==
+        "members `a` and `b` have targets of the same name: executable `Tool` "
+        "(`a/src/bin/Tool.cpp`) and executable `tool` (`b/src/bin/tool.cpp`)");
   CHECK_FALSE(checked({"tests/x.cpp"}, {"src/bin/test_x.cpp"}).has_value());
 }
 

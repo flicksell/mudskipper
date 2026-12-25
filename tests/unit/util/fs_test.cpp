@@ -436,6 +436,37 @@ TEST_CASE("list_files lists regular files recursively, sorted, without hidden on
   CHECK(mud::list_files(root / "src" / "alpha") == std::vector<std::string>{"deep/file.cpp"});
 }
 
+TEST_CASE("list_files follows links to folders in the folders it is told to, each folder once") {
+  test::TempDir temp;
+  const fs::path root = temp.path / "project";
+  const auto link = [&](const char* to, const char* name) {
+    fs::create_directory_symlink(to, root / name);
+  };
+  for (const char* file : {"src/v2/x.cpp", "src/.impl/y.cpp", "lib/z.cpp", "tests/t.cpp"}) {
+    test::put(root / file, "");
+  }
+  test::put(temp.path / "other/deep/o.cpp", "");
+  link("v2", "src/latest");                // listed under its own name
+  link(".impl", "src/impl");               // its own name is hidden
+  link("../lib", "src/lib");               // elsewhere in the project
+  link("..", "src/up");                    // holds the project
+  link("../../other", "src/other");        // outside it
+  link("../../other/deep", "src/z-deep");  // already listed below src/other
+  link("..", "lib/round");                 // holds the project
+  fs::create_directory_symlink("..", temp.path / "other/deep/round"); // leads to src/other again
+  link("src", "include");                  // a folder of the root that is a link itself
+
+  CHECK(mud::list_files(root) == std::vector<std::string>{"lib/z.cpp", "src/v2/x.cpp",
+                                                          "tests/t.cpp"});
+  CHECK(mud::list_files(root, {"src"}) ==
+        std::vector<std::string>{"lib/z.cpp", "src/impl/y.cpp", "src/lib/z.cpp",
+                                 "src/other/deep/o.cpp", "src/v2/x.cpp", "tests/t.cpp"});
+  CHECK(mud::list_files(root, {"include"}) ==
+        std::vector<std::string>{"include/impl/y.cpp", "include/lib/z.cpp",
+                                 "include/other/deep/o.cpp", "include/v2/x.cpp", "lib/z.cpp",
+                                 "src/v2/x.cpp", "tests/t.cpp"});
+}
+
 TEST_CASE("list_files gives an empty list for a missing or empty root") {
   test::TempDir temp;
   CHECK(mud::list_files(temp.path / "missing").empty());

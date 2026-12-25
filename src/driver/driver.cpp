@@ -806,7 +806,38 @@ std::optional<Error> read_wrapped_error(const fs::path& build_dir) {
   return Error{std::move(message), std::move(help), exit_usage};
 }
 
+// The compile_commands.json of a build folder, out of the way while CMake configures it: CMake
+// writes the file only when something compiles, and leaves an earlier one, with files that are
+// gone, when nothing does. It is put back unless the configure went through.
+class OldCompileCommands {
+public:
+  explicit OldCompileCommands(const fs::path& build_dir)
+      : file_(build_dir / compile_commands),
+        aside_(build_dir / (std::string(compile_commands) + ".old")) {
+    std::error_code ignored;
+    fs::rename(file_, aside_, ignored);
+  }
+  ~OldCompileCommands() {
+    std::error_code ignored;
+    if (configured_ || fs::exists(file_, ignored)) {
+      fs::remove(aside_, ignored);
+    } else {
+      fs::rename(aside_, file_, ignored);
+    }
+  }
+  OldCompileCommands(const OldCompileCommands&) = delete;
+  OldCompileCommands& operator=(const OldCompileCommands&) = delete;
+
+  void configured() { configured_ = true; }
+
+private:
+  fs::path file_;
+  fs::path aside_;
+  bool configured_ = false;
+};
+
 // Copies compile_commands.json to the project root so editors follow the profile built last.
+// Nothing is compiled when the build folder has none: a copy mud made earlier is then removed.
 // Not without a mud.toml: a build writes nothing into someone's repository but .mud.
 Result<void> refresh_compile_commands(const fs::path& project_root, const fs::path& build_dir) {
   if (!has_manifest(project_root)) {
@@ -817,6 +848,10 @@ Result<void> refresh_compile_commands(const fs::path& project_root, const fs::pa
     if (!copied) {
       return std::unexpected(copied.error());
     }
+  } else if (const auto old = read_file(project_root / compile_commands);
+             old && old->find("/.mud/build/") != std::string::npos) { // each entry's `directory`
+    std::error_code ignored;
+    fs::remove(project_root / compile_commands, ignored);
   }
   return {};
 }
@@ -1884,6 +1919,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
     // during a configure"): each one found makes one more configure.
     std::vector<Download> given;
+    OldCompileCommands old_commands(build_dir);
     for (;;) {
       detail(display(configure));
       // Captured in every case, and shown as it comes with -v: a configure that succeeds may
@@ -2058,6 +2094,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }
+    old_commands.configured();
   }
 
   // A target linked by its plain name that does not exist is no error to CMake, which leaves it

@@ -96,7 +96,7 @@ Result<void> check_merged_module_only(std::string_view name, const Settings& set
       return fail("mud.toml: the `module-only` of " + ticked(name) + " names " +
                       ticked(module_only) + ", which is not " + ticked(name) +
                       " or in the `find` that mud.toml sets",
-                  "add " + ticked(module_only) + " to `find`, or set `module-only` in mud.toml",
+                  "add " + ticked(module_only) + " to `find`, or set another `module-only` in mud.toml",
                   exit_usage);
     }
   }
@@ -162,7 +162,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
     layered = merge_settings(layered, manifest->settings);
   }
   spec.settings = std::move(layered);
-  if ((manifest != nullptr && index != nullptr) || has_own) {
+  if (manifest != nullptr || has_own) {
     if (auto checked = check_merged_module_only(name, spec.settings, has_own); !checked) {
       return std::unexpected(checked.error());
     }
