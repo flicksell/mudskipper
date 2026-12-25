@@ -8,6 +8,7 @@
 - **Types:** wrong types report the key, expected type, found type, and line number (for example `cpp = 20`, not `"20"`).
 - **Names:** `package.name`, `[[bin]].name`, and `[[test]].name` match `^[a-z][a-z0-9_-]{0,63}$`. Dependency, override, and `vendor` names match `^[a-z0-9][a-z0-9_.+-]*$`.
 - **Paths:** relative to the folder holding `mud.toml`, using `/` on every platform (`\` is an error). Absolute paths and `..` escaping the project are rejected, except for `[dependencies]` / `[overrides]` `path` dependencies (which may use `..` to point to a sibling folder) and `[cmake] toolchain` (which may start with `$env{NAME}`).
+- **Defines:** any text in a value reaches the compiler as you wrote it (`#`, `;`, `$`, quotes, spaces). `$<`, `$(NAME)`, a line break and a `\` at the end are rejected.
 - **No generator expressions:** `$<` is rejected in defines, paths (including `subdir`), `targets`, `aliases`, and files belonging to a target.
 - **Identifiers:**
   - Option names (`[cmake].options`, dependency `options`, `find-variables`) match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
@@ -23,7 +24,7 @@ Every `mud.toml` must contain `[package]`, but for the root of a [workspace](#wo
 
 | Key | Type | Required | Default | Meaning | Example |
 |---|---|---|---|---|---|
-| `name` | string | yes | — | Package name (`^[a-z][a-z0-9_-]{0,63}$`). | `name = "game"` |
+| `name` | string | yes | — | Package name (`^[a-z][a-z0-9_-]{0,63}$`). A library cannot be called `all`, `clean`, `help`, `install` or `test`, which CMake keeps for itself, or have the name of one of its dependencies. | `name = "game"` |
 | `version` | string | yes | — | `MAJOR.MINOR.PATCH` with optional `-prerelease`. | `version = "0.1.0-rc.1"` |
 | `cpp` | integer | no | `20` | C++ standard: `11`, `14`, `17`, `20`, `23`, or `26`. | `cpp = 23` |
 | `c` | integer | no | compiler default | C standard: `99`, `11`, `17`, or `23`. | `c = 17` |
@@ -115,7 +116,7 @@ Controls project CMake options, escape-hatch scripts, wrapped mode, and adoption
 
 | Key | Type | Default | Meaning | Example |
 |---|---|---|---|---|
-| `options` | table (string, boolean, or integer values) | `{}` | CMake cache variables (`-D<KEY>=<VALUE>`) for the project's configure. Booleans become `ON`/`OFF`. | `options = { MYAPP_GPU = true }` |
+| `options` | table (string, boolean, or integer values) | `{}` | CMake cache variables (`-D<KEY>=<VALUE>`) for the project's configure. Booleans become `ON`/`OFF`. Without `root`, variables the generated build sets itself are errors: use `cpp` and `c` for the language standards, and target properties in `build.cmake` for the rest, such as GNU extensions (`set_target_properties(${MUD_TARGETS} PROPERTIES CXX_EXTENSIONS ON)`). | `options = { MYAPP_GPU = true }` |
 | `script` | string | `"build.cmake"` if present | CMake file included at the end of the generated `CMakeLists.txt` (or deferred to the end of the top-level `CMakeLists.txt` in wrapped mode). Naming a missing file is an error. | `script = "cmake/extra.cmake"` |
 | `root` | string | — | Wrapped mode: relative path to the project's top-level `CMakeLists.txt` (file name must be `CMakeLists.txt` and exist). | `root = "CMakeLists.txt"` |
 | `conventions` | boolean | `false` | Wrapped mode only (`root` required): enable automatic target discovery from `src/`, `include/`, and `tests/`. | `conventions = true` |

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "manifest/manifest.hpp"
@@ -35,6 +36,9 @@ struct Package {
   std::vector<Target> tests;       // sorted by name
   std::optional<std::string> script; // the escape-hatch script, when the file exists
 };
+
+// Whether a library cannot have the name, because every CMake build has a target of that name.
+bool is_reserved_library_name(std::string_view name);
 
 // Pure: `files` is every file in the project as returned by list_files(project_root).
 // Nothing is read from disk, so this is testable with plain lists.

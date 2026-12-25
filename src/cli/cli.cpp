@@ -21,6 +21,7 @@
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
 #include "manifest/workspace.hpp"
+#include "model/package.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
@@ -520,10 +521,16 @@ bool is_cpp_keyword(std::string_view word) {
   return std::binary_search(std::begin(keywords), std::end(keywords), word);
 }
 
-std::unexpected<Error> keyword_library_error(std::string_view name, std::string_view ns,
-                                             bool for_init) {
-  const std::string reason =
-      ns == name ? "it is a C++ keyword" : "namespace " + ticked(ns) + " is a C++ keyword";
+Result<void> check_library_name(std::string_view name, bool for_init) {
+  const std::string ns = namespace_of(name);
+  std::string reason;
+  if (is_cpp_keyword(ns)) {
+    reason = ns == name ? "it is a C++ keyword" : "namespace " + ticked(ns) + " is a C++ keyword";
+  } else if (is_reserved_library_name(name)) {
+    reason = "CMake has a target of that name in every build";
+  } else {
+    return {};
+  }
   return usage_error("cannot use " + ticked(name) + " for a library: " + reason,
                      for_init ? "choose another name with `--name <name>`"
                               : "choose another name");
@@ -915,8 +922,8 @@ Result<int> execute(const Args& args) {
       return usage_error("invalid package name " + ticked(name), name_rule);
     }
     if (args.lib) {
-      if (const std::string ns = namespace_of(name); is_cpp_keyword(ns)) {
-        return keyword_library_error(name, ns, false);
+      if (auto checked = check_library_name(name, false); !checked) {
+        return std::unexpected(checked.error());
       }
     }
     if (present(cwd / name)) {
@@ -961,8 +968,8 @@ Result<int> execute(const Args& args) {
                          "choose one with `--name <name>`: " + name_rule);
     }
     if (args.lib) {
-      if (const std::string ns = namespace_of(name); is_cpp_keyword(ns)) {
-        return keyword_library_error(name, ns, true);
+      if (auto checked = check_library_name(name, true); !checked) {
+        return std::unexpected(checked.error());
       }
     }
     return create(cwd, name, args.lib, write_agents(args));

@@ -347,3 +347,29 @@ TEST_CASE("manifest: reserved [cmake].options names are rejected") {
     CHECK_FALSE(error.help.empty());
   }
 }
+
+TEST_CASE("manifest: an option the generated build would hide is an error in native mode") {
+  const std::string options = "[cmake]\noptions = { CMAKE_CXX_EXTENSIONS = true }\n";
+  const mud::Error error = parse_error(package + options);
+  CHECK(error.message == "mud.toml:5: `cmake.options.CMAKE_CXX_EXTENSIONS` would have no effect: "
+                         "the build mud generates sets this variable itself");
+  CHECK(error.help.find("CXX_EXTENSIONS <value>") != std::string::npos);
+  CHECK(parse_error(package + "[cmake]\noptions = { CMAKE_CXX_STANDARD = 23 }\n").help ==
+        "set `cpp` in [package]");
+  // A project's own CMakeLists.txt reads what it is given.
+  CHECK(parse_ok(package + options + "root = \"CMakeLists.txt\"\n").cmake_options.size() == 1);
+  // Without `c`, the generated build leaves C's standard alone.
+  CHECK(parse_ok(package + "[cmake]\noptions = { CMAKE_C_STANDARD = 11 }\n").cmake_options.size() ==
+        1);
+}
+
+TEST_CASE("manifest: a definition no compiler could be given is an error") {
+  CHECK(parse_error(package + "[build]\ndefines = ['A=C:\\']\n").message ==
+        "mud.toml:5: `build.defines` has a definition that ends in `\\`, which the compiler would "
+        "read as a line that goes on: `A=C:\\`");
+  CHECK(parse_error(package + "[lib]\ndefines = ['A=\"$(HOME)\"']\n").message.find("`$(...)`") !=
+        std::string::npos);
+  CHECK(parse_error(package + "[lib]\ndefines = [\"A=1\\nB\"]\n").message.find("line break") !=
+        std::string::npos);
+  CHECK(parse_ok(package + "[build]\ndefines = ['A=\"#1\\\\\"']\n").defines.size() == 1);
+}

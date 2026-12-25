@@ -6,7 +6,7 @@ endif()
 if(NOT IS_DIRECTORY "${MUD_PROJECT_DIR}")
   message(FATAL_ERROR "MUD_PROJECT_DIR must name the package's folder")
 endif()
-project(game VERSION 0.1.0 LANGUAGES CXX)
+project(game VERSION 0.1.0 LANGUAGES CXX C)
 
 set(MUD_PACKAGE_NAME "game")
 set(MUD_PACKAGE_VERSION "0.1.0")
@@ -50,7 +50,9 @@ install(TARGETS game EXPORT game-targets
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(DIRECTORY "${MUD_PROJECT_DIR}/include/" DESTINATION include PATTERN ".*" EXCLUDE)
+file(REAL_PATH "${MUD_PROJECT_DIR}/include" _mud_include)
+string(REGEX REPLACE [==[([\"$])]==] [==[\\\1]==] _mud_include "${_mud_include}")
+install(DIRECTORY "${_mud_include}/" DESTINATION include PATTERN ".*" EXCLUDE)
 install(EXPORT game-targets NAMESPACE game:: DESTINATION lib/cmake/game)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/game-config-version.cmake"
   VERSION 0.1.0 COMPATIBILITY AnyNewerVersion)

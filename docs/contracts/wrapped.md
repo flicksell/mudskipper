@@ -186,7 +186,7 @@ Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of eve
 3. `MUD_PROJECT_DIR`, computed as in native mode.
 4. The toolchain and hook checks (below).
 5. `MUD_PACKAGE_NAME` and `MUD_PACKAGE_VERSION`.
-6. `enable_language(CXX)` when a target of `mud`'s has a C++ source, `enable_language(C)` when one has a C source.
+6. `enable_language(CXX)` when a target of `mud`'s has a C++ source, or any source and the manifest has dependencies ([generated-cmake.md](generated-cmake.md), rule 6), `enable_language(C)` when one has a C source.
 7. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the manifest has dependencies. The project has not asked for these packages, so no variable named `CMAKE_*` that they set reaches it: SDL2_mixer's config file leaves `CMAKE_FIND_PACKAGE_PREFER_CONFIG` on, and then no Find module of the project's own would run (julius'). Its own lookup of the package has all of its effects.
 8. The targets, exactly as in native mode (library, executables, tests).
 9. `enable_testing()` and the `add_test` lines, when there are tests.

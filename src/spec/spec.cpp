@@ -121,6 +121,9 @@ std::string check_part(const SourcesPart& part, std::string_view where) {
     if (define.empty() || define.front() == '=' || define.find("$<") != std::string::npos) {
       return std::string(where) + ".defines: " + ticked(define) + " is not NAME or NAME=VALUE";
     }
+    if (const std::string_view problem = define_problem(define); !problem.empty()) {
+      return std::string(where) + ".defines: " + ticked(define) + " " + std::string(problem);
+    }
   }
   for (const std::string& link : part.links) {
     if (!is_word(link)) {
@@ -656,6 +659,29 @@ Settings settings_on_system(const Settings& top, const std::map<std::string, Set
     recipe.platform.clear();
   }
   return settings;
+}
+
+std::string_view define_problem(std::string_view define) {
+  if (define.find("$<") != std::string_view::npos) {
+    // CMake expands it even when the `$` is escaped, so it cannot be passed through.
+    return "contains `$<`, which CMake would read as a generator expression";
+  }
+  for (std::size_t at = 0; (at = define.find("$(", at)) != std::string_view::npos;) {
+    at += 2;
+    const std::size_t end = define.find_first_not_of(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_", at);
+    if (end != std::string_view::npos && define[end] == ')') {
+      return "contains `$(...)`, which CMake would leave as it is for `make` to read";
+    }
+  }
+  // A compiler reads a definition as a `#define` line.
+  if (define.find_first_of("\r\n") != std::string_view::npos) {
+    return "holds a line break, where the compiler would end the definition";
+  }
+  if (define.ends_with('\\')) {
+    return "ends in `\\`, which the compiler would read as a line that goes on";
+  }
+  return {};
 }
 
 bool is_package_name(std::string_view name) {

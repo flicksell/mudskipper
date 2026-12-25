@@ -213,3 +213,44 @@ TEST_CASE("a workspace without dependencies looks nothing up") {
   CHECK_FALSE(contains(generated.files.at("CMakeLists.txt"), "include("));
   CHECK_FALSE(contains(generated.files.at("member-hdr/CMakeLists.txt"), "MUD_DEP_TARGETS"));
 }
+
+TEST_CASE("the languages follow the sources, the dependencies and the script") {
+  mud::Package package = header_only_package();
+  package.library->lib_type = mud::LibType::static_lib;
+  package.library->sources = {"src/a.c"};
+  CHECK(contains(cmake_lists(package), "LANGUAGES C)\n"));
+
+  mud::Package with_dependency = package;
+  with_dependency.manifest.dependencies = {dependency("snappy")};
+  // It may be written in C++, whose runtime CMake links only where the language is enabled.
+  CHECK(contains(cmake_lists(with_dependency), "LANGUAGES CXX C)\n"));
+  CHECK(contains(mud::generate_installable(with_dependency).files.at("CMakeLists.txt"),
+                 "LANGUAGES CXX C)\n"));
+  CHECK(contains(mud::generate_workspace({{".", with_dependency, {"snappy"}, {}}}, {})
+                     .files.at("CMakeLists.txt"),
+                 "LANGUAGES CXX C)\n"));
+
+  mud::Package with_script = package;
+  with_script.script = "build.cmake";
+  CHECK(contains(cmake_lists(with_script), "LANGUAGES CXX C)\n"));
+  with_script.library->sources = {"src/a.cpp"};
+  CHECK(contains(cmake_lists(with_script), "LANGUAGES CXX C)\n"));
+}
+
+TEST_CASE("an option of a name the generated file sets is refused by the manifest") {
+  mud::Package package = header_only_package();
+  package.manifest.c = 17;
+  package.manifest.dependencies = {dependency("fmt")};
+  std::string text;
+  for (const auto& [name, content] : mud::generate(package).files) text += content;
+  for (const auto& [name, content] : mud::generate_installable(package).files) text += content;
+  std::size_t found = 0;
+  for (std::size_t at = 0; (at = text.find("\nset(", at)) != std::string::npos;) {
+    at += 5;
+    const std::string name = text.substr(at, text.find(' ', at) - at);
+    CAPTURE(name);
+    CHECK_FALSE(mud::generated_variable_help(package.manifest, name).empty());
+    ++found;
+  }
+  CHECK(found > 10);
+}
