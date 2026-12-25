@@ -101,6 +101,15 @@ class Projects(MudTestCase):
                          ("builds", [("basic-find", "stops with the way back")]), msg=row)
         self.assertEqual(results.worse(row), [])
 
+    def test_a_command_that_does_not_end_is_stopped(self):
+        with mock.patch.object(projects, "LIMIT", 1), mock.patch("builtins.print"):
+            code, output, seconds = projects.run(
+                [sys.executable, "-c", "import time; print('so far', flush=True); time.sleep(60)"], self.tmp)
+        self.assertEqual(code, 124)
+        self.assertIn("so far", output)
+        self.assertIn("error: not done after", projects.last_error(output))
+        self.assertLess(seconds, 30)
+
     def test_the_options_the_project_needs(self):
         needs = CMAKELISTS + 'option(EXTRA "" ON)\nif(EXTRA)\n  message(FATAL_ERROR "no extra")\nendif()\n'
         row = self.measured(needs, options={projects.PLATFORM: {"EXTRA": False}})

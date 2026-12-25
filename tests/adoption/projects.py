@@ -19,9 +19,11 @@ import os
 import platform
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -29,6 +31,7 @@ import results
 
 HERE = Path(__file__).resolve().parent
 OUTPUT = 'json {"a":1}'
+LIMIT = 20 * 60  # seconds, for one command
 VCPKG = "93b43bed9b476f9a4d0b49137cb3f419073f2dfe"  # 2026-12-25
 CLANG_CL = r"echo %VCINSTALLDIR%Tools\Llvm\x64\bin\clang-cl.exe"
 
@@ -91,8 +94,9 @@ PROJECTS = {
         "env_commands": {"brew": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5"},
                          "vcpkg": {"CMAKE_POLICY_VERSION_MINIMUM": "echo 3.5",
                                    "CC": CLANG_CL, "CXX": CLANG_CL}},
-        # On Windows its CMakeLists clones vcpkg and installs its own vcpkg.json.
-        "vcpkg": [],
+        # On Windows its CMakeLists clones vcpkg and installs its own vcpkg.json. Without its
+        # tests there: with them plain CMake's build does not end on GitHub's machines.
+        "vcpkg": [], "options": {"vcpkg": {"BUILD_TESTING": False}},
     },
     "transmission": {
         "repo": "https://github.com/transmission/transmission", "ref": "4.1.5",
@@ -154,12 +158,31 @@ def remove_tree(path):
     shutil.rmtree(path, onerror=writable)
 
 
+def captured(args, cwd, env):
+    """The exit code and output of a command, which is stopped with all it started at LIMIT: one
+    that waits for a user, as a Windows program does with a message box, never ends here."""
+    own_group = {} if os.name == "nt" else {"start_new_session": True}
+    with tempfile.TemporaryFile() as written:
+        process = subprocess.Popen(args, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
+                                   stdout=written, stderr=subprocess.STDOUT, **own_group)
+        try:
+            code, late = process.wait(LIMIT), ""
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                               capture_output=True)
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            code, late = 124, f"\nerror: not done after {LIMIT // 60} minutes, and stopped\n"
+        written.seek(0)
+        return code, written.read().decode("utf-8", "replace").replace("\r\n", "\n") + late
+
+
 def run(args, cwd, env=None, quiet=False):
     print(f"$ {' '.join(map(str, args))}   (in {cwd})", flush=True)
     started = time.monotonic()
-    result = subprocess.run(list(map(str, args)), cwd=str(cwd), env=env, capture_output=True,
-                            text=True, encoding="utf-8", errors="replace")
-    output = result.stdout + result.stderr
+    code, output = captured(list(map(str, args)), cwd, env)
     if quiet and len(output) > 12000:
         # The errors, wherever they are: a build goes on after one, for as long as it has others.
         wrong = [line for line in output.splitlines() if re.search(r"\berror\b|FAILED", line)]
@@ -168,8 +191,8 @@ def run(args, cwd, env=None, quiet=False):
     else:
         print(output, end="", flush=True)
     elapsed = time.monotonic() - started
-    print(f"-> exit {result.returncode} in {elapsed:.1f}s", flush=True)
-    return result.returncode, output, elapsed
+    print(f"-> exit {code} in {elapsed:.1f}s", flush=True)
+    return code, output, elapsed
 
 
 def last_error(output):
