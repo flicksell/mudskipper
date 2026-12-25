@@ -233,8 +233,19 @@ std::vector<fs::path> nested_builds(const fs::path& build_dir) {
 }
 
 // A leak the checks found, as the error of `name`'s build.
-Error leaked(std::string_view name, const std::vector<Leak>& leaks) {
+Error leaked(std::string_view name, const std::vector<Leak>& leaks, const fs::path& source) {
   const Leak& leak = leaks.front();
+  // One in the library's own folder is refused for where a link leads.
+  const fs::path inside = leak.path.lexically_normal().lexically_relative(source.lexically_normal());
+  if (!inside.empty() && *inside.begin() != "..") {
+    std::error_code error;
+    return Error{ticked(name) + " is built from " + leak.path.string() +
+                     ", which a link leads out of its folder, to " +
+                     fs::weakly_canonical(leak.path, error).string(),
+                 "a library used as a dependency is built from its own folder alone: move what the "
+                 "link leads to into it",
+                 exit_failure};
+  }
   return Error{ticked(name) + " picked up " + leak.path.string() + " from the machine (" +
                    leak.where + ")",
                "declare the package it belongs to as a dependency, or switch the feature off "
@@ -505,11 +516,30 @@ std::error_code copy_followed(const fs::path& from, const fs::path& to,
 
 // generated-cmake.md, "A package built as a dependency": puts what a link in one of the public
 // include folders `sources` leads to in its place in `include`, where CMake installed the link,
-// which leads nowhere from there. With `inside`, a link may not lead out of that folder.
+// which leads nowhere from there. No link, nor a folder of `sources` that is one, may lead out of
+// `inside`, the library's source.
 Result<void> replace_header_links(std::string_view name, const fs::path& include,
                                   const std::vector<fs::path>& sources, const fs::path& inside) {
   std::vector<fs::path> links;
   std::error_code error;
+  const fs::path root = fs::weakly_canonical(inside, error);
+  const auto check = [&](const std::string& shown, const fs::path& real) -> Result<void> {
+    const fs::path within = real.lexically_relative(root);
+    if (within.empty() || *within.begin() == "..") {
+      return fail(ticked(name) + " installs " + shown + ", a link that leads out of its folder, to " +
+                      real.string(),
+                  "a library used as a dependency is built from its own folder alone: move what the "
+                  "link leads to into it");
+    }
+    return {};
+  };
+  for (const fs::path& folder : sources) {
+    const fs::path real = fs::canonical(folder, error);
+    if (error) continue;
+    if (auto checked = check("the headers of " + ticked(folder.filename().string()), real); !checked) {
+      return checked;
+    }
+  }
   for (fs::recursive_directory_iterator it(include, error), end; !error && it != end;
        it.increment(error)) {
     if (it->is_symlink()) {
@@ -525,19 +555,14 @@ Result<void> replace_header_links(std::string_view name, const fs::path& include
     if (source == sources.end()) {
       continue;
     }
-    const std::string shown = ticked("include/" + relative.generic_string());
+    const std::string shown = "the header " + ticked("include/" + relative.generic_string());
     const fs::path real = fs::canonical(*source / relative, error);
     if (error) {
-      return fail(ticked(name) + " installs the header " + shown + ", a link that leads nowhere",
+      return fail(ticked(name) + " installs " + shown + ", a link that leads nowhere",
                   "it is " + (*source / relative).string());
     }
-    if (!inside.empty()) {
-      const fs::path within = real.lexically_relative(fs::weakly_canonical(inside, error));
-      if (within.empty() || *within.begin() == "..") {
-        return fail(ticked(name) + " installs the header " + shown +
-                        ", a link that leads out of its source, to " + real.string(),
-                    "a library's headers must come from its own source");
-      }
+    if (auto checked = check(shown, real); !checked) {
+      return checked;
     }
     std::vector<fs::path> open;
     if (!fs::remove(link, error) || (error = copy_followed(real, link, open))) {
@@ -2174,7 +2199,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(env.error());
   }
   const Roots roots = leak_roots(build);
-  const auto leak_error = [&](const std::vector<Leak>& leaks) { return leaked(name, leaks); };
+  const auto leak_error = [&](const std::vector<Leak>& leaks) {
+    return leaked(name, leaks, build.private_source ? private_source_dir(build) : build.source_dir);
+  };
 
   // 4. Cache check.
   auto cache = read_file(build_dir / "CMakeCache.txt");
@@ -2298,9 +2325,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
   if (auto replaced = replace_header_links(
           name, layout_.entry_dir(name, build.key) / "include", include_folders,
-          build.pin.kind == Pin::Kind::path ? fs::path()
-          : build.private_source            ? private_source_dir(build)
-                                            : build.source_dir);
+          build.private_source ? private_source_dir(build) : build.source_dir);
       !replaced) {
     (void)discard_entry(layout_, name, build.key);
     return std::unexpected(replaced.error());
@@ -2649,7 +2674,9 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   const std::string& name = build.name;
   const fs::path prefix = layout_.entry_dir(name, build.key);
   const auto closure = closure_of(build.deps);
-  const auto leak_error = [&](const std::vector<Leak>& leaks) { return leaked(name, leaks); };
+  const auto leak_error = [&](const std::vector<Leak>& leaks) {
+    return leaked(name, leaks, build.private_source ? private_source_dir(build) : build.source_dir);
+  };
   std::vector<fs::path> built_against;
   for (const ResolvedPackage* package : closure) {
     built_against.push_back(package->prefix);

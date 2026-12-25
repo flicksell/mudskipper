@@ -50,7 +50,7 @@ install(TARGETS game EXPORT game-targets
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(DIRECTORY "${MUD_PROJECT_DIR}/include/" DESTINATION include PATTERN ".*" EXCLUDE)
+install(DIRECTORY "${MUD_PROJECT_DIR}/include/." DESTINATION include PATTERN ".?*" EXCLUDE)
 install(EXPORT game-targets NAMESPACE game:: DESTINATION lib/cmake/game)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/game-config-version.cmake"
   VERSION 0.1.0 COMPATIBILITY AnyNewerVersion)

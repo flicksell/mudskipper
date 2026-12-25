@@ -52,7 +52,7 @@ install(TARGETS mixed EXPORT mixed-targets
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(DIRECTORY "${MUD_PROJECT_DIR}/include/" DESTINATION include PATTERN ".*" EXCLUDE)
+install(DIRECTORY "${MUD_PROJECT_DIR}/include/." DESTINATION include PATTERN ".?*" EXCLUDE)
 install(EXPORT mixed-targets NAMESPACE mixed:: DESTINATION lib/cmake/mixed)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/mixed-config-version.cmake"
   VERSION 0.1.0 COMPATIBILITY AnyNewerVersion)

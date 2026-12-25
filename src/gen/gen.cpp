@@ -492,9 +492,11 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += "  LIBRARY DESTINATION lib\n";
     out += "  RUNTIME DESTINATION bin\n";
     out += ")\n";
+    // With `/.`, which the pattern of hidden files leaves alone: of a folder that is a link CMake
+    // would install the link.
     for (const std::string& folder : shape.library->public_includes) {
       out += "install(DIRECTORY \"${MUD_PROJECT_DIR}/" + cmake_escaped_for_install(folder) +
-             "/\" DESTINATION include PATTERN \".*\" EXCLUDE)\n";
+             "/.\" DESTINATION include PATTERN \".?*\" EXCLUDE)\n";
     }
     out += "install(EXPORT " + manifest.name + "-targets NAMESPACE " + manifest.name +
            ":: DESTINATION " + config_dir + ")\n";

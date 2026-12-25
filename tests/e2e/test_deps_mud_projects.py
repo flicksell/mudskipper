@@ -398,6 +398,48 @@ class LibraryOnDisk(MudTestCase):
             links = [path for path in (entry.path / "include").rglob("*") if path.is_symlink()]
             self.assertEqual(links, [])
 
+    def test_a_folder_that_is_a_link_is_used_when_it_stays_in_the_library(self):
+        self.library(
+            "mode",
+            {
+                "public/mode.h": "const char* mode();\n",
+                "src/mode.cpp": '#include "mode.h"\nconst char* mode() { return "public"; }\n',
+            },
+        )
+        root = self.tmp / "mode"
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        try:
+            (root / "include").symlink_to("public", target_is_directory=True)
+        except OSError:
+            self.skipTest("this user may not make symbolic links")
+        proj = self.app_printing_mode()
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out, "mode=public\n")
+        [entry] = self.entries("mode")
+        self.assertFalse((entry.path / "include").is_symlink())
+
+        # A source, then a header, that a link takes from outside the library.
+        (root / "src" / "mode.cpp").rename(elsewhere / "mode.cpp")
+        (root / "src" / "linked").symlink_to(elsewhere, target_is_directory=True)
+        self.assertOk(self.mud("build", cwd=root))
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`mode` is built from ", err)
+        self.assertIn("which a link leads out of its folder", err)
+        self.assertIn("its own folder alone", help_line)
+        (root / "src" / "linked").unlink()
+        (elsewhere / "mode.cpp").rename(root / "src" / "mode.cpp")
+        (root / "public" / "mode.h").rename(elsewhere / "mode.h")
+        (root / "public" / "mode.h").symlink_to(elsewhere / "mode.h")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        err, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertRegex(err, "a link (that )?leads out of its folder")
+        self.assertIn("its own folder alone", help_line)
+
     def test_an_option_the_generated_build_hides_is_refused_in_the_entry(self):
         self.library("mode", {"include/mode.h": 'inline const char* mode() { return "x"; }\n'})
         run = self.mud("build", cwd=self.app_printing_mode(", options = { CMAKE_CXX_EXTENSIONS = true }"))

@@ -241,7 +241,7 @@ install(TARGETS <name> EXPORT <name>-targets
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(DIRECTORY "${MUD_PROJECT_DIR}/<folder>/" DESTINATION include PATTERN ".*" EXCLUDE)   # per public include folder
+install(DIRECTORY "${MUD_PROJECT_DIR}/<folder>/." DESTINATION include PATTERN ".?*" EXCLUDE)   # per public include folder
 install(EXPORT <name>-targets NAMESPACE <name>:: DESTINATION lib/cmake/<name>)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/<name>-config-version.cmake"
   VERSION <version without prerelease> COMPATIBILITY AnyNewerVersion)
@@ -252,7 +252,7 @@ install(FILES
 )
 ```
 
-CMake installs a symbolic link as a link, which leads nowhere from the store. So the engine puts what each link in a public include folder leads to in its place, a file or a folder with all below it, before the entry is checked; it does the same for a `sources` recipe ([backends.md](backends.md)). In a fetched library, a link that leads out of its source is an error.
+CMake installs a symbolic link as a link, which leads nowhere from the store. So the engine puts what each link in a public include folder leads to in its place, a file or a folder with all below it, before the entry is checked; it does the same for a `sources` recipe ([backends.md](backends.md)). A link that leads out of the library's source folder is an error: a library is built from its own folder, and an edit elsewhere would not be noticed. The folder itself may be a link too: `/.` makes CMake install what is in it.
 
 The entry so installed is an ordinary CMake package: target discovery finds `<name>::<name>`, which the default-target rule chooses ([interception.md](interception.md)). Golden cases with an `expected-dependency/` folder pin these files; `tests/golden/prove.py` builds and installs each and links a consumer against what it installed.
 
