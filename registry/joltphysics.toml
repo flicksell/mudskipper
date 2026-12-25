@@ -9,6 +9,11 @@ find = ["Jolt"]
 subdir = "Build"
 
 [options]
+# These three put definitions on its target by build type: a Debug program would not agree with the
+# library, which is built once for every program.
+DEBUG_RENDERER_IN_DEBUG_AND_RELEASE = false
+FLOATING_POINT_EXCEPTIONS_ENABLED = false
+PROFILER_IN_DEBUG_AND_RELEASE = false
 ENABLE_ALL_WARNINGS = false
 INTERPROCEDURAL_OPTIMIZATION = false
 JPH_USE_DX12 = false
