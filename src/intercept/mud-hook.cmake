@@ -175,6 +175,27 @@ if(_mud_count GREATER_EQUAL 0 AND NOT MUD_OPEN AND NOT CMAKE_HOST_WIN32)
   endforeach()
 endif()
 
+# --- The MSVC runtime library -------------------------------------------------------------------
+
+# A dependency is built for the runtime library the project links, which mud's toolchain file sets
+# (toolchain.md, "MSVC runtime library"). A library may set the variable again to a choice of its
+# own that knows nothing of it (abseil: the DLL one, unless an option of its own is on), so each
+# target gets the runtime once all of them are made.
+if(NOT MUD_PROJECT AND NOT "${CMAKE_MSVC_RUNTIME_LIBRARY}" STREQUAL "")
+  set_property(GLOBAL PROPERTY _MUD_MSVC_RUNTIME "${CMAKE_MSVC_RUNTIME_LIBRARY}")
+  function(_mud_set_msvc_runtime)
+    get_property(runtime GLOBAL PROPERTY _MUD_MSVC_RUNTIME)
+    _mud_directories(directories)
+    foreach(dir IN LISTS directories)
+      get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+      if(targets)
+        set_property(TARGET ${targets} PROPERTY MSVC_RUNTIME_LIBRARY "${runtime}")
+      endif()
+    endforeach()
+  endfunction()
+  _mud_at_end(_mud_set_msvc_runtime)
+endif()
+
 # --- Find modules included by name -------------------------------------------------------------
 
 # include(Find<Name>) loads a Find module without find_package, so the provider never sees it:
