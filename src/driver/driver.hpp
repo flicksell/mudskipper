@@ -249,6 +249,8 @@ struct Observation {
   // when plain CMake did configure it, else plain CMake's).
   bool plain_configured = false;
   std::string output;
+  // When configured: why an isolated build would not build the project all the same, or empty.
+  std::string obstacle;
   Lookups lookups;
 };
 // mud init's observing configure, into `.mud/observe`: the project's configure as mud would run

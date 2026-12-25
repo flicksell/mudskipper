@@ -104,6 +104,127 @@ class AdoptionTest(MudTestCase):
         row = next(line for line in status.out.splitlines() if line.startswith("basic-find "))
         self.assertIn("mud store", row)
 
+    def test_init_does_not_take_from_the_machine_what_cpm_downloads(self):
+        # tracy on a Mac with Homebrew's zstd: CPM.cmake looks on the machine only when asked to,
+        # and the machine's package has other targets than the source the project is written for.
+        url, rev = self.lib_repo("ix-base")
+        prefix = self.make_project("machine", {
+            "lib/cmake/ixbase/ixbase-config.cmake":
+                "add_library(ixbase::other INTERFACE IMPORTED)\nset(ixbase_FOUND TRUE)\n"})
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        proj = self.make_project("cpm", {
+            "CMakeLists.txt": f"""\
+cmake_minimum_required(VERSION 3.24)
+project(cpm CXX)
+include(FetchContent)
+function(CPMAddPackage)
+  cmake_parse_arguments(CPM_ARGS "" "NAME;URL;TAG" "" ${{ARGN}})
+  if(CPM_USE_LOCAL_PACKAGES)
+    find_package(${{CPM_ARGS_NAME}} QUIET)
+    if(${{CPM_ARGS_NAME}}_FOUND)
+      return()
+    endif()
+  endif()
+  FetchContent_Declare(${{CPM_ARGS_NAME}} GIT_REPOSITORY ${{CPM_ARGS_URL}} GIT_TAG ${{CPM_ARGS_TAG}})
+  FetchContent_MakeAvailable(${{CPM_ARGS_NAME}})
+endfunction()
+CPMAddPackage(NAME ixbase URL {url} TAG {rev})
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE ix-base)
+""",
+            "main.cpp": "#include <cstdio>\n#include \"ix_base.hpp\"\n"
+                        "int main() { std::printf(\"base=%d\\n\", ix_base_value()); }\n"})
+        res = self.mud("init", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertNotIn("from-machine", (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertIn("ixbase   FetchContent", res.out, msg=repr(res))
+        ran = self.mud("run", cwd=proj, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+
+    def test_init_leaves_a_project_that_patches_a_declared_library_to_cmake(self):
+        # tracy patches what it declares. mud applies no patch, so only a build that can leave the
+        # library to FetchContent is sure to build what CMake builds.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        cmake = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.lib_commit("ix-base", {
+            "CMakeLists.txt": cmake + '\nif(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/patched")\n'
+                                      '  message(FATAL_ERROR "needs its patch")\nendif()\n'})
+        self.registry({})
+        proj = self.make_project("patches", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(patches CXX)\n"
+                              "include(FetchContent)\n"
+                              f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG main\n"
+                              "  PATCH_COMMAND ${CMAKE_COMMAND} -E touch patched)\n"
+                              "FetchContent_MakeAvailable(mybase)\n"
+                              "add_executable(app main.cpp)\n"
+                              "target_link_libraries(app PRIVATE ix-base)\n",
+            "main.cpp": "#include <cstdio>\n#include \"ix_base.hpp\"\n"
+                        "int main() { std::printf(\"base=%d\\n\", ix_base_value()); }\n"})
+        res = self.mud("init", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("everything stays this machine's: it patches `mybase`", res.err,
+                      msg=repr(res))
+        self.assertIn('from-machine = ["*"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+
+    def test_init_leaves_what_an_isolated_build_refuses_to_cmake(self):
+        # endless-sky sets vcpkg's toolchain file before project(). What `mud init` writes builds.
+        prefix = self.machine_prefix().as_posix()
+        toolchain = self.make_project("own", {"own.cmake": "set(FROM_OWN 1)\n"}) / "own.cmake"
+        for name, before, why in (
+            ("sets", f'set(CMAKE_TOOLCHAIN_FILE "{toolchain.as_posix()}")\n',
+             "sets CMAKE_TOOLCHAIN_FILE before project()"),
+            ("chooses", f'if(TRUE)\n  set(CMAKE_TOOLCHAIN_FILE "{toolchain.as_posix()}")\nendif()\n',
+             "it replaces mud's toolchain file with"),
+            ("searches", f'set(CMAKE_PREFIX_PATH "{prefix}")\nset(FROM_OWN 1)\n',
+             "sets CMAKE_PREFIX_PATH before project()"),
+        ):
+            with self.subTest(name):
+                proj = self.make_project(name, {
+                    "CMakeLists.txt": f"cmake_minimum_required(VERSION 3.20)\n{before}"
+                                      f"project({name} CXX)\nif(NOT FROM_OWN)\n"
+                                      '  message(FATAL_ERROR "not mine")\nendif()\n'
+                                      f"add_executable({name} main.cpp)\n",
+                    "main.cpp": "int main() {}\n"})
+                res = self.mud("init", cwd=proj)
+                self.assertOk(res)
+                self.assertIn("everything stays this machine's: ", res.err, msg=repr(res))
+                self.assertIn(why, res.err, msg=repr(res))
+                self.assertOk(self.mud("build", cwd=proj))
+
+    def test_a_package_manager_run_by_the_toolchain_file_has_its_own_toolchain(self):
+        # vcpkg on Linux: its toolchain file configures a project of vcpkg's with vcpkg's own
+        # toolchain file, for which CMake 4.5 took mud's from the environment.
+        tools = self.make_project("manager", {
+            "own.cmake": "",
+            "port/CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(port CXX)\n"
+                                   'if(NOT "$ENV{CMAKE_TOOLCHAIN_FILE}" STREQUAL "")\n'
+                                   '  message(FATAL_ERROR "reads $ENV{CMAKE_TOOLCHAIN_FILE}")\n'
+                                   "endif()\n",
+            "manager.cmake":
+                "get_property(trying GLOBAL PROPERTY IN_TRY_COMPILE)\n"
+                'if(NOT trying AND NOT EXISTS "${CMAKE_BINARY_DIR}/port/CMakeCache.txt")\n'
+                '  execute_process(COMMAND "${CMAKE_COMMAND}" -S "${CMAKE_CURRENT_LIST_DIR}/port"\n'
+                '    -B "${CMAKE_BINARY_DIR}/port" -G Ninja "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"\n'
+                '    "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_CURRENT_LIST_DIR}/own.cmake"\n'
+                '    "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}" RESULT_VARIABLE failed)\n'
+                "  if(failed)\n"
+                '    message(FATAL_ERROR "the package manager could not build")\n'
+                "  endif()\nendif()\n"})
+        proj = self.make_project("managed", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(managed CXX)\n"
+                              "add_executable(managed main.cpp)\n",
+            "main.cpp": "int main() {}\n"})
+        env = self.env()
+        env["CMAKE_TOOLCHAIN_FILE"] = str(tools / "manager.cmake")
+        self.assertOk(self.mud("init", cwd=proj, env=env))
+        self.assertIn("toolchain = ", (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+
     def test_adding_from_a_source_takes_the_names_of_the_index_entry_off_the_list(self):
         # The entry's settings hold for a source of the user's own too (docs/contracts/index.md).
         url, rev = self.lib_repo("basic-find", tag="v1", branch="main")

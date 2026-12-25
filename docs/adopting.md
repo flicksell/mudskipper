@@ -146,7 +146,7 @@ What `mud init` decides:
 - **Platform packages** (`Threads`, `OpenGL`, `Vulkan`, macOS SDK frameworks, Linux base system libraries) are always allowed and not listed.
 - **`FetchContent` declarations** are handled by `mud` directly and not listed.
 - **Project toolchain file** goes into `[cmake] toolchain` (from `CMakePresets.json`, `CMAKE_TOOLCHAIN_FILE`, `VCPKG_ROOT` with `vcpkg.json`, or `build/conan_toolchain.cmake`).
-- **When a list is not enough** (unhashed configure downloads, `FetchContent` fallback, or plain CMake works only when open), `mud init` writes `from-machine = ["*"]` and a `Note` with the reason.
+- **When a list is not enough** (unhashed configure downloads, `FetchContent` fallback, a declared library that the project patches, a toolchain file, compiler or search path set before `project()`, or plain CMake works only when open), `mud init` writes `from-machine = ["*"]` and a `Note` with the reason.
 - **When plain CMake also fails**, `mud init` shows CMake's error and writes nothing.
 
 `mud init` also writes `.gitignore` and `AGENTS.md` (unless already present or `--no-agents` / `MUD_NO_AGENTS` is set). It never overwrites an existing `mud.toml`.

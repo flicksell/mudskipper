@@ -88,6 +88,31 @@ TEST_CASE("chained toolchain: the file is included before mud's search restricti
   CHECK_FALSE(has(mud::toolchain_file(profile()), "include("));
 }
 
+TEST_CASE("chained toolchain: builds the file starts do not get mud's toolchain file") {
+  // vcpkg installs from its toolchain file, and CMake 4.5 checks the compiler of a build with the
+  // toolchain file of the environment, whatever the command line names.
+  const test::TempDir temp;
+  test::put(temp.path / "chained.cmake",
+            "message(\"INSIDE=[$ENV{CMAKE_TOOLCHAIN_FILE}][$ENV{CMAKE_GENERATOR}]\")\n");
+  test::put(temp.path / "mud.cmake", mud::toolchain_file(profile(), false,
+                                                         temp.path / "chained.cmake", "e.txt"));
+  test::put(temp.path / "script.cmake",
+            "set(ENV{CMAKE_TOOLCHAIN_FILE} /p/mud.cmake)\n"
+            "set(ENV{CMAKE_GENERATOR} Ninja)\n"
+            "include(\"" + (temp.path / "mud.cmake").generic_string() + "\")\n"
+            "message(\"AFTER=[$ENV{CMAKE_TOOLCHAIN_FILE}][$ENV{CMAKE_GENERATOR}]\")\n");
+  mud::Command command;
+  command.program = MUD_TEST_CMAKE;
+  command.args = {"-P", (temp.path / "script.cmake").string()};
+  const auto ran = mud::capture(command);
+  REQUIRE(ran.has_value());
+  const std::string output = ran->out + ran->err;
+  INFO(output);
+  CHECK(ran->exit_code == 0);
+  CHECK(has(output, "INSIDE=[][]"));
+  CHECK(has(output, "AFTER=[/p/mud.cmake][Ninja]"));
+}
+
 TEST_CASE("chained toolchain: mud's compiler by its bare name is mud's compiler") {
   const test::TempDir temp;
   const Ran ran = include_chained(temp.path, "set(CMAKE_C_COMPILER MUD-CC.exe)\n"

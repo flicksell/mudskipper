@@ -694,6 +694,34 @@ Lookups configured_lookups(const fs::path& build_dir) {
 
 namespace {
 
+// In the observed build folder: the toolchain file the project put in the place of mud's.
+constexpr std::string_view replaced_toolchain_file = "replaced-toolchain.txt";
+
+// Why an isolated build would not build a project whose observing configure in `build_dir` went
+// through: what its checks refuse (wrapped.md, "Checks before configuring" and "The toolchain and
+// hook checks"), and a declared library that only its patch may make build. Empty when nothing.
+std::string isolated_build_obstacle(const fs::path& project_root, const fs::path& build_dir,
+                                    const Tools& tools, const Lookups& lookups) {
+  const std::string root = "CMakeLists.txt";
+  const std::string text = read_file(project_root / root).value_or("");
+  if (const auto checked = wrapped::check(text, root, tools.cmake_version,
+                                          tool_allowlist(!tools.python.empty()));
+      !checked) {
+    return checked.error().message;
+  }
+  if (const auto replaced = read_file(build_dir / replaced_toolchain_file)) {
+    return "it replaces mud's toolchain file with `" + *replaced + "`";
+  }
+  const auto patched = std::ranges::find_if(lookups.requests, [](const Request& request) {
+    return own_lookup(request) && !request.patch.empty();
+  });
+  if (patched != lookups.requests.end()) {
+    return "it patches `" + patched->name + "`, which it declares with FetchContent, and mud "
+           "applies no patch";
+  }
+  return {};
+}
+
 // The modules the project's own CMake files import with CMake's cmake_pkg_config(), which
 // leaves no trace in the cache: `cmake_pkg_config(IMPORT|EXTRACT|POPULATE <module> ...)`. Build
 // folders, `.mud` and `.git` are not read.
@@ -855,6 +883,18 @@ Result<Observation> observe(const fs::path& project_root,
     return std::unexpected(written.error());
   }
 
+  // The check of a build's mud-targets.cmake, which here only notes what it finds.
+  const fs::path project_include = build_dir / "project-include.cmake";
+  if (auto written = write_file(
+          project_include,
+          "if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_TOOLCHAIN_FILE STREQUAL [==[" +
+              toolchain_path.generic_string() + "]==])\n  file(WRITE [==[" +
+              (build_dir / replaced_toolchain_file).generic_string() +
+              "]==] \"${CMAKE_TOOLCHAIN_FILE}\")\nendif()\n");
+      !written) {
+    return std::unexpected(written.error());
+  }
+
   // pkg-config as the user runs it: their program, their search path.
   std::map<std::string, std::string> env = build_environment(*compiler);
   add_user_programs(env);
@@ -873,6 +913,7 @@ Result<Observation> observe(const fs::path& project_root,
                     "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
                     "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.generic_string(),
                     "-DCMAKE_BUILD_TYPE=" + profile.build_type,
+                    "-DCMAKE_PROJECT_INCLUDE=" + project_include.generic_string(),
                     "-DMUD_PROFILE=dev"};
   for (std::string& argument : hook_arguments(*hook_file, hook_dir, {})) {
     configure.args.push_back(std::move(argument));
@@ -882,7 +923,8 @@ Result<Observation> observe(const fs::path& project_root,
       configure.args.push_back("-D" + std::string(name) + "=" + tools->python.generic_string());
     }
   }
-  configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
+  // Not CPM_USE_LOCAL_PACKAGES, which a build has: CPM.cmake would take from the machine what it
+  // downloads without mud, and the project gets targets it does not know (tracy's zstd).
   configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
   configure.args.push_back("--no-warn-unused-cli");
   detail(display(configure));
@@ -907,7 +949,11 @@ Result<Observation> observe(const fs::path& project_root,
       }
     }
   }
-  if (observation.configured) return observation;
+  if (observation.configured) {
+    observation.obstacle =
+        isolated_build_obstacle(project_root, build_dir, *tools, observation.lookups);
+    return observation;
+  }
   // The toolchain check says what went wrong itself (toolchain.md, "A chained toolchain file").
   if (const auto text = read_file(build_dir / wrapped_error_file); text && !text->empty()) {
     const std::size_t newline = text->find('\n');

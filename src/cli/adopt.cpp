@@ -130,6 +130,7 @@ Result<Adoption> observe_project(const fs::path& folder, const std::string& name
   if (!observed->configured && observed->plain_configured) {
     obstacle = "it configures with CMake alone, and not with the names mud would list";
   }
+  if (obstacle.empty()) obstacle = observed->obstacle;
   if (!obstacle.empty()) {
     mud::status("Note", "everything stays this machine's: " + obstacle);
     Adoption open;
