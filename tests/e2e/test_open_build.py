@@ -167,6 +167,42 @@ class OpenBuild(MudTestCase):
         self.assertIn("mud add basic-find", help_line, msg=repr(failed))
         self.assertFalse((proj / "mud.toml").exists())
 
+    def test_a_project_that_says_its_top_folder_is_another(self):
+        # As i2pd: its CMakeLists.txt is in build/, and it means the folder above from its first
+        # lines on, where its own modules are.
+        url, rev = self.lib_repo("ix-base")
+        self.registry({"ix-base": {"version": "1.2.0", "git": url, "rev": rev, "find": ["IxBase"]}})
+        manifest = (
+            '[package]\nname = "moved"\nversion = "0.1.0"\n\n[cmake]\n'
+            'root = "build/CMakeLists.txt"\n{open}\n[dependencies]\n'
+            'ix-base = {{ version = "1.2.0", aliases = {{ base = "IxBase::ix-base" }} }}\n'
+        )
+        proj = self.make_project(
+            "moved",
+            {
+                "mud.toml": manifest.format(open='from-machine = ["*"]\n'),
+                "build/CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\n"
+                "get_filename_component(CMAKE_SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/.. ABSOLUTE)\n"
+                "set(CMAKE_BINARY_DIR ${CMAKE_SOURCE_DIR}/out)\n"
+                "project(moved CXX)\n"
+                "list(APPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/modules)\n"
+                "find_package(Above REQUIRED)\n"
+                "find_package(IxBase REQUIRED)\n"
+                "add_executable(moved ${CMAKE_SOURCE_DIR}/main.cpp)\n"
+                "target_link_libraries(moved PRIVATE base)\n",
+                "modules/FindAbove.cmake": "set(Above_FOUND TRUE)\n",
+                "main.cpp": BASE_MAIN,
+            },
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertRegex(run.out, "^base=[0-9]+\n$")
+        self.assertTrue((proj / ".mud/build/dev/.mud-hook/found.txt").read_text().endswith("\n.\n"))
+        (proj / "mud.toml").write_text(manifest.format(open=""), encoding="utf-8")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertRegex(run.out, "^base=[0-9]+\n$")
+
     def test_an_optional_lookup_is_not_blamed_for_another_failure(self):
         self.index()
         proj = self.make_project("reader", {
