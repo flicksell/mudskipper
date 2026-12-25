@@ -5,12 +5,15 @@
   "scripts": {
     "data": "python3 -B data/build_data.py",
     "build": "npm run data && astro build",
-    "check": "python3 -B checks/check.py && node checks/search.mjs",
+    "check": "python3 -B checks/check.py && node checks/search.mjs && node checks/search_box.mjs",
     "check:reproducible": "python3 -B checks/reproducible.py"
   },
   "dependencies": {
     "@astrojs/markdown-satteri": "0.4.10",
     "@astrojs/starlight": "0.43.4",
     "astro": "7.5.3"
+  },
+  "devDependencies": {
+    "jsdom": "29.1.1"
   }
 }

@@ -614,13 +614,24 @@ dialog.search form button {
 	font-weight: 400;
 }
 .needs tbody th {
-	width: 42%;
+	width: 36%;
 }
 .needs td a {
 	display: block;
 }
-.needs summary code + code {
-	margin-inline-start: 0.25rem;
+.library-body .needs .settings code {
+	display: table;
+}
+.needs .settings code + code {
+	margin-top: 0.25rem;
+}
+.needs .with-lines > * {
+	border-bottom: 0;
+	padding-bottom: 0;
+}
+.needs .lines > td {
+	padding-top: 0.25rem;
+	font-size: 0.875rem;
 }
 .needs .expressive-code {
 	margin-top: 0.5rem;
@@ -734,6 +745,13 @@ dialog.search form button {
 		padding-block: 0.75rem;
 		border-bottom: 1px solid var(--line);
 	}
+	.needs tr.with-lines {
+		padding-bottom: 0;
+		border-bottom: 0;
+	}
+	.needs tr.lines {
+		padding-top: 0;
+	}
 	.needs :is(th, td) {
 		padding: 0.125rem 0;
 		border: 0;
@@ -747,10 +765,10 @@ dialog.search form button {
 		color: var(--sl-color-gray-3);
 		font-size: 0.8125rem;
 	}
-	.needs td.elsewhere {
+	.needs :is(td.elsewhere, .lines td) {
 		display: block;
 	}
-	.needs td.elsewhere::before {
+	.needs :is(td.elsewhere, .lines td)::before {
 		content: none;
 	}
 	.names > div,

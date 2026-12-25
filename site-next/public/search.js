@@ -286,7 +286,7 @@
 		none.hidden = found.length > 0;
 		const address = new URLSearchParams([...data].filter(([, value]) => value));
 		try {
-			history.replaceState(null, '', address.size ? `?${address}` : location.pathname);
+			history.replaceState(null, '', String(address) ? `?${address}` : location.pathname);
 		} catch {
 			// A page opened from a file may not change its address.
 		}
@@ -316,5 +316,5 @@
 		const next = at + (event.key === 'ArrowDown' ? 1 : -1);
 		(next < 0 ? form.elements.q : links[Math.min(next, links.length - 1)])?.focus();
 	});
-	if (given.size) run();
+	if (location.search) run();
 })();

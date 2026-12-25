@@ -420,6 +420,8 @@ class Registry:
             "machine": {
                 "install": notes.get("install", {}),
                 "programs": self.programs(lib),
+                # What the corpus saw it use, which includes what it could have done without.
+                "ran": {s: self.measured[name, s]["programs"] for s in SYSTEMS if self.measured.get((name, s), {}).get("programs")},
                 "libraries": self.measured.get((name, "linux"), {}).get("machine_libraries", []),
             },
             "versions": self.versions(lib, notes),

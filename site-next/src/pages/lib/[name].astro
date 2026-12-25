@@ -286,7 +286,8 @@ const contents = [
 							</thead>
 							<tbody>
 								{lib.needs.map((need: any) => (
-									<tr>
+									<>
+									<tr class:list={{ 'with-lines': need.manifest }}>
 										<th scope="row">
 											<Fragment set:html={html[need.for]} />
 											{need.note && need.built && <p set:html={html[need.note]} />}
@@ -302,18 +303,11 @@ const contents = [
 													))}
 													{need.add.length === 0 && <span class="none">nothing</span>}
 												</td>
-												<td data-label="Set">
-													{need.set.length > 0 && (
-														<details>
-															<summary>
-																{need.set.map((s: any) => (
-																	<code>{s.key}</code>
-																))}
-															</summary>
-															<Code code={need.manifest} lang="toml" />
-														</details>
-													)}
-													{need.setText && <Fragment set:html={html[need.setText]} />}
+												<td data-label="Set" class="settings">
+													{need.set.map((s: any) => (
+													<code>{`${s.system ? `${s.system}.` : s.library === lib.name ? '' : `${s.library}.`}${s.key} = ${s.value}`}</code>
+												))}
+												{need.setText && <Fragment set:html={html[need.setText]} />}
 													{need.set.length === 0 && !need.setText && <span class="none">nothing</span>}
 												</td>
 												<td data-label="Built">
@@ -330,6 +324,17 @@ const contents = [
 											</>
 										)}
 									</tr>
+									{need.manifest && (
+										<tr class="lines">
+											<td colspan="4">
+												<details>
+													<summary>Lines for mud.toml</summary>
+													<Code code={need.manifest} lang="toml" />
+												</details>
+											</td>
+										</tr>
+									)}
+									</>
 								))}
 							</tbody>
 						</table>
@@ -419,7 +424,7 @@ const contents = [
 												<>
 													{i > 0 && ', '}
 													<code>{p.name}</code>
-													{p.from && (
+													{p.from && !(row.system === 'windows' && lib.machine.install.winget) && (
 														<>
 															{' '}
 															(<Fragment set:html={html[p.from]} />)
@@ -441,13 +446,23 @@ const contents = [
 					)
 				}
 				{
-					lib.machine.libraries.length > 0 && (
+					(lib.machine.libraries.length > 0 || Object.keys(lib.machine.ran).length > 0) && (
 						<details>
-							<summary>
-								Measured: {lib.machine.libraries.length} {lib.machine.libraries.length === 1 ? 'library' : 'libraries'} it
-								takes from the machine on Linux
-							</summary>
-							<p class="names-line">{lib.machine.libraries.map((name: string) => <code>{name}</code>)}</p>
+							<summary>Measured: what it used of the machine</summary>
+							<dl class="names">
+								{(Object.entries(lib.machine.ran) as [string, string[]][]).map(([system, ran]) => (
+									<div>
+										<dt>Programs, {names[system]}</dt>
+										<dd>{ran.map((name) => <code>{name}</code>)}</dd>
+									</div>
+								))}
+								{lib.machine.libraries.length > 0 && (
+									<div>
+										<dt>Libraries, Linux</dt>
+										<dd>{lib.machine.libraries.map((name: string) => <code>{name}</code>)}</dd>
+									</div>
+								)}
+							</dl>
 						</details>
 					)
 				}
