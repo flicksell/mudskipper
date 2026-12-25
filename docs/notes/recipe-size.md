@@ -871,4 +871,6 @@ Library Corpus runs on branch `small-recipes`, `ubuntu:24.04`, `windows-latest` 
 - The large ones: [51808961776](https://github.com/flicksell/mudskipper/actions/runs/51808961776), [51824117874](https://github.com/flicksell/mudskipper/actions/runs/51824117874), [51825167465](https://github.com/flicksell/mudskipper/actions/runs/51825167465) (Linux, Windows), [51833144355](https://github.com/flicksell/mudskipper/actions/runs/51833144355) (macOS).
 - Qt: [51825153866](https://github.com/flicksell/mudskipper/actions/runs/51825153866) (Linux), [51808975867](https://github.com/flicksell/mudskipper/actions/runs/51808975867), [51832970326](https://github.com/flicksell/mudskipper/actions/runs/51832970326) (Windows), [51839711266](https://github.com/flicksell/mudskipper/actions/runs/51839711266) (macOS).
 
-cairo and jemalloc do not build on macOS, as before.
+libpq was built again after it came with OpenSSL, with curl: [51850888348](https://github.com/flicksell/mudskipper/actions/runs/51850888348) (Linux, Windows), [51850903371](https://github.com/flicksell/mudskipper/actions/runs/51850903371) (macOS).
+
+Failing as before: cairo and jemalloc on macOS, and qtdeclarative on Windows, whose build fills the runner's disk (qtgraphs, which is built on it, passes there). qttools did not pass on Linux and Windows before main's fix for its example program was merged, so it keeps its `targets`; it passes on macOS without.
