@@ -10,6 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import mudtest
 from mudtest import MudTestCase
 
 HEAD = "cmake_minimum_required(VERSION 3.20)\nproject({name} VERSION 1.0 LANGUAGES C)\n"
@@ -231,6 +232,32 @@ class DependencyLookups(MudTestCase):
                 ran = self.mud("run", cwd=self.app(f"app-{name}", name), env=env)
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "6666\n", msg=repr(ran))
+
+    @unittest.skipIf(os.name == "nt", "a dependency's build there has no pkg-config of the machine")
+    def test_a_folder_of_the_machine_stands_for_the_platforms_files_in_it(self):
+        """As Debian's DBus1Config.cmake, which asks for dbus-1 with that one folder: Qt found no
+        D-Bus, and CMake then read the file a second time."""
+        program = self.tmp / "bin" / "pkg-config"
+        program.parent.mkdir()
+        program.symlink_to(Path(mudtest.MUD_BINARY).resolve())
+        machine = self.tmp / "machines-own"
+        machine.write_text('#!/bin/sh\necho "$PKG_CONFIG_LIBDIR"\n', encoding="utf-8")
+        machine.chmod(0o755)
+        system, entry = self.home / "pkgconfig" / "system", self.home / "store" / "x" / "pc"
+        entry.mkdir(parents=True)
+
+        def folders(*given):
+            env = {**self.env(), "MUD_PKG_CONFIG_ROOTS": str(self.home),
+                   "MUD_PKG_CONFIG": str(machine), "PKG_CONFIG_PATH": "/usr/lib/pkgconfig",
+                   "PKG_CONFIG_LIBDIR": os.pathsep.join(map(str, given))}
+            return subprocess.run([program, "--cflags", "dbus-1"], env=env, check=True,
+                                  capture_output=True, text=True).stdout.strip().split(os.pathsep)
+
+        self.assertEqual(folders("/usr/lib/pkgconfig"), ["/dev/null"])
+        system.mkdir(parents=True)
+        self.assertEqual(folders("/usr/lib/pkgconfig"), [str(system)])
+        self.assertEqual(folders(entry, "/usr/lib/pkgconfig"), [str(entry), str(system)])
+        self.assertEqual(folders(entry, system), [str(entry), str(system)])
 
     def test_a_populate_that_got_nothing_builds_no_entry(self):
         """Its source is a command, which mud cannot run for it. CMake only warns, and an entry

@@ -20,6 +20,7 @@
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
+#include "intercept/intercept.hpp"
 #include "manifest/workspace.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
@@ -1217,7 +1218,9 @@ Result<int> execute(const Args& args) {
 // use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
 // then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build the library itself
 // may set either, and only folders inside MUD_PKG_CONFIG_ROOTS count. On Linux it is there for
-// that alone: the machine's pkg-config, MUD_PKG_CONFIG, then answers with the folders left.
+// that alone: the machine's pkg-config, MUD_PKG_CONFIG, then answers with the folders left, and
+// with the platform's own .pc files in place of a folder of the machine: Debian's DBus1Config.cmake
+// points pkg-config at the folder its dbus-1.pc is in, and at no other.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
@@ -1239,16 +1242,27 @@ int run_pkg_config(int argc, char** argv) {
   };
   const std::vector<fs::path> roots = folders(names::env_pkg_config_roots);
   std::vector<fs::path> dirs;
+  bool left_out = false;
   for (const char* variable : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"}) {
     for (fs::path& dir : folders(variable)) {
       if (roots.empty() || std::ranges::any_of(roots, [&](const fs::path& root) {
             return resolves_inside(dir, root);
           })) {
         dirs.push_back(std::move(dir));
+      } else {
+        left_out = true;
       }
     }
   }
   if (const auto machine = get_env(names::env_pkg_config); machine && !machine->empty()) {
+    for (const fs::path& root : roots) {
+      const fs::path system = system_pc_dir(root);
+      std::error_code error;
+      if (left_out && fs::is_directory(system, error) &&
+          std::ranges::find(dirs, system) == dirs.end()) {
+        dirs.push_back(system);
+      }
+    }
     std::string path;
     for (const fs::path& dir : dirs) {
       path += (path.empty() ? "" : std::string(1, separator)) + dir.string();
