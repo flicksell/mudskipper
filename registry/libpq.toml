@@ -49,7 +49,7 @@ configure = [[
   "meson", "setup", ".", "{source}", "--prefix={prefix}", "--buildtype=plain",
   "--auto-features=disabled", "-DFLEX=perl", "-DBISON=perl",
   "-Dssl=openssl", "-Dextra_include_dirs={deps.openssl}/include", "-Dextra_lib_dirs={deps.openssl}/lib",
-  "-Dc_link_args=ws2_32.lib,crypt32.lib,advapi32.lib,user32.lib",
+  "-Dc_link_args=ws2_32.lib gdi32.lib advapi32.lib crypt32.lib user32.lib",
 ]]
 build = [["meson", "compile", "-j", "{jobs}", "libpq:static_library", "libpgcommon_shlib", "libpgport_shlib"]]
 install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include\libpq" && lib /nologo /out:"{prefix}\lib\libpq.lib" src\interfaces\libpq\libpq.a src\common\libpgcommon_shlib.a src\port\libpgport_shlib.a "{deps.openssl}\lib\libssl.lib" "{deps.openssl}\lib\libcrypto.lib" && (echo #pragma comment^(lib, "ws2_32"^)& echo #pragma comment^(lib, "secur32"^)& echo #pragma comment^(lib, "crypt32"^)& type "{source}\src\interfaces\libpq\libpq-fe.h")>"{prefix}\include\libpq-fe.h" && (for %h in (interfaces\libpq\libpq-events.h include\postgres_ext.h include\pg_config_manual.h) do copy "{source}\src\%h" "{prefix}\include") && copy src\include\pg_config.h "{prefix}\include" && copy src\include\pg_config_os.h "{prefix}\include" && copy "{source}\src\include\libpq\libpq-fs.h" "{prefix}\include\libpq"']]
