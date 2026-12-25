@@ -7,4 +7,10 @@ rev = "9e5d6978e9acf372cc989aaaf94e863fe8582c90"
 
 subdir = "cpp"
 
-options = { ARROW_DEPENDENCY_SOURCE = "SYSTEM", ARROW_MIMALLOC = false }
+# Its options have no description, so `mud` does not take them for the library's own and leaves the
+# shared build on.
+[options]
+ARROW_BUILD_SHARED = false
+ARROW_DEPENDENCY_SOURCE = "SYSTEM"
+ARROW_DEPENDENCY_USE_SHARED = false
+ARROW_MIMALLOC = false
