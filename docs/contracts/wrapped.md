@@ -187,7 +187,7 @@ Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of eve
 4. The toolchain and hook checks (below).
 5. `MUD_PACKAGE_NAME` and `MUD_PACKAGE_VERSION`.
 6. `enable_language(CXX)` when a target of `mud`'s has a C++ source, `enable_language(C)` when one has a C source.
-7. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the manifest has dependencies. The project has not asked for these packages, so no variable named `CMAKE_*` that they set reaches it: SDL2_mixer's config file leaves `CMAKE_FIND_PACKAGE_PREFER_CONFIG` on, and then no Find module of the project's own would run (julius'). Its own lookup of the package has all of its effects.
+7. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the manifest has dependencies. The project has not asked for these packages, so no variable named `CMAKE_*` that they set reaches it: SDL2_mixer's config file leaves `CMAKE_FIND_PACKAGE_PREFER_CONFIG` on, and then no Find module of the project's own would run (julius'). What such a variable says of where the package's files are is not lost for the packages that need it: the folders it adds to `CMAKE_MODULE_PATH` are on the path whenever the package, or one built against it, is loaded ([interception.md](interception.md), "From the store", step 2). The project's own lookup of the package has all of its effects.
 8. The targets, exactly as in native mode (library, executables, tests).
 9. `enable_testing()` and the `add_test` lines, when there are tests.
 10. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS`, `MUD_TARGETS`.

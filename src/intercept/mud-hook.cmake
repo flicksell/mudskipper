@@ -452,7 +452,8 @@ endfunction()
 
 # Whether the library being configured ships a Find module for `name`: one on CMAKE_MODULE_PATH
 # inside its source tree, or inside the prefix of a store entry whose package is being loaded
-# (DrogonConfig.cmake adds its own folder, which holds the FindUUID.cmake it installed). A folder
+# (DrogonConfig.cmake adds its own folder, which holds the FindUUID.cmake it installed) or of what
+# that entry was built against (Qt's FindWrap modules, for another package of Qt's). A folder
 # counts as given and with links resolved, the file's own links included. Entries that are parts of
 # one library install into one tree elsewhere: a folder of the module path inside an entry stands
 # for the same folder of every entry being loaded that was built against it (qt's lib/cmake/Qt6 is
@@ -466,6 +467,10 @@ function(_mud_library_module out dirs_out name)
   foreach(p IN LISTS entries)
     list(APPEND trees "${MUD_PKG_${p}_PREFIX}")
   endforeach()
+  foreach(p IN LISTS entries)
+    list(APPEND trees ${MUD_PKG_${p}_ROOTS})
+  endforeach()
+  list(REMOVE_DUPLICATES trees)
   _mud_module_path(module_path)
   set(shared "")
   foreach(p IN LISTS entries)
@@ -1093,6 +1098,42 @@ function(_mud_store_lookup lookup_out args_out module_out own_out name k)
   set(${own_out} ${own} PARENT_SCOPE)
 endfunction()
 
+# --- The module folders of packages -------------------------------------------------------------
+
+# A package may add folders of its own to CMAKE_MODULE_PATH when it is loaded, and the packages made
+# against it count on them: Qt's config file adds the folder of its FindWrap modules, which the
+# config files of its other packages look for. Where a package's files are is no preference of how
+# to search, but it is a variable of the scope the package was loaded in, and that scope ends (the
+# hook's own loads of a closure) or does not take it (mud-deps.cmake's, _mud_propagate). So each
+# such folder is noted once its package is loaded, and is on the path again, after what is there,
+# when that package or one made against it is.
+function(_mud_note_module_folders pkg)
+  get_property(noted GLOBAL PROPERTY _MUD_MODULE_FOLDERS)
+  foreach(dir IN LISTS CMAKE_MODULE_PATH)
+    if(IS_ABSOLUTE "${dir}" AND NOT dir IN_LIST noted)
+      _mud_path_under(inside "${dir}" "${MUD_PKG_${pkg}_PREFIX}")
+      if(inside)
+        set_property(GLOBAL APPEND PROPERTY _MUD_MODULE_FOLDERS "${dir}")
+      endif()
+    endif()
+  endforeach()
+endfunction()
+
+# CMAKE_MODULE_PATH for the load of store entry `pkg`, whose closure has been loaded.
+function(_mud_entry_module_path out pkg)
+  set(path "${CMAKE_MODULE_PATH}")
+  get_property(noted GLOBAL PROPERTY _MUD_MODULE_FOLDERS)
+  foreach(dir IN LISTS noted)
+    if(NOT dir IN_LIST path)
+      _mud_path_under(inside "${dir}" ${MUD_PKG_${pkg}_ROOTS})
+      if(inside)
+        list(APPEND path "${dir}")
+      endif()
+    endif()
+  endforeach()
+  set(${out} "${path}" PARENT_SCOPE)
+endfunction()
+
 # --- Search roots -----------------------------------------------------------------------------
 
 # A lookup answered from the store searches the entry's prefix and those of its dependencies
@@ -1709,6 +1750,12 @@ function(_mud_find_begin name)
     if(NOT own_module)
       _mud_load_closure(${pkg})
     endif()
+    if(NOT module)
+      _mud_entry_module_path(module_path ${pkg})
+      if(NOT "${module_path}" STREQUAL "${CMAKE_MODULE_PATH}")
+        set(CMAKE_MODULE_PATH "${module_path}" PARENT_SCOPE)
+      endif()
+    endif()
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_OWN_MODULE ${own_module})
     _mud_point_at_store("${name}" ${k} PARENT_SCOPE ${ARGN})
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${lookup}")
@@ -2097,6 +2144,7 @@ function(_mud_find_end name)
   endif()
   _mud_finish(targets "${answer}" ${found} "${reason}")
   if(answer STREQUAL "store")
+    _mud_note_module_folders(${pkg})
     set_property(DIRECTORY APPEND PROPERTY _MUD_STORE_TARGETS ${targets})
     set_property(GLOBAL APPEND PROPERTY _MUD_PKG_${pkg}_TARGETS ${targets})
     _mud_define_linked_short_names(${targets})
@@ -3052,7 +3100,8 @@ endmacro()
 # But nothing named CMAKE_* of the lookups mud makes itself before a project's own CMake runs
 # (mud-deps.cmake, included from mud-targets.cmake): they set how the commands after them work,
 # and the project has not asked for the package. SDL2_mixer's config file leaves
-# CMAKE_FIND_PACKAGE_PREFER_CONFIG on, and no Find module of the project would run any more.
+# CMAKE_FIND_PACKAGE_PREFER_CONFIG on, and no Find module of the project would run any more. The
+# folders of modules it added are given to the packages that need them (_mud_entry_module_path).
 macro(_mud_propagate)
   _mud_record(_mud_after _mud_now)
   list(REMOVE_ITEM _mud_now "" ${_mud_was})
