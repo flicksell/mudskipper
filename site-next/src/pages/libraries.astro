@@ -1,0 +1,72 @@
+---
+import { getCollection } from 'astro:content';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Systems from '../components/Systems.astro';
+
+const libraries = (await getCollection('libraries'))
+	.map(({ data }) => data.library)
+	.sort((a, b) => (a.name < b.name ? -1 : 1));
+const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].sort();
+---
+
+<StarlightPage
+	frontmatter={{
+		title: 'Libraries',
+		description: `The ${libraries.length} C and C++ libraries mud add knows by name.`,
+		template: 'splash',
+		hero: {},
+		pagefind: false,
+	}}
+>
+	<div class="registry not-content">
+		<h1 id="_top">Libraries</h1>
+		<p class="lead">
+			<code>mud add &lt;name&gt;</code> knows {libraries.length} C and C++ libraries. Each is built from its own source and measured on
+			Linux, macOS and Windows.
+		</p>
+		<form data-library-search role="search" hidden>
+			<label class="library-query">
+				<span>Name, header, target or subject</span>
+				<input
+					type="search"
+					name="q"
+					placeholder="zlib.h, OpenSSL::SSL, json"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+				/>
+			</label>
+			<label>
+				<span>Category</span>
+				<select name="category">
+					<option value="">All</option>
+					{categories.map((c) => <option>{c}</option>)}
+				</select>
+			</label>
+			<fieldset>
+				<legend>Works on</legend>
+				<label><input type="checkbox" name="system" value="linux" /> Linux</label>
+				<label><input type="checkbox" name="system" value="macos" /> macOS</label>
+				<label><input type="checkbox" name="system" value="windows" /> Windows</label>
+			</fieldset>
+		</form>
+		<p class="library-count" data-library-count role="status">{libraries.length} libraries</p>
+		<ul class="library-list" data-library-list>
+			{
+				libraries.map((lib) => (
+					<li data-name={lib.name}>
+						<h2>
+							<a href={`libraries/${lib.name}.html`}>{lib.name}</a> <span class="version">{lib.version}</span>
+						</h2>
+						<p>{lib.description}</p>
+						<Systems platforms={lib.platforms} />
+					</li>
+				))
+			}
+		</ul>
+		<p data-library-none hidden>
+			No library fits. It may be here under another name, or not yet: <code>mud add &lt;name&gt; --git &lt;url&gt;</code> takes a
+			library from its repository, and <a href="docs/contributing-to-index.html">an entry for it</a> is a few lines.
+		</p>
+	</div>
+</StarlightPage>

@@ -1,0 +1,30 @@
+---
+import SiteTitle from 'virtual:starlight/components/SiteTitle';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+import SiteSearch from './SiteSearch.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const here = Astro.url.pathname.slice(base.length);
+const places = [
+	{ label: 'Docs', href: `${base}/docs.html`, current: here.startsWith('/docs') },
+	{ label: 'Libraries', href: `${base}/libraries.html`, current: here.startsWith('/libraries') },
+];
+---
+
+<div class="site-header">
+	<div class="site-name"><SiteTitle /></div>
+	<nav aria-label="Site">
+		{
+			places.map((place) => (
+				<a href={place.href} aria-current={place.current ? 'true' : undefined}>
+					{place.label}
+				</a>
+			))
+		}
+	</nav>
+	<div class="site-tools">
+		<SiteSearch />
+		<a class="wide" href="https://github.com/flicksell/mudskipper">GitHub</a>
+		<div class="wide"><ThemeSelect /></div>
+	</div>
+</div>

@@ -1,0 +1,570 @@
+---
+import { getCollection } from 'astro:content';
+import { Code } from '@astrojs/starlight/components';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Command from '../../components/Command.astro';
+import Systems from '../../components/Systems.astro';
+
+export async function getStaticPaths() {
+	const all = await getCollection('libraries');
+	return all.map(({ id, data }) => ({ params: { name: id }, props: data }));
+}
+
+const { library: lib, html } = Astro.props;
+const names: Record<string, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
+const states: Record<string, string> = { pass: 'Works', fail: 'Fails', na: 'Not built there', unknown: 'Not measured' };
+const installers: Record<string, { label: string; line: (what: string) => string }> = {
+	apt: { label: 'Debian and Ubuntu', line: (what) => `sudo apt install ${what}` },
+	dnf: { label: 'Fedora', line: (what) => `sudo dnf install ${what}` },
+	pacman: { label: 'Arch', line: (what) => `sudo pacman -S ${what}` },
+	brew: { label: 'macOS', line: (what) => `brew install ${what}` },
+	winget: { label: 'Windows', line: (what) => `winget install ${what}` },
+	pip: { label: 'With Python', line: (what) => `pip install ${what}` },
+};
+const joined = (items: string[]) =>
+	items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+const systems = (ids: string[]) => joined(ids.map((id) => names[id]!));
+const duration = (seconds: number) =>
+	seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
+
+const example = lib.use.example;
+const program = example?.files.length === 2 ? example.files[1] : undefined;
+const answers = [
+	['find_package names', lib.names.find],
+	['Targets', lib.names.targets],
+	['Other target names', Object.entries(lib.names.aliases).map(([alias, target]) => `${alias} → ${target}`)],
+	['Components', lib.names.components],
+	['pkg-config modules', lib.names.pkgconfig],
+	['Headers and header folders', lib.names.headers],
+].filter(([, list]) => list!.length) as [string, string[]][];
+
+const { defaults } = lib;
+const dependencies = Object.entries(lib.dependsOn) as [string, string[]][];
+const sameEverywhere = new Set(dependencies.map(([, list]) => list.join())).size <= 1;
+const allDependencies = [...new Set(dependencies.flatMap(([, list]) => list))].sort();
+const inRegistry = defaults.optional.filter((o: any) => o.library);
+const elsewhere = defaults.optional.filter((o: any) => !o.library);
+const install = Object.entries(lib.machine.install) as [string, string][];
+const measuredTimes = lib.platforms.some((p: any) => p.seconds);
+const measuredDisk = lib.platforms.some((p: any) => p.diskGib);
+const details = lib.platforms.some((p: any) => p.detail);
+const hasWarnings = lib.warnings.length > 0 || lib.warningsText;
+const hasNeeds = lib.needs.length > 0;
+const limited = lib.systems.length < 3;
+
+const contents = [
+	['use', 'Use it'],
+	['defaults', 'What you get'],
+	hasNeeds && ['needs', 'If you need more'],
+	lib.notesText && ['notes', 'Notes'],
+	['platforms', 'Platforms'],
+	['versions', 'Versions'],
+	['dependencies', 'Dependencies'],
+	hasWarnings && ['warnings', 'Warnings and costs'],
+	['recipe', 'The recipe'],
+].filter(Boolean) as [string, string][];
+---
+
+<StarlightPage
+	frontmatter={{
+		title: lib.name,
+		description: `${lib.name} ${lib.version} for C and C++ with mud: ${lib.description}`,
+		template: 'splash',
+		hero: {},
+		pagefind: false,
+	}}
+>
+	<article class="library not-content">
+		<header class="library-head">
+			<p class="crumb"><a href="../libraries.html">Libraries</a></p>
+			<h1 id="_top">{lib.name} <span class="version">{lib.version}</span></h1>
+			<p class="lead">{lib.description}</p>
+			<Command command={`mud add ${lib.name}`} />
+		</header>
+
+		<aside class="facts" aria-label="About this library">
+			<dl>
+				<div>
+					<dt>Works on</dt>
+					<dd><Systems platforms={lib.platforms} /></dd>
+				</div>
+				<div>
+					<dt>Licence</dt>
+					<dd>
+						{lib.licence || <a href={lib.links[0].url}>In its source</a>}
+						{lib.licenceFrom === 'GitHub' && <small>as GitHub reads it</small>}
+					</dd>
+				</div>
+				{
+					lib.categories.length > 0 && (
+						<div>
+							<dt>Categories</dt>
+							<dd>
+								{lib.categories.map((c: string, i: number) => (
+									<>
+										{i > 0 && ', '}
+										<a href={`../libraries.html?category=${encodeURIComponent(c)}`}>{c}</a>
+									</>
+								))}
+							</dd>
+						</div>
+					)
+				}
+				<div>
+					<dt>Links</dt>
+					<dd class="links">
+						{lib.links.map((link: any) => <a href={link.url}>{link.name}</a>)}
+						<a href={`${lib.name}.json`}>This page as JSON</a>
+						<a href={lib.improve}>Improve this page</a>
+					</dd>
+				</div>
+			</dl>
+			<nav aria-label="On this page">
+				<p>On this page</p>
+				<ul>
+					{contents.map(([id, title]) => <li><a href={`#${id}`}>{title}</a></li>)}
+				</ul>
+			</nav>
+		</aside>
+
+		<div class="library-body">
+			<section aria-labelledby="use">
+				<h2 id="use">Use it</h2>
+				<p><code>mud add {lib.name}</code> writes this to <code>mud.toml</code>:</p>
+				<Code code={lib.use.manifest} lang="toml" />
+				<p>
+					{lib.names.targets.length > 0 && 'A mud project needs nothing more. '}In a project with its own
+					<code>CMakeLists.txt</code>, these lines get the copy <code>mud</code> built:
+				</p>
+				<Code code={lib.use.cmake} lang="cmake" />
+				{
+					example && (
+						<>
+							<h3>{program ? 'A program that uses it' : 'A project that uses it'}</h3>
+							{(program ? [program] : example.files).map((file: any) => (
+								<Code code={file.text} lang={file.lang} title={file.name} />
+							))}
+							<p class="basis">
+								{example.systems.length > 0
+									? `The Library Corpus builds this ${program ? 'program' : 'project'} with the lines of mud.toml above and runs it: it did on ${systems(example.systems)}.`
+									: `The Library Corpus builds this ${program ? 'program' : 'project'}. No run of it with this recipe has passed yet.`}{' '}
+								The CMake lines are made from the recipe and have not been compiled as they stand here.
+							</p>
+						</>
+					)
+				}
+				{
+					answers.length > 0 && (
+						<details>
+							<summary>Every name it answers to</summary>
+							<dl class="names">
+								{answers.map(([label, list]) => (
+									<div>
+										<dt>{label}</dt>
+										<dd>{list.map((name) => <code>{name}</code>)}</dd>
+									</div>
+								))}
+							</dl>
+						</details>
+					)
+				}
+			</section>
+
+			<section aria-labelledby="defaults">
+				<h2 id="defaults">What you get</h2>
+				{defaults.notes && <Fragment set:html={html[defaults.notes]} />}
+				<h3>As the recipe builds it</h3>
+				<ul>
+					<li>
+						<Fragment set:html={html[defaults.build]} />
+						{!defaults.headerOnly && ' The library is static, like all that mud builds.'}
+					</li>
+					{
+						defaults.trimmed && (
+							<li>
+								<code>mud</code> switches off the options for its own tests, examples, benchmarks, documentation and tools.
+							</li>
+						)
+					}
+					{
+						allDependencies.length > 0 && (
+							<li>
+								Built with{' '}
+								{allDependencies.map((d, i) => (
+									<>
+										{i > 0 && (i === allDependencies.length - 1 ? ' and ' : ', ')}
+										<a href={`${d}.html`}>{d}</a>
+									</>
+								))}
+								, which <code>mud</code> adds by itself.
+							</li>
+						)
+					}
+				</ul>
+				{
+					defaults.options.length > 0 && (
+						<div class="scroll" tabindex="0" role="region" aria-label="Options the recipe sets">
+							<table>
+								<thead>
+									<tr>
+										<th scope="col">Option the recipe sets</th>
+										<th scope="col">Value</th>
+										{defaults.options.some((o: any) => o.system) && <th scope="col">On</th>}
+										{defaults.options.some((o: any) => o.why) && <th scope="col">Why</th>}
+									</tr>
+								</thead>
+								<tbody>
+									{defaults.options.map((option: any) => (
+										<tr>
+											<td>
+												<code>{option.name}</code>
+											</td>
+											<td>
+												<code>{option.value}</code>
+											</td>
+											{defaults.options.some((o: any) => o.system) && <td>{names[option.system] ?? 'all'}</td>}
+											{defaults.options.some((o: any) => o.why) && <td set:html={html[option.why] ?? ''} />}
+										</tr>
+									))}
+								</tbody>
+							</table>
+						</div>
+					)
+				}
+				{
+					defaults.optional.length > 0 && (
+						<>
+							<h3>Measured: what it looked for and did without</h3>
+							{inRegistry.length > 0 && (
+								<>
+									<p>
+										A library gets an optional dependency only when your project names it. Add one of these and <code>mud</code>{' '}
+										builds {lib.name} again with it:
+									</p>
+									<ul class="chips">
+										{inRegistry.map((o: any) => (
+											<li>
+												<a href={`${o.library}.html`}>{o.library}</a>
+												{o.systems.length < 3 && <small>{systems(o.systems)}</small>}
+											</li>
+										))}
+									</ul>
+								</>
+							)}
+							{elsewhere.length > 0 && (
+								<details>
+									<summary>
+										{elsewhere.length} more {elsewhere.length === 1 ? 'name' : 'names'} the registry has no library for
+									</summary>
+									<p class="names-line">{elsewhere.map((o: any) => <code>{o.name}</code>)}</p>
+								</details>
+							)}
+						</>
+					)
+				}
+				<p class="basis">
+					{defaults.notes ? 'The first list is from the notes. ' : ''}The rest is read from the recipe and from what the
+					corpus recorded.
+				</p>
+			</section>
+
+			{
+				hasNeeds && (
+					<section aria-labelledby="needs">
+						<h2 id="needs">If you need more</h2>
+						<table class="needs">
+							<thead>
+								<tr>
+									<th scope="col">For</th>
+									<th scope="col">Add</th>
+									<th scope="col">Set in mud.toml</th>
+									<th scope="col">Built by the registry</th>
+								</tr>
+							</thead>
+							<tbody>
+								{lib.needs.map((need: any) => (
+									<tr>
+										<th scope="row">
+											<Fragment set:html={html[need.for]} />
+											{need.note && need.built && <p set:html={html[need.note]} />}
+										</th>
+										{!need.built && <td colspan="3" class="elsewhere" set:html={html[need.note]} />}
+										{need.built && (
+											<>
+												<td data-label="Add">
+													{need.add.map((added: string) => (
+														<a href={`${added}.html`}>
+															<code>mud add {added}</code>
+														</a>
+													))}
+													{need.add.length === 0 && <span class="none">nothing</span>}
+												</td>
+												<td data-label="Set">
+													{need.set.length > 0 && (
+														<details>
+															<summary>
+																{need.set.map((s: any) => (
+																	<code>{s.key}</code>
+																))}
+															</summary>
+															<Code code={need.manifest} lang="toml" />
+														</details>
+													)}
+													{need.setText && <Fragment set:html={html[need.setText]} />}
+													{need.set.length === 0 && !need.setText && <span class="none">nothing</span>}
+												</td>
+												<td data-label="Built">
+													{need.built?.state === 'yes' && `Yes, on ${systems(need.built.systems)}`}
+													{need.built?.state === 'example' && (
+														<>
+															Yes, in the example <a href={need.built.url}>{need.built.label}</a>
+														</>
+													)}
+													{need.built?.state === 'same' && 'Same build, other target'}
+													{need.built?.state === 'fails' && 'Tried, and it fails'}
+													{need.built?.state === 'no' && 'Not yet'}
+												</td>
+											</>
+										)}
+									</tr>
+								))}
+							</tbody>
+						</table>
+						{lib.needsText && <Fragment set:html={html[lib.needsText]} />}
+						<p class="basis">
+							From the notes, after the library's own build files. “Not yet” means that the registry has not built the two
+							together: it may work, and nobody has measured it.
+						</p>
+					</section>
+				)
+			}
+
+			{
+				lib.notesText && (
+					<section aria-labelledby="notes">
+						<h2 id="notes">Notes</h2>
+						<Fragment set:html={html[lib.notesText]} />
+					</section>
+				)
+			}
+
+			<section aria-labelledby="platforms">
+				<h2 id="platforms">Platforms</h2>
+				<div class="scroll" tabindex="0" role="region" aria-label="Results by system">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">System</th>
+								<th scope="col">Compiler</th>
+								<th scope="col">Result</th>
+								<th scope="col">Measured</th>
+								{measuredTimes && <th scope="col">First build</th>}
+								{measuredDisk && <th scope="col">Disk</th>}
+							</tr>
+						</thead>
+						<tbody>
+							{
+								lib.platforms.map((p: any) => (
+									<tr>
+										<th scope="row">{p.name}<small>{p.machine}</small></th>
+										<td>{p.compiler}</td>
+										<td class={`state-${p.state}`}>{states[p.state]}</td>
+										<td>{p.run ? <a href={p.run}>{p.date}</a> : 'never'}</td>
+										{measuredTimes && (
+											<td>
+												{p.seconds ? duration(p.seconds) : 'not recorded'}
+												{p.builtWith?.length > 0 && <small>with {joined(p.builtWith)}</small>}
+											</td>
+										)}
+										{measuredDisk && <td>{p.diskGib ? `${p.diskGib} GiB` : 'not recorded'}</td>}
+									</tr>
+								))
+							}
+						</tbody>
+					</table>
+				</div>
+				{
+					details && (
+						<ul>
+							{lib.platforms.filter((p: any) => p.detail).map((p: any) => (
+								<li>
+									<strong>{p.name}:</strong> <Fragment set:html={html[p.detail]} />
+								</li>
+							))}
+						</ul>
+					)
+				}
+				{
+					limited && (
+						<p>
+							{lib.systemsWhy && <Fragment set:html={html[lib.systemsWhy]} />} On another system than {systems(lib.systems)},{' '}
+							<code>mud</code> skips it when <code>mud.toml</code> names it, so one <code>mud.toml</code> serves every system.
+						</p>
+					)
+				}
+				{lib.platformsText && <Fragment set:html={html[lib.platformsText]} />}
+				{
+					(install.length > 0 || lib.machine.programs.length > 0) && (
+						<>
+							<h3>Install first</h3>
+							{lib.machine.programs.length > 0 && (
+								<ul>
+									{lib.machine.programs.map((row: any) => (
+										<li>
+											<strong>{names[row.system]}:</strong>{' '}
+											{row.programs.map((p: any, i: number) => (
+												<>
+													{i > 0 && ', '}
+													<code>{p.name}</code>
+													{p.from && (
+														<>
+															{' '}
+															(<Fragment set:html={html[p.from]} />)
+														</>
+													)}
+												</>
+											))}
+										</li>
+									))}
+								</ul>
+							)}
+							{install.map(([tool, what]) => (
+								<div class="install">
+									<p>{installers[tool]!.label}</p>
+									<Command command={installers[tool]!.line(what)} />
+								</div>
+							))}
+						</>
+					)
+				}
+				{
+					lib.machine.libraries.length > 0 && (
+						<details>
+							<summary>
+								Measured: {lib.machine.libraries.length} {lib.machine.libraries.length === 1 ? 'library' : 'libraries'} it
+								takes from the machine on Linux
+							</summary>
+							<p class="names-line">{lib.machine.libraries.map((name: string) => <code>{name}</code>)}</p>
+						</details>
+					)
+				}
+				<p class="basis">
+					“Works” means that the corpus built the library and the program above, and the program ran. The time and the disk
+					are those of a GitHub runner{lib.platforms.some((p: any) => p.builtWith?.length) && ', with the libraries named beside them'}.
+				</p>
+			</section>
+
+			<section aria-labelledby="versions">
+				<h2 id="versions">Versions</h2>
+				<div class="scroll" tabindex="0" role="region" aria-label="Versions">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">Version</th>
+								<th scope="col">Added</th>
+								<th scope="col">State</th>
+								<th scope="col">Works on</th>
+							</tr>
+						</thead>
+						<tbody>
+							{
+								lib.versions.map((v: any) => (
+									<tr>
+										<th scope="row">{v.version}</th>
+										<td>{v.added ?? 'not recorded'}</td>
+										<td>
+											{v.current ? 'Current' : v.withdrawn ? <span class="state-fail">Do not use</span> : 'Replaced'}
+											{v.withdrawn && <small>{v.withdrawn}</small>}
+										</td>
+										<td>
+											{v.current ? (
+												<Systems platforms={lib.platforms} />
+											) : (
+												'no longer measured'
+											)}
+										</td>
+									</tr>
+								))
+							}
+						</tbody>
+					</table>
+				</div>
+				{
+					lib.otherVersion && (
+						<details>
+							<summary>Use another version</summary>
+							<p>
+								Name the library's own repository and a tag of it. The recipe's settings still apply; the registry has measured
+								its current version only.
+							</p>
+							<Code code={lib.otherVersion} lang="toml" />
+						</details>
+					)
+				}
+			</section>
+
+			<section aria-labelledby="dependencies">
+				<h2 id="dependencies">Dependencies</h2>
+				<dl class="relations">
+					<div>
+						<dt>Depends on</dt>
+						<dd>
+							{allDependencies.length === 0 && 'No other library of the registry.'}
+							{
+								allDependencies.length > 0 && (
+									<ul class="chips">
+										{allDependencies.map((d) => {
+											const on = dependencies.filter(([, list]) => list.includes(d)).map(([s]) => s);
+											return (
+												<li>
+													<a href={`${d}.html`}>{d}</a>
+													{!sameEverywhere && on.length < dependencies.length && <small>{systems(on)}</small>}
+												</li>
+											);
+										})}
+									</ul>
+								)
+							}
+						</dd>
+					</div>
+					<div>
+						<dt>Used by</dt>
+						<dd>
+							{lib.usedBy.length === 0 && 'No other library of the registry.'}
+							{
+								lib.usedBy.length > 0 && (
+									<ul class="chips">{lib.usedBy.map((d: string) => <li><a href={`${d}.html`}>{d}</a></li>)}</ul>
+								)
+							}
+						</dd>
+					</div>
+				</dl>
+			</section>
+
+			{
+				hasWarnings && (
+					<section aria-labelledby="warnings">
+						<h2 id="warnings">Warnings and costs</h2>
+						{lib.warningsText && <Fragment set:html={html[lib.warningsText]} />}
+						{lib.warnings.length > 0 && (
+							<ul>
+								{lib.warnings.map((warning: string) => (
+									<li set:html={html[warning]} />
+								))}
+							</ul>
+						)}
+					</section>
+				)
+			}
+
+			<section aria-labelledby="recipe">
+				<h2 id="recipe">The recipe</h2>
+				<p>
+					{lib.recipe.lines} {lib.recipe.lines === 1 ? 'line' : 'lines'} without blank lines and comments. This is all the
+					registry holds to build it: <a href={lib.recipe.url}>registry/{lib.name}.toml</a>.
+				</p>
+				<Code code={lib.recipe.text} lang="toml" />
+			</section>
+		</div>
+	</article>
+</StarlightPage>

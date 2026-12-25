@@ -1,0 +1,20 @@
+---
+/** One command with a button that copies it, without the prompt. */
+const { command } = Astro.props as { command: string };
+---
+
+<div class="command">
+	<code><span aria-hidden="true">$ </span>{command}</code>
+	<button type="button" data-copy={command} hidden>Copy</button>
+</div>
+<script>
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+		if (!navigator.clipboard) break;
+		button.hidden = false;
+		button.addEventListener('click', async () => {
+			await navigator.clipboard.writeText(button.dataset.copy!);
+			button.textContent = 'Copied';
+			setTimeout(() => (button.textContent = 'Copy'), 1500);
+		});
+	}
+</script>

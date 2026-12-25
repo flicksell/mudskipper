@@ -1,0 +1,38 @@
+---
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<button type="button" class="search-open" data-search-open aria-haspopup="dialog">
+	<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"
+		><circle cx="7" cy="7" r="4.5"></circle><path d="m10.5 10.5 4 4"></path></svg
+	>
+	<span>Search</span>
+	<kbd>/</kbd>
+</button>
+
+<dialog class="search" data-search aria-label="Search">
+	<form method="dialog">
+		<input
+			type="search"
+			role="combobox"
+			aria-expanded="true"
+			aria-controls="search-results"
+			aria-autocomplete="list"
+			aria-label="Search libraries and documentation"
+			placeholder="Library, header, target or a question"
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck="false"
+		/>
+		<button type="submit">Close</button>
+	</form>
+	<div id="search-results" role="listbox" aria-label="Results">
+		<p class="search-hint">
+			Finds a library by its name, a header (<code>openssl/ssl.h</code>), a <code>find_package</code> name (<code
+				>ZLIB</code
+			>), a target (<code>fmt::fmt</code>) or a pkg-config module, and searches the documentation.
+		</p>
+	</div>
+	<p class="search-status" role="status"></p>
+</dialog>
+<script is:inline defer src={`${base}/search.js`}></script>

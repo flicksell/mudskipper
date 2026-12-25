@@ -1,0 +1,23 @@
+---
+/** Which systems a library works on, as a mark and a word each: never by colour alone. */
+interface Props {
+	platforms: { system: string; name: string; state: string }[];
+}
+const words: Record<string, string> = { pass: 'works', fail: 'fails', na: 'not built there', unknown: 'not measured' };
+---
+
+<ul class="systems">
+	{
+		Astro.props.platforms.map(({ name, state }) => (
+			<li class={`state-${state}`}>
+				<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+					{state === 'pass' && <path d="m2 6.500 2.700 2.700L10 3.500" />}
+					{state === 'fail' && <path d="m3 3 6 6m0-6-6 6" />}
+					{(state === 'na' || state === 'unknown') && <path d="M2.500 6h7" />}
+				</svg>
+				{name}
+				<span class="sr-only"> {words[state]}</span>
+			</li>
+		))
+	}
+</ul>

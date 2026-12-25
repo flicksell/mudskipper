@@ -1,0 +1,92 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { Code } from '@astrojs/starlight/components';
+import { getCollection } from 'astro:content';
+
+const count = (await getCollection('libraries')).length;
+
+// Real output, from docs/index.md and examples/existing-cmake/README.md: checks/check.py compares.
+const sessions = [
+	{
+		title: 'A new project',
+		about: 'No CMakeLists.txt to write. The project is in mud.toml.',
+		more: { label: 'Getting started', href: 'docs/getting-started.html' },
+		text: `$ mud new hello
+    Creating application \`hello\`
+$ cd hello
+$ mud add fmt
+      Adding fmt 12.2.1 to dependencies
+$ mud run
+    Building fmt 12.2.1
+    Building hello v0.1.0 (dev)
+    Finished dev in 4.38s
+     Running .mud/build/dev/bin/hello
+Hello from hello!`,
+	},
+	{
+		title: 'A CMake project, unchanged',
+		about: 'Built as CMake builds it on your machine. No file of the project changes.',
+		more: { label: 'Existing CMake projects', href: 'docs/adopting.html' },
+		text: `$ mud build
+ Configuring existing-cmake (dev) as CMake does on this machine
+       Using fmt 12.2.1, declared at CMakeLists.txt:10
+       Using 1 package from this machine: mud status lists it, mud init records it
+    Finished dev in 4.79s, not isolated`,
+	},
+	{
+		title: 'One library moved over',
+		about: 'zlib now comes from source, pinned in mud.lock. The rest stays as it was.',
+		more: { label: 'Moving libraries', href: 'docs/adopting.html' },
+		text: `$ mud add zlib
+    Creating mud.toml for \`checksum\`
+      Adding zlib 1.4 to dependencies
+$ mud build
+    Finished dev in 1.01s, not isolated
+$ mud status
+Package  From                                  To move it to mud
+zlib     mud store 1.4, isolated
+fmt      FetchContent, built by mud, isolated`,
+	},
+];
+---
+
+<StarlightPage
+	frontmatter={{
+		title: 'A build and package tool for C and C++',
+		description: 'mud builds C and C++ projects and their libraries, with CMake and Ninja underneath.',
+		template: 'splash',
+		hero: {},
+		pagefind: false,
+	}}
+>
+	<div class="landing not-content">
+		<h1 id="_top">A build and package tool for C and C++</h1>
+		<p class="lead">
+			<code>mud</code> drives CMake and Ninja. It builds a new project from a short <code>mud.toml</code>, or the CMake project you
+			have as it is. Libraries are built from source, pinned in a lockfile, and kept once per machine for all your projects.
+		</p>
+		<p class="actions">
+			<a class="primary" href="docs/getting-started.html">Get started</a>
+			<a href="libraries.html">Browse {count} libraries</a>
+		</p>
+		<p class="release">
+			There is no release to download yet: <a href="docs/getting-started.html">build <code>mud</code> from its source</a> with a C++23
+			compiler, CMake and Ninja.
+		</p>
+		<div class="sessions">
+			{
+				sessions.map((session) => (
+					<section>
+						<h2>{session.title}</h2>
+						<p>{session.about}</p>
+						<Code code={session.text} lang="mud" frame="none" />
+						<p>
+							<a href={session.more.href}>{session.more.label}</a>
+						</p>
+					</section>
+				))
+			}
+		</div>
+		<p class="basis">Real output, with the lines in between left out.</p>
+	</div>
+</StarlightPage>

@@ -1,0 +1,117 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { docsSchema } from '@astrojs/starlight/schema';
+import { defineCollection } from 'astro:content';
+import { z } from 'astro/zod';
+import type { LoaderContext } from 'astro/loaders';
+
+const REPOSITORY = 'https://github.com/flicksell/mudskipper';
+const read = (path: string) => readFileSync(new URL(path, `file://${process.cwd()}/`), 'utf8');
+
+interface Document {
+	slug: string;
+	title: string;
+	description: string;
+}
+
+/** A link of a file in docs/, as the site has it: to a page of the site when there is one, and to
+ * the repository when not. */
+function documentLink(target: string, base: string, documents: Set<string>): string {
+	if (/^([a-z]+:|#)/.test(target)) return target;
+	const url = new URL(target, 'file:///docs/');
+	const found = /^\/docs\/([^/]+)\.md$/.exec(url.pathname);
+	if (found && documents.has(found[1]!)) {
+		return `${base}/docs${found[1] === 'index' ? '' : `/${found[1]}`}.html${url.hash}`;
+	}
+	const library = /^\/docs\/libraries\/([^/]+)\.md$/.exec(url.pathname);
+	if (library) return `${base}/libraries/${library[1]}.html`;
+	if (url.pathname === '/docs/libraries.md') return `${base}/libraries.html`;
+	return `${REPOSITORY}/${url.pathname.endsWith('/') ? 'tree' : 'blob'}/main${url.pathname}${url.hash}`;
+}
+
+/** Rewrites the links of Markdown text, leaving code as it is. */
+function rewriteLinks(markdown: string, link: (target: string) => string): string {
+	let fence = '';
+	return markdown
+		.split('\n')
+		.map((line) => {
+			const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+			if (mark && (!fence || mark.startsWith(fence))) {
+				fence = fence ? '' : mark;
+				return line;
+			}
+			if (fence) return line;
+			return line
+				.split(/(`+[^`]*`+(?!\]))/)
+				.map((part) => (part.startsWith('`') ? part : part.replace(/\]\(([^)\s]+)\)/g, (_, t) => `](${link(t)})`)))
+				.join('');
+		})
+		.join('\n');
+}
+
+/** The user documents, read where they are: docs/ has no front matter, so the title is the first
+ * heading and the rest comes from the list in site/build.py. */
+const documents = {
+	name: 'user-documents',
+	load: async ({ store, parseData, renderMarkdown, generateDigest, config }: LoaderContext) => {
+		store.clear();
+		const list: Document[] = JSON.parse(read('.data/docs.json'));
+		const slugs = new Set(list.map((d) => d.slug));
+		const base = config.base.replace(/\/$/, '');
+		for (const { slug, description } of list) {
+			const text = read(`../docs/${slug}.md`);
+			const title = /^# (.+)$/m.exec(text)![1]!;
+			const body = rewriteLinks(text.replace(/^# .+\n/m, ''), (t) => documentLink(t, base, slugs));
+			const id = slug === 'index' ? 'docs' : `docs/${slug}`;
+			const data = await parseData({
+				id,
+				data: { title: title.replaceAll('`', ''), description, editUrl: `${REPOSITORY}/edit/main/docs/${slug}.md` },
+			});
+			const rendered = await renderMarkdown(body, {
+				fileURL: new URL(`../docs/${slug}.md`, `file://${process.cwd()}/`),
+			});
+			store.set({ id, data, body, rendered, digest: generateDigest(text) });
+		}
+	},
+};
+
+/** What data/build_data.py wrote of each library, with its Markdown rendered. */
+const libraries = {
+	name: 'libraries',
+	load: async ({ store, parseData, renderMarkdown, generateDigest }: LoaderContext) => {
+		store.clear();
+		for (const file of readdirSync(new URL('.data/libraries/', `file://${process.cwd()}/`)).sort()) {
+			const text = read(`.data/libraries/${file}`);
+			const library = JSON.parse(text);
+			const html: Record<string, string> = {};
+			const texts = [
+				library.defaults.build,
+				library.defaults.notes,
+				library.needsText,
+				library.platformsText,
+				library.systemsWhy,
+				library.warningsText,
+				library.notesText,
+				...library.warnings,
+				...library.needs.flatMap((n: any) => [n.for, n.note, n.setText]),
+				...library.defaults.options.map((o: any) => o.why),
+				...library.platforms.map((p: any) => p.detail),
+				...library.machine.programs.flatMap((p: any) => p.programs.map((t: any) => t.from)),
+			];
+			for (const markdown of new Set<string>(texts.filter(Boolean))) {
+				const rendered = (await renderMarkdown(markdown)).html.trim();
+				const paragraph = /^<p>((?:(?!<p>)[\s\S])*)<\/p>$/.exec(rendered);
+				html[markdown] = paragraph && !markdown.includes('\n') ? paragraph[1]! : rendered;
+			}
+			const id = library.name;
+			store.set({ id, data: await parseData({ id, data: { library, html } }), digest: generateDigest(text) });
+		}
+	},
+};
+
+export const collections = {
+	docs: defineCollection({ loader: documents, schema: docsSchema() }),
+	libraries: defineCollection({
+		loader: libraries,
+		schema: z.object({ library: z.any(), html: z.record(z.string(), z.string()) }),
+	}),
+};
