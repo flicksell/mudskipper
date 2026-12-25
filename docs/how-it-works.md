@@ -66,7 +66,7 @@ In a `mud.toml` project (native or isolated wrapped mode), four layers prevent h
    - Listed `from-machine` packages lift restrictions for that lookup only.
    - Everything else is answered "not found" via `CMAKE_FIND_PACKAGE_REDIRECTS_DIR` stubs. On Linux, a `find_library`/`find_path`/`find_file` hook also limits bare `/usr` lookups during isolated configures.
 
-For `pkg-config`, `PKG_CONFIG_LIBDIR` points only at the closure's `.pc` folders (plus allowlisted system `.pc` symlinks on Linux). The program is `mud`'s own on macOS, so Homebrew's `.pc` files are never seen, and for a project on Linux or Windows where the machine has none.
+For `pkg-config`, `PKG_CONFIG_LIBDIR` points only at the closure's `.pc` folders (plus allowlisted system `.pc` symlinks on Linux). The program is `mud`'s own for every library it builds on macOS and Linux, so Homebrew's `.pc` files are never seen and it does not matter whether the machine has a `pkg-config`; for a project's build on macOS, and on Linux or Windows where the machine has none.
 
 ### Trimming, discovery loop, and target discovery
 

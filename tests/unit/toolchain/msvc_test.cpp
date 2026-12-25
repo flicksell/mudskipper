@@ -2,9 +2,11 @@
 // Windows (toolchain.md, "Compiler detection" and "Build environment").
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "../util/test_support.hpp"
 #include "toolchain/internal.hpp"
@@ -119,6 +121,28 @@ TEST_CASE("msvc_environment_stands asks for the toolset and the Windows SDK it n
   CHECK_FALSE(mud::internal::msvc_environment_stands(other));
   fs::remove_all(tools);
   CHECK_FALSE(mud::internal::msvc_environment_stands(environment));
+}
+
+TEST_CASE("an environment of Visual Studio is named by the Windows SDKs installed") {
+  test::TempDir temp;
+  const fs::path kits = temp.path / "Windows Kits" / "10";
+  CHECK(mud::internal::windows_sdks(kits).empty());
+  test::put(kits / "Include/10.0.22621.0/um/Windows.h", "");
+  test::put(kits / "Include/10.0.19041.0/ucrt/stdio.h", ""); // only a part of one
+  const mud::internal::VisualStudio studio{"C:\\VS", "17.14.0"};
+  const auto id = [&](const std::string& toolset) {
+    return mud::internal::msvc_environment_id(studio, toolset, mud::internal::windows_sdks(kits));
+  };
+  const std::string before = id("");
+  CHECK(before == id(""));
+  CHECK(before != id("14.44.35207"));
+  // A newer one beside it, and then without it again.
+  test::put(kits / "Include/10.0.26100.0/um/Windows.h", "");
+  CHECK(mud::internal::windows_sdks(kits) ==
+        std::vector<std::string>{"10.0.22621.0", "10.0.26100.0"});
+  CHECK(before != id(""));
+  fs::remove_all(kits / "Include/10.0.26100.0");
+  CHECK(before == id(""));
 }
 
 TEST_CASE("utf16le_to_utf8 converts what cmd /u writes") {
@@ -365,6 +389,9 @@ TEST_CASE("detect_compiler finds Visual Studio and captures its environment once
   CHECK(compiler->cxx.is_absolute());
   CHECK(fs::is_regular_file(compiler->cxx));
   CHECK(compiler->sdk_version.starts_with("10.0."));
+  // The SDKs its environment is named by are those vcvarsall.bat chooses from.
+  const auto sdks = mud::internal::windows_sdks(mud::internal::windows_kits());
+  CHECK(std::ranges::find(sdks, compiler->sdk_version) != sdks.end());
   CHECK(compiler->sysroot.empty());
   REQUIRE(compiler->environment.contains("INCLUDE"));
   CHECK_FALSE(contains(compiler->environment.at("INCLUDE"), "hostile"));
