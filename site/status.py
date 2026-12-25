@@ -142,7 +142,7 @@ def measurements(name: str, record: dict[str, Any]) -> dict[str, Any]:
     return {
         "seconds": round(record["seconds"], 1),
         **({"built": built} if built != [name] else {}),
-        **({"disk_gib": [disk["peak_gib"], disk["kept_gib"]]} if disk else {}),
+        **({"disk_gib": [max(disk["peak_gib"], 0.0), max(disk["kept_gib"], 0.0)]} if disk else {}),
         **{
             key: values
             for key, values in (
