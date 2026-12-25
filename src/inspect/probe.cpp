@@ -1489,13 +1489,6 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
   if (auto ctsv = read_file(build_dir / "components.tsv")) {
     component_targets = parse_link_items_tsv(*ctsv);
   }
-  if (auto rtsv = read_file(build_dir / "results.tsv")) {
-    for (const auto& [variable, items] : parse_link_items_tsv(*rtsv)) {
-      for (const std::string& item : items) {
-        result.variables.push_back(LinkItem{variable, item});
-      }
-    }
-  }
   const auto add_links = [&](const std::set<std::string>& targets) {
     for (const std::string& target : targets) {
       if (const auto it = link_items.find(target); it != link_items.end()) {
@@ -1529,6 +1522,22 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     return std::unexpected(requests.error());
   }
   result.python_development = std::ranges::any_of(*requests, python_development);
+
+  if (auto rtsv = read_file(build_dir / "results.tsv")) {
+    for (const auto& [variable, items] : parse_link_items_tsv(*rtsv)) {
+      // What a lookup of a tool sets says where the machine has it (Python3_INCLUDE_DIRS): the
+      // package gives none of that to its users.
+      if (std::ranges::any_of(*requests, [&](const Request& req) {
+            return req.answer == Request::Answer::tool &&
+                   ascii_lower(variable).starts_with(ascii_lower(req.name) + "_");
+          })) {
+        continue;
+      }
+      for (const std::string& item : items) {
+        result.variables.push_back(LinkItem{variable, item});
+      }
+    }
+  }
 
   std::vector<const Request*> log;
   for (const Request& req : *requests) {

@@ -798,6 +798,8 @@ TEST_CASE("probe reports what each target links, followed through the targets it
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
+  const fs::path quern = temp.path / "machine" / "quern";
+  test::put(quern / "QuernConfig.cmake", "set(QUERN_INCLUDE_DIRS /usr/include/quern)\n");
   const fs::path prefix = temp.path / "store" / "alpha";
   test::put(prefix / "lib" / "libalpha.a", "archive");
   write_config_package(
@@ -810,15 +812,19 @@ TEST_CASE("probe reports what each target links, followed through the targets it
           "\"$<LINK_ONLY:brotlidec>;Alpha::alpha\")\n"
           "set(dir /usr/lib/somewhere)\nset(png -lpng)\n"
           "set(ALPHA_LIBRARIES Alpha::alpha \"${dir}/libpng.so\" ${png})\n"
-          "set(Alpha_INCLUDE_DIRS \"${dir}/../include\")\n");
+          "set(Alpha_INCLUDE_DIRS \"${dir}/../include\")\n"
+          // A tool it looks up, as FindPython3 does, says where the machine has that.
+          "set(Quern_DIR \"" + quern.generic_string() + "\")\nfind_package(Quern CONFIG)\n");
 
   mud::KnownPackage entry;
   entry.name = "alpha";
   entry.prefix = prefix;
   entry.names = {mud::KnownName{"Alpha", {}, false}};
 
-  const auto result =
-      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  mud::HookState visible;
+  visible.tool_allowlist = {"Quern"};
+  const auto result = mud::discover_targets(
+      make_request(env, temp.path / "work", std::move(entry), std::move(visible)));
   REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
   REQUIRE(result->packages.size() == 1);
   const auto has = [&](const std::string& target, const std::string& item) {
@@ -831,6 +837,8 @@ TEST_CASE("probe reports what each target links, followed through the targets it
   CHECK(has("Alpha::core", "$<LINK_ONLY:brotlidec>"));
   CHECK(has("Alpha::core", "-lm"));
   CHECK_FALSE(has("Alpha::alpha", "Alpha::core"));
+  CHECK(contains(mud::read_file(temp.path / "work/config/build/results.tsv").value_or(""),
+                 "QUERN_INCLUDE_DIRS"));
   // What its variables come to, once CMake has read the file.
   CHECK(result->variables ==
         std::vector<mud::LinkItem>{{"ALPHA_LIBRARIES", "/usr/lib/somewhere/libpng.so"},
