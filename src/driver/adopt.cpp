@@ -818,9 +818,13 @@ std::optional<ProjectToolchain> find_project_toolchain(const fs::path& project_r
   std::error_code error;
   if (fs::is_regular_file(project_root / "vcpkg.json", error)) {
     // VCPKG_ROOT only: CI images set VCPKG_INSTALLATION_ROOT whether or not the project uses
-    // vcpkg there.
+    // vcpkg there. And a Visual Studio prompt sets VCPKG_ROOT, to a vcpkg of its own, which is not
+    // the one a project uses that brings its own (endless-sky).
+    const std::string root_text = read_file(project_root / "CMakeLists.txt").value_or("");
     if (auto entry =
-            toolchain_entry(project_root, "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")) {
+            wrapped::brings_own_vcpkg(root_text)
+                ? std::nullopt
+                : toolchain_entry(project_root, "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")) {
       return ProjectToolchain{*entry, "VCPKG_ROOT"};
     }
   }

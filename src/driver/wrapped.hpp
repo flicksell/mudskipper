@@ -61,6 +61,10 @@ std::optional<std::size_t> declaration_line(std::string_view cmake_text, std::st
 // after GIT_REPOSITORY and URL, as written.
 std::vector<std::string> declared_sources(std::string_view cmake_text);
 
+// Whether `cmake_text` sets CMAKE_TOOLCHAIN_FILE to the vcpkg.cmake of a vcpkg of the project's own,
+// and never to the one VCPKG_ROOT names.
+bool brings_own_vcpkg(std::string_view cmake_text);
+
 // The FetchContent_Declare calls in `cmake_text`, outside comments, as written: the name, the
 // URL after GIT_REPOSITORY or URL, GIT_TAG, and URL_HASH (URL_MD5 as `MD5=<hash>`). Variables
 // are not expanded. Calls without a URL are left out.

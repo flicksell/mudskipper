@@ -199,6 +199,26 @@ target_link_libraries(app PRIVATE ix-base)
                 self.assertIn(why, res.err, msg=repr(res))
                 self.assertOk(self.mud("build", cwd=proj))
 
+    def test_a_vcpkg_of_the_projects_own_comes_before_the_one_of_vcpkg_root(self):
+        # endless-sky at a Visual Studio prompt, which sets VCPKG_ROOT to Visual Studio's own.
+        prompt = self.make_project("studio", {
+            "scripts/buildsystems/vcpkg.cmake": 'message(FATAL_ERROR "another vcpkg")\n'})
+        env = self.env()
+        env["VCPKG_ROOT"] = str(prompt)
+        files = {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nif(TRUE)\n"
+                              '  set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg/vcpkg.cmake"\n'
+                              '    CACHE STRING "")\nendif()\nproject(own CXX)\n'
+                              'if(NOT OWN_VCPKG)\n  message(FATAL_ERROR "no vcpkg")\nendif()\n'
+                              "add_executable(own main.cpp)\n",
+            "vcpkg/vcpkg.cmake": "set(OWN_VCPKG 1)\n", "vcpkg.json": "{}\n",
+            "main.cpp": "int main() {}\n"}
+        self.assertOk(self.mud("build", cwd=self.make_project("open", files), env=env))
+        proj = self.make_project("listed", files)
+        self.assertOk(self.mud("init", cwd=proj, env=env))
+        self.assertNotIn("toolchain =", (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+
     def test_a_package_manager_run_by_the_toolchain_file_has_its_own_toolchain(self):
         # vcpkg on Linux: its toolchain file configures a project of vcpkg's with vcpkg's own
         # toolchain file, for which CMake 4.5 took mud's from the environment.

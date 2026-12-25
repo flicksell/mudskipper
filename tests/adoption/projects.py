@@ -365,8 +365,8 @@ def mud_init(mud, spec, source, env, row):
     options = options_of(spec)
     if code != 0 and options:
         # It observes a configure and takes no option for it: the open manifest, by hand.
-        row["notes"].append("`mud init` cannot configure it without "
-                            + ", ".join(options) + ": mud.toml written by hand")
+        row["notes"].append("`mud init`, which takes no option for its configure, stops ("
+                            + last_error(output) + "): mud.toml written by hand")
         code, output, seconds = run([mud, "init", "--isolated"], source, env=env)
         if code == 0:
             with open(source / "mud.toml", "a", encoding="utf-8") as manifest:
