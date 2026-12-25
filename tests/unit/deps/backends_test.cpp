@@ -221,11 +221,11 @@ TEST_CASE("backends: more libraries of one sources entry, as inih ships") {
   // One package, `inih::inih` and `inih::INIReader`, and a .pc file for each.
   CHECK(text.find("install(EXPORT mud-targets NAMESPACE inih:: ") != std::string::npos);
   CHECK(text.find("file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/inih.pc\" "
-                  "\"prefix=${CMAKE_INSTALL_PREFIX}\\nlibdir=\\${prefix}/lib\n") !=
+                  "\"prefix=${CMAKE_INSTALL_PREFIX}\\nlibdir=\\${prefix}/lib\\n") !=
         std::string::npos);
-  CHECK(text.find("Name: INIReader\nDescription: INIReader, built by mud from its "
-                  "sources\nVersion: 63\nRequires: inih\nCflags: -I\\${includedir} "
-                  "-DINI_CPP\nLibs: -L\\${libdir} -lINIReader\n\")\n") != std::string::npos);
+  CHECK(text.find("Name: INIReader\\nDescription: INIReader, built by mud from its "
+                  "sources\\nVersion: 63\\nRequires: inih\\nCflags: -I\\${includedir} "
+                  "-DINI_CPP\\nLibs: -L\\${libdir} -lINIReader\\n\")\n") != std::string::npos);
   CHECK(text.find("install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/INIReader.pc\" DESTINATION "
                   "lib/pkgconfig)\n") != std::string::npos);
 
@@ -657,4 +657,19 @@ TEST_CASE("backends: a public header without an extension is known by how it beg
                                {"include/Dense", ""},
                                {"include/armadillo", ""},
                                {"include/armadillo_bits/x.hpp", "armadillo_bits"}});
+}
+
+TEST_CASE("backends: a definition of a recipe that no compiler could be given is refused") {
+  SourcesRecipe recipe = sources();
+  Settings settings;
+  settings.build = "sources";
+  recipe.all.defines = {"A=C:\\"};
+  settings.sources = recipe;
+  CHECK(mud::check_build_settings(settings).find("ends in `\\`") != std::string::npos);
+  recipe.all.defines = {"A=1\nB"};
+  settings.sources = recipe;
+  CHECK(mud::check_build_settings(settings).find("line break") != std::string::npos);
+  recipe.all.defines = {"A=\"#1\\\\\""};
+  settings.sources = recipe;
+  CHECK(mud::check_build_settings(settings) == "");
 }

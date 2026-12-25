@@ -4,7 +4,7 @@ if(POLICY CMP0156)
   cmake_policy(SET CMP0156 NEW)
 endif()
 get_filename_component(MUD_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-project(beta VERSION 2.0.0 LANGUAGES CXX)
+project(beta VERSION 2.0.0 LANGUAGES CXX C)
 
 set(MUD_PACKAGE_NAME "beta")
 set(MUD_PACKAGE_VERSION "2.0.0-rc.1")

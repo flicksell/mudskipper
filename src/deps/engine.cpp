@@ -233,8 +233,19 @@ std::vector<fs::path> nested_builds(const fs::path& build_dir) {
 }
 
 // A leak the checks found, as the error of `name`'s build.
-Error leaked(std::string_view name, const std::vector<Leak>& leaks) {
+Error leaked(std::string_view name, const std::vector<Leak>& leaks, const fs::path& source) {
   const Leak& leak = leaks.front();
+  // One in the library's own folder is refused for where a link leads.
+  const fs::path inside = leak.path.lexically_normal().lexically_relative(source.lexically_normal());
+  if (!inside.empty() && *inside.begin() != "..") {
+    std::error_code error;
+    return Error{ticked(name) + " is built from " + leak.path.string() +
+                     ", which a link leads out of its folder, to " +
+                     fs::weakly_canonical(leak.path, error).string(),
+                 "a library used as a dependency is built from its own folder alone: move what the "
+                 "link leads to into it",
+                 exit_failure};
+  }
   return Error{ticked(name) + " picked up " + leak.path.string() + " from the machine (" +
                    leak.where + ")",
                "declare the package it belongs to as a dependency, or switch the feature off "
@@ -473,6 +484,94 @@ std::string unused_override(std::string_view name) {
 // ---------------------------------------------------------------------------- mud projects
 
 // A dependency whose source holds a mud.toml (manifest.md, "A mud project as a dependency").
+// Copies `from`, a file or a folder without its hidden files, with what links lead to in place of
+// the links. `open` holds the folders being copied: a link back to one of them is left out.
+std::error_code copy_followed(const fs::path& from, const fs::path& to,
+                              std::vector<fs::path>& open) {
+  std::error_code error;
+  if (!fs::is_directory(from, error)) {
+    if (fs::copy_file(from, to, fs::copy_options::overwrite_existing, error)) {
+      fs::permissions(to, fs::perms::owner_write, fs::perm_options::add, error);
+    }
+    return error;
+  }
+  const fs::path real = fs::canonical(from, error);
+  if (error || std::ranges::find(open, real) != open.end()) {
+    return error;
+  }
+  open.push_back(real);
+  fs::create_directories(to, error);
+  for (fs::directory_iterator it(from, error), end; !error && it != end; it.increment(error)) {
+    std::error_code dangling;
+    if (it->path().filename().string().starts_with('.') || !fs::exists(it->path(), dangling)) {
+      continue;
+    }
+    if (const std::error_code failed = copy_followed(it->path(), to / it->path().filename(), open)) {
+      return failed;
+    }
+  }
+  open.pop_back();
+  return error;
+}
+
+// generated-cmake.md, "A package built as a dependency": puts what a link in one of the public
+// include folders `sources` leads to in its place in `include`, where CMake installed the link,
+// which leads nowhere from there. No link, nor a folder of `sources` that is one, may lead out of
+// `inside`, the library's source.
+Result<void> replace_header_links(std::string_view name, const fs::path& include,
+                                  const std::vector<fs::path>& sources, const fs::path& inside) {
+  std::vector<fs::path> links;
+  std::error_code error;
+  const fs::path root = fs::weakly_canonical(inside, error);
+  const auto check = [&](const std::string& shown, const fs::path& real) -> Result<void> {
+    const fs::path within = real.lexically_relative(root);
+    if (within.empty() || *within.begin() == "..") {
+      return fail(ticked(name) + " installs " + shown + ", a link that leads out of its folder, to " +
+                      real.string(),
+                  "a library used as a dependency is built from its own folder alone: move what the "
+                  "link leads to into it");
+    }
+    return {};
+  };
+  for (const fs::path& folder : sources) {
+    const fs::path real = fs::canonical(folder, error);
+    if (error) continue;
+    if (auto checked = check("the headers of " + ticked(folder.filename().string()), real); !checked) {
+      return checked;
+    }
+  }
+  for (fs::recursive_directory_iterator it(include, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->is_symlink()) {
+      links.push_back(it->path());
+    }
+  }
+  for (const fs::path& link : links) {
+    const fs::path relative = link.lexically_relative(include);
+    const auto source = std::ranges::find_if(sources, [&](const fs::path& folder) {
+      std::error_code missing;
+      return fs::is_symlink(fs::symlink_status(folder / relative, missing));
+    });
+    if (source == sources.end()) {
+      continue;
+    }
+    const std::string shown = "the header " + ticked("include/" + relative.generic_string());
+    const fs::path real = fs::canonical(*source / relative, error);
+    if (error) {
+      return fail(ticked(name) + " installs " + shown + ", a link that leads nowhere",
+                  "it is " + (*source / relative).string());
+    }
+    if (auto checked = check(shown, real); !checked) {
+      return checked;
+    }
+    std::vector<fs::path> open;
+    if (!fs::remove(link, error) || (error = copy_followed(real, link, open))) {
+      return fail("cannot write " + link.string() + ": " + os_message(error));
+    }
+  }
+  return {};
+}
+
 struct MudProject {
   Manifest manifest;
   // Native mode: the package, whose library mud generates a build for. Wrapped mode: none; the
@@ -626,6 +725,8 @@ private:
     std::vector<std::string> own_lookups;
     std::vector<std::string> vendored;
     fs::path work_dir;                          // the source folder with `subdir`
+    // Whose install rules mud writes: the public include folders, relative to `work_dir`.
+    std::vector<std::string> include_folders;
     std::map<std::string, fs::path> tools;      // `commands` only: name -> where it was found
     std::string recipe_from; // the library's file the `commands` recipe is from, for messages
     // Built in a private copy of its source, because the build writes into its source, which
@@ -952,16 +1053,15 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   // The library may point pkg-config at the machine's folders itself, as some do for Homebrew's.
   env[std::string(names::env_pkg_config_roots)] =
       layout_.home.string() + separator + build.source_dir.string();
-#ifdef __linux__
-  // So mud's pkg-config stands before the machine's own program, which would read them.
-  if (const fs::path machine = machine_pkg_config_program(env); !machine.empty()) {
-    auto own = own_pkg_config(layout_.home);
-    if (!own) {
-      return std::unexpected(own.error());
-    }
-    env["PKG_CONFIG"] = pkg_config_value(*own);
-    env[std::string(names::env_pkg_config)] = machine.string();
+#ifndef _WIN32
+  // mud's own pkg-config answers, whether or not the machine has one: through PKG_CONFIG, and by its
+  // bare name for a build that runs it so.
+  auto pkg_config = own_pkg_config(layout_.home);
+  if (!pkg_config) {
+    return std::unexpected(pkg_config.error());
   }
+  env["PKG_CONFIG"] = pkg_config_value(*pkg_config);
+  env["PATH"] = pkg_config->parent_path().string() + separator + env["PATH"];
 #endif
   for (const auto& [key, value] : offline_environment(layout_.home)) {
     env[key] = value;
@@ -1245,7 +1345,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
     return std::unexpected(written.error());
   }
-  // A wrapped mud project's [cmake].options, under mud's defaults and the entry's options.
+  // A mud project's [cmake].options, under mud's defaults and the entry's options.
   std::map<std::string, std::string> options;
   if (project) {
     for (const auto& [key, value] : project->manifest.cmake_options) {
@@ -1256,6 +1356,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     options[key] = std::move(value);
   }
   for (const auto& [key, value] : settings.options) {
+    if (project && project->package) {
+      if (const std::string help = generated_variable_help(project->manifest, key); !help.empty()) {
+        return fail("the option " + ticked(key) + " of " + ticked(name) +
+                        " would have no effect: it is a mud project, whose generated build sets "
+                        "this variable itself",
+                    key == "CMAKE_CXX_STANDARD" ? "set `cpp` in the entry of " + ticked(name)
+                                                : "remove the option");
+      }
+    }
     options[key] = value;
   }
   KeyInput input;
@@ -1367,6 +1476,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     plan = link_plan(closure);
   }
   if (sources_layout) {
+    build.include_folders = sources_layout->include;
+    for (const deps::SourcesLayout& library : sources_layout->libraries) {
+      build.include_folders.insert(build.include_folders.end(), library.include.begin(),
+                                   library.include.end());
+    }
     sources_layout->finds = plan.finds;
     sources_layout->dep_targets = plan.targets;
     generated["CMakeLists.txt"] = deps::sources_cmakelists(*sources_layout);
@@ -1380,6 +1494,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     links.targets = plan.targets;
     Package package = *project->package;
+    build.include_folders = package.library->public_includes;
     package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
     generated = generate_installable(package, links).files;
     for (const auto& [file, text] : generated) {
@@ -1607,8 +1722,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (short_names) {
       configure.args.push_back("-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT");
     }
-    if (project && project->package) {
-      configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+    if (project) { // as its own configure gives them
+      configure.args.push_back("-DMUD_PROFILE=" + std::string(to_string(request_.profile)));
+      if (project->package) {
+        configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+      }
     }
     std::map<std::string, std::string> passed = options;
     passed.insert(trimmed.begin(), trimmed.end());
@@ -2080,7 +2198,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(env.error());
   }
   const Roots roots = leak_roots(build);
-  const auto leak_error = [&](const std::vector<Leak>& leaks) { return leaked(name, leaks); };
+  const auto leak_error = [&](const std::vector<Leak>& leaks) {
+    return leaked(name, leaks, build.private_source ? private_source_dir(build) : build.source_dir);
+  };
 
   // 4. Cache check.
   auto cache = read_file(build_dir / "CMakeCache.txt");
@@ -2197,6 +2317,18 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
     return std::unexpected(adopted.error());
   }
 #endif
+
+  std::vector<fs::path> include_folders;
+  for (const std::string& folder : build.include_folders) {
+    include_folders.push_back((build.work_dir / folder).lexically_normal());
+  }
+  if (auto replaced = replace_header_links(
+          name, layout_.entry_dir(name, build.key) / "include", include_folders,
+          build.private_source ? private_source_dir(build) : build.source_dir);
+      !replaced) {
+    (void)discard_entry(layout_, name, build.key);
+    return std::unexpected(replaced.error());
+  }
 
   return inspect_entry(build, *env, roots, std::move(findings), std::move(nested_machine));
 }
@@ -2359,7 +2491,16 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const auto see_log = [&](const Captured& output) {
-    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+    std::string help =
+        failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+    const std::string home = layout_.home.string();
+    if (home.find(' ') != std::string::npos) {
+      // No link without a space helps: they write the prefix itself into their commands.
+      help = "mud's home, " + ticked(home) + ", has a space in its path, which the configure " +
+             "scripts and makefiles of many libraries cannot take: set MUD_HOME to a folder " +
+             "without one; " + help;
+    }
+    return help;
   };
   // Its commands run on this machine: say where they come from (index.md, "The library's own
   // file").
@@ -2410,6 +2551,9 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   (*env)["PKG_CONFIG"] = pkg_config_value(*pkg_config);
 #else
   for (const auto& [tool, path] : build.tools) {
+    if (tool == pkg_config_program_name) {
+      continue; // mud's own, next on PATH
+    }
     fs::create_symlink(path, bin / tool, error);
     if (error) {
       return fail("cannot link " + ticked(tool) + " into " + bin.string() + ": " +
@@ -2541,7 +2685,9 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   const std::string& name = build.name;
   const fs::path prefix = layout_.entry_dir(name, build.key);
   const auto closure = closure_of(build.deps);
-  const auto leak_error = [&](const std::vector<Leak>& leaks) { return leaked(name, leaks); };
+  const auto leak_error = [&](const std::vector<Leak>& leaks) {
+    return leaked(name, leaks, build.private_source ? private_source_dir(build) : build.source_dir);
+  };
   std::vector<fs::path> built_against;
   for (const ResolvedPackage* package : closure) {
     built_against.push_back(package->prefix);
@@ -2658,6 +2804,10 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   std::vector<fs::path> library_prefixes = {prefix};
   library_prefixes.insert(library_prefixes.end(), built_against.begin(), built_against.end());
   if (auto leaks = check_links(discovery->links, roots, library_prefixes); !leaks.empty()) {
+    return discard(leak_error(leaks));
+  }
+  if (auto leaks = check_variables(discovery->variables, roots, library_prefixes);
+      !leaks.empty()) {
     return discard(leak_error(leaks));
   }
   // A package that is not found for want of its own dependency is recorded with the broken

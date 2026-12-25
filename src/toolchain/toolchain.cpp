@@ -22,6 +22,7 @@
 
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
+#include "util/cmake_text.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/hash.hpp"
@@ -70,18 +71,6 @@ nlohmann::json compiler_json(const std::string& id, const std::string& version,
     json["file"] = file_hash;
   }
   return json;
-}
-
-// `text` as a CMake quoted argument.
-std::string cmake_quoted(std::string_view text) {
-  std::string result = "\"";
-  for (const char c : text) {
-    if (c == '\\' || c == '"' || c == '$') {
-      result += '\\';
-    }
-    result += c;
-  }
-  return result + '"';
 }
 
 // "MD" | "MDd" | "MT" | "MTd" as a value of CMAKE_MSVC_RUNTIME_LIBRARY.

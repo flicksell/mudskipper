@@ -22,6 +22,7 @@
 #include "inspect/inspect.hpp"
 #include "intercept/intercept.hpp"
 #include "manifest/workspace.hpp"
+#include "model/package.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
@@ -521,10 +522,16 @@ bool is_cpp_keyword(std::string_view word) {
   return std::binary_search(std::begin(keywords), std::end(keywords), word);
 }
 
-std::unexpected<Error> keyword_library_error(std::string_view name, std::string_view ns,
-                                             bool for_init) {
-  const std::string reason =
-      ns == name ? "it is a C++ keyword" : "namespace " + ticked(ns) + " is a C++ keyword";
+Result<void> check_library_name(std::string_view name, bool for_init) {
+  const std::string ns = namespace_of(name);
+  std::string reason;
+  if (is_cpp_keyword(ns)) {
+    reason = ns == name ? "it is a C++ keyword" : "namespace " + ticked(ns) + " is a C++ keyword";
+  } else if (is_reserved_library_name(name)) {
+    reason = "CMake has a target of that name in every build";
+  } else {
+    return {};
+  }
   return usage_error("cannot use " + ticked(name) + " for a library: " + reason,
                      for_init ? "choose another name with `--name <name>`"
                               : "choose another name");
@@ -916,8 +923,8 @@ Result<int> execute(const Args& args) {
       return usage_error("invalid package name " + ticked(name), name_rule);
     }
     if (args.lib) {
-      if (const std::string ns = namespace_of(name); is_cpp_keyword(ns)) {
-        return keyword_library_error(name, ns, false);
+      if (auto checked = check_library_name(name, false); !checked) {
+        return std::unexpected(checked.error());
       }
     }
     if (present(cwd / name)) {
@@ -962,8 +969,8 @@ Result<int> execute(const Args& args) {
                          "choose one with `--name <name>`: " + name_rule);
     }
     if (args.lib) {
-      if (const std::string ns = namespace_of(name); is_cpp_keyword(ns)) {
-        return keyword_library_error(name, ns, true);
+      if (auto checked = check_library_name(name, true); !checked) {
+        return std::unexpected(checked.error());
       }
     }
     return create(cwd, name, args.lib, write_agents(args));
@@ -1214,13 +1221,12 @@ Result<int> execute(const Args& args) {
 
 } // namespace
 
-// Run through the `pkg-config` link mud gives CMake where the machine has no pkg-config it may
-// use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
-// then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build the library itself
-// may set either, and only folders inside MUD_PKG_CONFIG_ROOTS count. On Linux it is there for
-// that alone: the machine's pkg-config, MUD_PKG_CONFIG, then answers with the folders left, and
-// with the platform's own .pc files in place of a folder of the machine: Debian's DBus1Config.cmake
-// points pkg-config at the folder its dbus-1.pc is in, and at no other.
+// Run through the `pkg-config` link mud gives every dependency's build, and a project's where the
+// machine has no pkg-config it may use (interception.md, "What the hook cannot see"): it reads
+// the folders of PKG_CONFIG_PATH, then those of PKG_CONFIG_LIBDIR, and none of its own. In a
+// dependency's build the library itself may set either, and only folders inside
+// MUD_PKG_CONFIG_ROOTS count. In place of another on Linux it reads the platform's own .pc files:
+// Debian's DBus1Config.cmake points pkg-config at the folder its dbus-1.pc is in, and at no other.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
@@ -1254,33 +1260,18 @@ int run_pkg_config(int argc, char** argv) {
       }
     }
   }
-  if (const auto machine = get_env(names::env_pkg_config); machine && !machine->empty()) {
-    for (const fs::path& root : roots) {
-      const fs::path system = system_pc_dir(root);
-      std::error_code error;
-      if (left_out && fs::is_directory(system, error) &&
-          std::ranges::find(dirs, system) == dirs.end()) {
-        dirs.push_back(system);
-      }
+  for (const fs::path& root : roots) {
+    const fs::path system = system_pc_dir(root);
+    std::error_code error;
+    if (left_out && fs::is_directory(system, error) &&
+        std::ranges::find(dirs, system) == dirs.end()) {
+      dirs.push_back(system);
     }
-    std::string path;
-    for (const fs::path& dir : dirs) {
-      path += (path.empty() ? "" : std::string(1, separator)) + dir.string();
-    }
-    Command command;
-    command.program = *machine;
-    command.args.assign(argv + 1, argv + argc);
-    // Set, as without it the program has folders of its own: with none left, to one that is not
-    // there.
-    command.env = {{"PKG_CONFIG_PATH", ""}, {"PKG_CONFIG_LIBDIR", path.empty() ? "/dev/null" : path}};
-    const Result<int> code = run(command);
-    if (!code) {
-      print_error(code.error());
-      return exit_failure;
-    }
-    return *code;
   }
-  const PkgConfigOutput output = pkg_config_program({argv + 1, argv + argc}, dirs);
+  const PkgConfigOutput output = pkg_config_program(
+      {argv + 1, argv + argc}, dirs,
+      {get_env("PKG_CONFIG_ALLOW_SYSTEM_CFLAGS").has_value(),
+       get_env("PKG_CONFIG_ALLOW_SYSTEM_LIBS").has_value()});
   std::fwrite(output.out.data(), 1, output.out.size(), stdout);
   std::fwrite(output.err.data(), 1, output.err.size(), stderr);
   return output.exit_code;

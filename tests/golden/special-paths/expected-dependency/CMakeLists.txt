@@ -6,7 +6,7 @@ endif()
 if(NOT IS_DIRECTORY "${MUD_PROJECT_DIR}")
   message(FATAL_ERROR "MUD_PROJECT_DIR must name the package's folder")
 endif()
-project(odd-paths VERSION 0.1.0 LANGUAGES CXX)
+project(odd-paths VERSION 0.1.0 LANGUAGES CXX C)
 
 set(MUD_PACKAGE_NAME "odd-paths")
 set(MUD_PACKAGE_VERSION "0.1.0")
@@ -53,7 +53,9 @@ install(TARGETS odd-paths EXPORT odd-paths-targets
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(DIRECTORY "${MUD_PROJECT_DIR}/public headers/" DESTINATION include PATTERN ".*" EXCLUDE)
+file(REAL_PATH "${MUD_PROJECT_DIR}/public headers" _mud_include)
+string(REGEX REPLACE [==[([\"$])]==] [==[\\\1]==] _mud_include "${_mud_include}")
+install(DIRECTORY "${_mud_include}/" DESTINATION include PATTERN ".*" EXCLUDE)
 install(EXPORT odd-paths-targets NAMESPACE odd-paths:: DESTINATION lib/cmake/odd-paths)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/odd-paths-config-version.cmake"
   VERSION 0.1.0 COMPATIBILITY AnyNewerVersion)

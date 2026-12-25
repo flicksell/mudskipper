@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.28)
+project(named_files LANGUAGES NONE)
+# A target of the project's own under the name of a library that only the store package needs.
+add_library(wax INTERFACE)
+find_package(Candle REQUIRED)
+get_target_property(links Candle::candle INTERFACE_LINK_LIBRARIES)
+foreach(item IN LISTS links)
+  message(STATUS "R link=${item}")
+endforeach()
+message(STATUS "R libraries=${CANDLE_LIBRARIES}")
+if(TARGET wick)
+  message(STATUS "R wick is a target")
+endif()

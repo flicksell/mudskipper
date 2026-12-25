@@ -373,6 +373,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | A required cycle | The packages of the cycle | | 1 |
 | Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when the output of the step says so. Which submodule was not fetched and how to fetch it, when the output points at one ([store.md](store.md), "Submodules") | 1 |
 | A leak | The path picked up | Declare the package, or switch the feature off | 1 |
+| A source or header of a library that is a link out of the library's folder | The path, and what it leads to | Move what the link leads to into the library's folder | 1 |
 | It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
 | It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |

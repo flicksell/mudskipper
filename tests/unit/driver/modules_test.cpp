@@ -3,10 +3,16 @@
 #include "doctest/doctest.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "../util/test_support.hpp"
 #include "driver/modules.hpp"
+
+namespace fs = std::filesystem;
 
 TEST_CASE("modules: the names projects ask for a library by") {
   const auto names = mud::module_names("lua", "5.4.9", {});
@@ -55,4 +61,32 @@ TEST_CASE("modules: the text of a .pc file") {
   CHECK(text.find("Libs: -LC:/s/gull-1/lib -LC:/s/tern-1/lib -ltern -lgull\n") !=
         std::string::npos);
 #endif
+}
+
+TEST_CASE("modules: a copy names the libraries the linker would look for on the machine") {
+  test::TempDir temp;
+  const fs::path finch = temp.path / "finch";
+  const fs::path tern = temp.path / "tern";
+  const fs::path file = finch / "lib" / "pkgconfig" / "finch.pc";
+  test::put(finch / "lib" / "libfinch.a", "");
+  test::put(tern / "lib" / "libtern.a", "");
+  const mud::LinkNamer namer =
+      [&](const fs::path& library) -> std::optional<std::pair<fs::path, std::string>> {
+    if (library != tern / "lib" / "libtern.a") return std::nullopt;
+    return std::pair(fs::path("/links"), std::string("mud-tern-tern"));
+  };
+  const std::string text = "prefix=${pcfiledir}/../..\nwith=-ltern\n\nName: finch\nVersion: 1\n"
+                           "Cflags: -I${prefix}/include\n"
+                           "Libs: -L${prefix}/lib -lfinch \\\n  ${with} -lm\nRequires: gull\n";
+  const std::string home = file.parent_path().generic_string();
+  const auto copy = mud::renamed_module(text, file, {finch, tern}, namer);
+  REQUIRE(copy.has_value());
+  CHECK(*copy == "prefix=" + home + "/../..\nwith=-ltern\n\nName: finch\nVersion: 1\n"
+                 "Cflags: -I${prefix}/include\nRequires: gull\n"
+                 "Libs: -L" + home + "/../../lib -lfinch -L/links -lmud-tern-tern -lm\n"
+                 "Libs.private:\n");
+  // One that names nothing of another entry is the store's own.
+  CHECK_FALSE(mud::renamed_module("Name: a\nLibs: -L" + (finch / "lib").generic_string() +
+                                      " -lfinch -lm\n", file, {finch, tern}, namer)
+                  .has_value());
 }

@@ -353,8 +353,27 @@ std::string in_member(const Member& member, const std::string& file) {
   return member.dir == "." ? file : member.dir + "/" + file;
 }
 
-// Every target of a package has a name of its own.
+// Every target of a package has a name of its own, and the library none of CMake's or of a
+// dependency's.
 Result<void> check_names(const Package& package) {
+  if (package.library) {
+    const std::string& name = package.library->name;
+    if (is_reserved_library_name(name)) {
+      return fail("a library cannot be named `" + name +
+                      "`: CMake has a target of that name in every build",
+                  "give the package another name", exit_usage);
+    }
+    for (const std::vector<Dependency>* dependencies :
+         {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
+      for (const Dependency& dependency : *dependencies) {
+        if (dependency.name != name) continue;
+        return fail("the library `" + name + "` has the name of its dependency `" + name + "`",
+                    "one build cannot hold two libraries of one name: give the package another "
+                    "name",
+                    exit_usage);
+      }
+    }
+  }
   const std::vector<const Target*> targets = all_targets(package);
   const auto same = targets_of_one_name(targets);
   if (!same) return {};
@@ -379,6 +398,14 @@ Result<void> check_names(const Package& package) {
 }
 
 } // namespace
+
+bool is_reserved_library_name(std::string_view name) {
+  for (const std::string_view own : {"all", "clean", "edit_cache", "help", "install",
+                                     "preinstall", "rebuild_cache", "test"}) {
+    if (name == own) return true;
+  }
+  return false;
+}
 
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files) {
   std::vector<std::string> visible;

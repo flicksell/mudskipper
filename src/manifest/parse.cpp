@@ -459,13 +459,9 @@ struct Section {
       if (!valid_define(item)) {
         ctx.fail(where, name_of(key) + " has an invalid definition: " + ticked(item),
                  "write NAME or NAME=VALUE, where NAME is made of letters, digits and `_`");
-      } else if (item.find("$<") != std::string::npos) {
-        // CMake expands it even when the `$` is escaped, so it cannot be passed through.
-        ctx.fail(where,
-                 name_of(key) + " has a definition containing `$<`, which CMake would read as "
-                                "a generator expression: " +
-                     ticked(item),
-                 "remove the `$<` from the definition");
+      } else if (const std::string_view problem = define_problem(item); !problem.empty()) {
+        ctx.fail(where, name_of(key) + " has a definition that " + std::string(problem) + ": " +
+                            ticked(one_line(item)));
       }
     });
     return found.value_or(std::vector<std::string>{});
@@ -1350,6 +1346,16 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
     manifest.cmake_options = cmake->options("options");
     manifest.script = cmake->file_path("script");
     manifest.root = cmake->file_path("root");
+    if (!manifest.root && !ctx.error) {
+      for (const auto& [name, value] : manifest.cmake_options) {
+        const std::string help = generated_variable_help(manifest, name);
+        if (help.empty()) continue;
+        ctx.fail(cmake->child("options")->at(name),
+                 "`cmake.options." + name + "` would have no effect: the build " +
+                     std::string(names::tool) + " generates sets this variable itself",
+                 help);
+      }
+    }
     if (manifest.root && !ctx.error) {
       const std::size_t slash = manifest.root->rfind('/');
       const std::string_view file_name =
@@ -1379,6 +1385,37 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 }
 
 } // namespace
+
+std::string generated_variable_help(const Manifest& manifest, std::string_view name) {
+  if (name == "CMAKE_CXX_STANDARD") return "set `cpp` in [package]";
+  if (name == "CMAKE_C_STANDARD" && manifest.c) return "set `c` in [package]";
+  for (const std::string_view property :
+       {"CXX_STANDARD_REQUIRED", "CXX_EXTENSIONS", "CXX_SCAN_FOR_MODULES", "C_STANDARD_REQUIRED",
+        "C_EXTENSIONS"}) {
+    if (name != "CMAKE_" + std::string(property)) continue;
+    if (property.starts_with("C_") && !manifest.c) return {};
+    return "set the property of the targets in " + std::string(names::default_script) +
+           ": `set_target_properties(${MUD_TARGETS} PROPERTIES " + std::string(property) +
+           " <value>)`";
+  }
+  for (const std::string_view own :
+       {"CMAKE_RUNTIME_OUTPUT_DIRECTORY", "CMAKE_LIBRARY_OUTPUT_DIRECTORY",
+        "CMAKE_ARCHIVE_OUTPUT_DIRECTORY"}) {
+    if (name == own) {
+      return std::string(names::tool) + " looks for what it built in its own folders: remove the option";
+    }
+  }
+  for (const std::string_view own :
+       {"MUD_PROJECT_DIR", "MUD_PACKAGE_NAME", "MUD_PACKAGE_VERSION", "MUD_PROFILE", "MUD_LIB",
+        "MUD_BINS", "MUD_TESTS", "MUD_TARGETS", "MUD_DEP_TARGETS", "MUD_DEV_DEP_TARGETS",
+        "MUD_AS_DEPENDENCY"}) {
+    if (name == own) {
+      return "it is one of the variables " + std::string(names::tool) + " gives " +
+             std::string(names::default_script) + ": choose another name";
+    }
+  }
+  return {};
+}
 
 bool is_open(const Manifest& manifest) {
   return std::ranges::find(manifest.from_machine, "*") != manifest.from_machine.end();
