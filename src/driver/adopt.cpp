@@ -961,12 +961,10 @@ Result<Observation> observe(const fs::path& project_root,
     }
   }
 
-  // Plain CMake, as the user would run it here.
+  // Plain CMake, as the user would run it here and an open build does.
   Command plain;
   plain.program = tools->cmake;
-#ifdef _WIN32
-  plain.base_env = compiler->environment;
-#endif
+  plain.base_env = open_environment(*compiler, *tools);
   plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(),
                 "-G", "Ninja",
                 "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),

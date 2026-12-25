@@ -219,6 +219,23 @@ target_link_libraries(app PRIVATE ix-base)
         self.assertNotIn("toolchain =", (proj / "mud.toml").read_text(encoding="utf-8"))
         self.assertOk(self.mud("build", cwd=proj, env=env))
 
+    def test_whose_failure_it_is_is_asked_in_the_users_environment(self):
+        # endless-sky looks Git up before project(). On Windows it is on the user's PATH alone.
+        folder = self.make_project("programs", {"mud-users-tool.exe": "#!/bin/sh\n"})
+        (folder / "mud-users-tool.exe").chmod(0o755)
+        env = self.env()
+        env["PATH"] = str(folder) + os.pathsep + env["PATH"]
+        proj = self.make_project("early", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\n"
+                              "function(bootstrap)\n  find_program(TOOL mud-users-tool.exe)\n"
+                              '  if(NOT TOOL)\n    message(FATAL_ERROR "no tool")\n  endif()\n'
+                              "endfunction()\nbootstrap()\nproject(early CXX)\n"
+                              "add_executable(early main.cpp)\n",
+            "main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("init", cwd=proj, env=env))
+        self.assertIn('from-machine = ["*"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+
     def test_a_package_manager_run_by_the_toolchain_file_has_its_own_toolchain(self):
         # vcpkg on Linux: its toolchain file configures a project of vcpkg's with vcpkg's own
         # toolchain file, for which CMake 4.5 took mud's from the environment.
