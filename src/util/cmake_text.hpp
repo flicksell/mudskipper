@@ -25,15 +25,18 @@ std::string cmake_escaped_for_install(std::string_view text);
 std::string cmake_quoted(std::string_view text);
 std::string cmake_quoted_item(std::string_view text);
 
-// The commands that give `target` the definitions `defines` (NAME or NAME=VALUE) with `scope`
+// Whether CMake drops the definition (NAME or NAME=VALUE) as one: it holds a `#`. It is then given
+// as a compile option.
+bool cmake_drops_definition(std::string_view define);
+// A definition for the inside of a quoted argument, as one element of a list of definitions, or of
+// compile options (`-D...`) when CMake would drop it. It reaches cl as it does other compilers.
+std::string cmake_escaped_definition(std::string_view define);
+
+// The commands that give `target` the definitions `defines` with `scope`
 // (PRIVATE, PUBLIC, INTERFACE), each on a line that begins with `indent`; empty without any.
-// CMake drops a definition that holds a `#`, so those are given as compile options; a `%` is
-// written twice for cl.
 std::string cmake_definitions(std::string_view target, std::string_view scope,
                               const std::vector<std::string>& defines,
                               std::string_view indent = {});
-// Whether CMake drops the definition.
-bool cmake_drops_definition(std::string_view define);
 
 // One word of a `.pc` file's Cflags or Libs.
 std::string pc_word(std::string_view word);

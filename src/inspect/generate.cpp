@@ -461,8 +461,10 @@ private:
         if (auto checked = check_flag(arg, rel); !checked) {
           return std::unexpected(checked.error());
         }
-        if (arg.starts_with("-D") && arg.size() > 2 && !cmake_drops_definition(arg)) {
-          target.definitions.push_back(cmake_escaped_item(arg.substr(2)));
+        if (arg.starts_with("-D") && arg.size() > 2) {
+          const std::string define = arg.substr(2);
+          (cmake_drops_definition(define) ? target.compile_options : target.definitions)
+              .push_back(cmake_escaped_definition(define));
         } else {
           target.compile_options.push_back(cmake_escaped_item(arg));
         }

@@ -224,7 +224,8 @@ TEST_CASE("generate_package keeps a definition with a # and names C++ for a libr
   REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
   const std::string config = config_of(prefix, "p");
   // CMake drops such a definition from INTERFACE_COMPILE_DEFINITIONS.
-  CHECK(contains(config, "INTERFACE_COMPILE_OPTIONS \"-DHUE=#1\""));
+  CHECK(contains(config, "INTERFACE_COMPILE_OPTIONS \"-DHUE$<IF:"));
+  CHECK(contains(config, ",#,=>#1\""));
   const std::string language = "IMPORTED_LINK_INTERFACE_LANGUAGES \"CXX\"";
   const std::size_t at = config.find(language);
   CHECK(at != std::string::npos);

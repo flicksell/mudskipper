@@ -20,7 +20,9 @@ namespace {
 
 const std::vector<std::string> texts = {
     "#ff8800",
-    "a # b",
+    "a # b # c",
+    "x=#1=#2",
+    "#%#",
     "#",
     "a;b;;c",
     "$HOME ${X} $ENV{Y} $(Z-) $$",
@@ -203,7 +205,9 @@ TEST_CASE("every text reaches the users of an installed library as it was writte
             "find_package(lib CONFIG REQUIRED)\nfind_package(rec CONFIG REQUIRED)\n"
             "add_executable(check main.cpp)\ntarget_link_libraries(check lib::lib rec::rec)\n");
   build(temp.path / "u", temp.path / "ub",
-        {"-DCMAKE_PREFIX_PATH=" + prefix.generic_string(), "-DCMAKE_CXX_STANDARD=20"});
+        {"-DCMAKE_PREFIX_PATH=" + prefix.generic_string(), "-DCMAKE_CXX_STANDARD=20",
+         // As in every project mud writes: it needs a tool that not every Clang comes with.
+         "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF"});
   run(temp.path / "ub" / (test::on_windows ? "check.exe" : "check"), {});
 
   // The .pc file gives the same definitions, one word each.
