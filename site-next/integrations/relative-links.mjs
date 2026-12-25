@@ -5,16 +5,18 @@ import { fileURLToPath } from 'node:url';
 /**
  * Makes every page work under any base path and as a file on disk: links to the site itself become
  * relative to the page, and a script that imports nothing becomes a plain one, because browsers
- * refuse module scripts of `file:` pages. (What is left marks the section being read in the table
- * of contents, which works without.) 404.html stays as it is: a server answers with it at any address.
+ * refuse module scripts of `file:` pages. (The one left marks the section being read in a table of
+ * contents.) 404.html stays as it is: a server answers with it at any address.
  */
 export default function relativeLinks() {
 	let base = '/';
+	let whole = '';
 	return {
 		name: 'relative-links',
 		hooks: {
 			'astro:config:done': ({ config }) => {
 				base = config.base.endsWith('/') ? config.base : `${config.base}/`;
+				whole = new URL(base, config.site).href;
 			},
 			'astro:build:done': async ({ dir }) => {
 				const root = fileURLToPath(dir);
@@ -26,17 +28,20 @@ export default function relativeLinks() {
 					await writeFile(path.join(root, file), `(()=>{${text}\n})();`);
 					plain.push(file);
 				}
+				// Notes link by the whole address, which their JSON needs; canonical links keep it.
+				const links = new RegExp(`(<a\\b[^>]*?\\shref=")${RegExp.escape(whole)}([^"]*)"`, 'g');
+				const own = new RegExp(`(\\s(?:href|src)=")${RegExp.escape(base)}(?!/)([^"]*)"`, 'g');
 				for (const file of files.filter((f) => f.endsWith('.html') && f !== '404.html')) {
-					const up = '../'.repeat(file.split(path.sep).length - 1);
+					const up = '../'.repeat(file.split(path.sep).length - 1) || './';
+					const relative = (_, before, rest) => `${before}${up}${rest}"`;
 					const text = await readFile(path.join(root, file), 'utf8');
-					const attribute = new RegExp(`(\\s(?:href|src)=")${base}([^"]*)"`, 'g');
 					await writeFile(
 						path.join(root, file),
 						text
-							.replace(attribute, (_, before, rest) => `${before}${up}${rest || 'index.html'}"`)
-							.replace(new RegExp(`(\\s(?:href|src)=")${base.slice(0, -1)}"`, 'g'), `$1${up}index.html"`)
+							.replace(links, relative)
+							.replace(own, relative)
 							.replace(/<script type="module" src="([^"]+)"/g, (tag, src) =>
-								plain.some((file) => src.endsWith(file)) ? `<script defer src="${src}"` : tag
+								plain.some((name) => src.endsWith(name)) ? `<script defer src="${src}"` : tag
 							)
 					);
 				}

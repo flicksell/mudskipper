@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Checks the built site in dist/ and exits with 1 when something is wrong.
+
+  python3 checks/check.py
+
+- Every link of every page, and of llms.txt, leads to a file and an anchor that exist, under the
+  base path the site was built for; nothing is loaded from elsewhere.
+- Every library has its page, its JSON and its line in llms.txt, and the JSON says of each system
+  what site/status.json measured.
+- Every `mud` command shown is one (the check of site/build.py), and `mud add <name>` on the site's
+  own pages names a library that is in the mud index.
+- The landing page's output is what the repository's documents have.
+- Pages: one h1, headings in order, ids once, a name for every control; colours with contrast.
+"""
+
+from __future__ import annotations
+
+from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import sys
+from urllib.parse import unquote, urlsplit
+
+SITE_NEXT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SITE_NEXT.parent / "site"))
+import build  # noqa: E402
+from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree  # noqa: E402
+
+DIST = SITE_NEXT / "dist"
+CONFIG = json.loads((SITE_NEXT / "site.json").read_text(encoding="utf-8"))
+BASE = os.environ.get("SITE_BASE", CONFIG["base"]).rstrip("/") + "/"
+WHOLE = CONFIG["origin"] + BASE
+
+
+class Page(HTMLParser):
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self.path = path
+        self.name = path.relative_to(DIST).as_posix()
+        self.ids: list[str] = []
+        self.links: list[str] = []
+        self.loads: list[str] = []
+        self.headings: list[int] = []
+        self.unnamed: list[str] = []
+        self.code: list[str] = []
+        self.open: list[list] = []  # controls and code being read: [tag, text, named]
+        self.depth_label = 0
+        self.feed(path.read_text(encoding="utf-8"))
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        given = {k: v or "" for k, v in attrs}
+        if given.get("id"):
+            self.ids.append(given["id"])
+        if tag == "a" and "href" in given:
+            self.links.append(given["href"])
+        if tag == "link" and given.get("rel") not in ("canonical",) and "href" in given:
+            self.loads.append(given["href"])
+        if tag in ("script", "img", "iframe", "source") and "src" in given:
+            self.loads.append(given["src"])
+        if re.fullmatch(r"h[1-6]", tag):
+            self.headings.append(int(tag[1]))
+        if tag == "img" and "alt" not in given:
+            self.unnamed.append("img")
+        if tag == "label":
+            self.depth_label += 1
+        named = bool(given.get("aria-label") or given.get("aria-labelledby") or given.get("title"))
+        if tag in ("input", "select") and given.get("type") != "hidden" and not named and not self.depth_label:
+            self.unnamed.append(tag)
+        if tag in ("a", "button", "code", "pre"):
+            self.open.append([tag, "", named])
+        if tag == "div" and "ec-line" in given.get("class", ""):
+            for item in self.open:
+                item[1] += "\n"
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "label":
+            self.depth_label -= 1
+        if self.open and self.open[-1][0] == tag:
+            _, text, named = self.open.pop()
+            if tag in ("a", "button") and not named and not text.strip():
+                self.unnamed.append(tag)
+            if tag == "code":
+                self.code.append(text)
+
+    def handle_data(self, data: str) -> None:
+        for item in self.open:
+            item[1] += data
+
+
+def check_links(pages: dict[Path, Page]) -> list[str]:
+    errors, count = [], 0
+    ids = {path: set(page.ids) for path, page in pages.items()}
+
+    def resolve(where: str, folder: Path, ref: str) -> None:
+        if ref.startswith(WHOLE):
+            ref = BASE + ref[len(WHOLE):]
+        parts = urlsplit(ref)
+        if parts.scheme or parts.netloc:
+            return
+        if parts.path.startswith("/"):
+            if not parts.path.startswith(BASE):
+                errors.append(f"{where}: `{ref}` is outside the base path {BASE}")
+                return
+            target = DIST / unquote(parts.path[len(BASE):])
+        else:
+            target = folder / unquote(parts.path) if parts.path else None
+        if target is None:
+            target = DIST / where
+        elif parts.path.endswith("/") or target.resolve() == DIST:
+            target = target / "index.html"
+        target = target.resolve()
+        if not target.is_relative_to(DIST) or not target.is_file():
+            errors.append(f"{where}: `{ref}` leads nowhere")
+        elif parts.fragment and target in ids and unquote(parts.fragment) not in ids[target]:
+            errors.append(f"{where}: `{ref}`: no such anchor")
+
+    for path, page in pages.items():
+        for ref in page.links + page.loads:
+            count += 1
+            if page.name != "404.html" and ref.startswith("/"):
+                errors.append(f"{page.name}: `{ref}` is not relative")
+            resolve(page.name, path.parent, ref)
+        for ref in page.loads:
+            if urlsplit(ref).netloc:
+                errors.append(f"{page.name}: loads {ref} from elsewhere")
+    for ref in re.findall(r"\]\(([^)]+)\)", (DIST / "llms.txt").read_text(encoding="utf-8")):
+        count += 1
+        if not ref.startswith(WHOLE):
+            errors.append(f"llms.txt: `{ref}` is not an address of the site")
+        resolve("llms.txt", DIST, ref)
+    for css in DIST.glob("_astro/*.css"):
+        if re.search(r"url\(\s*[\"']?https?:|@import", css.read_text(encoding="utf-8")):
+            errors.append(f"{css.name}: loads something from elsewhere")
+    print(f"{len(pages)} pages, {count} links")
+    return errors
+
+
+def check_libraries() -> list[str]:
+    errors = []
+    status, tree = load_status()["libraries"], load_tree(REPO_ROOT)
+    llms = (DIST / "llms.txt").read_text(encoding="utf-8")
+    index = json.loads((DIST / "library-index.js").read_text(encoding="utf-8").removeprefix("mudLibraries=").strip().rstrip(";"))
+    if sorted(r["n"] for r in index) != sorted(tree):
+        errors.append("library-index.js: its names are not those of the mud index")
+    letters = {r["n"]: r["s"] for r in index}
+    for name, (entry, program) in tree.items():
+        if not (DIST / "lib" / name / "index.html").is_file():
+            errors.append(f"lib/{name}/: no page")
+        try:
+            data = json.loads((DIST / "lib" / f"{name}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            errors.append(f"lib/{name}.json: {exc}")
+            continue
+        for i, system in enumerate(SYSTEMS):
+            found = status.get(name, {}).get(str(entry["version"]), {}).get(system)
+            works = bool(
+                found and found["result"] == "pass" and found["of"] == digest(entry, program, system)
+                and system in entry.get("systems", SYSTEMS)
+            )
+            if (data["platforms"][i]["state"] == "pass") != works or (letters[name][i] == "p") != works:
+                errors.append(f"lib/{name}: what it says of {system} is not what was measured")
+        if f"({WHOLE}lib/{name}.json)" not in llms:
+            errors.append(f"llms.txt: does not name {name}")
+    print(f"{len(tree)} libraries")
+    return errors
+
+
+def check_commands(pages: dict[Path, Page]) -> list[str]:
+    errors, count = build.check_mud_sessions(), 0
+    real, tree = build.parse_real_mud_commands(), load_tree(REPO_ROOT)
+    for page in pages.values():
+        ours = not page.name.startswith("docs/")
+        for code in page.code:
+            # In a session the lines after `$` are commands; other code is one when it begins with it.
+            lines = [line.strip()[2:] for line in code.splitlines() if line.strip().startswith("$ ")]
+            if not lines and "\n" not in code.strip() and code.startswith("mud "):
+                lines = [code]
+            for line in lines:
+                for part in re.split(r"\|\||&&|[|;]", line):
+                    try:
+                        words = shlex.split(re.sub(r"<[^>]*>", "PLACEHOLDER", part), comments=True)
+                    except ValueError:
+                        words = part.split()
+                    if words[:1] != ["mud"]:
+                        continue
+                    count += 1
+                    # The documents also have `mud <command> --help`, a pattern of commands, and
+                    # `mud store 1.4`, which `mud status` prints.
+                    if words[1:2] == ["PLACEHOLDER"] or (not ours and words[1:2] == ["store"]):
+                        continue
+                    error = build._validate_mud_tokens(words[1:], real)
+                    if error:
+                        errors.append(f"{page.name}: {error} (in `{line}`)")
+                    if ours and words[1:2] == ["add"] and len(words) == 3 and words[2] != "PLACEHOLDER" and words[2] not in tree:
+                        errors.append(f"{page.name}: `{line}`: the mud index has no such library")
+    print(f"{count} mud commands on the pages")
+    return errors
+
+
+def check_landing() -> list[str]:
+    """Each session's lines are, in this order, lines of one document."""
+    errors = []
+    source = (SITE_NEXT / "src" / "pages" / "index.astro").read_text(encoding="utf-8")
+    sessions = re.findall(r"text: `((?:[^`\\]|\\.)*)`", source)
+    documents = [REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md"]
+    texts = [d.read_text(encoding="utf-8").splitlines() for d in documents]
+    for session in sessions:
+        def inside(lines: list[str]) -> bool:
+            rest = iter(lines)
+            return all(line in rest for line in session.replace("\\`", "`").splitlines())
+        if not any(inside(lines) for lines in texts):
+            errors.append(f"the landing page's session `{session.splitlines()[0]}` is not in the documents")
+    if len(sessions) != 3:
+        errors.append(f"the landing page has {len(sessions)} sessions, not 3")
+    return errors
+
+
+def luminance(colour: str) -> float:
+    parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def check_pages(pages: dict[Path, Page]) -> list[str]:
+    errors = []
+    for page in pages.values():
+        if page.headings.count(1) != 1:
+            errors.append(f"{page.name}: {page.headings.count(1)} h1")
+        for before, after in zip(page.headings, page.headings[1:]):
+            if after > before + 1:
+                errors.append(f"{page.name}: h{after} after h{before}")
+        twice = {i for i in page.ids if page.ids.count(i) > 1}
+        if twice:
+            errors.append(f"{page.name}: ids used twice: {', '.join(sorted(twice))}")
+        if page.unnamed:
+            errors.append(f"{page.name}: without a name: {', '.join(sorted(set(page.unnamed)))}")
+    css = (SITE_NEXT / "src" / "styles" / "site.css").read_text(encoding="utf-8")
+    blocks = re.findall(r"^:root(?:\[data-theme='light'\])? \{\n(.*?)\n\}", css, re.S | re.M)[:2]
+    for theme, block in zip(("dark", "light"), blocks, strict=True):
+        colours = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block))
+        page_colour, raised = colours["sl-color-black"], colours["sl-color-gray-6"]
+        text = ["sl-color-white", "sl-color-gray-1", "sl-color-gray-2", "sl-color-gray-3", "sl-color-accent-high", "good", "bad"]
+        pairs = [(t, colours[t], on, 4.5) for t in text for on in (page_colour, raised)]
+        pairs += [("text of the main button", page_colour, colours["sl-color-accent-high"], 4.5), ("edge of a control", colours["sl-color-gray-4"], page_colour, 3)]
+        for name, front, back, least in pairs:
+            light, dark = sorted((luminance(front), luminance(back)), reverse=True)
+            ratio = (light + 0.05) / (dark + 0.05)
+            if ratio < least:
+                errors.append(f"site.css, {theme}: {name} {front} on {back} has contrast {ratio:.1f}, less than {least}")
+    return errors
+
+
+def main() -> int:
+    if not (DIST / "index.html").is_file():
+        print("error: no site in dist/: npm run build", file=sys.stderr)
+        return 1
+    pages = {path.resolve(): Page(path) for path in sorted(DIST.rglob("*.html"))}
+    errors = check_links(pages) + check_libraries() + check_commands(pages) + check_landing() + check_pages(pages)
+    for error in errors[:60]:
+        print(f"error: {error}", file=sys.stderr)
+    if errors:
+        print(f"{len(errors)} errors", file=sys.stderr)
+        return 1
+    print("All checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

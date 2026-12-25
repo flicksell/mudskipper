@@ -1,7 +1,8 @@
 ---
 import { getCollection } from 'astro:content';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import Systems from '../components/Systems.astro';
+import Systems from '../../components/Systems.astro';
+import { library, to } from '../../links';
 
 const libraries = (await getCollection('libraries'))
 	.map(({ data }) => data.library)
@@ -12,16 +13,16 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 <StarlightPage
 	frontmatter={{
 		title: 'Libraries',
-		description: `The ${libraries.length} C and C++ libraries mud add knows by name.`,
+		description: `The mud index: the ${libraries.length} C and C++ libraries mud add knows by name.`,
 		template: 'splash',
 		hero: {},
 		pagefind: false,
 	}}
 >
-	<div class="registry not-content">
+	<div class="index not-content">
 		<h1 id="_top">Libraries</h1>
 		<p class="lead">
-			<code>mud add &lt;name&gt;</code> knows {libraries.length} C and C++ libraries. Each is built from its own source and measured on
+			The mud index: {libraries.length} C and C++ libraries that <code>mud add &lt;name&gt;</code> knows. Each is built from its own source and measured on
 			Linux, macOS and Windows.
 		</p>
 		<form data-library-search role="search" hidden>
@@ -56,7 +57,7 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 				libraries.map((lib) => (
 					<li data-name={lib.name}>
 						<h2>
-							<a href={`libraries/${lib.name}.html`}>{lib.name}</a> <span class="version">{lib.version}</span>
+							<a href={library(lib.name)}>{lib.name}</a> <span class="version">{lib.version}</span>
 						</h2>
 						<p>{lib.description}</p>
 						<Systems platforms={lib.platforms} />
@@ -66,7 +67,7 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 		</ul>
 		<p data-library-none hidden>
 			No library fits. It may be here under another name, or not yet: <code>mud add &lt;name&gt; --git &lt;url&gt;</code> takes a
-			library from its repository, and <a href="docs/contributing-to-index.html">an entry for it</a> is a few lines.
+			library from its repository, and <a href={to('docs/contributing-to-index/')}>an entry for it</a> is a few lines.
 		</p>
 	</div>
 </StarlightPage>

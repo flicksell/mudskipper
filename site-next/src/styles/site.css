@@ -236,29 +236,29 @@ dialog.search form button {
 
 /* -- Shared by the pages that are not documents ---------------------------------- */
 
-:is(.landing, .registry, .library) {
+:is(.landing, .index, .library) {
 	color: var(--sl-color-gray-2);
 	overflow-wrap: break-word;
 }
-:is(.landing, .registry, .library) :is(h1, h2, h3) {
+:is(.landing, .index, .library) :is(h1, h2, h3) {
 	color: var(--sl-color-white);
 	font-weight: 600;
 	line-height: 1.25;
 	text-wrap: balance;
 }
-:is(.landing, .registry, .library) h1 {
+:is(.landing, .index, .library) h1 {
 	font-size: 2rem;
 	letter-spacing: -0.01em;
 }
-:is(.landing, .registry, .library) a:not(.actions a, .chips a) {
+:is(.landing, .index, .library) a:not(.actions a, .chips a) {
 	color: var(--sl-color-text-accent);
 	text-underline-offset: 0.15em;
 	text-decoration-thickness: 1px;
 }
-:is(.landing, .registry, .library) a:hover {
+:is(.landing, .index, .library) a:hover {
 	color: var(--sl-color-white);
 }
-:is(.landing, .registry, .library) code:not(pre code) {
+:is(.landing, .index, .library) code:not(pre code) {
 	padding: 0.0625rem 0.3125rem;
 	border-radius: 4px;
 	background: var(--sl-color-gray-6);
@@ -362,25 +362,25 @@ dialog.search form button {
 
 /* -- The list of libraries -------------------------------------------------------- */
 
-.registry form {
+.index form {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: end;
 	gap: 1rem 1.25rem;
 	margin-top: 1.5rem;
 }
-.registry form[hidden] {
+.index form[hidden] {
 	display: none;
 }
-.registry form > label > span,
-.registry legend {
+.index form > label > span,
+.index legend {
 	display: block;
 	margin-bottom: 0.25rem;
 	padding: 0;
 	color: var(--sl-color-gray-3);
 	font-size: 0.8125rem;
 }
-.registry :is(input[type='search'], select) {
+.index :is(input[type='search'], select) {
 	width: 100%;
 	height: 2.5rem;
 	padding: 0 0.75rem;
@@ -393,19 +393,19 @@ dialog.search form button {
 .library-query {
 	flex: 1 1 18rem;
 }
-.registry fieldset {
+.index fieldset {
 	margin: 0;
 	padding: 0;
 	border: 0;
 }
-.registry fieldset label {
+.index fieldset label {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.375rem;
 	height: 2.5rem;
 	margin-inline-end: 0.875rem;
 }
-.registry input[type='checkbox'] {
+.index input[type='checkbox'] {
 	width: 1rem;
 	height: 1rem;
 	accent-color: var(--sl-color-accent);

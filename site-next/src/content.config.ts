@@ -20,11 +20,11 @@ function documentLink(target: string, base: string, documents: Set<string>): str
 	const url = new URL(target, 'file:///docs/');
 	const found = /^\/docs\/([^/]+)\.md$/.exec(url.pathname);
 	if (found && documents.has(found[1]!)) {
-		return `${base}/docs${found[1] === 'index' ? '' : `/${found[1]}`}.html${url.hash}`;
+		return `${base}/docs/${found[1] === 'index' ? '' : `${found[1]}/`}${url.hash}`;
 	}
 	const library = /^\/docs\/libraries\/([^/]+)\.md$/.exec(url.pathname);
-	if (library) return `${base}/libraries/${library[1]}.html`;
-	if (url.pathname === '/docs/libraries.md') return `${base}/libraries.html`;
+	if (library) return `${base}/lib/${library[1]}/`;
+	if (url.pathname === '/docs/libraries.md') return `${base}/lib/`;
 	return `${REPOSITORY}/${url.pathname.endsWith('/') ? 'tree' : 'blob'}/main${url.pathname}${url.hash}`;
 }
 
@@ -40,10 +40,7 @@ function rewriteLinks(markdown: string, link: (target: string) => string): strin
 				return line;
 			}
 			if (fence) return line;
-			return line
-				.split(/(`+[^`]*`+(?!\]))/)
-				.map((part) => (part.startsWith('`') ? part : part.replace(/\]\(([^)\s]+)\)/g, (_, t) => `](${link(t)})`)))
-				.join('');
+			return line.replace(/(`+)[^`]*\1|\]\(([^)\s]+)\)/g, (all, _, target) => (target ? `](${link(target)})` : all));
 		})
 		.join('\n');
 }

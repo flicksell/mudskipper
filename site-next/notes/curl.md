@@ -20,12 +20,12 @@ documentation: https://curl.se/libcurl/c/
 | Brotli responses | brotli | | |
 | Zstandard responses | zstd | | |
 | HTTP/2 | nghttp2 | | |
-| HTTP/3 | | | Not available: ngtcp2 and nghttp3 are not in the registry. |
+| HTTP/3 | | | Not available: ngtcp2 and nghttp3 are not in the mud index. |
 | SFTP and SCP | libssh2 | | |
 | OpenSSL on Windows | openssl | `windows.CURL_USE_OPENSSL = true` `windows.CURL_USE_SCHANNEL = false` | |
 | mbedTLS in place of OpenSSL | mbedtls | `CURL_USE_MBEDTLS = true` `CURL_USE_OPENSSL = false` | |
 | Asynchronous DNS with c-ares | c-ares | `ENABLE_ARES = true` | curl resolves in a thread without it. |
-| International domain names | | `macos.USE_APPLE_IDN = true` `windows.USE_WIN32_IDN = true` | On Linux they need libidn2, which is not in the registry. |
+| International domain names | | `macos.USE_APPLE_IDN = true` `windows.USE_WIN32_IDN = true` | On Linux they need libidn2, which is not in the mud index. |
 | No TLS at all | | `CURL_ENABLE_SSL = false` | |
 | A C++ interface | cpr | | |
 

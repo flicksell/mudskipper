@@ -35,6 +35,8 @@ from libraries import GITHUB_REPO, SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
 from notes import NotesError, read_notes  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, load_status  # noqa: E402
 
+CONFIG = json.loads((SITE_NEXT / "site.json").read_text(encoding="utf-8"))
+SITE = CONFIG["origin"] + os.environ.get("SITE_BASE", CONFIG["base"]).rstrip("/")
 OUT = SITE_NEXT / ".data"
 NOTES = SITE_NEXT / "notes"
 BLOB = f"{GITHUB_REPO}/blob/main"
@@ -71,7 +73,7 @@ COPYLEFT = re.compile(r"\b(A?GPL|LGPL)-")
 
 
 def rewrite_links(text: str, folder: str) -> str:
-    """Links as the library's page and its JSON have them. A file of `folder` links to
+    """Links by their whole address, for whoever reads the JSON; the build shortens the pages'. A file of `folder` links to
     `<name>.toml` or `<name>.md` for a library and to anything else of the repository by path."""
 
     def rewrite(match: re.Match[str]) -> str:
@@ -82,9 +84,9 @@ def rewrite_links(text: str, folder: str) -> str:
         library = re.fullmatch(r"(?:registry|docs/libraries)/([^/]+)\.(?:toml|md)", path)
         document = re.fullmatch(r"docs/([^/]+)\.md", path)
         if library and (REPO_ROOT / "registry" / f"{library.group(1)}.toml").is_file():
-            return f"]({library.group(1)}.html)"
+            return f"]({SITE}/lib/{library.group(1)}/)"
         if document and any(document.group(1) == page[0] for page in build.USER_PAGES):
-            return f"](../docs/{document.group(1)}.html{hash_}{anchor})"
+            return f"]({SITE}/docs/{document.group(1)}/{hash_}{anchor})"
         if not (REPO_ROOT / path).exists():
             raise SystemExit(f"error: {folder}: broken link `{match.group(1)}`")
         kind = "tree" if (REPO_ROOT / path).is_dir() else "blob"
@@ -152,7 +154,7 @@ class Registry:
         self.notes: dict[str, dict[str, Any]] = {}
         for path in sorted(NOTES.glob("*.md")):
             if path.stem not in self.libraries:
-                raise SystemExit(f"error: notes/{path.name}: the registry has no library of that name")
+                raise SystemExit(f"error: notes/{path.name}: the mud index has no library of that name")
             try:
                 self.notes[path.stem] = read_notes(path)
             except NotesError as exc:
@@ -193,7 +195,7 @@ class Registry:
     # -- the parts of a library's JSON ------------------------------------
 
     def built(self, name: str, need: dict[str, Any]) -> dict[str, Any] | None:
-        """Whether the registry has built the row's combination. Computed, never claimed by a
+        """Whether the mud index has built the row's combination. Computed, never claimed by a
         notes file, which can only link to an example that is built."""
         if need["built"]:
             label, url = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", need["built"]).groups()
@@ -219,7 +221,7 @@ class Registry:
         for need in self.notes.get(name, {}).get("needs", []):
             for added in need["add"]:
                 if added not in self.libraries:
-                    raise SystemExit(f"error: notes/{name}.md: the registry has no `{added}`")
+                    raise SystemExit(f"error: notes/{name}.md: the mud index has no `{added}`")
             rows.append(
                 {
                     "for": need["for"],
@@ -234,7 +236,7 @@ class Registry:
         return rows
 
     def optional(self, name: str) -> list[dict[str, Any]]:
-        """What its build asked for, did without, and would use: by the registry's name where
+        """What its build asked for, did without, and would use: by the mud index's name where
         there is one."""
         asked: dict[str, list[str]] = defaultdict(list)
         for system in SYSTEMS:
@@ -301,16 +303,16 @@ class Registry:
             systems = {s: lib["systems"][s]["state"] for s in SYSTEMS} if current else {}
             rows.append({**entry, "current": current, "systems": systems, "withdrawn": withdrawn.pop(entry["version"], "")})
         if withdrawn:
-            raise SystemExit(f"error: notes/{lib['name']}.md: the registry never had version {', '.join(withdrawn)}")
+            raise SystemExit(f"error: notes/{lib['name']}.md: the mud index never had version {', '.join(withdrawn)}")
         rows.sort(key=lambda r: not r["current"])
         return rows
 
     def warnings(self, lib: dict[str, Any], licence: str, archived: bool, platforms: list[dict[str, Any]]) -> list[str]:
         """What the data itself says to warn of."""
         said = []
-        for row in platforms:
-            if row["state"] == "fail":
-                said.append(f"**Fails on {row['name']}.** {lib_site.sentence(row['detail'])}")
+        fails = [row["name"] for row in platforms if row["state"] == "fail"]
+        if fails:
+            said.append(f"**Fails on {lib_site.joined(fails)}.** The reason is under Platforms.")
         if archived:
             said.append("**No longer maintained.** Its repository is archived: it gets no fixes.")
         if COPYLEFT.search(licence) and "warnings" not in self.notes.get(lib["name"], {}):
@@ -339,7 +341,7 @@ class Registry:
             manifest = '[package]\nname = "example"\nversion = "0.1.0"'
             files = [{"name": path, "lang": "c" if path.endswith(".c") else "cpp", "text": text.rstrip()}]
         manifest = {"name": "mud.toml", "lang": "toml", "text": f"{manifest}\n\n[dependencies]\n{dependencies}"}
-        return {"files": [manifest, *files], "systems": [s for s in SYSTEMS if lib["systems"][s]["state"] == "pass"]}
+        return {"files": [manifest, *files], "dependencies": list(lib["program_deps"]), "systems": [s for s in SYSTEMS if lib["systems"][s]["state"] == "pass"]}
 
     def categories(self, notes: dict[str, Any], topics: list[str]) -> list[str]:
         if "categories" in notes:
@@ -464,23 +466,23 @@ def improve_url(name: str, notes: bool, old_note: bool) -> str:
     return f"{GITHUB_REPO}/new/site-next/site-next/notes?filename={name}.md"
 
 
-def llms_text(libraries: list[dict[str, Any]], site: str) -> str:
+def llms_text(libraries: list[dict[str, Any]]) -> str:
     lines = [
         "# mudskipper (mud)", "",
         "> Build and package tool for C and C++ that drives CMake and Ninja underneath.", "",
         "## Documentation", "",
     ]
-    lines += [f"- [{title}]({site}/docs{'' if slug == 'index' else '/' + slug}.html): {about}" for slug, title, about, _ in build.USER_PAGES]
+    lines += [f"- [{title}]({SITE}/docs/{'' if slug == 'index' else slug + '/'}): {about}" for slug, title, about, _ in build.USER_PAGES]
     lines += [
-        "", "## Libraries", "",
+        "", "## Libraries of the mud index", "",
         "Each file is JSON: the lines to type, the names the library answers to, what the default build has, "
         "what to add for more, the systems it was measured on, its versions and its recipe. "
-        "The page for a person has the same address with .html.", "",
+        "The page for a person is at the same address with `/` in place of `.json`.", "",
     ]
     for data in libraries:
         works = [p["name"] for p in data["platforms"] if p["state"] == "pass"]
         said = f"{data['version']}; {data['description'].rstrip('.')}; " + (f"works on {', '.join(works)}" if works else "not measured to work on any system")
-        lines.append(f"- [{data['name']}]({site}/libraries/{data['name']}.json): {said}")
+        lines.append(f"- [{data['name']}]({SITE}/lib/{data['name']}.json): {said}")
     return "\n".join(lines) + "\n"
 
 
@@ -499,9 +501,7 @@ def main() -> int:
         write_json(OUT / "libraries" / f"{data['name']}.json", data)
     write_json(OUT / "search.json", [registry.search_record(data) for data in libraries], indent=None)
     write_json(OUT / "docs.json", [{"slug": s, "title": t, "description": d, "group": g} for s, t, d, g in build.USER_PAGES])
-    config = json.loads((SITE_NEXT / "site.json").read_text(encoding="utf-8"))
-    site = config["origin"] + os.environ.get("SITE_BASE", config["base"]).rstrip("/")
-    (OUT / "llms.txt").write_text(llms_text(libraries, site), encoding="utf-8")
+    (OUT / "llms.txt").write_text(llms_text(libraries), encoding="utf-8")
     categorised = sum(bool(data["categories"]) for data in libraries)
     print(f"{len(libraries)} libraries, {len(registry.notes)} with notes, {categorised} with a category")
     return 0

@@ -120,6 +120,18 @@
 		return Promise.all(results.slice(0, 6).map((r) => r.data()));
 	}
 
+	// Links name folders, as a server reads them; a file on disk needs the page's own name.
+	if (location.protocol === 'file:') {
+		document.addEventListener(
+			'click',
+			(event) => {
+				const link = event.target.closest?.('a[href]');
+				if (link?.protocol === 'file:' && link.pathname.endsWith('/')) link.pathname += 'index.html';
+			},
+			true
+		);
+	}
+
 	// -- The header's search box ------------------------------------------------
 
 	const dialog = document.querySelector('[data-search]');
@@ -178,14 +190,14 @@
 		const parts = [];
 		if (found.length) {
 			const rows = found.slice(0, 6).map((r) => ({
-				href: new URL(`libraries/${r.n}.html`, root),
+				href: new URL(`lib/${r.n}/`, root),
 				title: r.n,
 				detail: because(r, query),
 				text: r.d ?? '',
 			}));
 			if (found.length > 6) {
 				rows.push({
-					href: new URL(`libraries.html?q=${encodeURIComponent(query)}`, root),
+					href: new URL(`lib/?q=${encodeURIComponent(query)}`, root),
 					title: `All ${found.length} libraries for “${query}”`,
 				});
 			}

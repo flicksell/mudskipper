@@ -1,13 +1,13 @@
 ---
 import SiteTitle from 'virtual:starlight/components/SiteTitle';
 import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+import { to } from '../links';
 import SiteSearch from './SiteSearch.astro';
 
-const base = import.meta.env.BASE_URL.replace(/\/$/, '');
-const here = Astro.url.pathname.slice(base.length);
+const here = Astro.url.pathname;
 const places = [
-	{ label: 'Docs', href: `${base}/docs.html`, current: here.startsWith('/docs') },
-	{ label: 'Libraries', href: `${base}/libraries.html`, current: here.startsWith('/libraries') },
+	{ label: 'Docs', href: to('docs/'), current: here.startsWith(to('docs/')) },
+	{ label: 'Libraries', href: to('lib/'), current: here.startsWith(to('lib/')) },
 ];
 ---
 

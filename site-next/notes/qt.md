@@ -37,7 +37,7 @@ apt: xorg-dev libx11-xcb-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev
 | Installed fonts on Linux | fontconfig | | Without it Qt does not see the fonts of the system. |
 | Unicode collation and code pages | icu | | Linux and macOS. |
 
-`find_package(Qt6 COMPONENTS Core Svg)` works across the modules once each is added. Qt WebEngine and Positioning are not in the registry.
+`find_package(Qt6 COMPONENTS Core Svg)` works across the modules once each is added. Qt WebEngine and Positioning are not in the mud index.
 
 ## Platforms
 

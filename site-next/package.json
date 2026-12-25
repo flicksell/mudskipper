@@ -5,7 +5,7 @@
   "scripts": {
     "data": "python3 -B data/build_data.py",
     "build": "npm run data && astro build",
-    "check": "python3 -B checks/check.py",
+    "check": "python3 -B checks/check.py && node checks/search.mjs",
     "check:reproducible": "python3 -B checks/reproducible.py"
   },
   "dependencies": {

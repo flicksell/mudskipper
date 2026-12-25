@@ -2,6 +2,7 @@
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import { Code } from '@astrojs/starlight/components';
 import { getCollection } from 'astro:content';
+import { to } from '../links';
 
 const count = (await getCollection('libraries')).length;
 
@@ -10,7 +11,7 @@ const sessions = [
 	{
 		title: 'A new project',
 		about: 'No CMakeLists.txt to write. The project is in mud.toml.',
-		more: { label: 'Getting started', href: 'docs/getting-started.html' },
+		more: { label: 'Getting started', href: to('docs/getting-started/') },
 		text: `$ mud new hello
     Creating application \`hello\`
 $ cd hello
@@ -26,7 +27,7 @@ Hello from hello!`,
 	{
 		title: 'A CMake project, unchanged',
 		about: 'Built as CMake builds it on your machine. No file of the project changes.',
-		more: { label: 'Existing CMake projects', href: 'docs/adopting.html' },
+		more: { label: 'Existing CMake projects', href: to('docs/adopting/') },
 		text: `$ mud build
  Configuring existing-cmake (dev) as CMake does on this machine
        Using fmt 12.2.1, declared at CMakeLists.txt:10
@@ -36,7 +37,7 @@ Hello from hello!`,
 	{
 		title: 'One library moved over',
 		about: 'zlib now comes from source, pinned in mud.lock. The rest stays as it was.',
-		more: { label: 'Moving libraries', href: 'docs/adopting.html' },
+		more: { label: 'Moving libraries', href: to('docs/adopting/') },
 		text: `$ mud add zlib
     Creating mud.toml for \`checksum\`
       Adding zlib 1.4 to dependencies
@@ -66,11 +67,11 @@ fmt      FetchContent, built by mud, isolated`,
 			have as it is. Libraries are built from source, pinned in a lockfile, and kept once per machine for all your projects.
 		</p>
 		<p class="actions">
-			<a class="primary" href="docs/getting-started.html">Get started</a>
-			<a href="libraries.html">Browse {count} libraries</a>
+			<a class="primary" href={to('docs/getting-started/')}>Get started</a>
+			<a href={to('lib/')}>Browse {count} libraries</a>
 		</p>
 		<p class="release">
-			There is no release to download yet: <a href="docs/getting-started.html">build <code>mud</code> from its source</a> with a C++23
+			There is no release to download yet: <a href={to('docs/getting-started/#build-mud-from-source')}>build <code>mud</code> from its source</a> with a C++23
 			compiler, CMake and Ninja.
 		</p>
 		<div class="sessions">

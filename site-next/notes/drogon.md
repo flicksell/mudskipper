@@ -18,11 +18,11 @@ pacman: util-linux-libs
 
 | For | Add | Set | Note |
 |---|---|---|---|
-| PostgreSQL | libpq | `BUILD_ORM = true` `BUILD_POSTGRESQL = true` | The registry builds libpq without TLS, so the connection to the server is not encrypted. |
+| PostgreSQL | libpq | `BUILD_ORM = true` `BUILD_POSTGRESQL = true` | The mud index builds libpq without TLS, so the connection to the server is not encrypted. |
 | SQLite | sqlite3 | `BUILD_ORM = true` `BUILD_SQLITE = true` | |
 | Redis | hiredis | `BUILD_ORM = true` `BUILD_REDIS = true` | Drogon offers Redis only with its ORM on. |
-| MySQL, MariaDB | | | Not available from the registry: Drogon asks for a package named `MySQL`, and [mariadb-connector-c](mariadb-connector-c.toml) does not answer to that name. |
-| HTTPS, WSS | openssl | `trantor.TRANTOR_USE_TLS = "openssl"` | TLS is in [trantor](trantor.toml), Drogon's network library, which the registry builds without it. |
+| MySQL, MariaDB | | | Not available from the mud index: Drogon asks for a package named `MySQL`, and [mariadb-connector-c](mariadb-connector-c.toml) does not answer to that name. |
+| HTTPS, WSS | openssl | `trantor.TRANTOR_USE_TLS = "openssl"` | TLS is in [trantor](trantor.toml), Drogon's network library, which the mud index builds without it. |
 | Brotli responses | brotli | | |
 | YAML configuration files | yaml-cpp | | JSON configuration files need nothing. |
 | Asynchronous DNS | c-ares | | trantor uses it when it is there. |

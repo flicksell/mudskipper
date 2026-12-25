@@ -1,0 +1,15 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { to } from '../links';
+---
+
+<StarlightPage frontmatter={{ title: 'Page not found', template: 'splash', hero: {}, pagefind: false }}>
+	<div class="landing not-content">
+		<h1 id="_top">Page not found</h1>
+		<p class="lead">
+			No page has this address. Look for it in the <a href={to('docs/')}>documentation</a> or among the <a href={to('lib/')}
+				>libraries</a
+			>, or press <kbd>/</kbd> to search both.
+		</p>
+	</div>
+</StarlightPage>

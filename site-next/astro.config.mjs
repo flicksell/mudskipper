@@ -14,8 +14,7 @@ const groups = [...new Set(documents.map((d) => d.group))];
 export default defineConfig({
 	site: site.origin,
 	base: process.env.SITE_BASE ?? site.base,
-	// `docs/adopting.html`, not a folder with an index: the address also works for a file on disk.
-	build: { format: 'file' },
+	trailingSlash: 'always',
 	prefetch: false,
 	// Keeps the space between a word and the element on the next line.
 	compressHTML: true,
@@ -26,6 +25,7 @@ export default defineConfig({
 			title: 'mudskipper',
 			description: 'mud builds C and C++ projects and their libraries with CMake and Ninja underneath.',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/flicksell/mudskipper' }],
+			disable404Route: true, // src/pages/404.astro
 			customCss: ['./src/styles/site.css'],
 			components: {
 				Header: './src/components/Header.astro',

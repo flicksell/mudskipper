@@ -21,7 +21,7 @@ documentation: https://github.com/ocornut/imgui/wiki
 | Moving objects in a scene | imguizmo | | | |
 | Dear ImGui with raylib | rlimgui | | | |
 
-A backend is a source file of the same repository, so you name it in a recipe of your own, which takes the place of the registry's:
+A backend is a source file of the same repository, so you name it in a recipe of your own, which takes the place of the one in the mud index:
 
 ```toml
 [dependencies]

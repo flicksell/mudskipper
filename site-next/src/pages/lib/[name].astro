@@ -4,6 +4,7 @@ import { Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import Command from '../../components/Command.astro';
 import Systems from '../../components/Systems.astro';
+import { library as page, to } from '../../links';
 
 export async function getStaticPaths() {
 	const all = await getCollection('libraries');
@@ -29,6 +30,8 @@ const duration = (seconds: number) =>
 
 const example = lib.use.example;
 const program = example?.files.length === 2 ? example.files[1] : undefined;
+// A program that also needs other libraries is shown with its mud.toml.
+const alone = example?.dependencies.length === 1;
 const answers = [
 	['find_package names', lib.names.find],
 	['Targets', lib.names.targets],
@@ -42,12 +45,12 @@ const { defaults } = lib;
 const dependencies = Object.entries(lib.dependsOn) as [string, string[]][];
 const sameEverywhere = new Set(dependencies.map(([, list]) => list.join())).size <= 1;
 const allDependencies = [...new Set(dependencies.flatMap(([, list]) => list))].sort();
-const inRegistry = defaults.optional.filter((o: any) => o.library);
+const indexed = defaults.optional.filter((o: any) => o.library);
 const elsewhere = defaults.optional.filter((o: any) => !o.library);
 const install = Object.entries(lib.machine.install) as [string, string][];
 const measuredTimes = lib.platforms.some((p: any) => p.seconds);
 const measuredDisk = lib.platforms.some((p: any) => p.diskGib);
-const details = lib.platforms.some((p: any) => p.detail);
+const details = lib.platforms.filter((p: any) => p.detail && p.state !== 'na');
 const hasWarnings = lib.warnings.length > 0 || lib.warningsText;
 const hasNeeds = lib.needs.length > 0;
 const limited = lib.systems.length < 3;
@@ -76,7 +79,7 @@ const contents = [
 >
 	<article class="library not-content">
 		<header class="library-head">
-			<p class="crumb"><a href="../libraries.html">Libraries</a></p>
+			<p class="crumb"><a href={to('lib/')}>Libraries</a></p>
 			<h1 id="_top">{lib.name} <span class="version">{lib.version}</span></h1>
 			<p class="lead">{lib.description}</p>
 			<Command command={`mud add ${lib.name}`} />
@@ -103,7 +106,7 @@ const contents = [
 								{lib.categories.map((c: string, i: number) => (
 									<>
 										{i > 0 && ', '}
-										<a href={`../libraries.html?category=${encodeURIComponent(c)}`}>{c}</a>
+										<a href={to(`lib/?category=${encodeURIComponent(c)}`)}>{c}</a>
 									</>
 								))}
 							</dd>
@@ -114,7 +117,7 @@ const contents = [
 					<dt>Links</dt>
 					<dd class="links">
 						{lib.links.map((link: any) => <a href={link.url}>{link.name}</a>)}
-						<a href={`${lib.name}.json`}>This page as JSON</a>
+						<a href={to(`lib/${lib.name}.json`)}>This page as JSON</a>
 						<a href={lib.improve}>Improve this page</a>
 					</dd>
 				</div>
@@ -133,7 +136,7 @@ const contents = [
 				<p><code>mud add {lib.name}</code> writes this to <code>mud.toml</code>:</p>
 				<Code code={lib.use.manifest} lang="toml" />
 				<p>
-					{lib.names.targets.length > 0 && 'A mud project needs nothing more. '}In a project with its own
+					{lib.names.targets.length > 0 && 'A mud project needs nothing more to link it. '}In a project with its own
 					<code>CMakeLists.txt</code>, these lines get the copy <code>mud</code> built:
 				</p>
 				<Code code={lib.use.cmake} lang="cmake" />
@@ -141,12 +144,12 @@ const contents = [
 					example && (
 						<>
 							<h3>{program ? 'A program that uses it' : 'A project that uses it'}</h3>
-							{(program ? [program] : example.files).map((file: any) => (
+							{(program && alone ? [program] : example.files).map((file: any) => (
 								<Code code={file.text} lang={file.lang} title={file.name} />
 							))}
 							<p class="basis">
 								{example.systems.length > 0
-									? `The Library Corpus builds this ${program ? 'program' : 'project'} with the lines of mud.toml above and runs it: it did on ${systems(example.systems)}.`
+									? `The Library Corpus builds this ${program ? 'program' : 'project'} with ${alone ? 'the lines of' : 'this'} mud.toml${alone ? ' above' : ''} and runs it: it did on ${systems(example.systems)}.`
 									: `The Library Corpus builds this ${program ? 'program' : 'project'}. No run of it with this recipe has passed yet.`}{' '}
 								The CMake lines are made from the recipe and have not been compiled as they stand here.
 							</p>
@@ -177,7 +180,7 @@ const contents = [
 				<ul>
 					<li>
 						<Fragment set:html={html[defaults.build]} />
-						{!defaults.headerOnly && ' The library is static, like all that mud builds.'}
+						{!defaults.headerOnly && ' What it compiles is a static library, as with everything mud builds.'}
 					</li>
 					{
 						defaults.trimmed && (
@@ -193,7 +196,7 @@ const contents = [
 								{allDependencies.map((d, i) => (
 									<>
 										{i > 0 && (i === allDependencies.length - 1 ? ' and ' : ', ')}
-										<a href={`${d}.html`}>{d}</a>
+										<a href={page(d)}>{d}</a>
 									</>
 								))}
 								, which <code>mud</code> adds by itself.
@@ -235,16 +238,16 @@ const contents = [
 					defaults.optional.length > 0 && (
 						<>
 							<h3>Measured: what it looked for and did without</h3>
-							{inRegistry.length > 0 && (
+							{indexed.length > 0 && (
 								<>
 									<p>
 										A library gets an optional dependency only when your project names it. Add one of these and <code>mud</code>{' '}
 										builds {lib.name} again with it:
 									</p>
 									<ul class="chips">
-										{inRegistry.map((o: any) => (
+										{indexed.map((o: any) => (
 											<li>
-												<a href={`${o.library}.html`}>{o.library}</a>
+												<a href={page(o.library)}>{o.library}</a>
 												{o.systems.length < 3 && <small>{systems(o.systems)}</small>}
 											</li>
 										))}
@@ -254,7 +257,7 @@ const contents = [
 							{elsewhere.length > 0 && (
 								<details>
 									<summary>
-										{elsewhere.length} more {elsewhere.length === 1 ? 'name' : 'names'} the registry has no library for
+										{elsewhere.length} more {elsewhere.length === 1 ? 'name' : 'names'} the mud index has no library for
 									</summary>
 									<p class="names-line">{elsewhere.map((o: any) => <code>{o.name}</code>)}</p>
 								</details>
@@ -278,7 +281,7 @@ const contents = [
 									<th scope="col">For</th>
 									<th scope="col">Add</th>
 									<th scope="col">Set in mud.toml</th>
-									<th scope="col">Built by the registry</th>
+									<th scope="col">Built by the mud index</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -293,7 +296,7 @@ const contents = [
 											<>
 												<td data-label="Add">
 													{need.add.map((added: string) => (
-														<a href={`${added}.html`}>
+														<a href={page(added)}>
 															<code>mud add {added}</code>
 														</a>
 													))}
@@ -332,7 +335,7 @@ const contents = [
 						</table>
 						{lib.needsText && <Fragment set:html={html[lib.needsText]} />}
 						<p class="basis">
-							From the notes, after the library's own build files. “Not yet” means that the registry has not built the two
+							From the notes, after the library's own build files. “Not yet” means that the mud index has not built the two
 							together: it may work, and nobody has measured it.
 						</p>
 					</section>
@@ -384,9 +387,9 @@ const contents = [
 					</table>
 				</div>
 				{
-					details && (
+					details.length > 0 && (
 						<ul>
-							{lib.platforms.filter((p: any) => p.detail).map((p: any) => (
+							{details.map((p: any) => (
 								<li>
 									<strong>{p.name}:</strong> <Fragment set:html={html[p.detail]} />
 								</li>
@@ -494,7 +497,7 @@ const contents = [
 						<details>
 							<summary>Use another version</summary>
 							<p>
-								Name the library's own repository and a tag of it. The recipe's settings still apply; the registry has measured
+								Name the library's own repository and a tag of it. The recipe's settings still apply; the mud index has measured
 								its current version only.
 							</p>
 							<Code code={lib.otherVersion} lang="toml" />
@@ -509,7 +512,7 @@ const contents = [
 					<div>
 						<dt>Depends on</dt>
 						<dd>
-							{allDependencies.length === 0 && 'No other library of the registry.'}
+							{allDependencies.length === 0 && 'No other library of the mud index.'}
 							{
 								allDependencies.length > 0 && (
 									<ul class="chips">
@@ -517,7 +520,7 @@ const contents = [
 											const on = dependencies.filter(([, list]) => list.includes(d)).map(([s]) => s);
 											return (
 												<li>
-													<a href={`${d}.html`}>{d}</a>
+													<a href={page(d)}>{d}</a>
 													{!sameEverywhere && on.length < dependencies.length && <small>{systems(on)}</small>}
 												</li>
 											);
@@ -530,10 +533,10 @@ const contents = [
 					<div>
 						<dt>Used by</dt>
 						<dd>
-							{lib.usedBy.length === 0 && 'No other library of the registry.'}
+							{lib.usedBy.length === 0 && 'No other library of the mud index.'}
 							{
 								lib.usedBy.length > 0 && (
-									<ul class="chips">{lib.usedBy.map((d: string) => <li><a href={`${d}.html`}>{d}</a></li>)}</ul>
+									<ul class="chips">{lib.usedBy.map((d: string) => <li><a href={page(d)}>{d}</a></li>)}</ul>
 								)
 							}
 						</dd>
@@ -561,7 +564,7 @@ const contents = [
 				<h2 id="recipe">The recipe</h2>
 				<p>
 					{lib.recipe.lines} {lib.recipe.lines === 1 ? 'line' : 'lines'} without blank lines and comments. This is all the
-					registry holds to build it: <a href={lib.recipe.url}>registry/{lib.name}.toml</a>.
+					mud index holds to build it: <a href={lib.recipe.url}>registry/{lib.name}.toml</a>.
 				</p>
 				<Code code={lib.recipe.text} lang="toml" />
 			</section>
