@@ -58,11 +58,15 @@ std::string cmake_definitions(std::string_view target, std::string_view scope,
   std::string definitions;
   std::string options;
   for (const std::string& define : defines) {
-    if (cmake_drops_definition(define)) {
-      options += ' ' + cmake_quoted_item("-D" + define);
-    } else {
-      definitions += ' ' + cmake_quoted_item(define);
+    const bool option = cmake_drops_definition(define);
+    std::string text = " \"" + std::string(option ? "-D" : "");
+    for (const char c : cmake_escaped_item(define)) {
+      text += c;
+      // cl reads `%%` in a definition as `%`, and refuses one alone. Whoever compiles with the
+      // definition knows whether that is cl.
+      if (c == '%') text += "$<$<OR:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>:%>";
     }
+    (option ? options : definitions) += text + '"';
   }
   std::string out;
   const auto command = [&](std::string_view name, const std::string& items) {

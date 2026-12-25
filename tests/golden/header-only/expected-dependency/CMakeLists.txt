@@ -48,7 +48,9 @@ install(TARGETS vec EXPORT vec-targets
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(DIRECTORY "${MUD_PROJECT_DIR}/include/." DESTINATION include PATTERN ".?*" EXCLUDE)
+file(REAL_PATH "${MUD_PROJECT_DIR}/include" _mud_include)
+string(REGEX REPLACE [==[([\"$])]==] [==[\\\1]==] _mud_include "${_mud_include}")
+install(DIRECTORY "${_mud_include}/" DESTINATION include PATTERN ".*" EXCLUDE)
 install(EXPORT vec-targets NAMESPACE vec:: DESTINATION lib/cmake/vec)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/vec-config-version.cmake"
   VERSION 0.1.0 COMPATIBILITY AnyNewerVersion)

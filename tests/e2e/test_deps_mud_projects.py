@@ -1,6 +1,7 @@
 """End-to-end tests: a library that is itself a mud project, as a dependency (manifest.md, "A mud
 project as a dependency"; generated-cmake.md, "A package built as a dependency")."""
 
+import os
 from pathlib import Path
 
 from mudtest import MudTestCase
@@ -371,8 +372,8 @@ class LibraryOnDisk(MudTestCase):
         )
         root = self.tmp / "mode"
         try:
-            (root / "include" / "mode.h").symlink_to("../src/mode.h")
-            (root / "include" / "sub" / "detail").symlink_to("../../src/detail", target_is_directory=True)
+            (root / "include" / "mode.h").symlink_to(Path("../src/mode.h"))
+            (root / "include" / "sub" / "detail").symlink_to(Path("../../src/detail"), target_is_directory=True)
             (root / "src" / "detail" / "value.h").symlink_to("inner.h")
             # Leads back to its own folder.
             (root / "src" / "detail" / "again").symlink_to(".", target_is_directory=True)
@@ -421,17 +422,18 @@ class LibraryOnDisk(MudTestCase):
         self.assertFalse((entry.path / "include").is_symlink())
 
         # A source, then a header, that a link takes from outside the library.
-        (root / "src" / "mode.cpp").rename(elsewhere / "mode.cpp")
-        (root / "src" / "linked").symlink_to(elsewhere, target_is_directory=True)
-        self.assertOk(self.mud("build", cwd=root))
-        failed = self.mud("build", cwd=proj)
-        self.assertExit(failed, 1)
-        err, help_line = self.assertErrorFormat(failed, require_help=True)
-        self.assertIn("`mode` is built from ", err)
-        self.assertIn("which a link leads out of its folder", err)
-        self.assertIn("its own folder alone", help_line)
-        (root / "src" / "linked").unlink()
-        (elsewhere / "mode.cpp").rename(root / "src" / "mode.cpp")
+        if os.name != "nt":  # cl names the headers of an object, not its source
+            (root / "src" / "mode.cpp").rename(elsewhere / "mode.cpp")
+            (root / "src" / "linked").symlink_to(elsewhere, target_is_directory=True)
+            self.assertOk(self.mud("build", cwd=root))
+            failed = self.mud("build", cwd=proj)
+            self.assertExit(failed, 1)
+            err, help_line = self.assertErrorFormat(failed, require_help=True)
+            self.assertIn("`mode` is built from ", err)
+            self.assertIn("which a link leads out of its folder", err)
+            self.assertIn("its own folder alone", help_line)
+            (root / "src" / "linked").unlink()
+            (elsewhere / "mode.cpp").rename(root / "src" / "mode.cpp")
         (root / "public" / "mode.h").rename(elsewhere / "mode.h")
         (root / "public" / "mode.h").symlink_to(elsewhere / "mode.h")
         failed = self.mud("build", cwd=proj)

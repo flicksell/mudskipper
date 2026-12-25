@@ -27,7 +27,8 @@ std::string cmake_quoted_item(std::string_view text);
 
 // The commands that give `target` the definitions `defines` (NAME or NAME=VALUE) with `scope`
 // (PRIVATE, PUBLIC, INTERFACE), each on a line that begins with `indent`; empty without any.
-// CMake drops a definition that holds a `#`, so those are given as compile options.
+// CMake drops a definition that holds a `#`, so those are given as compile options; a `%` is
+// written twice for cl.
 std::string cmake_definitions(std::string_view target, std::string_view scope,
                               const std::vector<std::string>& defines,
                               std::string_view indent = {});
