@@ -108,9 +108,12 @@ mud::Target library(const fs::path& root, const std::string& name) {
   std::string sum;
   for (std::size_t i = 0; i < texts.size(); ++i) {
     const std::string at = folder(texts[i], i);
-    // CMake writes these two bare into the paths of build.ninja.
+    // CMake writes `$` and `|` bare into the paths of build.ninja, and on Windows links through
+    // cmd, which reads the others in the paths of the object files.
     std::string from = at;
-    std::erase_if(from, [](char c) { return c == '$' || c == '|'; });
+    std::erase_if(from, [](char c) {
+      return std::string(test::on_windows ? "$|%&^" : "$|").find(c) != std::string::npos;
+    });
     const std::string id = name + "_" + std::to_string(i);
     test::put(root / "inc" / at / (id + ".h"), "int " + id + "();\n");
     test::put(root / "src" / from / (id + ".cpp"),
