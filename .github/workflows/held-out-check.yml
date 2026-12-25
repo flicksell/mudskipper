@@ -8,14 +8,29 @@ name: Held-out checks
 # the result.
 on:
   workflow_dispatch:
+    inputs:
+      projects:
+        description: "The projects of the `mud add` trials, separated by spaces"
+        required: false
+        default: "slop widelands julius libvncserver"
+        type: string
+      file:
+        description: "The list they are in"
+        required: false
+        default: "tests/sweep/held-out-3.toml"
+        type: string
+      trials-only:
+        description: "Only the trials: not the tests of moving over, nor every index entry"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 env:
-  # Run 51586125709 had all 16 projects of the note. Since then only what a library made against
-  # the platform is taken for has changed: the two projects with glew again, and two others.
-  PROJECTS: slop widelands julius libvncserver
+  PROJECTS: ${{ inputs.projects }}
+  FILE: ${{ inputs.file }}
 
 jobs:
   mud:
@@ -60,7 +75,7 @@ jobs:
           case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
           export TOOLS
           chmod +x mud-bin/mud
-          docker run --rm -i -e PROJECT -e TOOLS -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
+          docker run --rm -i -e PROJECT -e FILE -e TOOLS -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
             -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
           set -euo pipefail
           apt-get update -q > /dev/null
@@ -73,7 +88,7 @@ jobs:
             libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
           mkdir -p /s/h /s/w
           export MUD_HOME=/s/h
-          python3 -u tests/sweep/moved.py --mud mud-bin/mud --file tests/sweep/held-out-3.toml --work /s/w --out moved "$PROJECT"
+          python3 -u tests/sweep/moved.py --mud mud-bin/mud --file "$FILE" --work /s/w --out moved "$PROJECT"
           chmod -R a+rwX moved
           SH
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -82,6 +97,7 @@ jobs:
 
   tests:
     name: Tests of moving over
+    if: ${{ !inputs.trials-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -102,6 +118,7 @@ jobs:
   platform:
     name: Index entries and the platform (${{ matrix.shard }}/3)
     needs: mud
+    if: ${{ !inputs.trials-only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     strategy:
