@@ -18,6 +18,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/win32.hpp"
 
 namespace mud {
 namespace {
@@ -456,11 +457,10 @@ std::optional<std::map<std::string, std::string>> read_msvc_environment(const fs
   return environment;
 }
 
-// Names the environment of `studio` with `toolset`. A Visual Studio update changes it.
+// The same with the Windows SDKs of this machine.
 std::string msvc_environment_id(const internal::VisualStudio& studio, const std::string& toolset) {
-  return sha256_hex(studio.path.string() + '\n' + studio.version + '\n' + std::string(msvc_arch()) +
-                    (toolset.empty() ? "" : '\n' + toolset))
-      .substr(0, 16);
+  return internal::msvc_environment_id(studio, toolset,
+                                       internal::windows_sdks(internal::windows_kits()));
 }
 
 // The environment of `studio` (with `toolset`, when not empty), from
@@ -845,6 +845,42 @@ bool internal::msvc_environment_stands(const std::map<std::string, std::string>&
          fs::is_regular_file(fs::path(value("WindowsSdkDir")) / "Include" / version / "um" /
                                  "Windows.h",
                              ignored);
+}
+
+std::vector<std::string> internal::windows_sdks(const fs::path& kits) {
+  std::vector<std::string> versions;
+  std::error_code error;
+  for (fs::directory_iterator it(kits / "Include", error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code ignored;
+    if (fs::is_regular_file(it->path() / "um" / "Windows.h", ignored)) {
+      versions.push_back(it->path().filename().string());
+    }
+  }
+  std::ranges::sort(versions);
+  return versions;
+}
+
+fs::path internal::windows_kits() {
+#ifdef _WIN32
+  if (const std::string recorded = win32::machine_registry_text(
+          "SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots", "KitsRoot10");
+      !recorded.empty()) {
+    return win32::wide(recorded);
+  }
+#endif
+  return fs::path(get_env("ProgramFiles(x86)").value_or("C:\\Program Files (x86)")) /
+         "Windows Kits" / "10";
+}
+
+std::string internal::msvc_environment_id(const VisualStudio& studio, const std::string& toolset,
+                                          const std::vector<std::string>& sdks) {
+  std::string text = studio.path.string() + '\n' + studio.version + '\n' +
+                     std::string(msvc_arch()) + '\n' + toolset;
+  for (const std::string& sdk : sdks) {
+    text += '\n' + sdk;
+  }
+  return sha256_hex(text).substr(0, 16);
 }
 
 std::map<std::string, std::string> internal::parse_set_output(std::string_view text) {

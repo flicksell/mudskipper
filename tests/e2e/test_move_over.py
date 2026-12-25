@@ -4,6 +4,7 @@ comes from. docs/contracts/wrapped.md, "Where a package comes from"."""
 
 import os
 import shutil
+import subprocess
 import sys
 import unittest
 
@@ -45,7 +46,8 @@ class MoveOver(MudTestCase):
     def setUp(self):
         super().setUp()
         url, rev = self.lib_repo("mv-tern", tag="v1", branch="main")
-        self.registry({"tern": {"version": "1.3.18", "git": url, "tag": "v1", "rev": rev}})
+        self.index = {"tern": {"version": "1.3.18", "git": url, "tag": "v1", "rev": rev}}
+        self.registry(self.index)
 
     def machine(self):
         """The environment of a machine with its own tern, which says 7: as an installed library,
@@ -221,6 +223,52 @@ class MoveOver(MudTestCase):
         self.assertEqual(said(built, "warning"), [], msg=repr(built))
         self.assertIn("isolated: its headers, the build links no library of it",
                       self.rows(project, env)["tern"])
+
+    @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
+    def test_a_library_only_the_store_needs(self):
+        """finch was built against the store's tern and names it `-ltern`: the project, which moved
+        finch alone, links the store's tern with it, and the machine's where it names tern itself."""
+        url, rev = self.lib_repo("mv-finch", tag="v1")
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "tag": "v1",
+                                               "rev": rev}})
+        with_tern = self.machine()
+        with_tern["LIBRARY_PATH"] = str(self.prefix / "lib")
+        with_tern["CPLUS_INCLUDE_PATH"] = str(self.prefix / "include")
+        ways = {
+            "target": "find_package(finch REQUIRED)\n" + APP +
+                      "target_link_libraries(app PRIVATE finch::finch)\n",
+            "named": "find_package(finch REQUIRED)\n" + APP +
+                     "target_link_libraries(app PRIVATE finch::named)\n",
+            "variables": "find_package(finch REQUIRED)\n" + APP +
+                         "target_link_libraries(app PRIVATE ${FINCH_LIBRARIES})\n"
+                         "target_include_directories(app PRIVATE ${FINCH_INCLUDE_DIRS})\n",
+        }
+        if has_pkg_config():
+            module = "find_package(PkgConfig REQUIRED)\npkg_check_modules(FINCH REQUIRED {}finch)\n"
+            ways["module-target"] = (module.format("IMPORTED_TARGET ") + APP +
+                                     "target_link_libraries(app PRIVATE PkgConfig::FINCH)\n")
+            ways["module-variables"] = (
+                module.format("") + APP +
+                "target_link_libraries(app PRIVATE ${FINCH_LIBRARIES})\n"
+                "target_include_directories(app PRIVATE ${FINCH_INCLUDE_DIRS})\n")
+        main = ("#include <finch.h>\n#include <cstdio>\n"
+                "int main() { std::printf(\"%d\\n\", finch_origin()); }\n")
+        for name, cmake in ways.items():
+            for machine, env in (("with", with_tern), ("without", self.env())):
+                with self.subTest(name, machine=machine):
+                    own = ("add_executable(own own.cpp)\ntarget_link_libraries(own PRIVATE tern)\n"
+                           "add_executable(flag own.cpp)\ntarget_link_libraries(flag PRIVATE -ltern)\n"
+                           if machine == "with" else "")
+                    project = self.make_project(f"{name}-{machine}", {
+                        "CMakeLists.txt": HEAD + cmake + own, "main.cpp": main, "own.cpp": MAIN})
+                    self.assertOk(self.mud("add", "finch", cwd=project, env=env))
+                    built = self.mud("build", cwd=project, env=env)
+                    self.assertOk(built)
+                    programs = {"app": "66\n", **({"own": "7\n", "flag": "7\n"} if own else {})}
+                    for program, value in programs.items():
+                        ran = subprocess.run([project / ".mud" / "build" / "dev" / program],
+                                             capture_output=True, text=True)
+                        self.assertEqual(ran.stdout, value, msg=f"{program}: {built!r}")
 
     def test_found_and_not_linked(self):
         """A package looked up for what is not a library: a program, a file."""

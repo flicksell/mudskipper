@@ -1220,11 +1220,11 @@ Result<int> execute(const Args& args) {
 
 } // namespace
 
-// Run through the `pkg-config` link mud gives CMake where the machine has no pkg-config it may
-// use (interception.md, "What the hook cannot see"): it reads the folders of PKG_CONFIG_PATH,
-// then those of PKG_CONFIG_LIBDIR, and none of its own. In a dependency's build the library itself
-// may set either, and only folders inside MUD_PKG_CONFIG_ROOTS count. On Linux it is there for
-// that alone: the machine's pkg-config, MUD_PKG_CONFIG, then answers with the folders left.
+// Run through the `pkg-config` link mud gives every dependency's build, and a project's where the
+// machine has no pkg-config it may use (interception.md, "What the hook cannot see"): it reads
+// the folders of PKG_CONFIG_PATH, then those of PKG_CONFIG_LIBDIR, and none of its own. In a
+// dependency's build the library itself may set either, and only folders inside
+// MUD_PKG_CONFIG_ROOTS count.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
@@ -1255,25 +1255,10 @@ int run_pkg_config(int argc, char** argv) {
       }
     }
   }
-  if (const auto machine = get_env(names::env_pkg_config); machine && !machine->empty()) {
-    std::string path;
-    for (const fs::path& dir : dirs) {
-      path += (path.empty() ? "" : std::string(1, separator)) + dir.string();
-    }
-    Command command;
-    command.program = *machine;
-    command.args.assign(argv + 1, argv + argc);
-    // Set, as without it the program has folders of its own: with none left, to one that is not
-    // there.
-    command.env = {{"PKG_CONFIG_PATH", ""}, {"PKG_CONFIG_LIBDIR", path.empty() ? "/dev/null" : path}};
-    const Result<int> code = run(command);
-    if (!code) {
-      print_error(code.error());
-      return exit_failure;
-    }
-    return *code;
-  }
-  const PkgConfigOutput output = pkg_config_program({argv + 1, argv + argc}, dirs);
+  const PkgConfigOutput output = pkg_config_program(
+      {argv + 1, argv + argc}, dirs,
+      {get_env("PKG_CONFIG_ALLOW_SYSTEM_CFLAGS").has_value(),
+       get_env("PKG_CONFIG_ALLOW_SYSTEM_LIBS").has_value()});
   std::fwrite(output.out.data(), 1, output.out.size(), stdout);
   std::fwrite(output.err.data(), 1, output.err.size(), stderr);
   return output.exit_code;

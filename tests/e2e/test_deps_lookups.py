@@ -47,8 +47,8 @@ target_link_libraries(user PUBLIC {link})
 """
 
 
-HAS_PKG_CONFIG = sys.platform == "darwin" or (
-    os.name != "nt" and shutil.which("pkg-config", path="/usr/bin:/bin") is not None)
+# mud's own answers a dependency's build, whatever the machine has; not a CMake build on Windows.
+HAS_PKG_CONFIG = os.name != "nt"
 
 
 class DependencyLookups(MudTestCase):
@@ -215,7 +215,17 @@ class DependencyLookups(MudTestCase):
             'if(NOT TERN_VERSION STREQUAL "1.0" OR GULL_FOUND)\n'
             '  message(FATAL_ERROR "tern ${TERN_VERSION}, gull ${GULL_VERSION} of the machine")\n'
             "endif()\n")
+        # Without CMake's FindPkgConfig: the program by its bare name, and one looked up.
+        asks = (f'set(ENV{{{{PKG_CONFIG_PATH}}}} "{pc.as_posix()}")\n'
+                'execute_process(COMMAND {program} --modversion tern OUTPUT_VARIABLE version\n'
+                '  OUTPUT_STRIP_TRAILING_WHITESPACE)\n'
+                'execute_process(COMMAND {program} --exists gull RESULT_VARIABLE gull)\n'
+                'if(NOT version STREQUAL "1.0" OR gull EQUAL 0)\n'
+                '  message(FATAL_ERROR "tern ${{version}}, gull ${{gull}} of the machine")\nendif()\n')
         users = {
+            "bare": asks.format(program="pkg-config"),
+            "searched": "find_program(MY_PKG_CONFIG pkg-config REQUIRED)\n"
+                        + asks.format(program="${MY_PKG_CONFIG}"),
             "prefixed": f'list(PREPEND CMAKE_PREFIX_PATH "{machine}")\n',
             "exported": f'set(ENV{{PKG_CONFIG_PATH}} "{pc.as_posix()}")\n',
             "replaced": f'set(ENV{{PKG_CONFIG_LIBDIR}} "$ENV{{PKG_CONFIG_LIBDIR}}:{pc.as_posix()}")\n',
@@ -286,6 +296,27 @@ class DependencyLookups(MudTestCase):
         self.assertIn("its CMake package `Mute` cannot be used: find_package does not find it, "
                       "and its config file does not say why", built.err, msg=repr(built))
 
+    def test_a_config_that_computes_a_folder_of_the_machine(self):
+        """No text of the file holds the path, and its users get it all the same."""
+        machine = self.make_project("machine", {"include/tern.h": ""})
+        hidden = (machine / "include").as_posix().replace("/", "@")
+        self.registry({"sly": self.repo("sly", {
+            "CMakeLists.txt": HEAD.format(name="sly") + "add_library(sly STATIC sly.c)\n"
+            "install(TARGETS sly EXPORT slyTargets DESTINATION lib)\n"
+            "install(EXPORT slyTargets NAMESPACE sly:: DESTINATION lib/cmake/sly)\n"
+            'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/slyConfig.cmake"\n'
+            f'  "string(REPLACE \\"@\\" \\"/\\" dir \\"{hidden}\\")\\n"\n'
+            '  "set(SLY_INCLUDE_DIRS \\"\\${dir}\\")\\n"\n'
+            '  "include(\\"\\${CMAKE_CURRENT_LIST_DIR}/slyTargets.cmake\\")\\n")\n'
+            'install(FILES "${CMAKE_CURRENT_BINARY_DIR}/slyConfig.cmake" DESTINATION lib/cmake/sly)\n',
+            "sly.c": "int sly(void) { return 0; }\n"})})
+        failed = self.mud("build", cwd=self.app("app-sly", "sly"))
+        self.assertFailed(failed)
+        message, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`sly` picked up", message)
+        self.assertIn("from the machine (SLY_INCLUDE_DIRS)", message)
+        self.assertEqual(self.entries("sly"), [])
+
     def test_git_by_a_bare_find_program(self):
         """As rapidyaml does. The git mud itself runs, and no other program of the user's PATH."""
         suffix = ".exe" if os.name == "nt" else ""
@@ -327,9 +358,12 @@ class AHomeWithASpace(MudTestCase):
     def test_a_library_that_links_another_of_the_store(self):
         """Its own program too: GNU's linker names the files it read for Ninja without a sign for
         the space."""
-        # pkg-config's program, whose path is a command line in PKG_CONFIG.
+        # pkg-config's program, whose path is a command line in PKG_CONFIG; and a folder that the .pc
+        # file does not quote, which the machines' own pkg-config splits at its space.
         lookup = ("find_package(PkgConfig REQUIRED)\n"
-                  "pkg_check_modules(TERN REQUIRED tern)\n",
+                  "pkg_check_modules(TERN REQUIRED tern)\n"
+                  'if(NOT EXISTS "${TERN_LIBRARY_DIRS}/libtern.a")\n'
+                  '  message(FATAL_ERROR "${TERN_LIBRARY_DIRS}")\nendif()\n',
                   "${TERN_LINK_LIBRARIES}") if HAS_PKG_CONFIG else ("find_package(tern REQUIRED)\n",
                                                              "tern::wing")
         self.registry({"tern": self.repo("tern", TERN),
@@ -337,6 +371,20 @@ class AHomeWithASpace(MudTestCase):
         ran = self.mud("run", cwd=self.app("app", "asks"))
         self.assertOk(ran)
         self.assertEqual(ran.out, "6666\n", msg=repr(ran))
+
+    @unittest.skipIf(os.name == "nt", "a script for a Unix shell")
+    def test_a_configure_script_that_takes_no_space(self):
+        """As every one automake makes."""
+        self.registry({"made": {
+            **self.repo("made", {"configure": "case $0 in *' '*) echo unsafe srcdir value; exit 1;; esac\n"}),
+            "build": "commands",
+            "commands": {"tools": ["sh"], "configure": [["sh", "{source}/configure"]],
+                         "build": [["sh", "-c", "true"]], "install": [["sh", "-c", "true"]]}}})
+        failed = self.mud("build", cwd=self.app("app", "made"))
+        self.assertFailed(failed)
+        _, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("has a space in its path", help_line)
+        self.assertIn("set MUD_HOME to a folder without one", help_line)
 
 
 if __name__ == "__main__":

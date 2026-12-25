@@ -117,5 +117,23 @@ std::optional<std::string> owner_of(const std::filesystem::path& path, const std
   return owner;
 }
 
+std::string machine_registry_text(std::string_view key, std::string_view name) {
+  const std::wstring path = wide(key);
+  const std::wstring value = wide(name);
+  constexpr DWORD kind = RRF_RT_REG_SZ | RRF_SUBKEY_WOW6432KEY;
+  DWORD size = 0;
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, path.c_str(), value.c_str(), kind, nullptr, nullptr,
+                   &size) != ERROR_SUCCESS) {
+    return {};
+  }
+  std::vector<wchar_t> buffer(size / sizeof(wchar_t) + 1, L'\0');
+  size = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, path.c_str(), value.c_str(), kind, nullptr, buffer.data(),
+                   &size) != ERROR_SUCCESS) {
+    return {};
+  }
+  return utf8(buffer.data());
+}
+
 } // namespace mud::win32
 #endif

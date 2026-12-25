@@ -1,4 +1,4 @@
-// Conversions and error text at the Windows API boundary. Windows only; used inside util.
+// Conversions, error text and other small things at the Windows API boundary. Windows only.
 #pragma once
 #ifdef _WIN32
 #include <filesystem>
@@ -25,6 +25,10 @@ std::string current_user();
 // an administrator makes from an elevated prompt belongs to the group. An owner that cannot be
 // read is nobody's.
 std::optional<std::string> owner_of(const std::filesystem::path& path, const std::string& user);
+
+// The text value `name` of the key `key` of the local machine, as 32-bit programs see it, where
+// installers write; empty when there is none.
+std::string machine_registry_text(std::string_view key, std::string_view name);
 
 } // namespace mud::win32
 #endif
