@@ -10,6 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import mudtest
 from mudtest import MudTestCase
 
 HEAD = "cmake_minimum_required(VERSION 3.20)\nproject({name} VERSION 1.0 LANGUAGES C)\n"
@@ -241,6 +242,32 @@ class DependencyLookups(MudTestCase):
                 ran = self.mud("run", cwd=self.app(f"app-{name}", name), env=env)
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "6666\n", msg=repr(ran))
+
+    @unittest.skipIf(os.name == "nt", "the platform has no .pc files there")
+    def test_a_folder_of_the_machine_stands_for_the_platforms_files_in_it(self):
+        """As Debian's DBus1Config.cmake, which asks for dbus-1 with that one folder: Qt found no
+        D-Bus, and CMake then read the file a second time."""
+        program = self.tmp / "bin" / "pkg-config"
+        program.parent.mkdir()
+        program.symlink_to(Path(mudtest.MUD_BINARY).resolve())
+        system, entry = self.home / "pkgconfig" / "system", self.home / "store" / "x" / "pc"
+        machine = self.tmp / "machine"
+        for folder, version in ((machine, "9.0"), (entry, "2.0"), (system, "1.0")):
+            folder.mkdir(parents=True)
+            (folder / "dbus-1.pc").write_text(
+                f"Name: dbus-1\nDescription: D-Bus\nVersion: {version}\n", encoding="utf-8")
+
+        def version(*folders):
+            env = {**self.env(), "MUD_PKG_CONFIG_ROOTS": str(self.home),
+                   "PKG_CONFIG_PATH": str(machine),
+                   "PKG_CONFIG_LIBDIR": os.pathsep.join(map(str, folders))}
+            return subprocess.run([program, "--modversion", "dbus-1"], env=env,
+                                  capture_output=True, text=True).stdout.strip()
+
+        self.assertEqual(version(machine), "1.0")
+        self.assertEqual(version(machine, entry), "2.0")
+        shutil.rmtree(system)
+        self.assertEqual(version(machine), "")
 
     def test_a_populate_that_got_nothing_builds_no_entry(self):
         """Its source is a command, which mud cannot run for it. CMake only warns, and an entry

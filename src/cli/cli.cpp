@@ -20,6 +20,7 @@
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
+#include "intercept/intercept.hpp"
 #include "manifest/workspace.hpp"
 #include "model/package.hpp"
 #include "util/fetch.hpp"
@@ -1227,7 +1228,8 @@ Result<int> execute(const Args& args) {
 // machine has no pkg-config it may use (interception.md, "What the hook cannot see"): it reads
 // the folders of PKG_CONFIG_PATH, then those of PKG_CONFIG_LIBDIR, and none of its own. In a
 // dependency's build the library itself may set either, and only folders inside
-// MUD_PKG_CONFIG_ROOTS count.
+// MUD_PKG_CONFIG_ROOTS count. In place of another on Linux it reads the platform's own .pc files:
+// Debian's DBus1Config.cmake points pkg-config at the folder its dbus-1.pc is in, and at no other.
 int run_pkg_config(int argc, char** argv) {
 #ifdef _WIN32
   constexpr char separator = ';';
@@ -1249,13 +1251,24 @@ int run_pkg_config(int argc, char** argv) {
   };
   const std::vector<fs::path> roots = folders(names::env_pkg_config_roots);
   std::vector<fs::path> dirs;
+  bool left_out = false;
   for (const char* variable : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR"}) {
     for (fs::path& dir : folders(variable)) {
       if (roots.empty() || std::ranges::any_of(roots, [&](const fs::path& root) {
             return resolves_inside(dir, root);
           })) {
         dirs.push_back(std::move(dir));
+      } else {
+        left_out = true;
       }
+    }
+  }
+  for (const fs::path& root : roots) {
+    const fs::path system = system_pc_dir(root);
+    std::error_code error;
+    if (left_out && fs::is_directory(system, error) &&
+        std::ranges::find(dirs, system) == dirs.end()) {
+      dirs.push_back(system);
     }
   }
   const PkgConfigOutput output = pkg_config_program(

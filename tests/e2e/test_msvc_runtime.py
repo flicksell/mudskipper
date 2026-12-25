@@ -5,7 +5,7 @@ import json
 import sys
 import unittest
 
-from mudtest import MudTestCase
+from mudtest import FIXTURES, MudTestCase
 
 WINDOWS = sys.platform == "win32"
 
@@ -23,6 +23,16 @@ int alpha_value(void) { return alpha_casecmp("Alpha", "ALPHA") == 0 ? 11 : 0; }
 """
 
 MAIN_C = '#include <stdio.h>\n#include "alpha/alpha.h"\nint main(void) { printf("%d\\n", alpha_value()); return 0; }\n'
+
+
+# As abseil's CMakeLists.txt: the DLL runtime, unless an option of the library's own is on.
+OWN_CHOICE = """option(ALPHA_MSVC_STATIC_RUNTIME "Link static runtime libraries" OFF)
+if(ALPHA_MSVC_STATIC_RUNTIME)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+else()
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+endif()
+"""
 
 
 class MsvcRuntime(MudTestCase):
@@ -80,6 +90,44 @@ class MsvcRuntime(MudTestCase):
         self.assertEqual(release.out, "11\n", msg=repr(release))
         self.assertIn("Using the MSVC runtime library /MT of `rt`", release.err)
         self.assertEqual(self.state(proj)["msvc_runtime"], {"dev": "MTd", "release": "MT"})
+
+    @unittest.skipUnless(WINDOWS, "only the MSVC runtime has a choice")
+    def test_a_dependency_that_chooses_a_runtime_itself_is_built_for_the_projects(self):
+        # protobuf with abseil, both from the store and fetched: the project takes the static
+        # runtime when nobody chose, and the library the DLL one.
+        self.lib_repo("alpha", tag="v1")
+        text = (FIXTURES / "libs/alpha/CMakeLists.txt").read_text(encoding="utf-8")
+        text = text.replace("add_library(alpha src", OWN_CHOICE + "add_library(alpha src")
+        self.assertIn(OWN_CHOICE, text)
+        rev = self.lib_commit("alpha", {"src/alpha.c": ALPHA_C, "CMakeLists.txt": text})
+        url = (self.tmp / "libs" / "alpha").as_uri()
+        self.registry({"alpha": {"version": "1.0.0", "git": url, "rev": rev}})
+        fetched = (
+            "include(FetchContent)\n"
+            f"FetchContent_Declare(alpha GIT_REPOSITORY {url} GIT_TAG {rev})\n"
+            "FetchContent_MakeAvailable(alpha)\n"
+        )
+        for name, get in (("added", "find_package(alpha CONFIG REQUIRED)\n"), ("fetched", fetched)):
+            with self.subTest(name):
+                proj = self.make_project(
+                    name,
+                    {
+                        "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\n"
+                        f"project({name} LANGUAGES C)\n"
+                        "if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)\n"
+                        '  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")\n'
+                        f"endif()\n{get}add_executable(app main.c)\n"
+                        "target_link_libraries(app PRIVATE alpha::alpha)\n",
+                        "main.c": MAIN_C,
+                    },
+                )
+                if name == "added":
+                    self.assertOk(self.mud("add", "alpha", cwd=proj))
+                run = self.mud("run", cwd=proj)
+                self.assertOk(run)
+                self.assertEqual(run.out, "11\n", msg=repr(run))
+                self.assertIn("Using the MSVC runtime library /MTd", run.err)
+                self.assertNotIn("Using FetchContent", run.err)
 
     @unittest.skipUnless(WINDOWS, "only the MSVC runtime has a choice")
     def test_a_target_with_its_own_runtime_is_followed_by_most_compile_commands(self):

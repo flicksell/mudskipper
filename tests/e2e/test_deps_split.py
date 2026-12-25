@@ -4,14 +4,33 @@ from the platform found again when it is loaded, and of packages that hold no li
 
 import unittest
 
-from mudtest import MudTestCase
+from mudtest import FIXTURES, MudTestCase
 
 MAIN = "#include <iostream>\n#include \"{header}\"\nint main() {{ std::cout << {call}() << '\\n'; }}\n"
 
 
+# As Qt's config files: the one above the components adds the folder of its modules to the path, once
+# (`if(NOT Qt6_FOUND)`), and a component that needs one of them counts on it.
+ABOVE = "include(CMakeFindDependencyMacro)\nif(NOT Split_FOUND)\n  find_dependency(Split)\nendif()\n"
+AS_QT = {
+    "split-base": {
+        "cmake/SplitguiConfig.cmake": ABOVE + "find_dependency(SplitPlatform)\n"
+        "find_dependency(Splitcore)\n"
+        'include("${CMAKE_CURRENT_LIST_DIR}/SplitguiTargets.cmake")\n'
+    },
+    "split-part": {
+        # A module the base has, one it has itself, and a component that needs the base's too.
+        "cmake/SplitpartConfig.cmake": ABOVE + "find_dependency(SplitPlatform)\n"
+        "find_dependency(SplitExtras)\nfind_dependency(Splitgui)\n"
+        'include("${CMAKE_CURRENT_LIST_DIR}/SplitpartTargets.cmake")\n'
+    },
+}
+
+
 class DepsSplit(MudTestCase):
-    def index(self, *libs, **extra):
-        """The index of the fixture libraries `libs`; `extra` adds keys by name with `_` for `-`."""
+    def index(self, *libs, changed={}, **extra):
+        """The index of the fixture libraries `libs`; `extra` adds keys by name with `_` for `-`,
+        and `changed` has files to write over a library's own."""
         finds = {
             "split-base": ["Split", "Splitcore", "Splitgui", "Splitlost"],
             "split-part": ["Splitpart"],
@@ -21,6 +40,8 @@ class DepsSplit(MudTestCase):
         entries = {}
         for lib in libs:
             url, rev = self.lib_repo(lib)
+            if lib in changed:
+                rev = self.lib_commit(lib, changed[lib])
             entries[lib] = {"version": "1.0.0", "git": url, "rev": rev}
             if lib in finds:
                 entries[lib]["find"] = finds[lib]
@@ -75,6 +96,54 @@ class DepsSplit(MudTestCase):
             "dependency SplitNowhere could not be found",
             message,
         )
+
+    def test_a_project_with_a_part_that_needs_the_modules_of_the_base(self):
+        self.index("split-base", "split-part", changed=AS_QT)
+        both = 'split-base = "1.0.0"\nsplit-part = "1.0.0"\n'
+        use = "add_executable(app main.cpp)\ntarget_link_libraries(app PRIVATE Split::part)\n"
+        # Nothing of what mud loaded before is on the project's path. Its own lookup of the part
+        # puts the folder there, as it would have without mud.
+        clean = (
+            "if(DEFINED CMAKE_MODULE_PATH)\n"
+            '  message(FATAL_ERROR "the path is ${CMAKE_MODULE_PATH}")\nendif()\n'
+        )
+        there = (
+            'if(NOT CMAKE_MODULE_PATH MATCHES "^${CMAKE_SOURCE_DIR}/own;.*lib/cmake/Split$")\n'
+            '  message(FATAL_ERROR "the path is ${CMAKE_MODULE_PATH}")\nendif()\n'
+        )
+        proj = self.wrapped(
+            both,
+            clean + "set(CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/own)\n"
+            "find_package(Splitpart REQUIRED)\n" + there + use,
+        )
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "142")
+
+        (proj / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\n"
+            + clean + "find_package(Split REQUIRED COMPONENTS core part)\n" + use,
+            encoding="utf-8",
+        )
+        self.assertOk(self.mud("build", cwd=proj))
+
+    def check_library(self, look_up):
+        """A library built against both, as qttools is against qtbase and qtsvg."""
+        text = (FIXTURES / "libs/split-user/CMakeLists.txt").read_text(encoding="utf-8")
+        text = text.replace("find_package(Split REQUIRED COMPONENTS core part)", look_up)
+        self.assertIn(look_up, text)
+        changed = {"split-user": {"CMakeLists.txt": text}, **AS_QT}
+        self.index("split-base", "split-part", "split-user", changed=changed)
+        proj = self.native('split-user = "1.0.0"\n', "split_user.hpp", "split_user_value")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "1142")
+
+    def test_a_library_with_a_part_that_needs_the_modules_of_the_base(self):
+        self.check_library("find_package(Split REQUIRED COMPONENTS core part)")
+
+    def test_a_library_that_looks_up_the_part_alone(self):
+        self.check_library("find_package(Splitpart REQUIRED)")
 
     def test_a_library_that_needs_a_part_gets_it(self):
         self.index("split-base", "split-part", "split-user")

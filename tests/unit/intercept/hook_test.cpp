@@ -795,6 +795,25 @@ TEST_CASE("a name that could reach a file name or a command is refused") {
   }
 }
 
+TEST_CASE("a dependency's targets get the MSVC runtime library it is built for") {
+  test::TempDir temp;
+  mud::HookState state;
+  const auto runtime = [&](const std::string& folder, const std::vector<std::string>& args) {
+    const itest::Run run = configure(temp.path / folder, "msvc_runtime", state, args);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    const bool same = printed(run, "top=MultiThreadedDebug") && printed(run, "below=MultiThreadedDebug");
+    const bool own = printed(run, "top=MultiThreadedDLL") && printed(run, "below=MultiThreadedDLL");
+    REQUIRE(same != own);
+    return same;
+  };
+  const std::string asked = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug";
+  CHECK(runtime("asked", {asked}));
+  CHECK_FALSE(runtime("other-systems", {}));
+  state.project = true; // its choice is its own
+  CHECK_FALSE(runtime("project", {asked}));
+}
+
 TEST_CASE("an unknown name the library ships its own Find module for goes to that module") {
   test::TempDir temp;
   test::put(temp.path / "decoy" / "cmake" / "FindOutside.cmake", "set(Outside_FOUND TRUE)\n");
