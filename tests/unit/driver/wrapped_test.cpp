@@ -712,3 +712,16 @@ TEST_CASE("wrapped: the declared package whose store answer made a target") {
   // Only declared packages: one mud.toml names is not built in the project's tree.
   CHECK_FALSE(declared_owner("fmt", requests, {{"googletest", {}}}));
 }
+
+TEST_CASE("wrapped: a project that brings a vcpkg of its own") {
+  using mud::wrapped::brings_own_vcpkg;
+  const std::string own = "if(USE)\n  set(CMAKE_TOOLCHAIN_FILE \"${CMAKE_CURRENT_SOURCE_DIR}/vcpkg/scripts"
+                          "/buildsystems/vcpkg.cmake\"\n    CACHE STRING \"\")\nendif()\n";
+  CHECK(brings_own_vcpkg(own));
+  CHECK_FALSE(brings_own_vcpkg("# " + own.substr(own.find("set("), 30) + "\nproject(p)\n"));
+  CHECK_FALSE(brings_own_vcpkg("set(CMAKE_TOOLCHAIN_FILE ndk/android.toolchain.cmake)\n"));
+  // The user's when there is one, else the project's.
+  CHECK_FALSE(brings_own_vcpkg(
+      own + "if(DEFINED ENV{VCPKG_ROOT})\n  set(CMAKE_TOOLCHAIN_FILE "
+            "\"$ENV{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake\")\nendif()\n"));
+}

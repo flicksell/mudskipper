@@ -795,6 +795,25 @@ TEST_CASE("a name that could reach a file name or a command is refused") {
   }
 }
 
+TEST_CASE("a dependency's targets get the MSVC runtime library it is built for") {
+  test::TempDir temp;
+  mud::HookState state;
+  const auto runtime = [&](const std::string& folder, const std::vector<std::string>& args) {
+    const itest::Run run = configure(temp.path / folder, "msvc_runtime", state, args);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    const bool same = printed(run, "top=MultiThreadedDebug") && printed(run, "below=MultiThreadedDebug");
+    const bool own = printed(run, "top=MultiThreadedDLL") && printed(run, "below=MultiThreadedDLL");
+    REQUIRE(same != own);
+    return same;
+  };
+  const std::string asked = "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebug";
+  CHECK(runtime("asked", {asked}));
+  CHECK_FALSE(runtime("other-systems", {}));
+  state.project = true; // its choice is its own
+  CHECK_FALSE(runtime("project", {asked}));
+}
+
 TEST_CASE("an unknown name the library ships its own Find module for goes to that module") {
   test::TempDir temp;
   test::put(temp.path / "decoy" / "cmake" / "FindOutside.cmake", "set(Outside_FOUND TRUE)\n");
@@ -1039,6 +1058,55 @@ TEST_CASE("the linker looks in the lib folders of the store before the machine's
   REQUIRE(run.exit_code == 0);
   CHECK(printed(run, "options="));
   CHECK(printed(run, "flags="));
+}
+
+// Candle's package names wax and wick, which it was built against, without saying where they are.
+TEST_CASE("a store package's libraries without a folder are the store's files") {
+  test::TempDir temp;
+  const fs::path candle = temp.path / "a store" / "candle";
+  const fs::path wax = temp.path / "a store" / "wax";
+  const fs::path wick = temp.path / "a store" / "wick";
+  const auto library = [](const fs::path& prefix, const std::string& name) {
+    return prefix / "lib" / (test::on_windows ? name + ".lib" : "lib" + name + ".a");
+  };
+  const std::string wax_file = library(wax, "wax").generic_string();
+  const std::string wick_file = library(wick, "wick").generic_string();
+  test::put(wax_file, "");
+  test::put(wick_file, "");
+  mud::HookState state;
+  state.project = true;
+  state.known = {
+      known("wax", wax, "Wax", config_package(wax, "Wax", "1.0", defines("Wax::melted"))),
+      known("wick", wick, "Wick", config_package(wick, "Wick", "1.0", defines("Wick::wick"))),
+      known("candle", candle, "Candle",
+            config_package(candle, "Candle", "1.0",
+                           defines("Candle::candle") +
+                               "set_property(TARGET Candle::candle PROPERTY INTERFACE_LINK_LIBRARIES\n"
+                               "  wax m -lwax \"-lm -lwax -pthread -lwick\" \"$<LINK_ONLY:-lwax>\"\n"
+                               "  \"$<$<CONFIG:Debug>:wax>\" \"$<$<CONFIG:Release>:wax;m>\" wick)\n"
+                               "set(CANDLE_LIBRARIES debug wax optimized -lwax)\n"))};
+  state.known[2].built_against = {"Wax", "Wick"};
+  for (const bool open : {false, true}) {
+    state.open = open;
+    const itest::Run run = configure(temp.path / (open ? "open" : "isolated"), "named_files", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    const std::vector<std::string> expected = {
+        "link=" + wax_file, "link=m", "link=" + wax_file, "link=-lm", "link=" + wax_file,
+        "link=-pthread \"" + wick_file + "\"", "link=$<LINK_ONLY:" + wax_file + ">",
+        "link=$<$<CONFIG:Debug>:" + wax_file + ">", "link=$<$<CONFIG:Release>:" + wax_file,
+        "link=m>",
+        // The short name of a target of the store: the project's own link of it stays as it is.
+        open ? "link=Wick::wick" : "link=wick",
+        "libraries=debug;" + wax_file + ";optimized;" + wax_file};
+    std::vector<std::string> printed_lines = itest::results(run.output);
+    if (!open) {
+      REQUIRE(!printed_lines.empty());
+      CHECK(printed_lines.back() == "wick is a target");
+      printed_lines.pop_back();
+    }
+    CHECK(printed_lines == expected);
+  }
 }
 
 // On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.

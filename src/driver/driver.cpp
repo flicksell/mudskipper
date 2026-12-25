@@ -15,6 +15,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string_view>
 #include <system_error>
 #include <thread>
@@ -1503,15 +1504,37 @@ std::vector<StorePackage> store_packages(const Graph& graph) {
   return packages;
 }
 
+// Whether `text`, what CMake wrote to stderr, has messages and none that is not in `shown`: no
+// line of them is new. What it writes before the first is about its command line (a deprecated
+// option), which only mud's own configure has.
+bool says_only(std::string_view text, std::string_view shown) {
+  if (!text.starts_with("CMake ")) {
+    const std::size_t first = text.find("\nCMake ");
+    text.remove_prefix(first == std::string_view::npos ? text.size() : first + 1);
+  }
+  const auto lines = [](std::string_view all) {
+    std::set<std::string> out;
+    std::istringstream in{std::string(all)};
+    for (std::string line; std::getline(in, line);) {
+      line.erase(line.find_last_not_of(" \t\r") + 1);
+      if (!line.empty()) out.insert(std::move(line));
+    }
+    return out;
+  };
+  const std::set<std::string> said = lines(text);
+  return !said.empty() && std::ranges::includes(lines(shown), said);
+}
+
 // Writes the generated files and the toolchain file, and configures the build directory:
 // each only when what is there differs from what is wanted. When the configure stopped at
 // FetchContent declarations of the project that the store does not answer yet, they are
 // put in `unanswered`, with the FetchContent_Populate calls of declared content that no source was
 // given to yet and the packages to build in the project's tree, and the result is success: the
-// caller answers them and comes back.
+// caller answers them and comes back. `shown` is what a configure that Ninja ran just now, and
+// that failed, has said already: one that fails for the same is not shown again.
 Result<void> regenerate(const BuildOptions& options, const Project& project, const Tools& tools,
                         const Compiler& compiler, const Graph& graph, const std::string& hash,
-                        State state, Unanswered& unanswered) {
+                        State state, Unanswered& unanswered, const std::string& shown) {
   const Package& package = project.package;
   const std::string profile_name(to_string(options.profile));
   const fs::path dir = options.project_root / names::project_dir;
@@ -1545,16 +1568,15 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
   Generated generated = generate_project(project, graph);
+  // Whose folders the compiler and the linker of an open build search before the machine's.
+  std::vector<fs::path> searched_first;
   if (open && wrapped) {
-    std::vector<fs::path> prefixes;
     for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
       for (const Dependency& dep : *deps) {
         const ResolvedPackage* resolved = graph.find(dep.name);
-        if (resolved != nullptr && !resolved->in_tree) prefixes.push_back(resolved->prefix);
+        if (resolved != nullptr && !resolved->in_tree) searched_first.push_back(resolved->prefix);
       }
     }
-    std::string& included = generated.files[std::string(wrapped_file)];
-    included = search_first_text(prefixes) + included;
   }
 
   auto home = home_dir();
@@ -1588,10 +1610,12 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
         return asks_pkg_config(read_file(file).value_or(""));
       })) {
     const fs::path modules = dir / "pc" / profile_name;
-    ModuleRequest request{modules, tools.cmake, tools.ninja, *hook_file, platform, *env, {}, {}};
+    ModuleRequest request{modules, tools.cmake, tools.ninja, *hook_file, platform, *env, {}, {}, {}};
     request.arguments = {"-DCMAKE_BUILD_TYPE=" + profile.build_type};
     request.inputs = compiler.cxx.generic_string() + '\n' + tools.cmake_version;
-    if (!open) {
+    if (open) {
+      request.searched = searched_first;
+    } else {
       const fs::path file = dir / "toolchain" / (profile_name + "-modules.cmake");
       const std::string text = toolchain_file(profile, false, {}, wrapped_error_file);
       if (auto written = write_file_if_changed(file, text); !written) {
@@ -1610,13 +1634,19 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       return std::unexpected(made.error());
     }
     if (*made) {
-      graph_pkgconfig.push_back(modules.string());
+      graph_pkgconfig.insert(graph_pkgconfig.begin(), modules.string());
+      if (open) searched_first.push_back(modules); // its `lib`, for the names its files use
       env = cmake_environment(compiler, graph_pkgconfig, graph_prefixes, toolchain_path, tools,
                                package.manifest);
       if (!env) {
         return std::unexpected(env.error());
       }
     }
+  }
+
+  if (open && wrapped) {
+    std::string& included = generated.files[std::string(wrapped_file)];
+    included = search_first_text(searched_first) + included;
   }
 
   Command configure;
@@ -1885,7 +1915,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       }
     }
     // CMake's own output is noise unless something is wrong or it was asked for.
-    const bool verbose = verbosity() == Verbosity::verbose;
+    const bool verbose = verbosity() == Verbosity::verbose && shown.empty();
     // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
     // during a configure"): each one found makes one more configure.
     std::vector<Download> given;
@@ -2046,7 +2076,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           return std::unexpected(std::move(*standard));
         }
       }
-      if (captured) {
+      if (captured && !says_only(captured->err, shown)) {
         print_tool_output(*captured);
       }
       if (downloads->error) {
@@ -2338,6 +2368,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   std::optional<std::vector<Declaration>> written_declarations;
   std::set<std::string> handled;
   bool configured_for_ninja = false; // mud's own configure followed one of Ninja's: once a build
+  std::string shown_for_ninja;       // what that one said, when it failed
   // Every declaration taken so far in this build, not only the last configure's: what a project
   // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
   // record of one is used only once a configure has made it, and the next configure may not make
@@ -2442,7 +2473,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       // What the last configure printed, which stays there when this one does not come to run.
       const fs::path printed = configure_output_file(hook_dir);
       const auto before = fs::last_write_time(printed, ignored);
-      auto done = regenerate(options, project, tools, compiler, *graph, hash, state, unanswered);
+      auto done = regenerate(options, project, tools, compiler, *graph, hash, state, unanswered,
+                             shown_for_ninja);
       if (!done) {
         if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
           failure.output = read_file(printed).value_or("");
@@ -2450,6 +2482,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
+      // mud applies no patch: even where the library builds without it, it is not the one CMake
+      // builds.
+      if (const auto patched = std::ranges::find_if(
+              unanswered.pending, [](const Request& request) { return !request.patch.empty(); });
+          open && !plain_fetch && patched != unanswered.pending.end()) {
+        unanswered.plain_fetch =
+            "the project patches " + ticked(patched->name) + ", and mud applies no patch";
+      }
       if (!unanswered.plain_fetch.empty()) {
         auto left = leave_declared(unanswered.plain_fetch);
         if (!left) {
@@ -2603,6 +2643,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                                            .find("rebuilding 'build.ninja': subcommand failed") !=
                                        std::string::npos) {
         configured_for_ninja = true;
+        shown_for_ninja = without_colour(built->out + built->err);
         state.configured[profile_name].clear();
         current = false;
         continue;

@@ -1,0 +1,109 @@
+name: Adoption on one system
+
+# Part of adoption.yml: mud built once, then a job for each project tried on this system
+# (tests/adoption/projects.py), each of which leaves its row as an artifact.
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      # GitHub runs 20 jobs of the organisation at a time, 5 of them on macOS.
+      at-once: { type: number, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  mud:
+    name: Build mud
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 45
+    outputs:
+      projects: ${{ steps.list.outputs.projects }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: list
+        shell: bash
+        run: |
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          projects=$("$python" tests/adoption/projects.py --list)
+          echo "projects=$projects" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/build-mud
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mud-${{ inputs.os }}
+          path: |
+            build/mud
+            build/mud.exe
+          retention-days: 3
+
+  project:
+    name: ${{ matrix.project }}
+    needs: mud
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ inputs.at-once }}
+      matrix:
+        project: ${{ fromJSON(needs.mud.outputs.projects) }}
+    env:
+      PROJECT: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mud-${{ inputs.os }}
+          path: mud-bin
+      - uses: ./.github/actions/adoption-setup
+
+      # What plain CMake did with this very project on this image, what vcpkg built for it, and
+      # the objects of its last build. The next image starts from what the one before left.
+      - id: key
+        shell: bash
+        run: |
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          echo "key=$("$python" tests/adoption/projects.py --key --project "$PROJECT")" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .adoption-cache
+            ~/.cache/ccache
+            ~/.cache/vcpkg/archives
+            ~/AppData/Local/vcpkg/archives
+          key: adoption-${{ inputs.os }}-${{ steps.key.outputs.key }}
+          restore-keys: adoption-${{ inputs.os }}-${{ matrix.project }}-
+
+      - name: Install Conan
+        if: matrix.project == 'conan'
+        shell: bash
+        run: pipx install conan
+
+      - name: Plain CMake, then mud init, mud build and mud add
+        shell: bash
+        run: |
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          "$python" tests/adoption/projects.py --mud "$MUD" --project "$PROJECT" --work "$RUNNER_TEMP/project" --out row --cache .adoption-cache
+          if [ "$RUNNER_OS" = Linux ]; then ccache --show-stats; fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: adoption-${{ inputs.os }}-${{ matrix.project }}
+          path: row
+          retention-days: 30
+
+      - name: Save the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            .adoption-cache
+            ~/.cache/ccache
+            ~/.cache/vcpkg/archives
+            ~/AppData/Local/vcpkg/archives
+          key: ${{ steps.cache.outputs.cache-primary-key }}

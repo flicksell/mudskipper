@@ -11,8 +11,9 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 - When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
 - All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths). A `\` in a path is an error on every platform. A dependency's `path` is the one exception to staying inside: it names a folder elsewhere ([Dependencies](#dependencies)).
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
-- The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression.
+- The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression. In a define, `$(NAME)`, a line break and a `\` at the end are errors too: they cannot be given to a compiler. Any other text arrives as it is written.
 - Option names, in `[cmake].options`, in a dependency's `options`, and in `find-variables`, must match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
+- In native mode, a `[cmake].options` entry for a variable that the generated build sets itself ([generated-cmake.md](generated-cmake.md)) is an error, because it would do nothing: `CMAKE_CXX_STANDARD` (the key is `cpp`), `CMAKE_CXX_STANDARD_REQUIRED`, `CMAKE_CXX_EXTENSIONS`, `CMAKE_CXX_SCAN_FOR_MODULES`, with `c` set the same of C, the three `CMAKE_*_OUTPUT_DIRECTORY` and the `MUD_*` variables of `build.cmake`. So it is in `options` of a dependency that is a native `mud` project (exit 1).
 - CMake package names in `find` and `module-only`, and component names in `components`, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`.
 - `vendor` request names must match `^[a-z0-9][a-z0-9_.+-]*$`, as in [index.md](index.md): an upper-case letter is an error, not lowered. `FetchContent` compares names without regard to case, so the lower-case spelling answers any.
 - Target names in `targets`, and both the alias keys and target values in `aliases`, must match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$`.
@@ -188,7 +189,7 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
   | `[dependencies]` | Join the graph, below |
   | `[dev-dependencies]` | Ignored, without a message |
   | `[overrides]` | Ignored, without a message, permanently ([Overrides](#overrides)) |
-  | `[cmake] options` | Wrapped mode only: passed to its configure, under `mud`'s defaults ([interception.md](interception.md)) and the entry's `options` |
+  | `[cmake] options` | Passed to its configure, under `mud`'s defaults ([interception.md](interception.md)) and the entry's `options` |
   | its `mud.lock` | Not read, as in Cargo: the project's lockfile pins the whole graph |
 
 - **Its `[dependencies]` join the graph.** Each of its entries is an entry of the package of that name, as a `[dependencies]` entry of the project would be, with lower priority: the project's own entry of that name (in any of its three tables) takes its place, without a message. They are ordinary packages of the graph: pinned in the project's `mud.lock` ([lockfile.md](lockfile.md)), built once into the store, and in the closure the project links through the library ([What links what](#what-links-what)). They are not dependencies of the project: `mud remove` does not know them and `mud update` drops their lockfile entries as it drops any indirect package's. Two libraries whose entries for one package differ (source, or settings), or a library entry with a source or settings for a package the graph had already built from the index, is an error (exit 1) whose help is to settle the package in the project's `[overrides]`. Two entries that differ only in the lowest index version agree; the higher one counts. An index whose version is lower is the usual error (exit 2), whether or not the package was built before the library that asks for it. A `path` in its entries is relative to its own folder; only a library that is itself a `path` dependency may have one (the folder must be on this machine), and a fetched library's `path` entry is an error (exit 1) unless the project settles the package in its own tables.
@@ -234,7 +235,7 @@ The names below are fixed. `build.cmake` and wrapped-mode CMake refer to them.
 | Executable | `bin_<name>` | `<name>` | none |
 | Test | `test_<name>` | `test_<name>` | none |
 
-The prefixes mean an executable, a test and the library can share a name without colliding. What still collides (an executable `test_x` beside a test `x`, a library `bin_tool` beside an executable `tool`) is an error of the layout conventions.
+The prefixes mean an executable, a test and the library can share a name without colliding. What still collides (an executable `test_x` beside a test `x`, a library `bin_tool` beside an executable `tool`) is an error of the layout conventions. A library cannot have a name CMake keeps for itself (`all`, `clean`, `edit_cache`, `help`, `install`, `preinstall`, `rebuild_cache`, `test`; `mud new --lib` and `mud init --lib` refuse it too), nor that of one of the package's dependencies.
 
 ### What links what
 

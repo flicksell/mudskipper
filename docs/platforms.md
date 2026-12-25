@@ -65,7 +65,7 @@ Tested on Windows Server 2022 and 2025 x86-64 with Visual Studio (MSVC) and Ninj
 
 - **Entries that fail on Windows** ([notes/m2-windows.md](notes/m2-windows.md)):
   - `qtdeclarative`: its install step fails.
-  - `pybind11`: fails on all three platforms (no Python dev headers).
+  - `pybind11`: fails on all three platforms. Its CMake package looks up Python's development files, and `mud` has no Python to give. A project that declares it with `FetchContent` has it built with the project; `mud add` gives the headers alone, with `find-variables = { PYBIND11_NOPYTHON = true }`.
 - **OpenSSL build speed:** `nmake` compiles one object at a time (about 5 minutes on first build; cached in the store afterwards).
 - **Shared library `[lib]` exports:** a `mud.toml` project with `[lib] type = "shared"` does not export symbols automatically on Windows (export symbols explicitly or set `WINDOWS_EXPORT_ALL_SYMBOLS` in `build.cmake`).
 - **MinGW-w64:** builds projects in the weekly compiler subset, but is not a full target yet (C runtime not in profile key, runtime DLLs not added to `PATH`, MSYS2 prefix not isolated as a platform root; see [Compilers and platforms](compilers.md#mingw-as-a-full-target-design-not-done)).

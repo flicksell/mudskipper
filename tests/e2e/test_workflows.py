@@ -30,7 +30,6 @@ INPUTS = {
     "actions/download-artifact": {"name", "path", "pattern"},
     "actions/cache/restore": {"key", "restore-keys"},
     "actions/cache/save": {"key"},
-    "./.github/actions/adoption-setup": {"vcpkg"},
 }
 
 # The two terms that keep a job from every pull request.

@@ -18,6 +18,7 @@
 
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
+#include "util/cmake_text.hpp"
 #include "util/credentials.hpp"
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
@@ -42,19 +43,6 @@ constexpr std::string_view machine_variables_file = "machine-variables.txt"; // 
 constexpr std::string_view missing_file = "missing.txt";                     // the same
 constexpr std::string_view found_file = "found.txt";                         // the same
 constexpr std::string_view output_file = "configure-output.txt"; // CMake's output, kept by mud
-
-// A CMake quoted argument holding `text` exactly.
-std::string quoted(std::string_view text) {
-  std::string out = "\"";
-  for (const char c : text) {
-    if (c == '\\' || c == '"' || c == '$') {
-      out += '\\';
-    }
-    out += c;
-  }
-  out += '"';
-  return out;
-}
 
 std::string path_text(const fs::path& path) { return path.generic_string(); }
 
@@ -88,7 +76,7 @@ Result<void> check_list_item(std::string_view item, std::string_view what) {
 class StateWriter {
 public:
   void set(const std::string& variable, std::string_view value) {
-    text_ += "set(" + variable + " " + quoted(value) + ")\n";
+    text_ += "set(" + variable + " " + cmake_quoted(value) + ")\n";
   }
   Result<void> set_list(const std::string& variable, const std::vector<std::string>& items,
                         std::string_view what) {

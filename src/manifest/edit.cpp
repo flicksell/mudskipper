@@ -685,4 +685,60 @@ Result<std::string> without_machine_entries(std::string_view toml_text, std::str
   return out;
 }
 
+Result<std::string> with_machine_entries(std::string_view toml_text, std::string_view key,
+                                         const std::vector<std::string>& names) {
+  std::string out(toml_text);
+  const auto by_hand = [&](const std::string& name) {
+    return fail("cannot add " + ticked(name) + " to `cmake." + std::string(key) +
+                    "` automatically",
+                "edit " + std::string(names::manifest) + " by hand", exit_usage);
+  };
+  for (const std::string& name : names) {
+    const auto root = parse_toml_or_fail(out);
+    if (!root) return std::unexpected(root.error());
+    const toml::table* cmake = root->at_path("cmake").as_table();
+    if (cmake == nullptr) return by_hand(name);
+    const auto offset = [&](const toml::source_position& at) {
+      return byte_offset(out, at.line, at.column);
+    };
+    const toml::node* node = cmake->get(key);
+    if (node == nullptr) {
+      // Below the table's header.
+      const std::size_t header = offset(cmake->source().begin);
+      if (cmake->is_inline() || !std::string_view(out).substr(header).starts_with('[')) {
+        return by_hand(name);
+      }
+      const std::string newline(detect_newline(out));
+      std::size_t line = out.find('\n', header);
+      if (line == std::string::npos) {
+        out += newline;
+        line = out.size() - 1;
+      }
+      out.insert(line + 1, std::string(key) + " = [" + quote_toml_string(name) + "]" + newline);
+    } else if (const toml::array* array = node->as_array()) {
+      std::optional<std::size_t> before, after;
+      bool there = false;
+      for (const toml::node& element : *array) {
+        const auto* item = element.as_string();
+        if (item == nullptr) return by_hand(name);
+        there = there || item->get() == name;
+        after = offset(element.source().end);
+        if (!before && item->get() > name) before = offset(element.source().begin);
+      }
+      if (there) continue;
+      if (before) {
+        out.insert(*before, quote_toml_string(name) + ", ");
+      } else if (after) {
+        out.insert(*after, ", " + quote_toml_string(name));
+      } else {
+        out.insert(offset(node->source().begin) + 1, quote_toml_string(name));
+      }
+    } else {
+      return by_hand(name);
+    }
+    if (!parse_toml_or_fail(out)) return by_hand(name);
+  }
+  return out;
+}
+
 } // namespace mud

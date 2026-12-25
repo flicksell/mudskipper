@@ -798,6 +798,8 @@ TEST_CASE("probe reports what each target links, followed through the targets it
   test::TempDir temp;
   const ProbeEnv env = make_env(temp.path);
 
+  const fs::path quern = temp.path / "machine" / "quern";
+  test::put(quern / "QuernConfig.cmake", "set(QUERN_INCLUDE_DIRS /usr/include/quern)\n");
   const fs::path prefix = temp.path / "store" / "alpha";
   test::put(prefix / "lib" / "libalpha.a", "archive");
   write_config_package(
@@ -807,15 +809,22 @@ TEST_CASE("probe reports what each target links, followed through the targets it
           (prefix / "lib" / "libalpha.a").generic_string() +
           "\" INTERFACE_LINK_LIBRARIES \"Alpha::core;-lm\")\n"
           "set_target_properties(Alpha::core PROPERTIES INTERFACE_LINK_LIBRARIES "
-          "\"$<LINK_ONLY:brotlidec>;Alpha::alpha\")\n");
+          "\"$<LINK_ONLY:brotlidec>;Alpha::alpha\")\n"
+          "set(dir /usr/lib/somewhere)\nset(png -lpng)\nset(_ALPHA_LIBRARIES -lpng)\n"
+          "set(ALPHA_LIBRARIES Alpha::alpha \"${dir}/libpng.so\" ${png})\n"
+          "set(Alpha_INCLUDE_DIRS \"${dir}/../include\")\n"
+          // A tool it looks up, as FindPython3 does, says where the machine has that.
+          "set(Quern_DIR \"" + quern.generic_string() + "\")\nfind_package(Quern CONFIG)\n");
 
   mud::KnownPackage entry;
   entry.name = "alpha";
   entry.prefix = prefix;
   entry.names = {mud::KnownName{"Alpha", {}, false}};
 
-  const auto result =
-      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  mud::HookState visible;
+  visible.tool_allowlist = {"Quern"};
+  const auto result = mud::discover_targets(
+      make_request(env, temp.path / "work", std::move(entry), std::move(visible)));
   REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
   REQUIRE(result->packages.size() == 1);
   const auto has = [&](const std::string& target, const std::string& item) {
@@ -828,6 +837,13 @@ TEST_CASE("probe reports what each target links, followed through the targets it
   CHECK(has("Alpha::core", "$<LINK_ONLY:brotlidec>"));
   CHECK(has("Alpha::core", "-lm"));
   CHECK_FALSE(has("Alpha::alpha", "Alpha::core"));
+  CHECK(contains(mud::read_file(temp.path / "work/config/build/results.tsv").value_or(""),
+                 "QUERN_INCLUDE_DIRS"));
+  // What its variables come to, once CMake has read the file.
+  CHECK(result->variables ==
+        std::vector<mud::LinkItem>{{"ALPHA_LIBRARIES", "/usr/lib/somewhere/libpng.so"},
+                                   {"ALPHA_LIBRARIES", "-lpng"},
+                                   {"Alpha_INCLUDE_DIRS", "/usr/lib/somewhere/../include"}});
 }
 
 TEST_CASE("probe skips a config file whose package name is not a valid one") {
@@ -915,6 +931,52 @@ TEST_CASE("probe records a package that links another package of the prefix with
         std::vector<mud::ExportedTarget>{{"Extra::extra", "INTERFACE_LIBRARY", ""}});
   CHECK(result->broken[1].find == "Told");
   CHECK(contains(result->broken[1].error, "does not load"));
+}
+
+// Each links Core::core, which another package of the prefix loads or sets a variable for.
+TEST_CASE("probe tells which of several packages loads what they all link") {
+  test::TempDir temp;
+  const ProbeEnv env = make_env(temp.path);
+
+  const fs::path prefix = temp.path / "store" / "suite";
+  const auto linking = [](const std::string& name, const std::string& link) {
+    return define_imported(name + "::it", "INTERFACE") + "set_property(TARGET " + name +
+           "::it PROPERTY INTERFACE_LINK_LIBRARIES " + link + ")\n";
+  };
+  write_config_package(prefix, "Core", "1.0.0",
+                       define_imported("Core::core", "INTERFACE") +
+                           "set(CORE_TARGETS Core::core)\n");
+  // Two in one folder: one loads Core, by a file of its own beside both, the other does not.
+  const fs::path shared = prefix / "lib" / "cmake" / "Shared";
+  test::put(shared / "NeedsDependencies.cmake",
+            "include(CMakeFindDependencyMacro)\nfind_dependency(Core)\n");
+  test::put(shared / "NeedsConfig.cmake",
+            "include(\"${CMAKE_CURRENT_LIST_DIR}/NeedsDependencies.cmake\")\n" +
+                linking("Needs", "Core::core"));
+  test::put(shared / "OmitsConfig.cmake", linking("Omits", "Core::core"));
+  // One that says so in a comment alone, and one that takes the name from Core's variable.
+  write_config_package(prefix, "Says", "1.0.0",
+                       "# find_dependency(Core)\n" + linking("Says", "Core::core"));
+  write_config_package(prefix, "Takes", "1.0.0", linking("Takes", "${CORE_TARGETS}"));
+
+  mud::KnownPackage entry;
+  entry.name = "suite";
+  entry.prefix = prefix;
+  entry.names = {mud::KnownName{"suite", {}, false}};
+  const auto result =
+      mud::discover_targets(make_request(env, temp.path / "work", std::move(entry)));
+  REQUIRE_MESSAGE(result.has_value(), (result ? std::string{} : result.error().message));
+  std::vector<std::string> finds;
+  for (const mud::ExportedPackage& pkg : result->packages) {
+    finds.push_back(pkg.find);
+  }
+  CHECK(finds == std::vector<std::string>{"Core", "Needs"});
+  std::vector<std::string> broken;
+  for (const mud::BrokenConfig& config : result->broken) {
+    broken.push_back(config.find);
+    CHECK(contains(config.error, "does not load"));
+  }
+  CHECK(broken == std::vector<std::string>{"Omits", "Says", "Takes"});
 }
 
 TEST_CASE("probe settles packages in doubt together, and loads what the entry was built against once") {

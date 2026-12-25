@@ -138,3 +138,21 @@ TEST_CASE("mud's pkg-config finds nothing outside its folders") {
   CHECK(f.run({"--list-all"}).out == "bar Bar\nfoo Foo\nbaz Baz\nbroken Broken\n");
   CHECK(f.run({"--bogus", "foo"}).exit_code == 1);
 }
+
+// The machine's .pc files of the platform's packages, on Linux.
+TEST_CASE("mud's pkg-config leaves out the folders searched anyway, unless told to keep them") {
+  test::TempDir temp;
+  test::put(temp.path / "sys.pc",
+            "Name: Sys\nVersion: 1\n"
+            "Cflags: -I/usr/include -I/usr/include/x86_64-linux-gnu/ -I/usr/include/sys -DSYS\n"
+            "Libs: -L/usr/lib/x86_64-linux-gnu -L/lib64 -L/usr/lib/sys -L/s/a-linux-b -lsys\n");
+  const auto run = [&](const std::vector<std::string>& args, mud::PkgConfigSystemFlags system) {
+    return mud::pkg_config_program(args, {temp.path}, system).out;
+  };
+  CHECK(run({"--cflags", "sys"}, {}) == "-I/usr/include/sys -DSYS \n");
+  CHECK(run({"--libs", "sys"}, {}) == "-L/usr/lib/sys -L/s/a-linux-b -lsys \n");
+  CHECK(run({"--cflags-only-I", "sys"}, {true, false}) ==
+        "-I/usr/include -I/usr/include/x86_64-linux-gnu/ -I/usr/include/sys \n");
+  CHECK(run({"--keep-system-libs", "--libs-only-L", "sys"}, {}) ==
+        "-L/usr/lib/x86_64-linux-gnu -L/lib64 -L/usr/lib/sys -L/s/a-linux-b \n");
+}

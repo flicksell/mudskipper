@@ -164,6 +164,7 @@ mud status
 - Removes each named dependency from whichever table holds it, and its entry from `mud.lock`. Duplicate names are ignored.
 - Removes exactly the lines that define the entry: its `name = ...` line, or its `[dependencies.<name>]` table with the tables below it, from the header to the last key, and the empty lines after it. Every other byte of `mud.toml` is left as it was: a comment between the entry and the next table stays, since it belongs to that table or to the user. Any other form is an error whose help says to edit the file by hand.
 - No name given, or a name that is not a dependency, is a usage error (exit 2); nothing is changed, even when other names given were valid. A name in `[overrides]` is not a dependency; the help says to delete its entry there by hand.
+- Puts back into `[cmake] from-machine` and `pkg-config-from-machine` what `mud add` of that name took out (`.mud/moved.json` has it, until `mud clean`), each where it was, so that the project builds as before the add; not one the list covers meanwhile (`"*"`). Prints `Adding <entry> to [cmake] <key>: this machine answers it again` for each. One that cannot be put back is a warning that names it.
 - Prints `Removing <name> from dependencies` (or `from dev-dependencies`) for each.
 - Deletes nothing from the store, and leaves the lockfile entries of packages that only the removed one needed. `mud update` clears those.
 
@@ -373,6 +374,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | A required cycle | The packages of the cycle | | 1 |
 | Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when the output of the step says so. Which submodule was not fetched and how to fetch it, when the output points at one ([store.md](store.md), "Submodules") | 1 |
 | A leak | The path picked up | Declare the package, or switch the feature off | 1 |
+| A source or header of a library that is a link out of the library's folder | The path, and what it leads to | Move what the link leads to into the library's folder | 1 |
 | It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
 | It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |

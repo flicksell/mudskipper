@@ -67,7 +67,7 @@ struct Layout {
 
 // Bumped whenever a change to mud alters how dependencies are built, or what the key says. Part
 // of every key, so every dependency is built anew once.
-inline constexpr int mud_abi = 9;
+inline constexpr int mud_abi = 12;
 
 // Everything that can change what one build of one dependency produces (store.md, "Build key",
 // lists it all, and what is left out). The engine builds from these values and from nothing else;

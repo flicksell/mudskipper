@@ -694,6 +694,54 @@ Lookups configured_lookups(const fs::path& build_dir) {
 
 namespace {
 
+// The toolchain file plain CMake uses for the project when it is given `chained` (or none), when
+// the project's own files choose another: endless-sky sets vcpkg's in a way that gives way to
+// mud's, so that a configure with mud's shows nothing. Empty when they choose none. `plain` is the
+// command of a plain configure; this one stops where the project() call would read the file.
+std::string own_toolchain(const fs::path& project_root, const fs::path& build_dir,
+                          const fs::path& chained, Command plain) {
+  if (read_file(project_root / "CMakeLists.txt").value_or("").find("CMAKE_TOOLCHAIN_FILE") ==
+      std::string::npos) {
+    return {};
+  }
+  const fs::path answer = build_dir / "toolchain.txt";
+  const fs::path ask = build_dir / "ask.cmake";
+  if (!write_file(ask, "file(WRITE [==[" + answer.generic_string() +
+                           "]==] \"${CMAKE_TOOLCHAIN_FILE}\")\nmessage(FATAL_ERROR \"asked\")\n")) {
+    return {};
+  }
+  plain.args.push_back("-DCMAKE_PROJECT_INCLUDE_BEFORE=" + ask.generic_string());
+  detail(display(plain));
+  (void)capture(plain);
+  const std::string chosen = read_file(answer).value_or("");
+  return chosen == chained.generic_string() ? std::string() : chosen;
+}
+
+// Why an isolated build would not build a project whose observing configure in `build_dir` went
+// through: what its checks refuse (wrapped.md, "Checks before configuring" and "The toolchain and
+// hook checks"), and a declared library that only its patch may make build. Empty when nothing.
+std::string isolated_build_obstacle(const fs::path& project_root, const Tools& tools,
+                                    const Lookups& lookups, const std::string& own_toolchain) {
+  const std::string root = "CMakeLists.txt";
+  const std::string text = read_file(project_root / root).value_or("");
+  if (const auto checked = wrapped::check(text, root, tools.cmake_version,
+                                          tool_allowlist(!tools.python.empty()));
+      !checked) {
+    return checked.error().message;
+  }
+  if (!own_toolchain.empty()) {
+    return "it chooses the toolchain file `" + own_toolchain + "` itself";
+  }
+  const auto patched = std::ranges::find_if(lookups.requests, [](const Request& request) {
+    return own_lookup(request) && !request.patch.empty();
+  });
+  if (patched != lookups.requests.end()) {
+    return "it patches `" + patched->name + "`, which it declares with FetchContent, and mud "
+           "applies no patch";
+  }
+  return {};
+}
+
 // The modules the project's own CMake files import with CMake's cmake_pkg_config(), which
 // leaves no trace in the cache: `cmake_pkg_config(IMPORT|EXTRACT|POPULATE <module> ...)`. Build
 // folders, `.mud` and `.git` are not read.
@@ -770,9 +818,13 @@ std::optional<ProjectToolchain> find_project_toolchain(const fs::path& project_r
   std::error_code error;
   if (fs::is_regular_file(project_root / "vcpkg.json", error)) {
     // VCPKG_ROOT only: CI images set VCPKG_INSTALLATION_ROOT whether or not the project uses
-    // vcpkg there.
+    // vcpkg there. And a Visual Studio prompt sets VCPKG_ROOT, to a vcpkg of its own, which is not
+    // the one a project uses that brings its own (endless-sky).
+    const std::string root_text = read_file(project_root / "CMakeLists.txt").value_or("");
     if (auto entry =
-            toolchain_entry(project_root, "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")) {
+            wrapped::brings_own_vcpkg(root_text)
+                ? std::nullopt
+                : toolchain_entry(project_root, "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake")) {
       return ProjectToolchain{*entry, "VCPKG_ROOT"};
     }
   }
@@ -882,7 +934,8 @@ Result<Observation> observe(const fs::path& project_root,
       configure.args.push_back("-D" + std::string(name) + "=" + tools->python.generic_string());
     }
   }
-  configure.args.push_back("-DCPM_USE_LOCAL_PACKAGES=ON");
+  // Not CPM_USE_LOCAL_PACKAGES, which a build has: CPM.cmake would take from the machine what it
+  // downloads without mud, and the project gets targets it does not know (tracy's zstd).
   configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
   configure.args.push_back("--no-warn-unused-cli");
   detail(display(configure));
@@ -907,7 +960,24 @@ Result<Observation> observe(const fs::path& project_root,
       }
     }
   }
-  if (observation.configured) return observation;
+
+  // Plain CMake, as the user would run it here and an open build does.
+  Command plain;
+  plain.program = tools->cmake;
+  plain.base_env = open_environment(*compiler, *tools);
+  plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(),
+                "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
+                "-DCMAKE_C_COMPILER=" + compiler->cc.generic_string(),
+                "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),
+                "-DCMAKE_BUILD_TYPE=" + profile.build_type};
+  if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.generic_string());
+  if (observation.configured) {
+    observation.obstacle =
+        isolated_build_obstacle(project_root, *tools, observation.lookups,
+                                own_toolchain(project_root, build_dir, chained, plain));
+    return observation;
+  }
   // The toolchain check says what went wrong itself (toolchain.md, "A chained toolchain file").
   if (const auto text = read_file(build_dir / wrapped_error_file); text && !text->empty()) {
     const std::size_t newline = text->find('\n');
@@ -916,19 +986,7 @@ Result<Observation> observe(const fs::path& project_root,
     return fail(text->substr(0, newline), std::move(help), exit_usage);
   }
 
-  // Plain CMake, as the user would run it here: whose failure is it?
-  Command plain;
-  plain.program = tools->cmake;
-#ifdef _WIN32
-  plain.base_env = compiler->environment;
-#endif
-  plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(),
-                "-G", "Ninja",
-                "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
-                "-DCMAKE_C_COMPILER=" + compiler->cc.generic_string(),
-                "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),
-                "-DCMAKE_BUILD_TYPE=" + profile.build_type};
-  if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.generic_string());
+  // Whose failure is it?
   detail(display(plain));
   auto plain_result = capture(plain);
   if (!plain_result) return std::unexpected(plain_result.error());

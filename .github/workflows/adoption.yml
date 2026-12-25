@@ -1,17 +1,28 @@
 name: Adoption
 
 # Adoption of projects that do not use mud yet (docs/adopting.md): a project on vcpkg or Conan,
-# and real projects with their dependencies installed as their README says.
+# and real projects with their dependencies installed as their README says. Plain CMake builds
+# each first, then `mud init` and `mud build`, and in some `mud add` moves a library. The summary of
+# "Is mud worse than CMake?" has the table; that job fails when mud does not build what plain CMake
+# builds, or when a move fails and mud does not say how to go back. A project that plain CMake
+# does not build on a machine measures nothing there, and its row says why. adoption-macos.yml is
+# the same on macOS.
 on:
   push:
-    # Only where it is merged: it uses many macOS machines, of which GitHub gives out few.
+    # Only where it is merged. 53 minutes of machines, and 63 on a new image of theirs (runs
+    # 51822599489 and 51817331309); two thirds of it is Windows.
     branches: [main, integration, adopt]
     paths:
       - .github/workflows/adoption.yml
+      - .github/workflows/adoption-system.yml
+      - .github/actions/adoption-setup/**
       - tests/adoption/**
       - docs/adopting.md
       - src/cli/adopt.cpp
       - src/driver/adopt.cpp
+      - src/driver/open.cpp
+      - src/driver/wrapped.cpp
+      - src/toolchain/toolchain.cpp
       - src/intercept/mud-hook.cmake
   workflow_dispatch:
 
@@ -23,65 +34,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  package-managers:
-    name: ${{ matrix.manager }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15, windows-latest]
-        manager: [vcpkg, conan]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/adoption-setup
-        with:
-          vcpkg: ${{ matrix.manager == 'vcpkg' }}
-      - name: Install Conan
-        if: matrix.manager == 'conan'
-        run: pipx install conan
-      - name: Adopt, then move fmt
-        shell: bash
-        env:
-          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
-          MANAGER: ${{ matrix.manager }}
-        run: '"$PYTHON" tests/adoption/package_manager.py --mud "$MUD" --manager "$MANAGER" --work "$RUNNER_TEMP/pm"'
+  linux:
+    name: Linux
+    uses: ./.github/workflows/adoption-system.yml
+    with:
+      os: ubuntu-24.04
+      at-once: 4
 
-  projects:
-    name: ${{ matrix.project }} on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { project: weechat, os: ubuntu-24.04 }
-          - { project: xournalpp, os: ubuntu-24.04 }
-          - { project: timg, os: ubuntu-24.04 }
-          - { project: mosquitto, os: ubuntu-24.04 }
-          - { project: endless-sky, os: ubuntu-24.04 }
-          - { project: transmission, os: ubuntu-24.04 }
-          - { project: doxygen, os: ubuntu-24.04 }
-          - { project: weechat, os: macos-15 }
-          - { project: timg, os: macos-15 }
-          - { project: mosquitto, os: macos-15 }
-          - { project: endless-sky, os: macos-15 }
-          - { project: transmission, os: macos-15 }
-          - { project: doxygen, os: macos-15 }
-          - { project: tracy, os: macos-15 }
-          - { project: mosquitto, os: windows-latest }
-          - { project: tracy, os: windows-latest }
-          - { project: doxygen, os: windows-latest }
-          - { project: transmission, os: windows-latest }
-          - { project: endless-sky, os: windows-latest }
+  windows:
+    name: Windows
+    uses: ./.github/workflows/adoption-system.yml
+    with:
+      os: windows-latest
+      at-once: 4
+
+  result:
+    name: Is mud worse than CMake?
+    needs: [linux, windows]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/adoption-setup
         with:
-          vcpkg: ${{ (matrix.project == 'mosquitto' || matrix.project == 'transmission') && runner.os == 'Windows' }}
-      - name: Plain CMake, then mud init and mud build
-        shell: bash
-        env:
-          PYTHON: ${{ runner.os == 'Windows' && 'python' || 'python3' }}
-          PROJECT: ${{ matrix.project }}
-        run: '"$PYTHON" tests/adoption/projects.py --mud "$MUD" --project "$PROJECT" --work "$RUNNER_TEMP/project"'
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: adoption-*
+          path: rows
+      - run: python3 tests/adoption/results.py --merge rows --systems Linux Windows

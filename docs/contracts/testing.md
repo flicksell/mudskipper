@@ -12,6 +12,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | Golden | `tests/golden/<case>/` | Data files, run by a unit test | `gen` output, byte for byte |
 | End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects and fixture libraries |
 | Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
+| Adoption | `tests/adoption/projects.py` | Python 3 standard library | Real projects moved to `mud` a step at a time, beside plain CMake ("Adoption workflow", below). Not part of `ctest`; needs the network |
 | Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
 
 ## Running
@@ -176,6 +177,15 @@ Before milestone 1 was called done, results were recorded in `docs/notes/m1-corp
 ### Index entry check
 
 `.github/workflows/index-check.yml` runs on every pull request that touches `registry/*.toml` or the consumers (`tests/corpus/consumers.toml`, `tests/corpus/consumers/`). `tests/corpus/check_entries.py plan` lists the entries it adds or changes (an entry whose consumer changed counts), refuses one without a consumer, and checks each pin: the tag points at `rev` (`git ls-remote`), a `rev` without a tag can be fetched, an archive has its `sha256`. Each entry with a consumer is then run by `tests/corpus/run.py --only` on Linux (an `ubuntu:24.04` container), macOS and Windows on standard runners; `check_entries.py report` writes one table of consumer, pin and each machine's result into the run's summary and fails the run when any of them failed. It runs on `pull_request` with a read-only token and no secrets, so it is safe for pull requests from forks; names from the pull request reach scripts through environment variables only, after `check_entries.py` checked them against the package-name rule.
+
+## Adoption workflow
+
+`.github/workflows/adoption.yml` (Linux and Windows) and `adoption-macos.yml` run `tests/adoption/projects.py` on eight real projects and one each on vcpkg and Conan, on each system they are tried on, with what the project's own instructions install: plain CMake, then `mud init` and `mud build`, and where the entry has `add`, `mud add` of that library and a build. The summary of the job "Is mud worse than CMake?" has a row for each.
+
+- **Red means `mud` did worse**: plain CMake builds the project and `mud build` does not, or a move fails and `mud` names no way back that works. A move that stops with a `mud remove` that restores the build is a result, not a fault. A job of a project is red only when the script itself broke.
+- **A project that plain CMake does not build there measures nothing**, and neither does one whose setup fails: the row says why. A command that takes more than 20 minutes is stopped and counts as failed; one that failed on a download is tried once more, and the row says so.
+- **Plain CMake is remembered.** The projects are pinned, so on the same image of the machine it is built once, and the row names the run that did. It is built again whenever `mud` fails.
+- Built once per system: `mud` itself. Kept between runs for each project: ccache's objects (Linux) and vcpkg's packages.
 
 ## Rules
 

@@ -22,6 +22,7 @@
 
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
+#include "util/cmake_text.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/hash.hpp"
@@ -70,18 +71,6 @@ nlohmann::json compiler_json(const std::string& id, const std::string& version,
     json["file"] = file_hash;
   }
   return json;
-}
-
-// `text` as a CMake quoted argument.
-std::string cmake_quoted(std::string_view text) {
-  std::string result = "\"";
-  for (const char c : text) {
-    if (c == '\\' || c == '"' || c == '$') {
-      result += '\\';
-    }
-    result += c;
-  }
-  return result + '"';
 }
 
 // "MD" | "MDd" | "MT" | "MTd" as a value of CMAKE_MSVC_RUNTIME_LIBRARY.
@@ -485,7 +474,22 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     // The project's own toolchain file (vcpkg's, Conan's, its own): everything it sets wins but
     // the compilers, which stores entries were built with, and the search restrictions below.
     const std::string file = cmake_quoted(chained.generic_string());
+    // What nested_cmake_environment() sets is for the project's own nested builds. A package
+    // manager that installs from its toolchain file (vcpkg) starts builds with toolchain files of
+    // their own, and CMake 4.5 checks their compiler with the environment's instead.
+    constexpr std::string_view nested[] = {"CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"};
+    for (const std::string_view name : nested) {
+      const std::string variable(name);
+      text += "set(_mud_env_" + variable + " \"$ENV{" + variable + "}\")\n";
+      text += "unset(ENV{" + variable + "})\n";
+    }
     text += "include(" + file + ")\n";
+    for (const std::string_view name : nested) {
+      const std::string variable(name);
+      text += "if(NOT \"${_mud_env_" + variable + "}\" STREQUAL \"\")\n";
+      text += "  set(ENV{" + variable + "} \"${_mud_env_" + variable + "}\")\n";
+      text += "endif()\n";
+    }
     // A file that names mud's compiler by its bare name (Conan's names `cl`) means the same one.
     for (const auto& [language, path] : {std::pair{std::string_view("C"), &profile.compiler.cc},
                                          std::pair{std::string_view("CXX"), &profile.compiler.cxx}}) {

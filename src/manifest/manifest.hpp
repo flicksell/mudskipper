@@ -152,6 +152,11 @@ std::filesystem::path as_named(const std::filesystem::path& path);
 Result<std::optional<WorkspaceSpec>> parse_workspace(std::string_view toml_text,
                                                      std::string_view file_name);
 
+// For a variable that the build generated for a native package sets itself, so that an option of
+// that name would do nothing (generated-cmake.md, "Structure of `CMakeLists.txt`"): what to do
+// instead. Empty for any other name.
+std::string generated_variable_help(const Manifest& manifest, std::string_view name);
+
 // The manifest text with one entry added to [dependencies] ([dev-dependencies] when `dev`),
 // or with the entry `name` removed from whichever table holds it. Every other byte is
 // unchanged. Rules and errors: cli.md, `mud add` and `mud remove`.
@@ -164,5 +169,10 @@ Result<std::string> without_dependency(std::string_view toml_text, std::string_v
 // not there is ignored; an array written in a form this cannot edit is an error.
 Result<std::string> without_machine_entries(std::string_view toml_text, std::string_view key,
                                             const std::vector<std::string>& names);
+// The reverse: with `names` added to that array, each before the first element that sorts after it,
+// as `mud init` writes them, so that what was removed is as it was. One that is there is left. A
+// missing array is made, in the [cmake] table.
+Result<std::string> with_machine_entries(std::string_view toml_text, std::string_view key,
+                                         const std::vector<std::string>& names);
 
 } // namespace mud

@@ -225,6 +225,8 @@ Install the tool printed in `help` (`apt`/`dnf`/`pacman`, `brew`, `winget`, or `
 
 A dependency picked up a file outside the store, compiler, and platform roots (for example from Homebrew or `/usr/local`). Add that library to `[dependencies]` so `mud` provides it from the store, or turn off the feature in `options`.
 
+When the message is `<name> is built from <path>, which a link leads out of its folder` (or `installs ..., a link that leads out of its folder`), a source or header of a library is a symbolic link to something outside the library's folder. That works in its own project, but a library used as a dependency is built from its own folder alone: move the file or folder into it.
+
 ### Configure, build, or install failure in a dependency
 
 `mud` prints the failing output and names `~/.mud/build/<name>-<key16>.log` in `help`. Check for `.gitmodules` (needs `submodules`), unwanted features (turn off in `options`), or a Makefile overriding `DESTDIR` (pass `DESTDIR={destdir}` in `install`).

@@ -93,7 +93,7 @@ error: configuring `app` failed
   help: `libusb` cannot come from mud, which builds static libraries, while this project needs it as a shared one: `mud remove libusb` undoes the add
 ```
 
-`mud remove <name>` takes it from this machine again, and the project builds as before. Move the next one instead.
+`mud remove <name>` takes it from this machine again (its name goes back into `from-machine` when `mud add` took it out), and the project builds as before. Move the next one instead.
 
 **A package you install later** is not noticed by itself: after `brew install` or `apt install` of an optional library the project did not find, run `mud clean` and build again. A changed `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `CFLAGS` or `PATH` is noticed.
 
@@ -146,7 +146,7 @@ What `mud init` decides:
 - **Platform packages** (`Threads`, `OpenGL`, `Vulkan`, macOS SDK frameworks, Linux base system libraries) are always allowed and not listed.
 - **`FetchContent` declarations** are handled by `mud` directly and not listed.
 - **Project toolchain file** goes into `[cmake] toolchain` (from `CMakePresets.json`, `CMAKE_TOOLCHAIN_FILE`, `VCPKG_ROOT` with `vcpkg.json`, or `build/conan_toolchain.cmake`).
-- **When a list is not enough** (unhashed configure downloads, `FetchContent` fallback, or plain CMake works only when open), `mud init` writes `from-machine = ["*"]` and a `Note` with the reason.
+- **When a list is not enough** (unhashed configure downloads, `FetchContent` fallback, a declared library that the project patches, a toolchain file, compiler or search path set before `project()`, or plain CMake works only when open), `mud init` writes `from-machine = ["*"]` and a `Note` with the reason.
 - **When plain CMake also fails**, `mud init` shows CMake's error and writes nothing.
 
 `mud init` also writes `.gitignore` and `AGENTS.md` (unless already present or `--no-agents` / `MUD_NO_AGENTS` is set). It never overwrites an existing `mud.toml`.
@@ -156,7 +156,7 @@ What `mud init` decides:
 - **Starting folder only:** without a `mud.toml`, `mud` does not walk upward looking for `CMakeLists.txt`. Run it in the folder holding the top-level `CMakeLists.txt`.
 - **Nothing outside `.mud/`:** `mud` creates no `mud.toml` and no `mud.lock`, and writes `.mud/.gitignore`, keeping `git status` clean. `compile_commands.json` stays in `.mud/build/dev/` (with a `mud.toml`, it is copied to the project root).
 - **Your full environment:** `PATH`, `CC`, `CXX`, `CXXFLAGS`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `VCPKG_ROOT`, and everything else reach configure, build, and tests. On Windows, `mud` locates Visual Studio automatically, so any terminal works.
-- **Project toolchain files:** `CMAKE_TOOLCHAIN_FILE`, vcpkg's toolchain (when `VCPKG_ROOT` is set and `vcpkg.json` or a preset uses it), or Conan's toolchain are used automatically. Configure presets are not applied, matching plain `cmake -S . -B build`.
+- **Project toolchain files:** `CMAKE_TOOLCHAIN_FILE`, vcpkg's toolchain (when `VCPKG_ROOT` is set and `vcpkg.json` or a preset uses it, unless `CMakeLists.txt` chooses a vcpkg of its own), or Conan's toolchain are used automatically. Configure presets are not applied, matching plain `cmake -S . -B build`.
 - **Always Ninja, always `mud`'s CMake:** `mud` configures with `-G Ninja` and `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`. Projects that require Make or Visual Studio solution generators fail as they do with `cmake -G Ninja`. Point `MUD_CMAKE` at another `cmake` if needed.
 - **Build types:** `Debug` by default, `Release` with `--release`. `mud` does not override the project's C++ standard unless `mud.toml` sets `package.cpp`.
 - **Downloads:** in an open build, `file(DOWNLOAD)` goes through; `mud` counts unhashed downloads in its summary line.

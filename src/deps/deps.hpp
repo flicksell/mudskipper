@@ -214,6 +214,9 @@ Result<Added> add_dependency(const AddRequest& request);
 struct Removed {
   std::string name;
   std::string table;
+  // The entries its add had taken off [cmake] from-machine and pkg-config-from-machine, which are
+  // there again: each as the key and the name.
+  std::vector<std::pair<std::string, std::string>> back_to_machine = {};
 };
 
 // Removes the named entries from the manifest and the lockfile. Nothing is changed when any

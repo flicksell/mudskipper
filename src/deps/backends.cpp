@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "util/cmake_text.hpp"
 #include "util/fs.hpp"
 #include "util/text.hpp"
 
@@ -133,20 +134,6 @@ bool under(std::string_view path, std::string_view folder) {
                            path[folder.size()] == '/');
 }
 
-// Text for the inside of a CMake quoted argument.
-std::string escaped(std::string_view text) {
-  std::string out;
-  for (const char c : text) {
-    if (c == '\\' || c == '"' || c == '$') {
-      out.push_back('\\');
-    }
-    out.push_back(c);
-  }
-  return out;
-}
-
-std::string cmake_quoted(std::string_view text) { return "\"" + escaped(text) + "\""; }
-
 // The files, include folders, headers, definitions and links of one library of a `sources`
 // recipe, into `layout`. `name` is the entry's, for the errors.
 Result<void> expand_library(std::string_view name, const SourcesPart& part,
@@ -240,24 +227,19 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
   } else {
     text += "add_library(" + name + " STATIC\n";
     for (const std::string& file : layout.files) {
-      text += "  \"${MUD_SOURCE_ROOT}/" + escaped(file) + "\"\n";
+      text += "  \"${MUD_SOURCE_ROOT}/" + cmake_escaped_item(file) + "\"\n";
     }
     text += ")\n";
   }
   if (!layout.include.empty()) {
     text += "target_include_directories(" + name + " " + scope + "\n";
     for (const std::string& dir : layout.include) {
-      text += "  \"$<BUILD_INTERFACE:${MUD_SOURCE_ROOT}/" + escaped(dir) + ">\"\n";
+      text += "  \"$<BUILD_INTERFACE:${MUD_SOURCE_ROOT}/" + cmake_escaped_in_expression(dir) +
+              ">\"\n";
     }
     text += "  \"$<INSTALL_INTERFACE:include>\")\n";
   }
-  if (!layout.defines.empty()) {
-    text += "target_compile_definitions(" + name + " " + scope;
-    for (const std::string& define : layout.defines) {
-      text += " " + cmake_quoted(define);
-    }
-    text += ")\n";
-  }
+  text += cmake_definitions(name, scope, layout.defines);
   if (!main.empty() || !layout.links.empty()) {
     text += "target_link_libraries(" + name + " " + scope;
     if (!main.empty()) {
@@ -272,7 +254,9 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
           " EXPORT mud-targets ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME "
           "DESTINATION bin)\n";
   for (const auto& [header, folder] : layout.headers) {
-    text += "install(FILES \"${MUD_SOURCE_ROOT}/" + escaped(header) + "\" DESTINATION " + cmake_quoted(folder.empty() ? "include" : "include/" + folder) + ")\n";
+    text += "install(FILES \"${MUD_SOURCE_ROOT}/" + cmake_escaped_for_install(header) +
+            "\" DESTINATION \"include" +
+            (folder.empty() ? "" : "/" + cmake_escaped_for_install(folder)) + "\")\n";
   }
   if (version.empty()) {
     return text;
@@ -290,7 +274,7 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
     pc += " -I${includedir}";
   }
   for (const std::string& define : layout.defines) {
-    pc += " -D" + define;
+    pc += " " + pc_word("-D" + define);
   }
   pc += "\n";
   if (!header_only) {
@@ -304,7 +288,7 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
     pc += "\n";
   }
   text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
-          ".pc\" \"prefix=${CMAKE_INSTALL_PREFIX}\\n" + escaped(pc) + "\")\n";
+          ".pc\" \"prefix=${CMAKE_INSTALL_PREFIX}\\n" + cmake_escaped(pc) + "\")\n";
   text += "install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
           ".pc\" DESTINATION lib/pkgconfig)\n";
   return text;
@@ -317,7 +301,7 @@ std::string lookup_args(const LinkPlan::Find& find) {
   if (!find.components.empty()) {
     args += " COMPONENTS";
     for (const std::string& component : find.components) {
-      args += " " + cmake_quoted(component);
+      args += " " + cmake_quoted_item(component);
     }
   }
   return args;
@@ -422,7 +406,7 @@ std::string sources_cmakelists(const SourcesLayout& layout) {
   if (!layout.dep_targets.empty()) {
     text += "target_link_libraries(" + name + (layout.files.empty() ? " INTERFACE" : " PUBLIC");
     for (const std::string& target : layout.dep_targets) {
-      text += " " + cmake_quoted(target);
+      text += " " + cmake_quoted_item(target);
     }
     text += ")\n";
   }
@@ -441,12 +425,8 @@ std::string sources_cmakelists(const SourcesLayout& layout) {
     config += "find_dependency(" + lookup_args(find) + ")\n";
   }
   config += "include(\"${CMAKE_CURRENT_LIST_DIR}/" + name + "-targets.cmake\")\n";
-  std::string quoted;
-  for (const char c : cmake_quoted(config)) {
-    quoted += c == '\n' ? std::string("\\n") : std::string(1, c);
-  }
-  text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"\n  " + quoted +
-          ")\n";
+  text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"\n  " +
+          cmake_quoted(config) + ")\n";
   text += "install(FILES \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"";
   if (!layout.version.empty()) {
     text += "\n  \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config-version.cmake\"";

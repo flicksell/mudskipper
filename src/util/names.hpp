@@ -23,10 +23,8 @@ inline constexpr std::string_view env_registry = "MUD_REGISTRY";
 inline constexpr std::string_view env_index = "MUD_INDEX";
 // Windows: the folders a project's find_program searches, read by the toolchain file.
 inline constexpr std::string_view env_program_path = "MUD_PROGRAM_PATH";
-// A dependency's build: the folders inside which mud's pkg-config reads .pc files, and on Linux
-// the machine's pkg-config, which it runs with those.
+// A dependency's build: the folders inside which mud's pkg-config reads .pc files.
 inline constexpr std::string_view env_pkg_config_roots = "MUD_PKG_CONFIG_ROOTS";
-inline constexpr std::string_view env_pkg_config = "MUD_PKG_CONFIG";
 
 // Where the index is fetched from unless MUD_INDEX names another place (index.md): a git
 // repository, then `#<branch>:<folder>`. `builtin` instead means the index inside the binary.
@@ -42,6 +40,8 @@ inline constexpr std::string_view env_unpack_limits = "MUD_UNPACK_LIMITS";
 // Dependencies.
 inline constexpr std::string_view deps_file = "mud-deps.cmake";       // in .mud/gen
 inline constexpr std::string_view project_lock = "lock";              // in .mud
+// In .mud: what each `mud add` took off from-machine and its kin, for `mud remove` to put back.
+inline constexpr std::string_view moved_file = "moved.json";
 inline constexpr std::string_view entry_meta = ".mud-meta.json";      // in a store entry
 inline constexpr std::string_view hook_file_stem = "mud-hook";        // <home>/hook/mud-hook-<id>.cmake
 inline constexpr std::string_view hook_dir_variable = "MUD_HOOK_DIR"; // -D on every configure

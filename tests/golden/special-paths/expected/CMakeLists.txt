@@ -4,7 +4,7 @@ if(POLICY CMP0156)
   cmake_policy(SET CMP0156 NEW)
 endif()
 get_filename_component(MUD_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-project(odd-paths VERSION 0.1.0 LANGUAGES CXX)
+project(odd-paths VERSION 0.1.0 LANGUAGES CXX C)
 
 set(MUD_PACKAGE_NAME "odd-paths")
 set(MUD_PACKAGE_VERSION "0.1.0")

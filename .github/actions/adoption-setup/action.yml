@@ -1,9 +1,7 @@
 name: Adoption setup
-description: Ninja, the MSVC environment on Windows, vcpkg when asked, and mud built in Release; sets MUD.
-inputs:
-  vcpkg:
-    description: Clone and bootstrap vcpkg into $RUNNER_TEMP/vcpkg and set VCPKG_ROOT
-    default: 'false'
+description: >-
+  What a developer's machine has: Ninja, on Windows the environment of a Visual Studio prompt, on
+  Linux a compiler cache in front of the compiler. And the mud another job built; sets MUD.
 runs:
   using: composite
   steps:
@@ -11,10 +9,6 @@ runs:
       if: runner.os == 'macOS'
       shell: bash
       run: command -v ninja >/dev/null || brew install ninja
-    - name: Ninja (Ubuntu)
-      if: runner.os == 'Linux'
-      shell: bash
-      run: command -v ninja >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y ninja-build)
     - name: MSVC environment (Windows)
       if: runner.os == 'Windows'
       shell: pwsh
@@ -27,16 +21,28 @@ runs:
           }
         }
         if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
-    - name: vcpkg
-      if: inputs.vcpkg == 'true'
+    # Wrapper scripts, which CC and CXX name to plain CMake and mud alike: an isolated build of
+    # mud's takes nothing else from the environment. ccache takes an object only when the compiler,
+    # its arguments and all it reads are the same.
+    - name: Ninja and a compiler cache (Linux)
+      if: runner.os == 'Linux'
       shell: bash
       run: |
-        git clone --quiet --depth 1 https://github.com/microsoft/vcpkg "$RUNNER_TEMP/vcpkg"
-        if [ "$RUNNER_OS" = Windows ]; then cmd //c "$(cygpath -w "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.bat")" -disableMetrics; else "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics; fi
-        echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
-    - name: Build mud
-      uses: ./.github/actions/build-mud
-    - name: Name it
+        set -euo pipefail
+        tools=()
+        command -v ninja >/dev/null || tools+=(ninja-build)
+        command -v ccache >/dev/null || tools+=(ccache)
+        if [ ${#tools[@]} -gt 0 ]; then sudo apt-get update -qq; sudo apt-get install -y -qq "${tools[@]}"; fi
+        mkdir -p "$HOME/.config/ccache" "$HOME/cached-compiler"
+        printf 'cache_dir = %s\nmax_size = 400M\ncompiler_check = content\n' "$HOME/.cache/ccache" > "$HOME/.config/ccache/ccache.conf"
+        for name in gcc g++; do
+          printf '#!/bin/sh\nexec %s %s "$@"\n' "$(command -v ccache)" "$(command -v $name)" > "$HOME/cached-compiler/$name"
+          chmod +x "$HOME/cached-compiler/$name"
+        done
+        echo "CC=$HOME/cached-compiler/gcc" >> "$GITHUB_ENV"
+        echo "CXX=$HOME/cached-compiler/g++" >> "$GITHUB_ENV"
+    - name: mud
       shell: bash
       run: |
-        if [ "$RUNNER_OS" = Windows ]; then echo "MUD=$GITHUB_WORKSPACE/build/mud.exe" >> "$GITHUB_ENV"; else echo "MUD=$GITHUB_WORKSPACE/build/mud" >> "$GITHUB_ENV"; fi
+        if [ "$RUNNER_OS" = Windows ]; then mud=mud.exe; else mud=mud; chmod +x mud-bin/mud; fi
+        echo "MUD=$GITHUB_WORKSPACE/mud-bin/$mud" >> "$GITHUB_ENV"

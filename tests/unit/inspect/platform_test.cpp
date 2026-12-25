@@ -473,6 +473,29 @@ TEST_CASE("the link check refuses what a target would link from the machine" *
                                             "Foo::baz " + (usr.lib / "libbrotlidec.a").string(),
                                             "Foo::baz " + object.string()});
 
+  // In the variables a package gives its users, folders too.
+  refused.clear();
+  for (const Leak& leak : mud::check_variables(
+           {{"FOO_LIBRARIES", (prefix / "lib/libfoo.a").string()},
+            {"FOO_LIBRARIES", "-lbrotlidec"},
+            {"FOO_LIBRARIES", "optimized"},
+            {"foo_libs", "-lfoo -lzstd -lm"},
+            {"FOO_LIBRARY", (usr.lib / "libbrotlidec.so").string()},
+            {"FOO_LIBRARY_DIRS", usr.lib.string()},
+            {"FOO_INCLUDE_DIRS", (prefix / "include").string()},
+            {"FOO_INCLUDE_DIRS", usr.include.string()},
+            {"FOO_INCLUDE_DIRS", (usr.include / "X11").string()},
+            {"FOO_INCLUDE_DIRS", (usr.include / "freetype2").string()},
+            {"FOO_INCLUDE_DIR", object.parent_path().string()}},
+           usr.roots, {prefix})) {
+    refused.push_back(leak.where + " " + leak.path.string());
+  }
+  CHECK(refused == std::vector<std::string>{
+                       "FOO_INCLUDE_DIRS " + (usr.include / "freetype2").string(),
+                       "FOO_INCLUDE_DIR " + object.parent_path().string(),
+                       "FOO_LIBRARIES -lbrotlidec", "foo_libs -lzstd",
+                       "FOO_LIBRARY " + (usr.lib / "libbrotlidec.so").string()});
+
   Roots open = usr.roots;
   open.platform_contents.reset();
   const std::vector<Leak> outside = mud::check_links(links, open, {prefix});

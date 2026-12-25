@@ -313,6 +313,23 @@ std::vector<std::string> declared_sources(std::string_view cmake_text) {
   return out;
 }
 
+bool brings_own_vcpkg(std::string_view cmake_text) {
+  CMakeReader reader(cmake_text);
+  bool own = false;
+  while (auto command = reader.next()) {
+    if (command->name != "set" || command->args.size() < 2 ||
+        command->args[0] != "CMAKE_TOOLCHAIN_FILE") {
+      continue;
+    }
+    const std::string& value = command->args[1];
+    if (value.find("VCPKG_ROOT") != std::string::npos) {
+      return false;
+    }
+    own = own || value.ends_with("vcpkg.cmake");
+  }
+  return own;
+}
+
 namespace {
 // The paths of a GIT_SUBMODULES whose values start at `args[at]`, up to the next keyword; empty
 // ones left out. Nothing when one is a variable, which only the configure knows.

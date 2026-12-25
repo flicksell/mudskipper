@@ -25,6 +25,51 @@ set_property(GLOBAL PROPERTY _MUD_CONFINED 0)
 set_property(GLOBAL PROPERTY _MUD_MACHINE_DEPTH 0)
 file(WRITE "${MUD_HOOK_DIR}/requests.jsonl" "")
 
+# The top-level directory of this configure and its build folder, as CMake keeps them.
+# CMAKE_SOURCE_DIR and CMAKE_BINARY_DIR are variables a project can give another value, and i2pd
+# does, before project(): its CMakeLists.txt is in build/, and it means the folder above.
+get_property(_mud_dir DIRECTORY PROPERTY SOURCE_DIR)
+while(NOT _mud_dir STREQUAL "")
+  set_property(GLOBAL PROPERTY _MUD_TOP_SOURCE "${_mud_dir}")
+  get_property(_mud_dir DIRECTORY "${_mud_dir}" PROPERTY PARENT_DIRECTORY)
+endwhile()
+get_property(_mud_dir GLOBAL PROPERTY _MUD_TOP_SOURCE)
+get_property(_mud_dir DIRECTORY "${_mud_dir}" PROPERTY BINARY_DIR)
+set_property(GLOBAL PROPERTY _MUD_TOP_BINARY "${_mud_dir}")
+unset(_mud_dir)
+
+# Runs `command` at the end of the top-level directory, when all of the project's files were read.
+function(_mud_at_end command)
+  get_property(top GLOBAL PROPERTY _MUD_TOP_SOURCE)
+  cmake_language(EVAL CODE "cmake_language(DEFER DIRECTORY [==[${top}]==] CALL ${command} ${ARGN})")
+endfunction()
+
+# Every directory of this configure so far, the top-level one first.
+function(_mud_directories out)
+  get_property(queue GLOBAL PROPERTY _MUD_TOP_SOURCE)
+  set(all "")
+  while(queue)
+    list(POP_FRONT queue dir)
+    list(APPEND all "${dir}")
+    get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    list(APPEND queue ${subdirectories})
+  endwhile()
+  set(${out} "${all}" PARENT_SCOPE)
+endfunction()
+
+# The project's own trees: its top-level directory and build folder, and what it calls so when it
+# gave CMAKE_SOURCE_DIR or CMAKE_BINARY_DIR another value (i2pd's modules are in the folder above
+# its CMakeLists.txt). `kinds` is SOURCE, or SOURCE and BINARY.
+function(_mud_own_trees out kinds)
+  set(trees "")
+  foreach(kind IN LISTS kinds)
+    get_property(top GLOBAL PROPERTY _MUD_TOP_${kind})
+    list(APPEND trees "${top}" ${CMAKE_${kind}_DIR})
+  endforeach()
+  list(REMOVE_DUPLICATES trees)
+  set(${out} "${trees}" PARENT_SCOPE)
+endfunction()
+
 # --- Names -------------------------------------------------------------------------------------
 
 # Names reach file names, generated files and commands, so only these characters are let through.
@@ -130,6 +175,27 @@ if(_mud_count GREATER_EQUAL 0 AND NOT MUD_OPEN AND NOT CMAKE_HOST_WIN32)
   endforeach()
 endif()
 
+# --- The MSVC runtime library -------------------------------------------------------------------
+
+# A dependency is built for the runtime library the project links, which mud's toolchain file sets
+# (toolchain.md, "MSVC runtime library"). A library may set the variable again to a choice of its
+# own that knows nothing of it (abseil: the DLL one, unless an option of its own is on), so each
+# target gets the runtime once all of them are made.
+if(NOT MUD_PROJECT AND NOT "${CMAKE_MSVC_RUNTIME_LIBRARY}" STREQUAL "")
+  set_property(GLOBAL PROPERTY _MUD_MSVC_RUNTIME "${CMAKE_MSVC_RUNTIME_LIBRARY}")
+  function(_mud_set_msvc_runtime)
+    get_property(runtime GLOBAL PROPERTY _MUD_MSVC_RUNTIME)
+    _mud_directories(directories)
+    foreach(dir IN LISTS directories)
+      get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+      if(targets)
+        set_property(TARGET ${targets} PROPERTY MSVC_RUNTIME_LIBRARY "${runtime}")
+      endif()
+    endforeach()
+  endfunction()
+  _mud_at_end(_mud_set_msvc_runtime)
+endif()
+
 # --- Find modules included by name -------------------------------------------------------------
 
 # include(Find<Name>) loads a Find module without find_package, so the provider never sees it:
@@ -203,6 +269,12 @@ if(NOT MUD_PROJECT)
   # hold every .pc file of the store the library may see. A library that adds a folder of the
   # machine to that path (libwebsockets adds Homebrew's) would be answered with the machine's.
   set(PKG_CONFIG_USE_CMAKE_PREFIX_PATH FALSE)
+  # A library that looks pkg-config up itself gets mud's, too, which PKG_CONFIG names and PATH has
+  # first: the folder holds nothing else (interception.md, "What the hook cannot see").
+  get_filename_component(_mud_text "${CMAKE_CURRENT_LIST_DIR}/../pkgconfig/bin" ABSOLUTE)
+  if(EXISTS "${_mud_text}/pkg-config")
+    list(PREPEND CMAKE_PROGRAM_PATH "${_mud_text}")
+  endif()
 endif()
 set_property(GLOBAL PROPERTY _MUD_MODULES "${_mud_dir}")
 set_property(GLOBAL PROPERTY _MUD_SEARCHING "")
@@ -452,7 +524,8 @@ endfunction()
 
 # Whether the library being configured ships a Find module for `name`: one on CMAKE_MODULE_PATH
 # inside its source tree, or inside the prefix of a store entry whose package is being loaded
-# (DrogonConfig.cmake adds its own folder, which holds the FindUUID.cmake it installed). A folder
+# (DrogonConfig.cmake adds its own folder, which holds the FindUUID.cmake it installed) or of what
+# that entry was built against (Qt's FindWrap modules, for another package of Qt's). A folder
 # counts as given and with links resolved, the file's own links included. Entries that are parts of
 # one library install into one tree elsewhere: a folder of the module path inside an entry stands
 # for the same folder of every entry being loaded that was built against it (qt's lib/cmake/Qt6 is
@@ -461,11 +534,15 @@ endfunction()
 # Find<name>.cmake leads out of its tree: the module path of the lookup, so that no folder
 # outside listed before them supplies the file.
 function(_mud_library_module out dirs_out name)
-  set(trees "${CMAKE_SOURCE_DIR}")
+  _mud_own_trees(trees SOURCE)
   _mud_loading_entries(entries)
   foreach(p IN LISTS entries)
     list(APPEND trees "${MUD_PKG_${p}_PREFIX}")
   endforeach()
+  foreach(p IN LISTS entries)
+    list(APPEND trees ${MUD_PKG_${p}_ROOTS})
+  endforeach()
+  list(REMOVE_DUPLICATES trees)
   _mud_module_path(module_path)
   set(shared "")
   foreach(p IN LISTS entries)
@@ -647,7 +724,7 @@ endfunction()
 function(_mud_library_config out entry_out name)
   set(${out} "" PARENT_SCOPE)
   set(${entry_out} -1 PARENT_SCOPE)
-  set(library_trees "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+  _mud_own_trees(library_trees "SOURCE;BINARY")
   set(store_trees "")
   _mud_loading_entries(entries)
   foreach(p IN LISTS entries)
@@ -1093,6 +1170,42 @@ function(_mud_store_lookup lookup_out args_out module_out own_out name k)
   set(${own_out} ${own} PARENT_SCOPE)
 endfunction()
 
+# --- The module folders of packages -------------------------------------------------------------
+
+# A package may add folders of its own to CMAKE_MODULE_PATH when it is loaded, and the packages made
+# against it count on them: Qt's config file adds the folder of its FindWrap modules, which the
+# config files of its other packages look for. Where a package's files are is no preference of how
+# to search, but it is a variable of the scope the package was loaded in, and that scope ends (the
+# hook's own loads of a closure) or does not take it (mud-deps.cmake's, _mud_propagate). So each
+# such folder is noted once its package is loaded, and is on the path again, after what is there,
+# when that package or one made against it is.
+function(_mud_note_module_folders pkg)
+  get_property(noted GLOBAL PROPERTY _MUD_MODULE_FOLDERS)
+  foreach(dir IN LISTS CMAKE_MODULE_PATH)
+    if(IS_ABSOLUTE "${dir}" AND NOT dir IN_LIST noted)
+      _mud_path_under(inside "${dir}" "${MUD_PKG_${pkg}_PREFIX}")
+      if(inside)
+        set_property(GLOBAL APPEND PROPERTY _MUD_MODULE_FOLDERS "${dir}")
+      endif()
+    endif()
+  endforeach()
+endfunction()
+
+# CMAKE_MODULE_PATH for the load of store entry `pkg`, whose closure has been loaded.
+function(_mud_entry_module_path out pkg)
+  set(path "${CMAKE_MODULE_PATH}")
+  get_property(noted GLOBAL PROPERTY _MUD_MODULE_FOLDERS)
+  foreach(dir IN LISTS noted)
+    if(NOT dir IN_LIST path)
+      _mud_path_under(inside "${dir}" ${MUD_PKG_${pkg}_ROOTS})
+      if(inside)
+        list(APPEND path "${dir}")
+      endif()
+    endif()
+  endforeach()
+  set(${out} "${path}" PARENT_SCOPE)
+endfunction()
+
 # --- Search roots -----------------------------------------------------------------------------
 
 # A lookup answered from the store searches the entry's prefix and those of its dependencies
@@ -1357,7 +1470,8 @@ function(_mud_project_path out path)
   set(${out} FALSE PARENT_SCOPE)
   if(IS_ABSOLUTE "${path}" AND
       NOT path MATCHES "/vcpkg_installed/|/vcpkg/installed/|/[.]conan2/")
-    _mud_path_under(inside "${path}" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}")
+    _mud_own_trees(trees "SOURCE;BINARY")
+    _mud_path_under(inside "${path}" ${trees})
     _mud_path_under(store "${path}" ${ARGN})
     if(inside AND NOT store)
       set(${out} TRUE PARENT_SCOPE)
@@ -1708,6 +1822,12 @@ function(_mud_find_begin name)
     # dependency's itself (SFML's FindVorbis defines Ogg::ogg), which loading it first would break.
     if(NOT own_module)
       _mud_load_closure(${pkg})
+    endif()
+    if(NOT module)
+      _mud_entry_module_path(module_path ${pkg})
+      if(NOT "${module_path}" STREQUAL "${CMAKE_MODULE_PATH}")
+        set(CMAKE_MODULE_PATH "${module_path}" PARENT_SCOPE)
+      endif()
     endif()
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_OWN_MODULE ${own_module})
     _mud_point_at_store("${name}" ${k} PARENT_SCOPE ${ARGN})
@@ -2096,10 +2216,30 @@ function(_mud_find_end name)
     _mud_define_aliases(${pkg} LINKED)
   endif()
   _mud_finish(targets "${answer}" ${found} "${reason}")
+  if(answer STREQUAL "library" AND entry GREATER -1 AND found AND MUD_PROJECT)
+    _mud_name_target_files(${entry} ${targets})
+  endif()
   if(answer STREQUAL "store")
+    _mud_note_module_folders(${pkg})
     set_property(DIRECTORY APPEND PROPERTY _MUD_STORE_TARGETS ${targets})
     set_property(GLOBAL APPEND PROPERTY _MUD_PKG_${pkg}_TARGETS ${targets})
-    _mud_define_linked_short_names(${targets})
+    if(NOT MUD_OPEN)
+      _mud_define_linked_short_names(${targets})
+    endif()
+    # What a Find module of the project's own makes is the project's to say.
+    if(MUD_PROJECT AND NOT library_module)
+      _mud_name_target_files(${pkg} ${targets})
+      foreach(n IN ITEMS "${name}" "${upper}")
+        foreach(ending IN ITEMS LIBRARIES LIBRARY LIBS)
+          if(${n}_${ending})
+            _mud_name_files(files "${${n}_${ending}}" "" ${MUD_PKG_${pkg}_ROOTS})
+            if(NOT files STREQUAL "${${n}_${ending}}")
+              set(${n}_${ending} "${files}" PARENT_SCOPE)
+            endif()
+          endif()
+        endforeach()
+      endforeach()
+    endif()
     # Include folders that the package set only as variables, recorded when it was installed.
     include("${MUD_PKG_${pkg}_PREFIX}/lib/cmake/mud-generated/mud-includes.cmake" OPTIONAL)
     # The variables CMake's Find modules set, where the answer did not: a library's own Find
@@ -2323,7 +2463,7 @@ function(_mud_define_aliases pkg)
         get_target_property(global "${real}" IMPORTED_GLOBAL)
         get_property(names GLOBAL PROPERTY _MUD_LINKED_ALIASES)
         if(NOT names)
-          cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_linked_aliases)
+          _mud_at_end(_mud_linked_aliases)
         endif()
         if(NOT alias IN_LIST names)
           set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIASES "${alias}")
@@ -2333,8 +2473,8 @@ function(_mud_define_aliases pkg)
         if(global)
           set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS "/")
         else()
-          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS
-            "${CMAKE_CURRENT_SOURCE_DIR}")
+          get_property(here DIRECTORY PROPERTY SOURCE_DIR)
+          set_property(GLOBAL APPEND PROPERTY _MUD_LINKED_ALIAS_${alias}_DIRS "${here}")
         endif()
       endif()
       continue()
@@ -2369,11 +2509,8 @@ endfunction()
 # interception.md, "From the store"). Nothing is defined, so no name is taken from the project.
 function(_mud_linked_aliases)
   get_property(names GLOBAL PROPERTY _MUD_LINKED_ALIASES)
-  set(queue "${CMAKE_SOURCE_DIR}")
-  while(queue)
-    list(POP_FRONT queue dir)
-    get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
-    list(APPEND queue ${subdirectories})
+  _mud_directories(directories)
+  foreach(dir IN LISTS directories)
     get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS targets)
       foreach(property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
@@ -2421,7 +2558,7 @@ function(_mud_linked_aliases)
         endif()
       endforeach()
     endforeach()
-  endwhile()
+  endforeach()
 endfunction()
 
 # Sets, in the scope of the function that calls it, what CMake's Find modules give in variables
@@ -2513,13 +2650,9 @@ macro(_mud_result_variables name pkg)
   endforeach()
 endmacro()
 
-# Defines the short names that the link interfaces of the imported targets in ARGN use and that
-# are not targets. A library that took a store package through FetchContent and linked a short
-# name installs a package that links it under that name, since no ALIAS stands behind it; it is
-# defined again for a project that loads the package. Only names of the store's targets (`x` of
-# `ns::x`) and the entries' `aliases` count.
-function(_mud_define_linked_short_names)
-  _mud_state()
+# The short names of the store targets loaded so far, `x` of `ns::x` and the entries' `aliases`,
+# and in the same order the targets they stand for.
+function(_mud_store_short_names shorts_out reals_out)
   set(shorts "")
   set(reals "")
   list(LENGTH MUD_PACKAGES count)
@@ -2539,6 +2672,17 @@ function(_mud_define_linked_short_names)
       endforeach()
     endforeach()
   endif()
+  set(${shorts_out} "${shorts}" PARENT_SCOPE)
+  set(${reals_out} "${reals}" PARENT_SCOPE)
+endfunction()
+
+# Defines the short names that the link interfaces of the imported targets in ARGN use and that
+# are not targets. A library that took a store package through FetchContent and linked a short
+# name installs a package that links it under that name, since no ALIAS stands behind it; it is
+# defined again for a project that loads the package.
+function(_mud_define_linked_short_names)
+  _mud_state()
+  _mud_store_short_names(shorts reals)
   if(NOT shorts)
     return()
   endif()
@@ -2567,6 +2711,132 @@ function(_mud_define_linked_short_names)
           break()
         endif()
       endforeach()
+    endforeach()
+  endforeach()
+endfunction()
+
+# The file of the library called `name` (`z` of `-lz`) in the lib folders of the store entries whose
+# prefixes ARGN has, or empty.
+function(_mud_store_library out name)
+  set(${out} "" PARENT_SCOPE)
+  set(files "lib${name}.a")
+  if(CMAKE_HOST_WIN32)
+    string(REGEX REPLACE "[.][Ll][Ii][Bb]$" "" name "${name}")
+    set(files "${name}.lib" "${name}_static.lib" "${name}d.lib" "${name}_staticd.lib" ${files})
+  endif()
+  foreach(prefix IN LISTS ARGN)
+    foreach(file IN LISTS files)
+      foreach(folder IN ITEMS lib lib64)
+        if(EXISTS "${prefix}/${folder}/${file}")
+          set(${out} "${prefix}/${folder}/${file}" PARENT_SCOPE)
+          return()
+        endif()
+      endforeach()
+    endforeach()
+  endforeach()
+endfunction()
+
+# `items`, the link items a store package gives a project, in `out`, with each library that they
+# name without a folder (`z`, `-lz`) and that one of the entries in ARGN holds named by its file:
+# the package was built against that one, and the linker would look for the name in the machine's
+# folders. In an open configure a short name of a store target (_mud_store_short_names) becomes
+# the target: defined, as elsewhere, it would take the project's own link of the name too.
+# `target` is the one that links the items, which none of them may become.
+function(_mud_name_files out items target)
+  set(shorts "")
+  if(MUD_OPEN)
+    _mud_store_short_names(shorts reals)
+  endif()
+  set(result "")
+  foreach(item IN LISTS items)
+    set(names "${item}")
+    set(head "")
+    set(tail "")
+    if(item MATCHES "^(([$]<([$]<.*>|[01]|LINK_ONLY|BUILD_INTERFACE|INSTALL_INTERFACE):)*)([^<>]*)(>*)$")
+      set(head "${CMAKE_MATCH_1}")
+      set(names "${CMAKE_MATCH_4}")
+      set(tail "${CMAKE_MATCH_5}")
+    endif()
+    set(new "")
+    if(names MATCHES "^(debug|optimized|general)$") # keywords of target_link_libraries
+      set(new "")
+    elseif(names MATCHES "^[A-Za-z0-9_+][A-Za-z0-9_.+-]*$")
+      set(imported FALSE)
+      if(TARGET "${names}")
+        get_target_property(imported "${names}" IMPORTED)
+      endif()
+      if(NOT imported)
+        list(FIND shorts "${names}" i)
+        if(i GREATER -1)
+          list(GET reals ${i} real)
+          if(TARGET "${real}" AND NOT real STREQUAL target)
+            set(new "${real}")
+          endif()
+        endif()
+        if(new STREQUAL "")
+          _mud_store_library(new "${names}" ${ARGN})
+        endif()
+      endif()
+    elseif(names MATCHES "(^|[ ,:])-l")
+      # Several flags in one item: CMake passes one that starts with `-` on as it is written, so
+      # those at the front become items of their own.
+      while(names MATCHES "^ *(-l([^ ]+))(.*)$")
+        set(flag "${CMAKE_MATCH_1}")
+        set(name "${CMAKE_MATCH_2}")
+        set(names "${CMAKE_MATCH_3}")
+        _mud_store_library(file "${name}" ${ARGN})
+        if(file STREQUAL "")
+          set(file "${flag}")
+        endif()
+        list(APPEND new "${file}")
+      endwhile()
+      set(rest "")
+      while(names MATCHES "^(.*[ ,:])-l([^ ,]+)(.*)$")
+        set(names "${CMAKE_MATCH_1}")
+        set(name "${CMAKE_MATCH_2}")
+        set(after "${CMAKE_MATCH_3}")
+        _mud_store_library(file "${name}" ${ARGN})
+        if(file STREQUAL "")
+          set(file "-l${name}")
+        elseif(file MATCHES " ")
+          set(file "\"${file}\"")
+        endif()
+        string(PREPEND rest "${file}${after}")
+      endwhile()
+      string(STRIP "${names}${rest}" rest)
+      if(NOT rest STREQUAL "")
+        list(APPEND new "${rest}")
+      endif()
+    endif()
+    if(new STREQUAL "")
+      list(APPEND result "${item}")
+    else()
+      list(APPEND result "${head}${new}${tail}")
+    endif()
+  endforeach()
+  set(${out} "${result}" PARENT_SCOPE)
+endfunction()
+
+# The same for the link interfaces of the imported targets in ARGN, which a lookup answered from
+# store entry `pkg` created.
+function(_mud_name_target_files pkg)
+  foreach(target IN LISTS ARGN)
+    set(properties INTERFACE_LINK_LIBRARIES IMPORTED_LINK_INTERFACE_LIBRARIES)
+    get_target_property(configs "${target}" IMPORTED_CONFIGURATIONS)
+    if(configs)
+      foreach(config IN LISTS configs)
+        string(TOUPPER "${config}" config)
+        list(APPEND properties IMPORTED_LINK_INTERFACE_LIBRARIES_${config})
+      endforeach()
+    endif()
+    foreach(property IN LISTS properties)
+      get_target_property(items "${target}" ${property})
+      if(items)
+        _mud_name_files(files "${items}" "${target}" ${MUD_PKG_${pkg}_ROOTS})
+        if(NOT files STREQUAL items)
+          set_property(TARGET "${target}" PROPERTY ${property} "${files}")
+        endif()
+      endif()
     endforeach()
   endforeach()
 endfunction()
@@ -2657,8 +2927,8 @@ function(_mud_fetchcontent name)
       set(left ${MUD_OPEN})
       _mud_detail(source SOURCE_DIR ${ARGN})
       if(NOT left AND IS_ABSOLUTE "${source}" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER)
-        _mud_in_trees(left "${source}" "${CMAKE_SOURCE_DIR}" "${CMAKE_BINARY_DIR}"
-          "${MUD_PROJECT_DIR}")
+        _mud_own_trees(trees "SOURCE;BINARY")
+        _mud_in_trees(left "${source}" ${trees} "${MUD_PROJECT_DIR}")
       endif()
       if(left)
         _mud_begin(FetchContent "${name}" library TRUE FALSE "" "" "" "" "${from}")
@@ -2705,7 +2975,7 @@ function(_mud_fetchcontent name)
       FetchContent_SetPopulated("${name}" SOURCE_DIR "${placeholder}" BINARY_DIR "${placeholder}")
       get_property(pending GLOBAL PROPERTY _MUD_DECLARED_PENDING)
       if("${pending}" STREQUAL "")
-        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_declared_stop)
+        _mud_at_end(_mud_declared_stop)
       endif()
       set_property(GLOBAL APPEND PROPERTY _MUD_DECLARED_PENDING "${name}")
       return()
@@ -2995,7 +3265,7 @@ endfunction()
 # The last lookups are found after their log is written.
 get_property(_mud_open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
 if(_mud_open)
-  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _mud_write_found ".")
+  _mud_at_end(_mud_write_found ".")
 endif()
 
 # --- The provider -----------------------------------------------------------------------------
@@ -3052,7 +3322,8 @@ endmacro()
 # But nothing named CMAKE_* of the lookups mud makes itself before a project's own CMake runs
 # (mud-deps.cmake, included from mud-targets.cmake): they set how the commands after them work,
 # and the project has not asked for the package. SDL2_mixer's config file leaves
-# CMAKE_FIND_PACKAGE_PREFER_CONFIG on, and no Find module of the project would run any more.
+# CMAKE_FIND_PACKAGE_PREFER_CONFIG on, and no Find module of the project would run any more. The
+# folders of modules it added are given to the packages that need them (_mud_entry_module_path).
 macro(_mud_propagate)
   _mud_record(_mud_after _mud_now)
   list(REMOVE_ITEM _mud_now "" ${_mud_was})
@@ -3514,7 +3785,13 @@ if(_mud_record OR _mud_lacks)
     get_property(_mud_in_lookup GLOBAL PROPERTY _MUD_DEPTH)
     get_property(_mud_in_project GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
     if(NOT _mud_in_project)
-      cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${CMAKE_CURRENT_LIST_FILE}" NORMALIZE _mud_own_file)
+      _mud_own_trees(_mud_trees SOURCE)
+      foreach(_mud_tree IN LISTS _mud_trees)
+        cmake_path(IS_PREFIX _mud_tree "${CMAKE_CURRENT_LIST_FILE}" NORMALIZE _mud_own_file)
+        if(_mud_own_file)
+          break()
+        endif()
+      endforeach()
       if(_mud_own_file)
         set(_mud_in_lookup 0)
       else()
