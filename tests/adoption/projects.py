@@ -223,6 +223,16 @@ def show_lookups(source):
               f"from={request.get('from')} where={request.get('where', '')}")
 
 
+def show_failed_command(source, output):
+    """How mud's build compiles the first file that failed: mud prints commands only with -v."""
+    failed = re.search(r"^FAILED: (?:\[code=\d+\] )?(\S+)", output, re.M)
+    listed = source / ".mud" / "build" / "dev" / "compile_commands.json"
+    if failed and listed.exists():
+        for entry in json.loads(listed.read_text(encoding="utf-8")):
+            if entry.get("output") == failed[1]:
+                print(f"command: {entry['command']}")
+
+
 def install(spec, env, work):
     packages = spec.get(PLATFORM) or []
     if spec.get("needs_vcpkg") and (PLATFORM == "vcpkg" or spec.get("manager")):
@@ -434,6 +444,7 @@ def measure(project, mud, work, cache, row):
     row["mud"] = results.BUILDS if code == 0 else results.FAILS
     if code != 0:
         show_lookups(source)
+        show_failed_command(source, output)
         row["notes"].append(last_error(output))
         if remembered:
             again = work / "again"

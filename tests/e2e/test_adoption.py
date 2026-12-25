@@ -179,17 +179,20 @@ target_link_libraries(app PRIVATE ix-base)
             ("sets", f'set(CMAKE_TOOLCHAIN_FILE "{toolchain.as_posix()}")\n',
              "sets CMAKE_TOOLCHAIN_FILE before project()"),
             ("chooses", f'if(TRUE)\n  set(CMAKE_TOOLCHAIN_FILE "{toolchain.as_posix()}")\nendif()\n',
-             "it replaces mud's toolchain file with"),
+             "it chooses the toolchain file `"),
+            ("prefers", f'if(TRUE)\n  set(CMAKE_TOOLCHAIN_FILE "{toolchain.as_posix()}" CACHE STRING "")\n'
+             "endif()\n",
+             "it chooses the toolchain file `"),
             ("searches", f'set(CMAKE_PREFIX_PATH "{prefix}")\nset(FROM_OWN 1)\n',
              "sets CMAKE_PREFIX_PATH before project()"),
         ):
             with self.subTest(name):
                 proj = self.make_project(name, {
                     "CMakeLists.txt": f"cmake_minimum_required(VERSION 3.20)\n{before}"
-                                      f"project({name} CXX)\nif(NOT FROM_OWN)\n"
-                                      '  message(FATAL_ERROR "not mine")\nendif()\n'
-                                      f"add_executable({name} main.cpp)\n",
-                    "main.cpp": "int main() {}\n"})
+                                      f"project({name} CXX)\nadd_executable({name} main.cpp)\n"
+                                      f"target_compile_definitions({name} PRIVATE $<$<BOOL:"
+                                      "${FROM_OWN}>:OWN>)\n",
+                    "main.cpp": "#ifndef OWN\n#error not the project's own\n#endif\nint main() {}\n"})
                 res = self.mud("init", cwd=proj)
                 self.assertOk(res)
                 self.assertIn("everything stays this machine's: ", res.err, msg=repr(res))

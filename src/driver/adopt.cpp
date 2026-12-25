@@ -694,14 +694,34 @@ Lookups configured_lookups(const fs::path& build_dir) {
 
 namespace {
 
-// In the observed build folder: the toolchain file the project put in the place of mud's.
-constexpr std::string_view replaced_toolchain_file = "replaced-toolchain.txt";
+// The toolchain file plain CMake uses for the project when it is given `chained` (or none), when
+// the project's own files choose another: endless-sky sets vcpkg's in a way that gives way to
+// mud's, so that a configure with mud's shows nothing. Empty when they choose none. `plain` is the
+// command of a plain configure; this one stops where the project() call would read the file.
+std::string own_toolchain(const fs::path& project_root, const fs::path& build_dir,
+                          const fs::path& chained, Command plain) {
+  if (read_file(project_root / "CMakeLists.txt").value_or("").find("CMAKE_TOOLCHAIN_FILE") ==
+      std::string::npos) {
+    return {};
+  }
+  const fs::path answer = build_dir / "toolchain.txt";
+  const fs::path ask = build_dir / "ask.cmake";
+  if (!write_file(ask, "file(WRITE [==[" + answer.generic_string() +
+                           "]==] \"${CMAKE_TOOLCHAIN_FILE}\")\nmessage(FATAL_ERROR \"asked\")\n")) {
+    return {};
+  }
+  plain.args.push_back("-DCMAKE_PROJECT_INCLUDE_BEFORE=" + ask.generic_string());
+  detail(display(plain));
+  (void)capture(plain);
+  const std::string chosen = read_file(answer).value_or("");
+  return chosen == chained.generic_string() ? std::string() : chosen;
+}
 
 // Why an isolated build would not build a project whose observing configure in `build_dir` went
 // through: what its checks refuse (wrapped.md, "Checks before configuring" and "The toolchain and
 // hook checks"), and a declared library that only its patch may make build. Empty when nothing.
-std::string isolated_build_obstacle(const fs::path& project_root, const fs::path& build_dir,
-                                    const Tools& tools, const Lookups& lookups) {
+std::string isolated_build_obstacle(const fs::path& project_root, const Tools& tools,
+                                    const Lookups& lookups, const std::string& own_toolchain) {
   const std::string root = "CMakeLists.txt";
   const std::string text = read_file(project_root / root).value_or("");
   if (const auto checked = wrapped::check(text, root, tools.cmake_version,
@@ -709,8 +729,8 @@ std::string isolated_build_obstacle(const fs::path& project_root, const fs::path
       !checked) {
     return checked.error().message;
   }
-  if (const auto replaced = read_file(build_dir / replaced_toolchain_file)) {
-    return "it replaces mud's toolchain file with `" + *replaced + "`";
+  if (!own_toolchain.empty()) {
+    return "it chooses the toolchain file `" + own_toolchain + "` itself";
   }
   const auto patched = std::ranges::find_if(lookups.requests, [](const Request& request) {
     return own_lookup(request) && !request.patch.empty();
@@ -883,18 +903,6 @@ Result<Observation> observe(const fs::path& project_root,
     return std::unexpected(written.error());
   }
 
-  // The check of a build's mud-targets.cmake, which here only notes what it finds.
-  const fs::path project_include = build_dir / "project-include.cmake";
-  if (auto written = write_file(
-          project_include,
-          "if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_TOOLCHAIN_FILE STREQUAL [==[" +
-              toolchain_path.generic_string() + "]==])\n  file(WRITE [==[" +
-              (build_dir / replaced_toolchain_file).generic_string() +
-              "]==] \"${CMAKE_TOOLCHAIN_FILE}\")\nendif()\n");
-      !written) {
-    return std::unexpected(written.error());
-  }
-
   // pkg-config as the user runs it: their program, their search path.
   std::map<std::string, std::string> env = build_environment(*compiler);
   add_user_programs(env);
@@ -913,7 +921,6 @@ Result<Observation> observe(const fs::path& project_root,
                     "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
                     "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.generic_string(),
                     "-DCMAKE_BUILD_TYPE=" + profile.build_type,
-                    "-DCMAKE_PROJECT_INCLUDE=" + project_include.generic_string(),
                     "-DMUD_PROFILE=dev"};
   for (std::string& argument : hook_arguments(*hook_file, hook_dir, {})) {
     configure.args.push_back(std::move(argument));
@@ -949,20 +956,8 @@ Result<Observation> observe(const fs::path& project_root,
       }
     }
   }
-  if (observation.configured) {
-    observation.obstacle =
-        isolated_build_obstacle(project_root, build_dir, *tools, observation.lookups);
-    return observation;
-  }
-  // The toolchain check says what went wrong itself (toolchain.md, "A chained toolchain file").
-  if (const auto text = read_file(build_dir / wrapped_error_file); text && !text->empty()) {
-    const std::size_t newline = text->find('\n');
-    std::string help = newline == std::string::npos ? "" : text->substr(newline + 1);
-    while (!help.empty() && (help.back() == '\n' || help.back() == '\r')) help.pop_back();
-    return fail(text->substr(0, newline), std::move(help), exit_usage);
-  }
 
-  // Plain CMake, as the user would run it here: whose failure is it?
+  // Plain CMake, as the user would run it here.
   Command plain;
   plain.program = tools->cmake;
 #ifdef _WIN32
@@ -975,6 +970,21 @@ Result<Observation> observe(const fs::path& project_root,
                 "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),
                 "-DCMAKE_BUILD_TYPE=" + profile.build_type};
   if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.generic_string());
+  if (observation.configured) {
+    observation.obstacle =
+        isolated_build_obstacle(project_root, *tools, observation.lookups,
+                                own_toolchain(project_root, build_dir, chained, plain));
+    return observation;
+  }
+  // The toolchain check says what went wrong itself (toolchain.md, "A chained toolchain file").
+  if (const auto text = read_file(build_dir / wrapped_error_file); text && !text->empty()) {
+    const std::size_t newline = text->find('\n');
+    std::string help = newline == std::string::npos ? "" : text->substr(newline + 1);
+    while (!help.empty() && (help.back() == '\n' || help.back() == '\r')) help.pop_back();
+    return fail(text->substr(0, newline), std::move(help), exit_usage);
+  }
+
+  // Whose failure is it?
   detail(display(plain));
   auto plain_result = capture(plain);
   if (!plain_result) return std::unexpected(plain_result.error());
