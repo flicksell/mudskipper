@@ -34,6 +34,7 @@
 #include "lockfile/lockfile.hpp"
 #include "manifest/workspace.hpp"
 #include "model/package.hpp"
+#include "nlohmann/json.hpp"
 #include "source/source.hpp"
 #include "store/store.hpp"
 #include "util/build_output.hpp"
@@ -3536,6 +3537,30 @@ Error qualify_dep_error(std::string_view name, Error error);
 std::vector<Updated> describe_lock_updates(const Lockfile& before, const Lockfile& after);
 } // namespace deps
 
+namespace {
+
+// moved_file: by member of a workspace ("" for a project that is none) and dependency, the
+// [key, name] pairs its add took off the lists. What is not of that form is as if not there.
+nlohmann::json read_moved(const fs::path& project_root) {
+  const auto text = read_file(project_root / names::project_dir / names::moved_file);
+  nlohmann::json json = nlohmann::json::parse(text.value_or(""), nullptr, false);
+  nlohmann::json out = nlohmann::json::object();
+  if (json.is_object()) {
+    for (const auto& [member, dependencies] : json.items()) {
+      if (dependencies.is_object()) {
+        out[member] = dependencies;
+      }
+    }
+  }
+  return out;
+}
+
+Result<void> write_moved(const fs::path& project_root, const nlohmann::json& record) {
+  return write_file(project_root / names::project_dir / names::moved_file, record.dump(2) + "\n");
+}
+
+} // namespace
+
 Result<Added> add_dependency(const AddRequest& request) {
   auto project_lock = lock_project(request.project_root);
   if (!project_lock) {
@@ -3691,6 +3716,13 @@ Result<Added> add_dependency(const AddRequest& request) {
       }
     }
   }
+  if (!moved.empty()) {
+    nlohmann::json record = read_moved(request.project_root);
+    record[request.member][dep->name] = moved;
+    if (auto written = write_moved(request.project_root, record); !written) {
+      return std::unexpected(written.error());
+    }
+  }
   if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
   }
@@ -3738,6 +3770,46 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
     }
     text = std::move(*edited);
   }
+  // What an add took off the lists of the machine's packages goes back on them, so that the project
+  // builds as before it (wrapped.md, "When a library that was moved does not fit").
+  nlohmann::json record = read_moved(project_root);
+  bool recorded = false;
+  for (Removed& entry : *removed) {
+    const auto of_member = record.find(member);
+    if (of_member == record.end() || !of_member->is_object() || !of_member->contains(entry.name)) {
+      continue;
+    }
+    const nlohmann::json moved = std::move((*of_member)[entry.name]);
+    of_member->erase(entry.name);
+    recorded = true;
+    const auto manifest = parse_manifest(text, names::manifest);
+    for (const auto& item : moved) {
+      if (!item.is_array() || item.size() != 2 || !item[0].is_string() || !item[1].is_string()) {
+        continue;
+      }
+      const auto key = item[0].get<std::string>();
+      const auto name = item[1].get<std::string>();
+      if (key != "from-machine" && key != "pkg-config-from-machine") {
+        continue;
+      }
+      if (!manifest ||
+          std::ranges::any_of(key == "from-machine" ? manifest->from_machine
+                                                    : manifest->pkg_config_from_machine,
+                              [&](const std::string& pattern) {
+                                return machine_pattern_matches(pattern, name);
+                              })) {
+        continue;
+      }
+      auto edited = with_machine_entries(text, key, {name});
+      if (!edited || !parse_manifest(*edited, names::manifest)) {
+        warning(ticked(name) + " was in [cmake] " + key + " before " + ticked(entry.name) +
+                " was added, and could not be put back: add it by hand");
+        continue;
+      }
+      text = std::move(*edited);
+      entry.back_to_machine.emplace_back(key, name);
+    }
+  }
   // What another member of a workspace still depends on stays pinned.
   std::vector<ManifestDep> kept;
   if (!member.empty()) {
@@ -3755,6 +3827,11 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   }
   if (auto written = write_file(files->manifest_path, text); !written) {
     return std::unexpected(written.error());
+  }
+  if (recorded) {
+    if (auto written = write_moved(project_root, record); !written) {
+      return std::unexpected(written.error());
+    }
   }
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());

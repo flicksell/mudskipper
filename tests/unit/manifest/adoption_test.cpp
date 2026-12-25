@@ -122,6 +122,35 @@ TEST_CASE("manifest adoption: without_machine_entries removes exactly the named 
   CHECK(*edited == text);
 }
 
+TEST_CASE("manifest adoption: with_machine_entries puts back what was removed") {
+  const std::string line = "from-machine = [\"A\", \"B\", \"C\"]  # trailing\n";
+  for (const std::string& text :
+       {wrapped("# kept\n" + line), wrapped("from-machine = [\"B\"]\n"),
+        wrapped("from-machine = [\"A\", \"B\"]\n"), wrapped("from-machine = [\"B\", \"C\"]\n")}) {
+    CAPTURE(text);
+    const auto without = mud::without_machine_entries(text, "from-machine", {"B"});
+    REQUIRE(without.has_value());
+    CHECK(*without != text);
+    const auto again = mud::with_machine_entries(*without, "from-machine", {"B"});
+    REQUIRE(again.has_value());
+    CHECK(*again == text);
+    // One that is there is left.
+    CHECK(mud::with_machine_entries(text, "from-machine", {"B"}).value_or("") == text);
+  }
+  const std::string lines = wrapped("pkg-config-from-machine = [\n  \"x11\",  # one\n]\n");
+  for (const char* name : {"abc", "zlib"}) {
+    const auto edited = mud::with_machine_entries(lines, "pkg-config-from-machine", {name});
+    REQUIRE(edited.has_value());
+    CHECK(parse_ok(*edited).pkg_config_from_machine.size() == 2);
+    CHECK(has(*edited, "# one\n"));
+  }
+  // The line was taken out since.
+  const auto made = mud::with_machine_entries(wrapped("# kept\n"), "from-machine", {"A"});
+  REQUIRE(made.has_value());
+  CHECK(parse_ok(*made).from_machine == std::vector<std::string>{"A"});
+  CHECK(has(*made, "# kept\n"));
+}
+
 TEST_CASE("manifest adoption: variables-from-machine") {
   CHECK(parse_ok(wrapped("variables-from-machine = [\"LIBMAD_*\", \"OPENAL_INCLUDE_DIR\"]\n"))
             .variables_from_machine ==

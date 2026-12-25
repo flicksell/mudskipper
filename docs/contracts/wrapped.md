@@ -138,7 +138,7 @@ A project that built must not be left unable to build with no word of why. The s
 - **Pointing at one.** The error names the package; or the output, less the commands it shows, names a file of its entry or one of its library files; or the compiler did not find a header that the entry has in some folder. A file of an entry it was built against points at it too.
 - **Without a last build**, only an open build says this: one with every library from `mud` may never have built, and there is no machine to go back to.
 
-`mud remove` then builds the project as before the add.
+`mud remove` then builds the project as before the add, also when the add took the library off `from-machine`: it is put back ([cli.md](cli.md), `mud remove`).
 
 ## Manifest
 

@@ -93,7 +93,7 @@ error: configuring `app` failed
   help: `libusb` cannot come from mud, which builds static libraries, while this project needs it as a shared one: `mud remove libusb` undoes the add
 ```
 
-`mud remove <name>` takes it from this machine again, and the project builds as before. Move the next one instead.
+`mud remove <name>` takes it from this machine again (its name goes back into `from-machine` when `mud add` took it out), and the project builds as before. Move the next one instead.
 
 **A package you install later** is not noticed by itself: after `brew install` or `apt install` of an optional library the project did not find, run `mud clean` and build again. A changed `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH`, `CFLAGS` or `PATH` is noticed.
 

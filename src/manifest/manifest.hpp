@@ -164,5 +164,10 @@ Result<std::string> without_dependency(std::string_view toml_text, std::string_v
 // not there is ignored; an array written in a form this cannot edit is an error.
 Result<std::string> without_machine_entries(std::string_view toml_text, std::string_view key,
                                             const std::vector<std::string>& names);
+// The reverse: with `names` added to that array, each before the first element that sorts after it,
+// as `mud init` writes them, so that what was removed is as it was. One that is there is left. A
+// missing array is made, in the [cmake] table.
+Result<std::string> with_machine_entries(std::string_view toml_text, std::string_view key,
+                                         const std::vector<std::string>& names);
 
 } // namespace mud

@@ -18,6 +18,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
   build/<profile>/.mud-hook/  what the dependency hook reads and writes (see interception.md)
   state.json                input hash, used to skip regeneration
+  moved.json                what each `mud add` took off from-machine (see cli.md, `mud remove`)
   lock                      the project lock (see store.md), and the id of this .mud (below)
   machine-pc/               copies of the machine's .pc files (see interception.md)
   pc/<profile>/             the .pc files mud writes for dependencies that install none (see

@@ -31,6 +31,7 @@ const std::map<std::string, PathKind, std::less<>> made_by_mud = {
     {std::string(names::lockfile), PathKind::file},
     {".gitignore", PathKind::file},
     {"state.json", PathKind::file},
+    {std::string(names::moved_file), PathKind::file},
     {"gen", PathKind::folder},
     {"toolchain", PathKind::folder},
     {"build", PathKind::folder},

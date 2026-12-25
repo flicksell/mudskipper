@@ -125,6 +125,33 @@ class MovedBack(MudTestCase):
         self.assertExit(failed, 1)
         self.assertNotIn("mud remove", failed.err)
 
+    def test_after_mud_init_too(self):
+        # `mud init` lists what comes from the machine, and an add takes the library off the list.
+        config = ("add_library(Gull::Gull INTERFACE IMPORTED)\nset(Gull_FOUND TRUE)\n"
+                  "set(GULL_IS_THE_MACHINES TRUE)\n")
+        prefix = self.make_project("installed", {"lib/cmake/Gull/GullConfig.cmake": config})
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        project = self.make_project("listed", {
+            "CMakeLists.txt": HEAD + "find_package(Gull REQUIRED)\nif(NOT GULL_IS_THE_MACHINES)\n"
+                              '  message(FATAL_ERROR "another gull")\nendif()\n'
+                              "add_executable(app main.c)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("init", cwd=project, env=env))
+        before = (project / "mud.toml").read_text(encoding="utf-8")
+        self.assertIn('from-machine = ["Gull"]', before)
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        self.assertOk(self.mud("add", "gull", cwd=project, env=env))
+        failed = self.mud("build", cwd=project, env=env)
+        self.assertExit(failed, 1)
+        self.assertIn(UNDO, failed.err)
+        removed = self.mud("remove", "gull", cwd=project, env=env)
+        self.assertOk(removed)
+        self.assertIn("Adding Gull to [cmake] from-machine: this machine answers it again",
+                      removed.err)
+        self.assertIn('from-machine = ["Gull"]', (project / "mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", cwd=project, env=env))
+
     @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
     def test_a_library_the_project_needs_shared(self):
         env = self.machine("SHARED")

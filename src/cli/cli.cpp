@@ -1167,6 +1167,9 @@ Result<int> execute(const Args& args) {
     }
     for (const Removed& entry : *removed) {
       status("Removing", entry.name + " from " + entry.table);
+      for (const auto& [key, name] : entry.back_to_machine) {
+        status("Adding", name + " to [cmake] " + key + ": this machine answers it again");
+      }
     }
     return 0;
   }
