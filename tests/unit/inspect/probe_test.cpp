@@ -810,7 +810,7 @@ TEST_CASE("probe reports what each target links, followed through the targets it
           "\" INTERFACE_LINK_LIBRARIES \"Alpha::core;-lm\")\n"
           "set_target_properties(Alpha::core PROPERTIES INTERFACE_LINK_LIBRARIES "
           "\"$<LINK_ONLY:brotlidec>;Alpha::alpha\")\n"
-          "set(dir /usr/lib/somewhere)\nset(png -lpng)\n"
+          "set(dir /usr/lib/somewhere)\nset(png -lpng)\nset(_ALPHA_LIBRARIES -lpng)\n"
           "set(ALPHA_LIBRARIES Alpha::alpha \"${dir}/libpng.so\" ${png})\n"
           "set(Alpha_INCLUDE_DIRS \"${dir}/../include\")\n"
           // A tool it looks up, as FindPython3 does, says where the machine has that.

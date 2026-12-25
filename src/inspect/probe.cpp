@@ -805,9 +805,10 @@ endforeach()
 get_property(_mud_walk_out GLOBAL PROPERTY _MUD_WALK_OUT)
 file(WRITE "${CMAKE_BINARY_DIR}/link_items.tsv" "${_mud_walk_out}")
 # What the packages set for their users to read, as CMake has it: `variable<TAB>item` per line, by
-# the endings of is_result_variable (checks.cpp). A target is judged as one.
+# the endings of is_result_variable (checks.cpp). A target is judged as one. A name that starts with
+# `_` is a file's own, by CMake's convention, and nobody reads it.
 get_cmake_property(_mud_all VARIABLES)
-list(FILTER _mud_all EXCLUDE REGEX "^_*([Mm][Uu][Dd]|CMAKE)_")
+list(FILTER _mud_all EXCLUDE REGEX "^_|^CMAKE_")
 set(_mud_results_out "")
 foreach(_mud_v IN LISTS _mud_all)
   string(TOLOWER "${_mud_v}" _mud_lower)
