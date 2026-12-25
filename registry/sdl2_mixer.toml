@@ -6,6 +6,7 @@ tag = "release-2.8.2"
 rev = "b208916aed9250fe434360e6c6a95f0697bb7b01"
 
 [options]
+SDL2MIXER_DEPS_SHARED = false
 SDL2MIXER_MIDI_FLUIDSYNTH = false
 SDL2MIXER_MOD = false
 SDL2MIXER_MOD_XMP = false

@@ -83,7 +83,6 @@ const std::vector<Case> cases = {
     {"libdeflate", "LIBDEFLATE_BUILD_SHARED_LIB", "Build the shared library", off},
     {"llhttp", "LLHTTP_BUILD_SHARED_LIBS", "Build shared libraries (.dll/.so)", off},
     {"opus", "OPUS_BUILD_SHARED_LIBRARY", "build shared library.", off},
-    {"sdl2_mixer", "SDL2MIXER_DEPS_SHARED", "Default value for loading dependencies dynamically", off},
     {"c-ares", "CARES_STATIC", "Build as a static library", on},
     {"llhttp", "LLHTTP_BUILD_STATIC_LIBS", "Build static libraries (.lib/.a)", on},
     {"squirrel", "DISABLE_STATIC", "Avoid building/installing static libraries.", off},
@@ -97,6 +96,11 @@ const std::vector<Case> cases = {
     {"tesseract", "ENABLE_CCACHE", "Enable ccache for faster incremental builds", off},
     {"arrow", "ARROW_USE_SCCACHE", "Use sccache when compiling (if available)", off},
     {"sdl3", "SDL_INSTALL_CPACK", "Create binary SDL3 archive using CPack", off},
+    // Libraries loaded while a program runs, not linked.
+    {"sdl3", "SDL_DEPS_SHARED", "Load dependencies dynamically", left},
+    {"sdl3", "SDL_X11_SHARED", "Dynamically load X11 support", left},
+    {"sdl2_mixer", "SDL2MIXER_DEPS_SHARED", "Default value for loading dependencies dynamically",
+     left},
     // The C runtime, one library among several, and a name that says both.
     {"abseil", "ABSL_MSVC_STATIC_RUNTIME", "Link static runtime libraries", left},
     {"libgit2", "STATIC_CRT", "Link the static CRT libraries", left},

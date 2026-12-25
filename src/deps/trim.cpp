@@ -169,11 +169,13 @@ std::optional<std::string> trim_value(std::string_view name, std::string_view he
     words.pop_back();
   }
   const std::string& last = words.back();
-  // A name with both (`BUILD_SHARED_AND_STATIC_LIBS`) says neither.
+  // A name with both (`BUILD_SHARED_AND_STATIC_LIBS`) says neither, and `SDL_X11_SHARED`
+  // ("Dynamically load X11 support") is how a library reaches another while a program runs.
   const bool wants_static = last == "STATIC";
   const bool linkage = (wants_static || last == "SHARED") &&
                        std::count(words.begin(), words.end(), "SHARED") +
-                               std::count(words.begin(), words.end(), "STATIC") == 1;
+                               std::count(words.begin(), words.end(), "STATIC") == 1 &&
+                       !mentions(help, "dynamically");
   const bool tool = one_of(tool_words, last);
   if (!tool && !linkage && !one_of(extra_words, last)) {
     return std::nullopt;

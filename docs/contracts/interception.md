@@ -274,6 +274,7 @@ A library configured as a top-level project builds its own tests, examples, benc
   | Linkage | `SHARED`, `STATIC`, also with `LIB` `LIBS` `LIBRARY` `LIBRARIES` after it |
 
 - For a tools word, the helpstring does not contain `librar`, `generat`, `compiler`, `codegen` or `plugin`, in any case: such a tool may be a library (`ENABLE_CJSON_UTILS`, "the cJSON_Utils library") or something a consumer's build runs.
+- For `SHARED` and `STATIC`, the helpstring does not contain `dynamically`, in any case: `SDL_X11_SHARED` ("Dynamically load X11 support") is a library that is loaded while a program runs, not the library's own shared build.
 - For `STATIC`, the library has the option of the same name with `SHARED` in its place, or `mud` passes that one (`BUILD_SHARED_LIBS`): `CARES_STATIC` beside `CARES_SHARED`. Alone, such an option may ask for a static C runtime or a fully static program. A name that says both (`BUILD_SHARED_AND_STATIC_LIBS`) is left alone.
 - Its value is not already the one the rule gives.
 
