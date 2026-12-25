@@ -9,7 +9,8 @@ name: Adoption
 # the same on macOS.
 on:
   push:
-    # Only where it is merged. About 40 minutes of machines, 20 more on a new image of theirs.
+    # Only where it is merged. 53 minutes of machines, and 63 on a new image of theirs (runs
+    # 51822599489 and 51817331309); two thirds of it is Windows.
     branches: [main, integration, adopt]
     paths:
       - .github/workflows/adoption.yml
