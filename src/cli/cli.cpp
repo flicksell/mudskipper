@@ -20,6 +20,7 @@
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
+#include "intercept/intercept.hpp"
 #include "manifest/workspace.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
@@ -1249,6 +1250,13 @@ int run_pkg_config(int argc, char** argv) {
     }
   }
   if (const auto machine = get_env(names::env_pkg_config); machine && !machine->empty()) {
+    // The platform's own .pc files, which mud copied, stay in reach when a library sets the search
+    // to the machine's folder: DBus1's config file does, and is not found without its own.
+    if (!roots.empty()) {
+      if (fs::path system = system_pc_dir(roots.front()); std::ranges::find(dirs, system) == dirs.end()) {
+        dirs.push_back(std::move(system));
+      }
+    }
     std::string path;
     for (const fs::path& dir : dirs) {
       path += (path.empty() ? "" : std::string(1, separator)) + dir.string();

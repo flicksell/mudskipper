@@ -232,6 +232,20 @@ class DependencyLookups(MudTestCase):
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "6666\n", msg=repr(ran))
 
+    @unittest.skipUnless(list(Path("/usr/lib").glob("*/cmake/DBus1/DBus1Config.cmake")),
+                         "needs D-Bus's development files (libdbus-1-dev)")
+    def test_a_platform_package_that_points_pkg_config_at_its_own_folder(self):
+        """D-Bus's config file reads dbus-1.pc from the folder beside it. Qt looks it up so."""
+        self.registry({"bus": self.repo("bus", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(bus C)\n"
+            "find_package(DBus1 QUIET)\nif(NOT DBus1_FOUND)\n"
+            '  message(FATAL_ERROR "no D-Bus")\nendif()\nadd_library(bus STATIC bus.c)\n'
+            + INSTALL.format(name="bus", targets="bus"),
+            "bus.c": "int bus(void) { return 5; }\n",
+        })})
+        ran = self.mud("build", cwd=self.app("app-bus", "bus"))
+        self.assertOk(ran)
+
     def test_a_populate_that_got_nothing_builds_no_entry(self):
         """Its source is a command, which mud cannot run for it. CMake only warns, and an entry
         without the content would be used by every project from then on."""
