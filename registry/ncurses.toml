@@ -10,13 +10,12 @@ systems = ["linux", "macos"]
 find = ["Curses"]
 targets = ["ncurses::ncursesw"]
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "-ec",
-  "cf=''; pf=''; prev=''; for w in $CFLAGS; do if [ \"$prev\" = -isysroot ]; then pf=\"$pf -isysroot $w\"; prev=''; continue; fi; case \"$w\" in -isysroot) prev=-isysroot ;; -D*|-I*|-U*) pf=\"$pf $w\" ;; *) cf=\"$cf $w\" ;; esac; done; export CFLAGS=\"$cf\" CPPFLAGS=\"$pf\"; exec sh \"{source}/configure\" --prefix=\"{prefix}\" --without-shared --with-normal --without-debug --without-profile --without-cxx-binding --without-ada --without-manpages --without-progs --without-tests --enable-widec --enable-pc-files --with-pkg-config-libdir=\"{prefix}/lib/pkgconfig\" --disable-pkg-ldflags --disable-stripping",
-]]
-build = [["make", "-j{jobs}"]]
+args = [
+  "--with-normal", "--without-debug", "--without-profile", "--without-cxx-binding", "--without-ada",
+  "--without-manpages", "--without-progs", "--without-tests", "--enable-widec", "--enable-pc-files",
+  "--with-pkg-config-libdir={prefix}/lib/pkgconfig", "--disable-pkg-ldflags", "--disable-stripping",
+]
 install = [["make", "install.libs", "install.includes", "DESTDIR={destdir}"]]

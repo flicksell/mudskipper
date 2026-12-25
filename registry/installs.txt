@@ -112,9 +112,9 @@ libvorbis 1.3.7 pc=vorbis,vorbisenc,vorbisfile include=vorbis
 libwebp 1.6.0 pc=libsharpyuv,libwebp,libwebpdecoder,libwebpdemux,libwebpmux include=webp
 libxml2 2.15.4 pc=libxml-2.0 include=libxml2
 libzip 1.12.1 pc=libzip include=zip.h,zipconf.h
-lpeg 1.1.0 pc=lpeg
+lpeg 1.1.0
 lua 5.4.9 include=lauxlib.h,lua.h,lua.hpp,luaconf.h,lualib.h
-luafilesystem 1.9.0 pc=luafilesystem include=lfs.h
+luafilesystem 1.9.0 include=lfs.h
 luajit 2.1.20261128 pc=luajit include=luajit-2.1
 luv 1.53.0.1 include=luv
 lz4 1.11.1 pc=liblz4 include=lz4.h,lz4file.h,lz4frame.h,lz4hc.h

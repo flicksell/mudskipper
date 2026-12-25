@@ -8,10 +8,8 @@ build = "autotools"
 
 [commands]
 args = [
-  "--disable-readme", "--disable-cairo", "--disable-libxml2", "--disable-io", "--disable-pci",
-  "--disable-opencl", "--disable-cuda", "--disable-nvml", "--disable-rsmi", "--disable-levelzero",
-  "--disable-gl", "--disable-libudev", "--disable-plugin-dlopen", "--disable-plugin-ltdl",
-  "--without-x", "--disable-doxygen",
+  "--disable-readme", "--disable-cairo", "--disable-libxml2", "--disable-io", "--disable-libudev",
+  "--without-x",
 ]
 install = [
   ["make", "install", "DESTDIR={destdir}"],

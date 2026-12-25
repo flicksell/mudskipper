@@ -11,18 +11,14 @@ repositories = [
 
 targets = ["glib::glib-2.0", "glib::gobject-2.0", "glib::gio-2.0"]
 
-build = "commands"
+build = "meson"
 
 [commands]
-tools = ["sh", "meson", "ninja", "python3"]
+tools = ["sh", "python3"]
 deps = ["libffi", "pcre2", "zlib", "proxy-libintl"]
-configure = [[
-  "sh", "-ec",
-  "if [ \"$(uname -s)\" = Darwin ]; then export OBJC=\"{cc}\" OBJCFLAGS=\"{cflags} -I{deps.proxy-libintl}/include\" CFLAGS=\"$CFLAGS -I{deps.proxy-libintl}/include\" CXXFLAGS=\"$CXXFLAGS -I{deps.proxy-libintl}/include\" LDFLAGS=\"$LDFLAGS -L{deps.proxy-libintl}/lib {deps.proxy-libintl}/lib/libintl.a\"; fi; meson setup . \"{source}\" --prefix=\"{prefix}\" --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload -Dtests=false -Dinstalled_tests=false -Ddocumentation=false -Dman-pages=disabled -Dnls=disabled -Dlibmount=disabled -Dselinux=disabled -Dlibelf=disabled -Dsysprof=disabled -Dintrospection=disabled -Ddtrace=disabled -Dsystemtap=disabled || {{ cat meson-logs/meson-log.txt >&2; exit 1; }}",
-]]
-build = [["meson", "compile", "-j", "{jobs}"]]
+args = ["-Dtests=false"]
 install = [
-  ["meson", "install", "--destdir={destdir}"],
+  ["meson", "install"],
   [
     "sh", "-ec",
     "rm -rf \"{destdir}{prefix}/share/gdb\"; if [ \"$(uname -s)\" = Darwin ]; then pc=\"{destdir}{prefix}/lib/pkgconfig/glib-2.0.pc\"; sed -e \"s|^Requires\\.private: \\(.*\\)|Requires.private: \\1, proxy-libintl|\" -e \"s|-L{deps.proxy-libintl}/lib||g\" -e \"s|-lintl||g\" \"$pc\" > glib-2.0.pc.tmp && mv glib-2.0.pc.tmp \"$pc\"; fi",

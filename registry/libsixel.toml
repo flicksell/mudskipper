@@ -8,19 +8,7 @@ rev = "37026b01a0bd38634ae0a8c5017bd4671101fe08"
 # Not on Windows: its terminal code needs termios, which Windows lacks.
 systems = ["linux", "macos"]
 
-build = "commands"
+build = "meson"
 
 [commands]
-tools = ["sh", "ar", "ranlib"]
-configure = [[
-  "sh", "-ec",
-  "printf '#define _POSIX_C_SOURCE 199309L\\n#define HAVE_DIAGNOSTIC_DEPRECATED_DECLARATIONS 1\\n#define HAVE_SYS_SELECT_H 1\\n#define HAVE_SYS_SIGNAL_H 1\\n#define HAVE_SYS_IOCTL_H 1\\n#define HAVE_TERMIOS_H 1\\n#define HAVE_GETOPT_LONG 1\\n' > config.h; sed -e 's|@PACKAGE_VERSION@|1.10.5|g' -e 's|@LS_LTVERSION@|1:9:0|g' -e 's|@PACKAGE_DESCRIPTION@|A lightweight, fast C implementation of DEC SIXEL graphics codec|g' \"{source}/include/sixel.h.in\" > sixel.h",
-]]
-build = [[
-  "sh", "-ec",
-  "for f in allocator chunk decoder dither encoder frame fromgif frompnm fromsixel loader output pixelformat quant scale status tests tosixel tty writer; do \"{cc}\" {cflags} -std=c99 -DHAVE_CONFIG_H -I. -I\"{source}/include\" -I\"{source}/src\" -c \"{source}/src/$f.c\" -o \"$f.o\"; done; ar rcs libsixel.a allocator.o chunk.o decoder.o dither.o encoder.o frame.o fromgif.o frompnm.o fromsixel.o loader.o output.o pixelformat.o quant.o scale.o status.o tests.o tosixel.o tty.o writer.o; ranlib libsixel.a",
-]]
-install = [[
-  "sh", "-ec",
-  "mkdir -p \"{destdir}{prefix}/include\" \"{destdir}{prefix}/lib/pkgconfig\"; cp sixel.h \"{destdir}{prefix}/include/sixel.h\"; cp libsixel.a \"{destdir}{prefix}/lib/libsixel.a\"; printf 'prefix=%s\\nlibdir=${{prefix}}/lib\\nincludedir=${{prefix}}/include\\n\\nName: libsixel\\nDescription: A lightweight, fast C implementation of DEC SIXEL graphics codec\\nVersion: 1.10.5\\nLibs: -L${{libdir}} -lsixel\\nLibs.private: -lm\\nCflags: -I${{includedir}}\\n' \"{prefix}\" > \"{destdir}{prefix}/lib/pkgconfig/libsixel.pc\"",
-]]
+args = ["-Dimg2sixel=disabled", "-Dsixel2png=disabled"]
