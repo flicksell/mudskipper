@@ -577,17 +577,17 @@ The index had grown to 381 entries (271 CMake, 73 `sources`, 37 `commands`). Eve
 |---|---:|---:|
 | Median | 8 | 7 |
 | 90th percentile | 17 | 12 |
-| Longest | 51 | 34 |
-| All entries | 3743 | 3122 |
+| Longest | 51 | 41 |
+| All entries | 3743 | 3130 |
 
 | Key | Entries before | Entries now | Lines before | Lines now |
 |---|---:|---:|---:|---:|
 | `options` | 143 | 88 | 383 | 194 |
 | `find` | 136 | 95 | 154 | 113 |
-| `targets` | 68 | 35 | 75 | 42 |
+| `targets` | 68 | 36 | 75 | 43 |
 | `sources` | 73 | 75 | 387 | 236 |
-| `commands` | 37 | 30 | 416 | 220 |
-| `windows` | 34 | 32 | 177 | 166 |
+| `commands` | 37 | 30 | 416 | 221 |
+| `windows` | 34 | 32 | 177 | 172 |
 
 The 389 options set before, those of the system tables included, said:
 
@@ -608,14 +608,14 @@ The 389 options set before, those of the system tables included, said:
 | Compiler flags | 4 | 5 |
 | A feature of the library's | 86 | 192 |
 
-Of the 136 entries with `find`, 41 named only their own name in another case for a config file that states it. Of the 68 with `targets`, 33 named the one that carries the library's name. 34 entries have a `[windows]` table, 20 of them with a recipe of its own and 14 with settings; 3 have a `[linux]` and 2 a `[macos]` table.
+Of the 136 entries with `find`, 41 named only their own name in another case for a config file that states it. Of the 68 with `targets`, 32 named the one that carries the library's name. 34 entries have a `[windows]` table, 20 of them with a recipe of its own and 14 with settings; 3 have a `[linux]` and 2 a `[macos]` table.
 
 ### The rules
 
 | Rule | Entries it made shorter |
 |---|---:|
 | Trimming switches off the shared build, `-Werror`, ccache and CPack ([interception.md](../contracts/interception.md), "Trimming") | 45 |
-| A default target is found by its spelling ("Default targets", rule 4) | 33 |
+| A default target is found by its spelling ("Default targets", rule 4) | 32 |
 | A `sources` recipe has a default `include`, and links `m`, `pthread` and `dl` on Linux ([backends.md](../contracts/backends.md)) | 49 |
 | `build = "autotools"` and `build = "meson"`, with `args` for what differs ([backends.md](../contracts/backends.md)) | 27 |
 | No rule: options that were never needed | 56 |
@@ -797,7 +797,7 @@ deps = ["freetype", "expat"]
 | lua | 51 | 19 | Its files, without its two programs, and a definition for each Unix |
 | basis_universal | 46 | 16 | Its files: upstream builds them into a program only |
 | cairo | 39 | 29 | Five dependencies and the features to turn on; on Windows a `.pc` file that libpng lacks there |
-| libpq | 37 | 34 | PostgreSQL has no build of its client library alone: five `make` steps, and three archives merged into one |
+| libpq | 37 | 41 | PostgreSQL has no build of its client library alone: five `make` steps, and its archives merged into one, OpenSSL's with them (which came between the two counts) |
 | glib | 35 | 30 | On macOS and Windows its `.pc` file has to name the package of its libintl |
 | libmicrohttpd | 33 | 25 | On Windows the file list of its own Visual Studio project |
 | fontconfig | 32 | 22 | Its build without its programs and tests: which folders to build and install; a second build for Windows |
@@ -846,10 +846,10 @@ Now:
 |---|---:|---|---|---:|---|---:|
 | cmake | 271 | 6.8 / 6 / 10 / 21 | 1.9 / 1 / 5 / 16 | 91 | 1.6 / 1 / 4 / 16 | 99 |
 | sources | 75 | 9.3 / 9 / 12 / 19 | 4.6 / 4 / 7 / 15 | 0 | 4.5 / 4 / 6 / 14 | 0 |
-| autotools | 22 | 14.1 / 12 / 25 / 34 | 10.1 / 8 / 21 / 30 | 0 | 9.5 / 7 / 20 / 26 | 0 |
+| autotools | 22 | 14.5 / 12 / 25 / 41 | 10.5 / 8 / 21 / 37 | 0 | 9.8 / 7 / 20 / 33 | 0 |
 | meson | 5 | 19.4 / 18 / 30 / 30 | 14.6 / 13 / 26 / 26 | 0 | 13.8 / 13 / 24 / 24 | 0 |
 | commands | 8 | 22.0 / 23.5 / 26 / 26 | 17.5 / 19 / 21 / 21 | 0 | 17.0 / 18 / 21 / 21 | 0 |
-| all | 381 | 8.2 / 7 / 12 / 34 | 3.4 / 2 / 8 / 30 | 91 | 3.1 / 2 / 7 / 26 | 99 |
+| all | 381 | 8.2 / 7 / 12 / 41 | 3.4 / 2 / 8 / 37 | 91 | 3.1 / 2 / 7 / 33 | 99 |
 
 Lines are mean / median / 90th percentile / max per entry.
 

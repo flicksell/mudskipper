@@ -8,6 +8,23 @@ the file: for a library, at the version it had in that run, and a system, the ne
 stays. A run counts only when the commit it ran on is part of this checkout's history. A download
 that failed says nothing about the library, so it is not a measurement. Versions the index no
 longer has are dropped. Never edit the file by hand.
+
+A run has its `date` and `commit`, and for each system it measured the `compiler` and the `image` of
+the machine (several, when its jobs got different ones). A measurement has:
+
+  result, reason  pass or fail, and why it failed
+  run, of         the run, and what was measured (`digest`)
+  deps            the libraries of the index it was built against
+  seconds         how long adding it, building it and building and running its example took
+  built           the libraries built in that time; left out when it is the library alone. Another
+                  one it needs was built earlier in the same job
+  disk_gib        the most disk that took at once, and what of it stayed
+  not_found       the optional packages its build asked for and did not find
+  tools           the programs of the machine its build found, without the compiler's own
+                  (CMake looks for `nm`, `strip` and the like in every build)
+  system          the libraries of the system its build found
+
+The last three are left out when empty.
 """
 
 from __future__ import annotations
@@ -105,7 +122,53 @@ def tree_at(commit: str) -> dict[str, tuple[dict[str, Any], tuple[str, str] | No
         return load_tree(Path(folder))
 
 
-def read_run(run_id: str) -> tuple[dict[str, str], list[tuple[str, str, str, dict[str, Any]]]]:
+def file_name(path: str) -> str:
+    return re.split(r"[\\/]", path)[-1].removesuffix(".exe")
+
+
+def measurements(name: str, record: dict[str, Any]) -> dict[str, Any]:
+    """What a corpus record says of the build beside whether it worked (the fields above)."""
+    entries = record.get("entries", [])
+    own = next((e for e in entries if e["name"] == name), {})
+    built = sorted({e["name"] for e in entries if e["newly_built"]})
+    tools = {
+        file_name(t["path"]) for t in own.get("tools_used", [])
+        if not t["entry"].startswith("CMAKE_") and "/mud-home/" not in t["path"]
+    }
+    # Each is `<cache variable>=<path>`: the include folders beside the libraries say no more.
+    paths = [file_name(p.partition("=")[2]) for p in own.get("system_paths", [])]
+    system = {p for p in paths if re.search(r"\.(a|so|tbd|dylib|framework)[\d.]*$", p)}
+    disk = record.get("disk")
+    return {
+        "seconds": round(record["seconds"], 1),
+        **({"built": built} if built != [name] else {}),
+        **({"disk_gib": [max(disk["peak_gib"], 0.0), max(disk["kept_gib"], 0.0)]} if disk else {}),
+        **{
+            key: values
+            for key, values in (
+                ("not_found", own.get("optional_not_found", [])), ("tools", sorted(tools)), ("system", sorted(system)),
+            )
+            if values
+        },
+    }
+
+
+def machine_of(run_id: str, machine: str, results: dict[str, Any]) -> dict[str, str]:
+    """The compiler and image of one machine kind of a run. The results of runs before 2026-12-26
+    do not name them; the logs of the jobs do, where `mud` itself is built with that compiler."""
+    if results.get("compiler"):
+        return {fact: results[fact] for fact in ("compiler", "image")}
+    jobs = json.loads(run_text("gh", "api", f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/jobs?per_page=100"))["jobs"]
+    compilers, images = set(), set()
+    for job in jobs:
+        if f"({machine}, default," in job["name"] and job["conclusion"] in ("success", "failure"):
+            log = run_text("gh", "api", f"repos/{{owner}}/{{repo}}/actions/jobs/{job['id']}/logs")
+            compilers.update(re.findall(r"The CXX compiler identification is (.+?)\s*$", log, re.MULTILINE))
+            images.update(" ".join(found) for found in re.findall(r"Z Image: (\S+)\s+\S+Z Version: (\S+)", log))
+    return {"compiler": ", ".join(sorted(compilers)), "image": ", ".join(sorted(images))}
+
+
+def read_run(run_id: str) -> tuple[dict[str, Any], list[tuple[str, str, str, dict[str, Any]]]]:
     """One run's date and commit, and its measurements: (library, version, system, measurement)."""
     info = json.loads(run_text("gh", "run", "view", run_id, "--json", "headSha,createdAt,workflowName,status"))
     if info["workflowName"] != "Library Corpus" or info["status"] != "completed":
@@ -116,7 +179,12 @@ def read_run(run_id: str) -> tuple[dict[str, str], list[tuple[str, str, str, dic
     with tempfile.TemporaryDirectory() as folder:
         run_text("gh", "run", "download", run_id, "-n", "corpus-merged", "-D", folder)
         found = read_results(run_id, Path(folder), tree_at(commit))
-    return {"date": info["createdAt"][:19] + "Z", "commit": commit}, found
+        machines = {
+            system: machine_of(run_id, machine, json.loads(results.read_text(encoding="utf-8")))
+            for system, machine in MACHINES.items()
+            if (results := Path(folder) / f"{machine}-default" / "results.json").is_file()
+        }
+    return {"date": info["createdAt"][:19] + "Z", "commit": commit, **machines}, found
 
 
 def read_results(
@@ -144,6 +212,7 @@ def read_results(
             deps = next((e["deps"] for e in record.get("entries", []) if e["name"] == name), [])
             if deps:
                 measured["deps"] = sorted(deps)
+            measured.update(measurements(name, record))
             found.append((name, str(entry["version"]), system, measured))
     return found
 
