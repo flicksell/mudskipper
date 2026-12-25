@@ -16,6 +16,23 @@ A later run's result replaces an earlier one for the libraries it ran. The machi
 - Linux x86-64 minimal: an `ubuntu:24.04` container with the toolchain only.
 - macOS: `macos-15` arm64 with its Homebrew.
 
+## What a recipe never needs
+
+For someone writing an entry. Start from the name, the version and the source; a library with a CMake build often needs nothing else. Add a line only when the build says that it is missing.
+
+Never written, because `mud` does it for every library:
+
+- **The switch for a shared build** (`FOO_SHARED = false`, `BUILD_SHARED = false`, `FOO_STATIC = true`), and for tests, examples, benchmarks, docs, fuzzers, tools, `-Werror`, ccache and CPack. Trimming finds these options by the last word of their name. One it misses is worth a line: a name that ends otherwise, an option marked advanced, or one that is not a boolean.
+- **An option at the value it has by default.** Read the library's `option()` line first.
+- **A program the library builds beside itself**, when it builds: it costs a few seconds and does no harm.
+- **`find` for a difference in case.** `find_package(cJSON)` means `cjson`. The exception is a library that CMake's own Find module answers for (`ZLIB`, `OpenSSL`): that name is a file name.
+- **`targets` for a target named after the library**, with `lib` or `static` added or left out: `zstd::libzstd_static`, `CURL::libcurl_static`, `Qt6::Svg`.
+- **`m`, `pthread` and `dl` on Linux**, in a `sources` recipe.
+- **`include = ["include"]`**, or `["."]` where the source has no folder `include`; and `headers` when all the headers there are wanted.
+- **`--prefix`, `--disable-shared`, `--with-pic`, `--disable-docs`, `make` and `make install`** for a library with a configure script, and the same for one with Meson: `build = "autotools"` or `build = "meson"`.
+
+Worth a line, because only the library can say it: what it needs that the index lacks (switched off), a name that is not its own, which of many targets is the usual one, an install that is off by default (`ENTT_INSTALL = true`), a definition that depends on the build type (joltphysics).
+
 ## Summary
 
 - **119 of 144** entries work unchanged on all three systems.
@@ -551,3 +568,307 @@ Verified with `.github/workflows/corpus.yml` (`mode = default`, `platforms = min
 - [50672833014](https://github.com/flicksell/mudskipper/actions/runs/50672833014): `arrow` and `crow` on `index-slim` after merging `integration` (which fixed `FindBoost` under `CMP0167`), passing on all three systems.
 
 No changed entry regressed on any system; every remaining failure matched the baseline on `integration` identically (`pybind11` on all systems, `openal-soft` and `opencv` on Windows, and the pre-existing nested-cache `/usr/local` `CMAKE_INSTALL_PREFIX` check failure on Linux/macOS).
+
+## (g) What many entries repeated, taught to mud
+
+The index had grown to 381 entries (271 CMake, 73 `sources`, 37 `commands`). Every entry was read, and what it says was compared with what the library's own files say at the pinned revision.
+
+| Lines per entry | Before | Now |
+|---|---:|---:|
+| Median | 8 | 7 |
+| 90th percentile | 17 | 12 |
+| Longest | 51 | 34 |
+| All entries | 3743 | 3122 |
+
+| Key | Entries before | Entries now | Lines before | Lines now |
+|---|---:|---:|---:|---:|
+| `options` | 143 | 88 | 383 | 194 |
+| `find` | 136 | 95 | 154 | 113 |
+| `targets` | 68 | 35 | 75 | 42 |
+| `sources` | 73 | 75 | 387 | 236 |
+| `commands` | 37 | 30 | 416 | 220 |
+| `windows` | 34 | 32 | 177 | 166 |
+
+The 389 options set before, those of the system tables included, said:
+
+| What | Entries | Options |
+|---|---:|---:|
+| A shared build off, or a static one on | 52 | 69 |
+| Tools off | 19 | 27 |
+| Its dependencies from outside and not its own copies | 18 | 27 |
+| Tests off | 15 | 16 |
+| Installing on | 15 | 16 |
+| Packaging off | 11 | 11 |
+| Examples off | 8 | 8 |
+| Docs off | 5 | 5 |
+| ccache off | 4 | 5 |
+| Benchmarks off | 3 | 4 |
+| `-Werror` off | 3 | 3 |
+| Fuzzers off | 1 | 1 |
+| Compiler flags | 4 | 5 |
+| A feature of the library's | 86 | 192 |
+
+Of the 136 entries with `find`, 41 named only their own name in another case for a config file that states it. Of the 68 with `targets`, 33 named the one that carries the library's name. 34 entries have a `[windows]` table, 20 of them with a recipe of its own and 14 with settings; 3 have a `[linux]` and 2 a `[macos]` table.
+
+### The rules
+
+| Rule | Entries it made shorter |
+|---|---:|
+| Trimming switches off the shared build, `-Werror`, ccache and CPack ([interception.md](../contracts/interception.md), "Trimming") | 45 |
+| A default target is found by its spelling ("Default targets", rule 4) | 33 |
+| A `sources` recipe has a default `include`, and links `m`, `pthread` and `dl` on Linux ([backends.md](../contracts/backends.md)) | 49 |
+| `build = "autotools"` and `build = "meson"`, with `args` for what differs ([backends.md](../contracts/backends.md)) | 27 |
+| No rule: options that were never needed | 56 |
+| No rule: `find` in another case | 41 |
+
+`args` in the `commands` table is the one new key. It stands for the configure, build and install lines of 27 entries. `commands` recipes also get the include folders of their `deps` in `CPPFLAGS`, and on macOS the SDK in `SDKROOT`, which the recipes of libgcrypt, libgpg-error, ncurses, readline, glib and luajit worked around with a shell script each.
+
+### The new form
+
+**libexif** (16 lines before, 6 now). Before:
+
+```toml
+name = "libexif"
+version = "0.6.26"
+
+url = "https://github.com/libexif/libexif/releases/download/v0.6.26/libexif-0.6.26.tar.xz"
+sha256 = "4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c"
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--enable-pic",
+  "--disable-dependency-tracking", "--disable-docs", "--disable-nls",
+  "--disable-rpath", "--without-libiconv-prefix", "--without-libintl-prefix",
+]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install", "DESTDIR={destdir}"]]
+```
+
+Now:
+
+```toml
+name = "libexif"
+version = "0.6.26"
+
+url = "https://github.com/libexif/libexif/releases/download/v0.6.26/libexif-0.6.26.tar.xz"
+sha256 = "4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c"
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+build = "autotools"
+```
+
+**pixman** (18 lines before, 11 now). Before:
+
+```toml
+name = "pixman"
+version = "0.46.4"
+
+git = "https://gitlab.freedesktop.org/pixman/pixman"
+tag = "pixman-0.46.4"
+rev = "9cc163c9da0fb4da430641715313d95a6ec466d9"
+
+find = ["Pixman"]
+
+build = "commands"
+
+[commands]
+tools = ["meson", "ninja"]
+configure = [[
+  "meson", "setup", ".", "{source}",
+  "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+  "--default-library=static", "--wrap-mode=nodownload",
+  "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
+  "-Dlibpng=disabled", "-Dopenmp=disabled",
+]]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [["meson", "install", "--destdir={destdir}"]]
+```
+
+Now:
+
+```toml
+name = "pixman"
+version = "0.46.4"
+
+git = "https://gitlab.freedesktop.org/pixman/pixman"
+tag = "pixman-0.46.4"
+rev = "9cc163c9da0fb4da430641715313d95a6ec466d9"
+
+build = "meson"
+
+[commands]
+# Its processor code is chosen by options that `auto` leaves on.
+args = [
+  "--auto-features=auto", "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
+  "-Dlibpng=disabled", "-Dopenmp=disabled",
+]
+```
+
+**fontconfig** (32 lines before, 22 now), with configure on Linux and macOS and Meson on Windows. Before:
+
+```toml
+name = "fontconfig"
+version = "2.18.4"
+
+url = "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz"
+sha256 = "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
+
+repositories = ["https://gitlab.freedesktop.org/fontconfig/fontconfig"]
+
+find = ["Fontconfig"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make", "gperf", "python3"]
+deps = ["freetype", "expat"]
+configure = [[
+  "sh", "{source}/configure", "--prefix={prefix}",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--disable-dependency-tracking", "--disable-docs", "--disable-cache-build",
+  "--disable-nls", "--disable-rpath", "--disable-iconv",
+  "--without-libiconv-prefix", "--without-libintl-prefix",
+]]
+build = [["make", "-j{jobs}", "SUBDIRS=fontconfig fc-case fc-lang fc-const fc-genericfamily src"]]
+install = [
+  ["make", "install-pkgconfigDATA", "DESTDIR={destdir}"],
+  ["make", "-C", "fontconfig", "install", "DESTDIR={destdir}"],
+  ["make", "-C", "src", "install", "DESTDIR={destdir}"],
+]
+
+[windows.commands]
+tools = ["meson", "ninja", "gperf"]
+deps = ["freetype", "expat"]
+configure = [[
+  "meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+  "--default-library=static", "--wrap-mode=nodownload", "--auto-features=disabled",
+]]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [["meson", "install"]]
+```
+
+Now:
+
+```toml
+name = "fontconfig"
+version = "2.18.4"
+
+url = "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz"
+sha256 = "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
+
+repositories = ["https://gitlab.freedesktop.org/fontconfig/fontconfig"]
+
+find = ["Fontconfig"]
+
+build = "autotools"
+
+[commands]
+tools = ["gperf", "python3"]
+deps = ["freetype", "expat"]
+args = ["--disable-cache-build", "--disable-iconv"]
+build = [["make", "-j{jobs}", "SUBDIRS=fontconfig fc-case fc-lang fc-const fc-genericfamily src"]]
+install = [
+  ["make", "install-pkgconfigDATA", "DESTDIR={destdir}"],
+  ["make", "-C", "fontconfig", "install", "DESTDIR={destdir}"],
+  ["make", "-C", "src", "install", "DESTDIR={destdir}"],
+]
+
+[windows]
+build = "meson"
+
+[windows.commands]
+tools = ["gperf"]
+deps = ["freetype", "expat"]
+```
+
+### The longest thirty
+
+| Library | Before | Now | What is left |
+|---|---:|---:|---|
+| lua | 51 | 19 | Its files, without its two programs, and a definition for each Unix |
+| basis_universal | 46 | 16 | Its files: upstream builds them into a program only |
+| cairo | 39 | 29 | Five dependencies and the features to turn on; on Windows a `.pc` file that libpng lacks there |
+| libpq | 37 | 34 | PostgreSQL has no build of its client library alone: five `make` steps, and three archives merged into one |
+| glib | 35 | 30 | On macOS and Windows its `.pc` file has to name the package of its libintl |
+| libmicrohttpd | 33 | 25 | On Windows the file list of its own Visual Studio project |
+| fontconfig | 32 | 22 | Its build without its programs and tests: which folders to build and install; a second build for Windows |
+| icu | 30 | 27 | On Windows a build with `cl`: its own needs Cygwin or MSBuild |
+| hwloc | 28 | 21 | The devices it would look for, and linker flags of macOS that its `.pc` file leaves out |
+| spirv-tools | 26 | 26 | Its CMake build always installs a shared library: the static ones are built by name |
+| ffmpeg | 25 | 24 | A configure script of its own kind, and its six targets |
+| libusb | 25 | 16 | On Windows the file list of its own Visual Studio project |
+| openssl | 25 | 25 | A real choice: what OpenSSL is built with, on Unix and on Windows |
+| tre | 25 | 18 | Its `.pc` file holds the flags of the build, which are taken out; a build with `cl` for Windows |
+| check | 24 | 15 | On Windows its CMake build makes a DLL too: one target is built and copied |
+| mariadb-connector-c | 24 | 24 | Its CMake build always makes a shared library, and its plugins are built in one by one |
+| libepoxy | 23 | 18 | A definition that Visual C++ needs in its headers, written before and after the build |
+| luajit | 23 | 23 | Its Makefile builds in the source folder and takes the compiler and flags by names of its own |
+| bullet3 | 22 | 21 | On Windows it installs no package: its folders are compiled by `mud` |
+| bzip2 | 21 | 11 | CMake's own FindBZip2 answers for it, which three lines say |
+| grpc | 21 | 15 | Where each of six dependencies comes from, and two submodules |
+| libsixel | 21 | 9 | Nothing but the two programs it leaves out |
+| lpeg | 21 | 10 | Nothing but its files |
+| luafilesystem | 21 | 11 | Nothing but its file |
+| joltphysics | 20 | 19 | Options that are on for its own samples and that change its headers or need a graphics SDK |
+| libffi | 20 | 13 | On Windows a build with `cl` and `ml64`: its own needs a shell |
+| libsodium | 20 | 12 | On Windows what its own Visual Studio project does |
+| proxy-libintl | 20 | 20 | glib looks for the library file `intl` and the module `proxy-libintl`, which a `sources` recipe cannot give |
+| argon2 | 19 | 8 | Its files: the others are programs and a second implementation |
+| libtermkey | 19 | 19 | Projects look for `termkey`, which a `sources` recipe of this name cannot give; its Makefile needs GNU libtool |
+
+Lines, not only words: lua and basis_universal name their files by patterns now, but argon2, bzip2 and soloud, and a few lists of arguments, are partly shorter because a list is written several to a line. Without lua and basis_universal the longest entry before had 39 lines.
+
+lpeg no longer installs its `re.lua` on Linux and macOS, as it did not on Windows: a `sources` recipe installs headers only.
+
+### By build
+
+Before:
+
+| Build | Entries | Lines | Beyond name, version, source | Of those, none | Settings (without `repositories`) | Of those, none |
+|---|---:|---|---|---:|---|---:|
+| cmake | 271 | 7.7 / 7 / 11 / 22 | 2.8 / 2 / 6 / 17 | 55 | 2.5 / 2 / 6 / 17 | 58 |
+| sources | 73 | 11.5 / 10 / 14 / 51 | 6.8 / 5 / 9 / 47 | 0 | 6.7 / 5 / 9 / 46 | 0 |
+| commands | 37 | 22.0 / 21 / 33 / 39 | 17.8 / 16 / 29 / 34 | 0 | 17.1 / 15 / 27 / 34 | 0 |
+| all | 381 | 9.8 / 8 / 17 / 51 | 5.0 / 3 / 12 / 47 | 55 | 4.7 / 3 / 12 / 46 | 58 |
+
+Now:
+
+| Build | Entries | Lines | Beyond name, version, source | Of those, none | Settings (without `repositories`) | Of those, none |
+|---|---:|---|---|---:|---|---:|
+| cmake | 271 | 6.8 / 6 / 10 / 21 | 1.9 / 1 / 5 / 16 | 91 | 1.6 / 1 / 4 / 16 | 99 |
+| sources | 75 | 9.3 / 9 / 12 / 19 | 4.6 / 4 / 7 / 15 | 0 | 4.5 / 4 / 6 / 14 | 0 |
+| autotools | 22 | 14.1 / 12 / 25 / 34 | 10.1 / 8 / 21 / 30 | 0 | 9.5 / 7 / 20 / 26 | 0 |
+| meson | 5 | 19.4 / 18 / 30 / 30 | 14.6 / 13 / 26 / 26 | 0 | 13.8 / 13 / 24 / 24 | 0 |
+| commands | 8 | 22.0 / 23.5 / 26 / 26 | 17.5 / 19 / 21 / 21 | 0 | 17.0 / 18 / 21 / 21 | 0 |
+| all | 381 | 8.2 / 7 / 12 / 34 | 3.4 / 2 / 8 / 30 | 91 | 3.1 / 2 / 7 / 26 | 99 |
+
+Lines are mean / median / 90th percentile / max per entry.
+
+### Found and not done
+
+- Five entries (hdf5, openjpeg, fluidsynth, mongo-c-driver, mongo-cxx-driver) guard against CMake's `InstallRequiredSystemLibraries`, which installs Visual C++'s DLLs. `CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP=ON` for every dependency would do; it serves fewer than ten entries.
+- About 30 `find` names are the package's name without `lib`, or with other separators (`libogg` and `Ogg`, `magic-enum` and `magic_enum`). The name map could imply them; the hook would have to do the same.
+- spirv-tools and mariadb-connector-c have CMake builds that always make a shared library too. An entry cannot say which targets of a CMake build are wanted, so both are `commands` recipes.
+- A `sources` recipe cannot give its library file another name or write a `.pc` file for one library: libtermkey and proxy-libintl are looked for as `termkey` and `intl`.
+- A part of a `sources` recipe for one system cannot have `deps`: usockets says its recipe twice, for libuv on Windows.
+
+### Runs
+
+Library Corpus runs on branch `small-recipes`, `ubuntu:24.04`, `windows-latest` and `macos-15`. A later run's result replaces an earlier one's; every entry changed passed in its last run on every system it is built on, except as said below.
+
+- Recipes: [51679023573](https://github.com/flicksell/mudskipper/actions/runs/51679023573) (Linux, Windows), [51679039163](https://github.com/flicksell/mudskipper/actions/runs/51679039163) (macOS).
+- `sources`: [51682558850](https://github.com/flicksell/mudskipper/actions/runs/51682558850), [51682572404](https://github.com/flicksell/mudskipper/actions/runs/51682572404) (Linux, Windows), [51803399342](https://github.com/flicksell/mudskipper/actions/runs/51803399342) (macOS, with the recipes rewritten since).
+- CMake: [51686703342](https://github.com/flicksell/mudskipper/actions/runs/51686703342), [51686728011](https://github.com/flicksell/mudskipper/actions/runs/51686728011), [51803361633](https://github.com/flicksell/mudskipper/actions/runs/51803361633), [51803374598](https://github.com/flicksell/mudskipper/actions/runs/51803374598), [51807506869](https://github.com/flicksell/mudskipper/actions/runs/51807506869), [51807629819](https://github.com/flicksell/mudskipper/actions/runs/51807629819) (Linux, Windows), [51823825266](https://github.com/flicksell/mudskipper/actions/runs/51823825266), [51823838287](https://github.com/flicksell/mudskipper/actions/runs/51823838287) (macOS).
+- The large ones: [51808961776](https://github.com/flicksell/mudskipper/actions/runs/51808961776), [51824117874](https://github.com/flicksell/mudskipper/actions/runs/51824117874), [51825167465](https://github.com/flicksell/mudskipper/actions/runs/51825167465) (Linux, Windows), [51833144355](https://github.com/flicksell/mudskipper/actions/runs/51833144355) (macOS).
+- Qt: [51825153866](https://github.com/flicksell/mudskipper/actions/runs/51825153866) (Linux), [51808975867](https://github.com/flicksell/mudskipper/actions/runs/51808975867), [51832970326](https://github.com/flicksell/mudskipper/actions/runs/51832970326) (Windows), [51839711266](https://github.com/flicksell/mudskipper/actions/runs/51839711266) (macOS).
+
+cairo and jemalloc do not build on macOS, as before.
