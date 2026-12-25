@@ -14,6 +14,7 @@ measured anew whenever mud fails, so that no failure is mud's by an old result."
 
 import argparse
 import hashlib
+import inspect
 import json
 import os
 import platform
@@ -38,7 +39,8 @@ CLANG_CL = r"echo %VCINSTALLDIR%Tools\Llvm\x64\bin\clang-cl.exe"
 # One entry per project: where to get it, what to install on each platform (`apt`, `brew`,
 # `vcpkg` ports; None or absent: the platform is not tried), environment variables the README
 # sets, as shell commands run after the install (`env_commands`), CMake options its instructions
-# give (`options`), and the index library `mud add` moves to mud, if any.
+# give (`options`), and the index library `mud add` moves to mud, if any (`add`; by platform where
+# another build is too long).
 PROJECTS = {
     "weechat": {
         "repo": "https://github.com/weechat/weechat", "ref": "v4.10.6",
@@ -51,6 +53,7 @@ PROJECTS = {
         "brew": ["pkg-config", "aspell", "cjson", "guile", "lua", "ruby", "gnutls",
                  "libgcrypt", "zstd"],
         "options": {"brew": {"ENABLE_PHP": False}},
+        "add": {"apt": "zstd"},
     },
     "xournalpp": {
         "repo": "https://github.com/xournalpp/xournalpp", "ref": "v1.3.8",
@@ -97,6 +100,7 @@ PROJECTS = {
         # On Windows its CMakeLists clones vcpkg and installs its own vcpkg.json. Without its
         # tests there: with them plain CMake's build does not end on GitHub's machines.
         "vcpkg": [], "options": {"vcpkg": {"BUILD_TESTING": False}},
+        "add": {"apt": "libpng"},
     },
     "transmission": {
         "repo": "https://github.com/transmission/transmission", "ref": "4.1.5",
@@ -110,6 +114,7 @@ PROJECTS = {
         # It runs any clang-tidy it finds over every file, and GitHub's machines have one: twenty
         # times the time on Linux, and errors on Windows. Its releases are built with this.
         "options": {system: {"RUN_CLANG_TIDY": False} for system in ("apt", "brew", "vcpkg")},
+        "add": {"apt": "libdeflate", "brew": "libdeflate"},
     },
     "doxygen": {
         "repo": "https://github.com/doxygen/doxygen", "ref": "Release_1_18_0",
@@ -418,10 +423,13 @@ def move(mud, spec, library, source, env, row):
 
 
 def key(project):
-    """What a build of plain CMake depends on: the image of the machine and this file."""
-    text = Path(__file__).read_bytes()
+    """What a build of plain CMake depends on: the image of the machine, the project's entry, and
+    what this file does with it."""
+    entry = {name: value for name, value in PROJECTS[project].items() if name != "add"}
+    text = repr((entry, VCPKG)) + "".join(
+        map(inspect.getsource, (install, fetch, set_up, toolchain_of, plain_cmake)))
     image = "-".join(os.environ.get(name, "none") for name in ("ImageOS", "ImageVersion"))
-    return f"{project}-{image}-{hashlib.sha256(text).hexdigest()[:16]}"
+    return f"{project}-{image}-{hashlib.sha256(text.encode()).hexdigest()[:16]}"
 
 
 def measure(project, mud, work, cache, row):
@@ -477,7 +485,10 @@ def measure(project, mud, work, cache, row):
             plain_cmake(spec, again / spec.get("source", "."), work, env, row)
         return
 
-    if library := spec.get("add"):
+    library = spec.get("add")
+    if isinstance(library, dict):
+        library = library.get(PLATFORM)
+    if library:
         result, seconds = move(mud, spec, library, source, env, row)
         row["moves"].append((library, result))
         row["times"] += f", moved {seconds:.0f}s"

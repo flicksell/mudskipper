@@ -1,0 +1,52 @@
+name: Adoption on macOS
+
+# adoption.yml on macOS. On its own, because GitHub gives out few of these machines and cancels a
+# job that got none after a while, which would leave the other systems' result red. A project whose
+# job had no machine is in the table as not measured.
+on:
+  push:
+    branches: [main, integration, adopt]
+    paths:
+      - .github/workflows/adoption-macos.yml
+      - .github/workflows/adoption-system.yml
+      - .github/actions/adoption-setup/**
+      - tests/adoption/**
+      - docs/adopting.md
+      - src/cli/adopt.cpp
+      - src/driver/adopt.cpp
+      - src/driver/open.cpp
+      - src/driver/wrapped.cpp
+      - src/toolchain/toolchain.cpp
+      - src/intercept/mud-hook.cmake
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: adoption-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: macOS
+    uses: ./.github/workflows/adoption-system.yml
+    with:
+      os: macos-15
+      at-once: 2
+
+  result:
+    name: Is mud worse than CMake on macOS?
+    needs: macos
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: adoption-macos-*
+          path: rows
+      - run: python3 tests/adoption/results.py --merge rows --systems Darwin
