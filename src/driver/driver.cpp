@@ -2450,6 +2450,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
+      // mud applies no patch: even where the library builds without it, it is not the one CMake
+      // builds.
+      if (const auto patched = std::ranges::find_if(
+              unanswered.pending, [](const Request& request) { return !request.patch.empty(); });
+          open && !plain_fetch && patched != unanswered.pending.end()) {
+        unanswered.plain_fetch =
+            "the project patches " + ticked(patched->name) + ", and mud applies no patch";
+      }
       if (!unanswered.plain_fetch.empty()) {
         auto left = leave_declared(unanswered.plain_fetch);
         if (!left) {

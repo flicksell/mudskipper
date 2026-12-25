@@ -395,6 +395,24 @@ class OpenFetchContent(MudTestCase):
         self.assertNotIn("Using FetchContent", again.err, msg=repr(again))
         self.assertNotIn("Configuring", again.err, msg=repr(again))
 
+    def test_a_library_the_project_patches_is_the_patched_one(self):
+        # It builds without its patch too, and would then not be what plain CMake builds.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring(
+            "changed",
+            f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1\n"
+            "  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/patch.cmake)")
+        (proj / "patch.cmake").write_text(
+            "file(GLOB_RECURSE files *.cpp *.hpp)\n"
+            "foreach(file IN LISTS files)\n  file(READ ${file} text)\n"
+            '  string(REPLACE 101 202 text "${text}")\n  file(WRITE ${file} "${text}")\n'
+            "endforeach()\n", encoding="utf-8")
+        ran = self.mud("run", cwd=proj)
+        self.assertFellBack(ran)
+        self.assertEqual(ran.out, "base=202\n", msg=repr(ran))
+        self.assertIn("the project patches `mybase`", ran.err, msg=repr(ran))
+
     def test_a_library_that_requires_a_package_of_the_machine_is_built_with_the_project(self):
         # flameshot and Notepad Next declare Qt libraries: the project takes Qt from the machine,
         # and so must they, not from a second Qt built from the index.
