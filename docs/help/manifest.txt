@@ -20,7 +20,7 @@ msvc-runtime = "dll"            "dll" | "static": MSVC /MD or /MT for project
 
 [lib]                           the library's settings
 type = "static"                 "static" | "shared" | "header-only"
-sources = ["src/**/*.cpp"]      globs: replaces default sources
+sources = ["src/**/*.cpp"]      replaces the default; * ? **; each must match
 include = ["include"]           public include folders
 defines = ["NAME=VALUE"]        public: seen by users of the library
 

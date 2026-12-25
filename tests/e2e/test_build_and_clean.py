@@ -124,6 +124,32 @@ class BuildAndCleanTest(MudTestCase):
         self.assertOk(removed)
         self.assertIn("systems = 1", removed.out, msg=repr(removed))
 
+    def test_compile_commands_go_when_nothing_is_compiled_any_more(self):
+        proj = self.make_project("went-header-only", {
+            "mud.toml": '[package]\nname = "gone"\nversion = "0.1.0"\n',
+            "src/a.cpp": "int a() { return 1; }\n"})
+        commands = proj / "compile_commands.json"
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertIn("a.cpp", commands.read_text(encoding="utf-8"))
+
+        # A configure that fails keeps what the editor has.
+        (proj / "build.cmake").write_text('message(FATAL_ERROR "no")\n', encoding="utf-8")
+        self.assertExit(self.mud("build", cwd=proj), 1)
+        self.assertIn("a.cpp", commands.read_text(encoding="utf-8"))
+        self.assertTrue((proj / ".mud/build/dev/compile_commands.json").is_file())
+        (proj / "build.cmake").unlink()
+
+        shutil.rmtree(proj / "src")
+        (proj / "include").mkdir()
+        (proj / "include/a.h").write_text("int a();\n", encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertFalse(commands.exists())
+
+        # One that mud did not write is somebody's.
+        commands.write_text("[]\n", encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(commands.read_text(encoding="utf-8"), "[]\n")
+
     def test_new_and_deleted_test_file_picked_up_automatically(self):
         proj = self.project("exe-only")
         self.assertOk(self.mud("test", cwd=proj))
