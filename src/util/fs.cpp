@@ -302,22 +302,83 @@ std::optional<std::filesystem::path> find_project_root(const std::filesystem::pa
   return internal::find_project_root(start, user, owner, refused, wanted);
 }
 
-std::vector<std::string> list_files(const std::filesystem::path& root) {
-  std::vector<std::string> files;
+namespace {
+
+// Whether `path` is `folder` or below it. Both are absolute, without links.
+bool is_within(const std::filesystem::path& path, const std::filesystem::path& folder) {
+  const std::filesystem::path relative = path.lexically_relative(folder);
+  return !relative.empty() && *relative.begin() != "..";
+}
+
+// The files below `folder`, which is `root` or below it, into `files`, and the links to folders
+// found there, which are not followed, into `links`. Folders that `skip` answers true for are
+// passed over with what is in them.
+void list_tree(const std::filesystem::path& root, const std::filesystem::path& folder,
+               const std::function<bool(const std::filesystem::path&)>& skip,
+               std::vector<std::string>& files, std::vector<std::filesystem::path>& links) {
   std::error_code error;
   std::error_code ignored; // a dangling link is simply not a regular file
   std::filesystem::recursive_directory_iterator it(
-      root, std::filesystem::directory_options::skip_permission_denied, error);
+      folder, std::filesystem::directory_options::skip_permission_denied, error);
   const std::filesystem::recursive_directory_iterator end;
   for (; !error && it != end; it.increment(error)) {
-    if (it->path().filename().string().starts_with('.')) {
-      if (it->is_directory(ignored)) {
+    if (it->is_regular_file(ignored)) {
+      if (!it->path().filename().string().starts_with('.')) {
+        files.push_back(generic_relative(it->path(), root));
+      }
+    } else if (it->is_directory(ignored)) {
+      if (it->path().filename().string().starts_with('.')) {
+        it.disable_recursion_pending();
+      } else if (it->symlink_status(ignored).type() != std::filesystem::file_type::directory) {
+        links.push_back(it->path());
+      } else if (skip && skip(it->path())) {
         it.disable_recursion_pending();
       }
-      continue;
     }
-    if (it->is_regular_file(ignored)) {
-      files.push_back(generic_relative(it->path(), root));
+  }
+}
+
+} // namespace
+
+std::vector<std::string> list_files(const std::filesystem::path& root,
+                                    const std::set<std::string>& linked) {
+  std::vector<std::string> files;
+  std::vector<std::filesystem::path> links;
+  list_tree(root, root, {}, files, links);
+
+  std::sort(links.begin(), links.end());
+  std::error_code error;
+  const std::filesystem::path real_root = std::filesystem::canonical(root, error);
+  for (const std::string& top : linked) {
+    std::vector<std::filesystem::path> pending;
+    std::ranges::copy_if(links, std::back_inserter(pending), [&](const auto& link) {
+      return is_within(link, root / top);
+    });
+    // The real folders whose files are listed below `top`, but for the hidden ones in them.
+    std::vector<std::filesystem::path> listed = {real_root / top};
+    const auto is_listed = [&](const std::filesystem::path& real) {
+      return std::ranges::any_of(listed, [&](const std::filesystem::path& folder) {
+        if (!is_within(real, folder)) return false;
+        const std::filesystem::path below = real.lexically_relative(folder);
+        return below == "." ||
+               std::none_of(below.begin(), below.end(), [](const std::filesystem::path& part) {
+                 return part.string().starts_with('.');
+               });
+      });
+    };
+    for (std::size_t i = 0; i < pending.size(); ++i) { // links found on the way are added
+      const std::filesystem::path link = pending[i];
+      const std::filesystem::path real = std::filesystem::canonical(link, error);
+      if (error || is_within(real_root, real) || is_listed(real)) continue;
+      std::vector<std::filesystem::path> found;
+      list_tree(root, link,
+                [&](const std::filesystem::path& folder) {
+                  return is_listed((real / folder.lexically_relative(link)).lexically_normal());
+                },
+                files, found);
+      listed.push_back(real);
+      std::sort(found.begin(), found.end());
+      pending.insert(pending.end(), found.begin(), found.end());
     }
   }
   std::sort(files.begin(), files.end());

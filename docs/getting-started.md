@@ -222,7 +222,9 @@ Without explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`, `mud` t
 Rules to keep in mind:
 
 - **Source extensions:** `.cpp`, `.cc`, `.cxx`, `.c++` (C++) and `.c` (C), matched in lower case. Hidden files and directories (starting with `.`) are skipped.
+- **Linked folders:** a symbolic link to a folder in `src/`, `include/` or `tests/`, or one that is such a folder, is followed like a folder.
 - **Direct children only for binaries and tests:** `src/bin/sub/tool.cpp` is not a binary, `tests/sub/check.cpp` is not a test, and `src/sub/main.cpp` is a library source.
+- **Names:** two executables, or two tests, need names that differ in more than upper and lower case (`tests/Parse.cc` beside `tests/parse.cpp` is an error), because macOS and Windows would put both programs in one file.
 - **Header-only libraries:** if `include/` has files and there are no library sources, the library is header-only (`INTERFACE`). An empty `include/` directory counts as absent.
 - **Automatic regeneration:** adding or removing a source file is picked up on the next `mud build`, `mud run`, or `mud test`.
 - **Linking:** the library links `[dependencies]` publicly (`INTERFACE` when header-only). Executables link the library and `[dependencies]`. Tests link the library, `[dependencies]`, and `[dev-dependencies]`. When the library is static, the package's own executables and tests link it whole (`WHOLE_ARCHIVE`) so self-registering objects are not dropped.
@@ -230,7 +232,7 @@ Rules to keep in mind:
 
 ### Custom layouts
 
-To use your own folder structure, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`. Each table disables automatic discovery only for its own kind. Files claimed by `[[bin]]` or `[[test]]` are always excluded from `[lib]`, even if a glob such as `src/**/*.cpp` matches them.
+To use your own folder structure, add explicit `[lib]`, `[[bin]]`, or `[[test]]` tables in `mud.toml`. Each table disables automatic discovery only for its own kind. Files claimed by `[[bin]]` or `[[test]]` are always excluded from `[lib]`, even if a glob such as `src/**/*.cpp` matches them. Every entry of `sources` must match at least one source file ([source patterns](manifest.md#source-patterns)).
 
 ```toml
 [package]

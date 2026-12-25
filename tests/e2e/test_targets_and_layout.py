@@ -1,6 +1,6 @@
 """End-to-end tests for layout conventions, target model, whole-archive linking, and language modes."""
 
-from mudtest import MudTestCase
+from mudtest import MudTestCase, folder_links
 
 
 class TargetsAndLayoutTest(MudTestCase):
@@ -107,6 +107,30 @@ class TargetsAndLayoutTest(MudTestCase):
         self.assertOk(run_res)
         self.assertEqual(run_res.out, "ext=11\n", msg=repr(run_res))
         self.assertOk(self.mud("test", cwd=proj))
+
+    def test_a_linked_folder_is_built_like_a_folder(self):
+        for number, (kind, make) in enumerate(folder_links().items()):
+            with self.subTest(kind=kind):
+                shared = self.make_project(f"shared{number}", {
+                    "s.cpp": "int s() { return 7; }\n", "inc/s.h": "int s();\n"})
+                lib = self.make_project(f"linked{number}", {
+                    "mud.toml": '[package]\nname = "linked"\nversion = "0.1.0"\n',
+                    "src/bin/seven.cpp": '#include "s.h"\nint main() { return s() - 7; }\n'})
+                make(shared, lib / "src" / "shared")
+                make(shared / "inc", lib / "include")
+                self.assertOk(self.mud("run", cwd=lib))
+
+                # And as a dependency, with a link that stays inside it.
+                lib = self.make_project(f"linked{number}/inside", {
+                    "mud.toml": '[package]\nname = "linked"\nversion = "0.1.0"\n',
+                    "common/s.cpp": "int s() { return 7; }\n", "include/s.h": "int s();\n",
+                    "src/.keep": ""})
+                make(lib / "common", lib / "src" / "common")
+                app = self.make_project(f"app{number}", {
+                    "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+                                f'linked = {{ path = "../linked{number}/inside" }}\n',
+                    "src/main.cpp": "#include <s.h>\nint main() { return s() - 7; }\n"})
+                self.assertOk(self.mud("run", cwd=app))
 
     def test_prerelease_version_is_accepted(self):
         proj = self.project("exe-only")

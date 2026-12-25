@@ -224,6 +224,34 @@ TEST_CASE("model: two discovered targets of one kind with the same name is an er
   CHECK(error.help == "`tests/parse.cc` and `tests/parse.cpp` need different names");
 }
 
+TEST_CASE("model: names that differ only in case are one name, on every system") {
+  mud::Error error = resolve_error({"tests/Parse.cc", "tests/parse.cpp"});
+  CHECK(error.message == "test `Parse` and test `parse` have the same program file");
+  CHECK(error.help.starts_with("`tests/Parse.cc` and `tests/parse.cpp` need different names: "));
+
+  error = resolve_error({"src/bin/Tool.cc", "src/bin/other.cpp", "src/bin/tool.cpp"});
+  CHECK(error.message == "executable `Tool` and executable `tool` have the same program file");
+  CHECK(error.help.starts_with("`src/bin/Tool.cc` and `src/bin/tool.cpp` need different names: "));
+
+  // One found in src/bin/ and the one named after the package.
+  error = resolve_error({"src/bin/Game.cpp", "src/main.cpp"});
+  CHECK(error.message == "executable `Game` and executable `game` have the same program file");
+}
+
+TEST_CASE("model: names of targets of different kinds may not come to one file or CMake target") {
+  mud::Error error = resolve_error({"src/bin/Test_x.cpp", "tests/x.cpp"});
+  CHECK(error.message == "executable `Test_x` and test `x` have the same program file");
+  CHECK(error.help.find("the program of the test is `test_x`") != std::string::npos);
+  CHECK_FALSE(mud::resolve_package(manifest(), {"src/bin/test_x.cpp", "tests/x.cpp"}).has_value());
+
+  mud::Manifest named = manifest();
+  named.name = "bin_tool";
+  error = resolve_error(named, {"src/a.cpp", "src/bin/tool.cpp"});
+  CHECK(error.message ==
+        "library `bin_tool` and executable `tool` are both the CMake target `bin_tool`");
+  CHECK(error.help == "give `src/bin/tool.cpp` another name, or the package");
+}
+
 TEST_CASE("model: a discovered name must be usable in a CMake target name") {
   mud::Error error = resolve_error({"tests/my test.cpp"});
   CHECK(error.message == "`my test` from `tests/my test.cpp` is not a valid test name");
@@ -254,18 +282,6 @@ TEST_CASE("model: `$<` in the path of a target's file is an error") {
         Strings{"src/a$b.cpp", "src/c<d.cpp"});
   // A file that is in no target is not looked at.
   CHECK(resolve_ok({"src/main.cpp", "docs/$<x>.cpp", "src/notes$<.txt"}).library == std::nullopt);
-}
-
-TEST_CASE("model: names that would collide in the build are an error") {
-  CHECK(resolve_error({"src/bin/test_foo.cpp", "tests/foo.cpp"}).message ==
-        "the executable `test_foo` and the test `foo` would both be the program `test_foo`");
-  mud::Manifest from = manifest();
-  from.name = "bin_tool";
-  CHECK(resolve_error(from, {"src/a.cpp", "src/bin/tool.cpp"}).message ==
-        "the library `bin_tool` and the executable `tool` would both be the CMake target "
-        "`bin_tool`");
-  // Only a library is a target of the package's own name.
-  CHECK(resolve_ok(from, {"src/main.cpp", "src/bin/tool.cpp"}).executables.size() == 2);
 }
 
 TEST_CASE("model: a library cannot have a name of CMake's own or of a dependency") {

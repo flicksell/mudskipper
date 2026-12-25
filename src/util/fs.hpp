@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -64,7 +65,13 @@ std::optional<std::filesystem::path> find_project_root(
 // Regular files under `root`, recursively, as paths relative to `root` using '/',
 // sorted by path. Hidden files and folders (leading '.') are skipped.
 // A missing `root` gives an empty list.
-std::vector<std::string> list_files(const std::filesystem::path& root);
+// A link to a file counts as the file. A link to a folder is passed over, but for those in the
+// folders directly under `root` that `linked` names, and those folders themselves: there it is a
+// folder like any other, under the link's name, unless the folder it leads to holds `root` or is
+// already listed in the same one of `linked` (so that no file is listed there twice, and links
+// that lead round in a circle end).
+std::vector<std::string> list_files(const std::filesystem::path& root,
+                                    const std::set<std::string>& linked = {});
 
 // `path` relative to `base` with '/' separators on every platform.
 std::string generic_relative(const std::filesystem::path& path, const std::filesystem::path& base);
