@@ -539,6 +539,9 @@ dialog.search form button {
 	font-size: 0.8125rem;
 	font-weight: 400;
 }
+.table small.state-fail {
+	color: var(--bad);
+}
 
 /* -- Landing -------------------------------------------------------------------- */
 

@@ -478,7 +478,7 @@ class Registry:
                 "libraries": self.seen(name, "system"),
             },
             "versions": self.versions(lib),
-            "otherVersion": f'[dependencies]\n{lib_site.toml_key(name)} = {{ git = "{entry["git"]}", tag = "{entry.get("tag") or "v1.2.3"}" }}' if git else "",
+            "otherVersion": f'[dependencies]\n{lib_site.toml_key(name)} = {{ git = "{entry["git"]}", tag = "<tag>" }}' if git else "",
             "dependsOn": {s: sorted(self.direct(name, s)) for s in SYSTEMS if s in entry.get("systems", SYSTEMS)},
             "usedBy": sorted(self.used_by[name]),
             "warnings": self.warnings(lib, licence, upstream.get("archived", False), platforms),
