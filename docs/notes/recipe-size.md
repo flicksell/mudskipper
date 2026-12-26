@@ -578,13 +578,13 @@ The index had grown to 381 entries (271 CMake, 73 `sources`, 37 `commands`). Eve
 | Median | 8 | 7 |
 | 90th percentile | 17 | 12 |
 | Longest | 51 | 41 |
-| All entries | 3743 | 3130 |
+| All entries | 3743 | 3129 |
 
 | Key | Entries before | Entries now | Lines before | Lines now |
 |---|---:|---:|---:|---:|
 | `options` | 143 | 88 | 383 | 194 |
 | `find` | 136 | 95 | 154 | 113 |
-| `targets` | 68 | 36 | 75 | 43 |
+| `targets` | 68 | 35 | 75 | 42 |
 | `sources` | 73 | 75 | 387 | 236 |
 | `commands` | 37 | 30 | 416 | 221 |
 | `windows` | 34 | 32 | 177 | 172 |
@@ -608,14 +608,14 @@ The 389 options set before, those of the system tables included, said:
 | Compiler flags | 4 | 5 |
 | A feature of the library's | 86 | 192 |
 
-Of the 136 entries with `find`, 41 named only their own name in another case for a config file that states it. Of the 68 with `targets`, 32 named the one that carries the library's name. 34 entries have a `[windows]` table, 20 of them with a recipe of its own and 14 with settings; 3 have a `[linux]` and 2 a `[macos]` table.
+Of the 136 entries with `find`, 41 named only their own name in another case for a config file that states it. Of the 68 with `targets`, 33 named the one that carries the library's name. 34 entries have a `[windows]` table, 20 of them with a recipe of its own and 14 with settings; 3 have a `[linux]` and 2 a `[macos]` table.
 
 ### The rules
 
 | Rule | Entries it made shorter |
 |---|---:|
 | Trimming switches off the shared build, `-Werror`, ccache and CPack ([interception.md](../contracts/interception.md), "Trimming") | 45 |
-| A default target is found by its spelling ("Default targets", rule 4) | 32 |
+| A default target is found by its spelling ("Default targets", rule 4) | 33 |
 | A `sources` recipe has a default `include`, and links `m`, `pthread` and `dl` on Linux ([backends.md](../contracts/backends.md)) | 49 |
 | `build = "autotools"` and `build = "meson"`, with `args` for what differs ([backends.md](../contracts/backends.md)) | 27 |
 | No rule: options that were never needed | 56 |
@@ -623,19 +623,101 @@ Of the 136 entries with `find`, 41 named only their own name in another case for
 
 `args` in the `commands` table is the one new key. It stands for the configure, build and install lines of 27 entries. `commands` recipes also get the include folders of their `deps` in `CPPFLAGS`, and on macOS the SDK in `SDKROOT`, which the recipes of libgcrypt, libgpg-error, ncurses, readline, glib and luajit worked around with a shell script each.
 
-### The new form
+### Before and after
 
-**libexif** (16 lines before, 6 now). Before:
+Three entries in full, one of each kind.
+
+**physfs**, a CMake library (11 lines before, 6 now). Before:
 
 ```toml
-name = "libexif"
-version = "0.6.26"
+name = "physfs"
+version = "3.2.0"
 
-url = "https://github.com/libexif/libexif/releases/download/v0.6.26/libexif-0.6.26.tar.xz"
-sha256 = "4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c"
+git = "https://github.com/icculus/physfs"
+tag = "release-3.2.0"
+rev = "eb3383b532c5f74bfeb42ec306ba2cf80eed988c"
+
+find = ["PhysFS"]
+targets = ["PhysFS::PhysFS-static"]
+
+[options]
+PHYSFS_BUILD_SHARED = false
+PHYSFS_BUILD_STATIC = true
+PHYSFS_BUILD_TEST = false
+```
+
+Now:
+
+```toml
+name = "physfs"
+version = "3.2.0"
+
+git = "https://github.com/icculus/physfs"
+tag = "release-3.2.0"
+rev = "eb3383b532c5f74bfeb42ec306ba2cf80eed988c"
+
+options = { PHYSFS_BUILD_TEST = false }
+```
+
+**argon2**, a `sources` recipe (19 lines before, 8 now). Before:
+
+```toml
+name = "argon2"
+version = "20190702"
+
+git = "https://github.com/P-H-C/phc-winner-argon2"
+tag = "20190702"
+rev = "62358ba2123abd17fccf2a108a301d4b52c01a7c"
+
+build = "sources"
+
+[sources]
+files = [
+  "src/argon2.c",
+  "src/blake2/blake2b.c",
+  "src/core.c",
+  "src/encoding.c",
+  "src/ref.c",
+  "src/thread.c",
+]
+include = ["include"]
+headers = ["include/argon2.h"]
+
+[sources.linux]
+links = ["pthread"]
+```
+
+Now:
+
+```toml
+name = "argon2"
+version = "20190702"
+
+git = "https://github.com/P-H-C/phc-winner-argon2"
+tag = "20190702"
+rev = "62358ba2123abd17fccf2a108a301d4b52c01a7c"
+
+build = "sources"
+
+[sources]
+files = ["src/argon2.c", "src/blake2/*.c", "src/core.c", "src/encoding.c", "src/ref.c", "src/thread.c"]
+```
+
+**libmagic**, a configure script, with `build = "autotools"` and `args` (18 lines before, 12 now). Before:
+
+```toml
+name = "libmagic"
+version = "5.48"
+
+url = "https://fossies.org/linux/misc/file-5.48.tar.gz"
+sha256 = "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283"
+
+repositories = ["https://github.com/file/file"]
 
 # Not on Windows: no build for Visual C++.
 systems = ["linux", "macos"]
+
+find = ["Magic"]
 
 build = "commands"
 
@@ -643,9 +725,9 @@ build = "commands"
 tools = ["sh", "make"]
 configure = [[
   "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--enable-pic",
-  "--disable-dependency-tracking", "--disable-docs", "--disable-nls",
-  "--disable-rpath", "--without-libiconv-prefix", "--without-libintl-prefix",
+  "--disable-shared", "--enable-static", "--with-pic",
+  "--disable-dependency-tracking", "--disable-zlib", "--disable-bzlib",
+  "--disable-xzlib", "--disable-zstdlib", "--disable-lzlib",
 ]]
 build = [["make", "-j{jobs}"]]
 install = [["make", "install", "DESTDIR={destdir}"]]
@@ -654,141 +736,28 @@ install = [["make", "install", "DESTDIR={destdir}"]]
 Now:
 
 ```toml
-name = "libexif"
-version = "0.6.26"
+name = "libmagic"
+version = "5.48"
 
-url = "https://github.com/libexif/libexif/releases/download/v0.6.26/libexif-0.6.26.tar.xz"
-sha256 = "4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c"
+url = "https://fossies.org/linux/misc/file-5.48.tar.gz"
+sha256 = "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283"
+
+repositories = ["https://github.com/file/file"]
 
 # Not on Windows: no build for Visual C++.
 systems = ["linux", "macos"]
 
+find = ["Magic"]
+
 build = "autotools"
-```
-
-**pixman** (18 lines before, 11 now). Before:
-
-```toml
-name = "pixman"
-version = "0.46.4"
-
-git = "https://gitlab.freedesktop.org/pixman/pixman"
-tag = "pixman-0.46.4"
-rev = "9cc163c9da0fb4da430641715313d95a6ec466d9"
-
-find = ["Pixman"]
-
-build = "commands"
 
 [commands]
-tools = ["meson", "ninja"]
-configure = [[
-  "meson", "setup", ".", "{source}",
-  "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-  "--default-library=static", "--wrap-mode=nodownload",
-  "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
-  "-Dlibpng=disabled", "-Dopenmp=disabled",
-]]
-build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install", "--destdir={destdir}"]]
-```
-
-Now:
-
-```toml
-name = "pixman"
-version = "0.46.4"
-
-git = "https://gitlab.freedesktop.org/pixman/pixman"
-tag = "pixman-0.46.4"
-rev = "9cc163c9da0fb4da430641715313d95a6ec466d9"
-
-build = "meson"
-
-[commands]
-# Its processor code is chosen by options that `auto` leaves on.
 args = [
-  "--auto-features=auto", "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
-  "-Dlibpng=disabled", "-Dopenmp=disabled",
+  "--disable-zlib", "--disable-bzlib", "--disable-xzlib", "--disable-zstdlib", "--disable-lzlib",
 ]
 ```
 
-**fontconfig** (32 lines before, 22 now), with configure on Linux and macOS and Meson on Windows. Before:
-
-```toml
-name = "fontconfig"
-version = "2.18.4"
-
-url = "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz"
-sha256 = "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
-
-repositories = ["https://gitlab.freedesktop.org/fontconfig/fontconfig"]
-
-find = ["Fontconfig"]
-
-build = "commands"
-
-[commands]
-tools = ["sh", "make", "gperf", "python3"]
-deps = ["freetype", "expat"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-docs", "--disable-cache-build",
-  "--disable-nls", "--disable-rpath", "--disable-iconv",
-  "--without-libiconv-prefix", "--without-libintl-prefix",
-]]
-build = [["make", "-j{jobs}", "SUBDIRS=fontconfig fc-case fc-lang fc-const fc-genericfamily src"]]
-install = [
-  ["make", "install-pkgconfigDATA", "DESTDIR={destdir}"],
-  ["make", "-C", "fontconfig", "install", "DESTDIR={destdir}"],
-  ["make", "-C", "src", "install", "DESTDIR={destdir}"],
-]
-
-[windows.commands]
-tools = ["meson", "ninja", "gperf"]
-deps = ["freetype", "expat"]
-configure = [[
-  "meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-  "--default-library=static", "--wrap-mode=nodownload", "--auto-features=disabled",
-]]
-build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install"]]
-```
-
-Now:
-
-```toml
-name = "fontconfig"
-version = "2.18.4"
-
-url = "https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz"
-sha256 = "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
-
-repositories = ["https://gitlab.freedesktop.org/fontconfig/fontconfig"]
-
-find = ["Fontconfig"]
-
-build = "autotools"
-
-[commands]
-tools = ["gperf", "python3"]
-deps = ["freetype", "expat"]
-args = ["--disable-cache-build", "--disable-iconv"]
-build = [["make", "-j{jobs}", "SUBDIRS=fontconfig fc-case fc-lang fc-const fc-genericfamily src"]]
-install = [
-  ["make", "install-pkgconfigDATA", "DESTDIR={destdir}"],
-  ["make", "-C", "fontconfig", "install", "DESTDIR={destdir}"],
-  ["make", "-C", "src", "install", "DESTDIR={destdir}"],
-]
-
-[windows]
-build = "meson"
-
-[windows.commands]
-tools = ["gperf"]
-deps = ["freetype", "expat"]
-```
+A library that needs nothing beyond the usual commands says `build = "autotools"` and no more: libexif went from 16 lines to 6 so.
 
 ### The longest thirty
 
@@ -873,4 +842,8 @@ Library Corpus runs on branch `small-recipes`, `ubuntu:24.04`, `windows-latest` 
 
 libpq was built again after it came with OpenSSL, with curl: [51850888348](https://github.com/flicksell/mudskipper/actions/runs/51850888348) (Linux, Windows), [51850903371](https://github.com/flicksell/mudskipper/actions/runs/51850903371) (macOS).
 
-Failing as before: cairo and jemalloc on macOS, and qtdeclarative on Windows, whose build fills the runner's disk (qtgraphs, which is built on it, passes there). qttools did not pass on Linux and Windows before main's fix for its example program was merged, so it keeps its `targets`; it passes on macOS without.
+A program that links libpq, which holds OpenSSL's objects, and OpenSSL itself: [51934616796](https://github.com/flicksell/mudskipper/actions/runs/51934616796) (Linux, Windows), [51936453690](https://github.com/flicksell/mudskipper/actions/runs/51936453690) (macOS). It links and runs on all three.
+
+qttools, once `main` had repaired what its example program needs: [51934640286](https://github.com/flicksell/mudskipper/actions/runs/51934640286) (Linux, Windows); on macOS in the Qt run above.
+
+Failing as before: cairo and jemalloc on macOS, and qtdeclarative on Windows, whose build fills the runner's disk (qtgraphs, which is built on it, passes there).
