@@ -136,6 +136,17 @@
 	}
 }
 
+/* -- Documents ------------------------------------------------------------------- */
+
+.sl-markdown-content code:not(pre code) {
+	border-radius: 4px;
+}
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:is(:hover, :focus) {
+	background: var(--sl-color-gray-6);
+	color: var(--sl-color-white);
+}
+
 /* -- The search box ------------------------------------------------------------ */
 
 dialog.search {
@@ -393,6 +404,13 @@ dialog.search form button {
 	color: var(--sl-color-white);
 	font: inherit;
 }
+.index select[name='category'] {
+	padding-inline-end: 2rem;
+	appearance: none;
+	background: var(--sl-color-black)
+		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23808b87' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.500 4.500 3.500 3.500 3.500-3.500'/%3E%3C/svg%3E")
+		no-repeat right 0.75rem center / 0.75rem;
+}
 .library-query {
 	flex: 1 1 18rem;
 }
@@ -441,6 +459,13 @@ dialog.search form button {
 	margin-inline-start: 0.25rem;
 	font-size: 0.875rem;
 }
+.library-list .about-categories {
+	grid-row: 2;
+	grid-column: 2;
+	color: var(--sl-color-gray-3);
+	font-size: 0.8125rem;
+	text-align: end;
+}
 .library-list p {
 	display: -webkit-box;
 	grid-row: 2;
@@ -454,6 +479,9 @@ dialog.search form button {
 @media (max-width: 40rem) {
 	.library-list li[data-name] {
 		grid-template-columns: minmax(0, 1fr);
+	}
+	.library-list .about-categories {
+		display: none;
 	}
 }
 
@@ -593,6 +621,19 @@ dialog.search form button {
 	font-size: 0.9375rem;
 	line-height: 1.5;
 }
+.library-body .measured :is(th, td) {
+	white-space: nowrap;
+}
+.library-body .measured small {
+	min-width: 9rem;
+	white-space: normal;
+}
+.library-body table.options {
+	width: auto;
+}
+.library-body .options td > code {
+	white-space: nowrap;
+}
 .library-body :is(th, td) {
 	padding: 0.5625rem 1.25rem 0.5625rem 0;
 	border-bottom: 1px solid var(--line);
@@ -625,13 +666,17 @@ dialog.search form button {
 	font-weight: 400;
 }
 .needs tbody th {
-	width: 36%;
+	width: 33%;
 }
 .needs td a {
 	display: block;
 }
 .library-body .needs .settings code {
-	display: table;
+	display: block;
+	width: fit-content;
+}
+.needs td a code {
+	white-space: nowrap;
 }
 .needs .settings code + code {
 	margin-top: 0.25rem;
@@ -771,7 +816,11 @@ dialog.search form button {
 		display: grid;
 		grid-template-columns: 3.5rem minmax(0, 1fr);
 	}
+	.needs td > * {
+		grid-column: 2;
+	}
 	.needs td::before {
+		grid-row: 1;
 		content: attr(data-label);
 		color: var(--sl-color-gray-3);
 		font-size: 0.8125rem;

@@ -10,6 +10,17 @@ const documents = JSON.parse(readFileSync(new URL('./.data/docs.json', import.me
 const slugOf = (name) => (name === 'index' ? 'docs' : `docs/${name}`);
 const groups = [...new Set(documents.map((d) => d.group))];
 
+// A terminal session of the documents: what is typed stands out from what is printed.
+const session = {
+	name: 'mud',
+	scopeName: 'source.mud-session',
+	patterns: [
+		{ match: '^(\\$) (.*)$', captures: { 1: { name: 'comment' }, 2: { name: 'entity.name.function' } } },
+		{ match: '^(error|warning):', name: 'keyword.control' },
+	],
+	repository: {},
+};
+
 export default defineConfig({
 	site: origin,
 	base,
@@ -38,7 +49,7 @@ export default defineConfig({
 					.map((d) => ({ label: d.title, slug: slugOf(d.slug) })),
 			})),
 			expressiveCode: {
-				shiki: { langAlias: { mud: 'shellsession' } },
+				shiki: { langs: [session] },
 				frames: { showCopyToClipboardButton: true },
 				styleOverrides: {
 					borderRadius: '6px',

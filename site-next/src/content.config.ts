@@ -82,24 +82,25 @@ const libraries = {
 			const text = read(`.data/libraries/${file}`);
 			const library = JSON.parse(text);
 			const html: Record<string, string> = {};
-			const texts = [
-				library.defaults.build,
+			const blocks = [
 				library.use.notes,
 				library.defaults.notes,
 				library.needsText,
 				library.platformsText,
-				library.systemsWhy,
 				library.warningsText,
+			];
+			const inSentences = [
+				library.defaults.build,
+				library.systemsWhy,
 				...library.warnings,
 				...library.needs.flatMap((n: any) => [n.for, n.note, n.setText]),
 				...library.defaults.options.map((o: any) => o.why),
 				...library.platforms.map((p: any) => p.detail),
 				...library.machine.programs.flatMap((p: any) => p.programs.map((t: any) => t.from)),
 			];
-			for (const markdown of new Set<string>(texts.filter(Boolean))) {
-				const rendered = (await renderMarkdown(markdown)).html.trim();
-				const paragraph = /^<p>((?:(?!<p>)[\s\S])*)<\/p>$/.exec(rendered);
-				html[markdown] = paragraph && !markdown.includes('\n') ? paragraph[1]! : rendered;
+			for (const markdown of blocks.filter(Boolean)) html[markdown] = (await renderMarkdown(markdown)).html;
+			for (const markdown of new Set<string>(inSentences.filter(Boolean))) {
+				html[markdown] = (await renderMarkdown(markdown)).html.trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1');
 			}
 			const id = library.name;
 			store.set({ id, data: await parseData({ id, data: { library, html } }), digest: generateDigest(text) });

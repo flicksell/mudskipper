@@ -24,6 +24,9 @@ const installers: Record<string, { label: string; line: (what: string) => string
 };
 const joined = (items: string[]) =>
 	items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+/** Links in a sentence, written out here because a template would put a space before each comma. */
+const linked = (items: string[], href: (item: string) => string) =>
+	joined(items.map((item) => `<a href="${href(item)}">${item}</a>`));
 const systems = (ids: string[]) => joined(ids.map((id) => names[id]!));
 const duration = (seconds: number) =>
 	seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
@@ -113,12 +116,11 @@ const contents = [
 						<div>
 							<dt>Categories</dt>
 							<dd>
-								{lib.categories.map((c: string, i: number) => (
-									<>
-										{i > 0 && ', '}
-										<a href={to(`lib/?category=${encodeURIComponent(c)}`)}>{c}</a>
-									</>
-								))}
+								<Fragment
+									set:html={lib.categories
+										.map((c: string) => `<a href="${to(`lib/?category=${encodeURIComponent(c)}`)}">${c}</a>`)
+										.join(', ')}
+								/>
 							</dd>
 						</div>
 					)
@@ -203,14 +205,7 @@ const contents = [
 					{
 						allDependencies.length > 0 && (
 							<li>
-								Built with{' '}
-								{allDependencies.map((d, i) => (
-									<>
-										{i > 0 && (i === allDependencies.length - 1 ? ' and ' : ', ')}
-										<a href={page(d)}>{d}</a>
-									</>
-								))}
-								, which <code>mud</code> adds by itself.
+								<Fragment set:html={`Built with ${linked(allDependencies, page)}, which <code>mud</code> adds by itself.`} />
 							</li>
 						)
 					}
@@ -218,7 +213,7 @@ const contents = [
 				{
 					defaults.options.length > 0 && (
 						<div class="scroll" tabindex="0" role="region" aria-label="Options the recipe sets">
-							<table>
+							<table class="options">
 								<thead>
 									<tr>
 										<th scope="col">Option the recipe sets</th>
@@ -361,7 +356,7 @@ const contents = [
 			<section aria-labelledby="platforms">
 				<h2 id="platforms">Platforms</h2>
 				<div class="scroll" tabindex="0" role="region" aria-label="Results by system">
-					<table>
+					<table class="measured">
 						<thead>
 							<tr>
 								<th scope="col">System</th>
@@ -422,18 +417,14 @@ const contents = [
 									{lib.machine.programs.map((row: any) => (
 										<li>
 											<strong>{names[row.system]}:</strong>{' '}
-											{row.programs.map((p: any, i: number) => (
-												<>
-													{i > 0 && ', '}
-													<code>{p.name}</code>
-													{p.from && !(row.system === 'windows' && lib.machine.install.winget) && (
-														<>
-															{' '}
-															(<Fragment set:html={html[p.from]} />)
-														</>
-													)}
-												</>
-											))}
+											<Fragment
+												set:html={row.programs
+													.map((p: any) => {
+														const known = row.system === 'windows' && lib.machine.install.winget;
+														return `<code>${p.name}</code>${p.from && !known ? ` (${html[p.from]})` : ''}`;
+													})
+													.join(', ')}
+											/>
 										</li>
 									))}
 								</ul>
@@ -471,7 +462,7 @@ const contents = [
 			<section aria-labelledby="versions">
 				<h2 id="versions">Versions</h2>
 				<div class="scroll" tabindex="0" role="region" aria-label="Versions">
-					<table>
+					<table class="measured">
 						<thead>
 							<tr>
 								<th scope="col">Version</th>

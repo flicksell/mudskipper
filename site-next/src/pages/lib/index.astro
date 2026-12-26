@@ -61,6 +61,7 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 						</h2>
 						<p>{lib.description}</p>
 						<Systems platforms={lib.platforms} />
+						<span class="about-categories">{lib.categories.join(', ')}</span>
 					</li>
 				))
 			}

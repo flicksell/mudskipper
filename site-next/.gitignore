@@ -2,3 +2,5 @@ node_modules/
 dist/
 .astro/
 .data/
+__pycache__/
+/mudskipper/
