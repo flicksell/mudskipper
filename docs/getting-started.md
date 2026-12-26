@@ -104,7 +104,7 @@ Add `fmt` from the index:
 
 ```mud
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
       Adding fmt 12.2.1 to dependencies
 ```
 

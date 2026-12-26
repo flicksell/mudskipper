@@ -59,7 +59,7 @@ package so every machine builds the same sources. Commit it; never edit it.
   mud tree [--why X]  show dependency tree from the last build
   mud index update    fetch the newest index now
 
-The index is registry/ in mud's repository. mud keeps a copy fetched with git
+The index is github.com/flicksell/mudskipper-index. mud fetches a copy with git
 on mud add, mud update, mud index update, and builds that pin an unpinned
 index entry; builds with a complete mud.lock never fetch it. Failed fetches
 warn and fall back to the local or built-in copy. Set MUD_INDEX to use another

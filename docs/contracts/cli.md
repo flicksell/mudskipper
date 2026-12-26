@@ -426,7 +426,7 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `MUD_HOME` | Location of the per-user folder. Default `~/.mud`, `%LOCALAPPDATA%\mud` on Windows. |
 | `MUD_CMAKE`, `MUD_NINJA` | Use these executables instead of the managed ones. |
 | `MUD_REGISTRY` | A folder of index files to use instead of the index; nothing is fetched ([index.md](index.md)). |
-| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper#main:registry` ([index.md](index.md)). |
+| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper-index#main:registry` ([index.md](index.md)). |
 | `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from neither the index nor the project's `mud.toml`: from a library's own `mud-package.toml`, or from the `mud.toml` of a library that is a `mud` project, for one of its dependencies ([index.md](index.md), "The library's own file"). |
 | `MUD_UNPACK_LIMITS` | `off`: unpack an archive however much it holds. Any other value is ignored ([store.md](store.md), "Unpacking"). |
 | `CC`, `CXX` | Choose the compiler. |

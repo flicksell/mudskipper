@@ -930,7 +930,7 @@ TEST_CASE("index: an index source is a repository, a branch and a folder") {
     return *parsed;
   };
   CHECK(source(mud::names::default_index) ==
-        mud::IndexSource{"https://github.com/flicksell/mudskipper", "main", "registry"});
+        mud::IndexSource{"https://github.com/flicksell/mudskipper-index", "main", "registry"});
   CHECK(source("https://example.com/index.git") ==
         mud::IndexSource{"https://example.com/index.git", "", ""});
   CHECK(source("git@example.com:team/index#stable") ==
@@ -981,7 +981,7 @@ TEST_CASE("index: the source is MUD_INDEX, the default, or none") {
     const auto source = mud::index_source();
     REQUIRE(source);
     REQUIRE(source->has_value());
-    CHECK((*source)->url == "https://github.com/flicksell/mudskipper");
+    CHECK((*source)->url == "https://github.com/flicksell/mudskipper-index");
   }
   {
     test::ScopedEnv own(std::string(mud::names::env_index), std::string("/srv/index#main"));

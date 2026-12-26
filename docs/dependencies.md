@@ -4,7 +4,7 @@
 
 ## Searching and inspecting the index
 
-The library index is the [`registry/`](../registry/) folder of the mudskipper repository. `mud` keeps a copy in `~/.mud/index/`, fetched with `git`, and falls back to the copy compiled into the `mud` binary when offline.
+The library index is the `registry/` folder of [flicksell/mudskipper-index](https://github.com/flicksell/mudskipper-index). `mud` keeps a copy in `~/.mud/index/`, fetched with `git`, and falls back to the copy compiled into the `mud` binary when offline.
 
 Search the index or inspect an entry before adding it:
 
@@ -36,7 +36,7 @@ Add an indexed library by name:
 
 ```mud
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
       Adding fmt 12.2.1 to dependencies
 ```
 
