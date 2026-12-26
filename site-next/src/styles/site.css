@@ -83,6 +83,8 @@ table {
 }
 code:not(pre code) {
 	border-radius: var(--radius-s);
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
 }
 
 /* -- Header ------------------------------------------------------------------- */
@@ -359,7 +361,7 @@ dialog.search form button {
 	letter-spacing: -0.015em;
 }
 :is(.landing, .index, .library) a:not(.actions a, .chips a) {
-	border-radius: var(--space-1);
+	border-radius: var(--radius-s);
 	color: var(--sl-color-text-accent);
 	text-underline-offset: 0.15em;
 	text-decoration-thickness: 1px;
@@ -417,6 +419,15 @@ dialog.search form button {
 	align-items: center;
 	gap: var(--space-1);
 	white-space: nowrap;
+}
+
+/* The name of a file above its code: a line of the same box, not a tab. */
+.expressive-code .frame.has-title:not(.is-terminal) :is(.header, .title) {
+	background: none;
+}
+.expressive-code .frame.has-title:not(.is-terminal) .header {
+	border-bottom: 1px solid var(--line);
+	background: var(--raised);
 }
 
 /* A table in its box, which scrolls sideways when it has to. */
@@ -508,6 +519,7 @@ dialog.search form button {
 .landing .row,
 .points > div {
 	display: grid;
+	align-items: start;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-4) var(--space-6);
 	margin-top: var(--space-6);
@@ -530,14 +542,19 @@ dialog.search form button {
 }
 .points dd {
 	min-width: 0;
-	max-width: none;
 	margin: 0;
+}
+.landing .points dd:has(.expressive-code) {
+	max-width: none;
 }
 .points dd .expressive-code {
 	margin-top: var(--space-4);
 }
-.landing .panel > p + p {
-	margin-top: var(--space-2);
+.landing .row > .panel > p:first-child {
+	margin-top: 0;
+}
+.landing tbody th code {
+	white-space: nowrap;
 }
 @media (min-width: 60rem) {
 	.landing .row,
@@ -1054,6 +1071,16 @@ dialog.search form button {
 	.landing .row > * + *,
 	.library > * + * {
 		margin-top: var(--space-4);
+	}
+	.table {
+		overflow: visible;
+	}
+	.library-body .measured :is(th, td) {
+		padding-inline: var(--space-2);
+		white-space: normal;
+	}
+	.library-body .measured small {
+		min-width: 0;
 	}
 	details::details-content {
 		display: block;

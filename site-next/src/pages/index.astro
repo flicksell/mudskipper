@@ -11,6 +11,8 @@ const { recipe, unseen, kinds, builds } = facts;
 
 const day = (iso: string) =>
 	new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const days = (from: string, to: string) =>
+	from === to ? `on ${day(to)}` : `from ${from.slice(0, 7) === to.slice(0, 7) ? Number(from.slice(8)) : day(from)} to ${day(to)}`;
 const time = (seconds: number) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
 const needed = recipe.found.map((name: string) => `<a href="${library(name)}">${name}</a>`).join(', ');
 
@@ -226,7 +228,7 @@ cmake --build build --target mud`;
 				<div>
 					<h3>It takes a CMake project as it is</h3>
 					<p>
-						On {day(unseen.date)} we drew {unseen.listed} projects <code>mud</code> had never been run on and built each with plain
+						On {day(unseen.date)} we drew {unseen.listed} projects <code>mud</code> had never been run on and built them with plain
 						CMake and with <code>mud build</code>, nothing added. Where CMake built one, so did <code>mud</code>: {unseen.both} of {unseen.cmake} times,
 						over {unseen.projects} projects.
 					</p>
@@ -301,7 +303,7 @@ cmake --build build --target mud`;
 						</table>
 					</div>
 					<p class="basis">
-						Of {facts.libraries} entries, {facts.everywhere} work on all three. Measured from {day(facts.from)} to {day(facts.to)}.
+						Of {facts.libraries} entries, {facts.everywhere} work on all three. Measured {days(facts.from, facts.to)}.
 					</p>
 				</div>
 			</div>
@@ -332,7 +334,7 @@ cmake --build build --target mud`;
 							There is nothing to download yet. To try <code>mud</code> you build it, with a C++23 compiler, CMake and Ninja.
 							<a href={to('docs/getting-started/#build-mud-from-source')}>Compiler versions, and the steps for each system</a>
 						</p>
-						<Code code={building} lang="sh" />
+						<Code code={building} lang="text" />
 					</dd>
 				</div>
 			</dl>

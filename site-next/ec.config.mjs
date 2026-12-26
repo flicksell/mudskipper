@@ -47,7 +47,7 @@ export default {
 			editorActiveTabBorderColor: 'transparent',
 			editorActiveTabIndicatorTopColor: 'transparent',
 			editorActiveTabIndicatorBottomColor: 'transparent',
-			editorTabBarBorderBottomColor: 'var(--line)',
+			editorTabBarBorderBottomColor: 'transparent',
 			tooltipSuccessBackground: 'var(--sl-color-gray-1)',
 			tooltipSuccessForeground: 'var(--sl-color-black)',
 		},

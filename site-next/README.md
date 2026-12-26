@@ -84,6 +84,7 @@ Links are written as from `registry/` in `mudskipper`: `zlib.toml` for a library
 |---|---|
 | Recipe, options and their reasons, names, example program | `registry/` and `tests/corpus/`, through `site/libraries.py` |
 | Results, times, disk, what a build found or did without, compilers | `site/status.json` |
+| The numbers of the landing page | `data/build_data.py`, from the entries, `site/status.json` and `docs/notes/held-out-2.md`. The checks refuse a number typed into the page |
 | Website and topics | `data/upstream.json`, from GitHub: `python3 data/fetch_upstream.py` writes it |
 
 [data/build_data.py](data/build_data.py) puts them together in `.data/libraries/<name>.json`. The page is made from that file, and it is served as `/lib/<name>.json`.
