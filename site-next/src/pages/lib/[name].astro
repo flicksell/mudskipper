@@ -212,7 +212,7 @@ const contents = [
 				</ul>
 				{
 					defaults.options.length > 0 && (
-						<div class="scroll" tabindex="0" role="region" aria-label="Options the recipe sets">
+						<div class="table" tabindex="0" role="region" aria-label="Options the recipe sets">
 							<table class="options">
 								<thead>
 									<tr>
@@ -281,6 +281,7 @@ const contents = [
 				hasNeeds && (
 					<section aria-labelledby="needs">
 						<h2 id="needs">If you need more</h2>
+						<div class="table needs-table" tabindex="0" role="region" aria-label="What to add for more">
 						<table class="needs">
 							<thead>
 								<tr>
@@ -344,6 +345,7 @@ const contents = [
 								))}
 							</tbody>
 						</table>
+						</div>
 						{lib.needsText && <Fragment set:html={html[lib.needsText]} />}
 						<p class="basis">
 							From the notes, after the library's own build files. “Not yet” means that the mud index has not built the two
@@ -355,7 +357,7 @@ const contents = [
 
 			<section aria-labelledby="platforms">
 				<h2 id="platforms">Platforms</h2>
-				<div class="scroll" tabindex="0" role="region" aria-label="Results by system">
+				<div class="table" tabindex="0" role="region" aria-label="Results by system">
 					<table class="measured">
 						<thead>
 							<tr>
@@ -461,7 +463,7 @@ const contents = [
 
 			<section aria-labelledby="versions">
 				<h2 id="versions">Versions</h2>
-				<div class="scroll" tabindex="0" role="region" aria-label="Versions">
+				<div class="table" tabindex="0" role="region" aria-label="Versions">
 					<table class="measured">
 						<thead>
 							<tr>

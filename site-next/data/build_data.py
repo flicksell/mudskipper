@@ -6,6 +6,7 @@
   .data/libraries/<name>.json   everything the site says of a library; served beside its page
   .data/search.json             the library search's index
   .data/docs.json               the user documents, in the order of the navigation
+  .data/landing.json            every number on the landing page
   .data/llms.txt
 
 Read from a checkout of mudskipper (data/settings.py) and from notes/: the recipe, what it installs, its example program and what the Library
@@ -21,6 +22,7 @@ from pathlib import Path
 import posixpath
 import re
 import shutil
+from statistics import median
 import subprocess
 import sys
 from typing import Any
@@ -443,6 +445,70 @@ def compiler_name(said: str) -> str:
     return ", ".join(f"{names.get(name, name)} {'.'.join(version.split('.')[:2])}" for name, version in parts)
 
 
+def unseen_projects() -> dict[str, Any]:
+    """The trial on projects nobody had looked at, as docs/notes/held-out-2.md states it. When the
+    note no longer says it like this, the build stops: the page quotes it."""
+    text = (REPO_ROOT / "docs" / "notes" / "held-out-2.md").read_text(encoding="utf-8")
+
+    def row(label: str) -> list[int]:
+        found = re.search(rf"^\| {re.escape(label)} \| (\d+) \| (\d+) \| (\d+) \|$", text, re.M)
+        if not found:
+            raise SystemExit(f"error: docs/notes/held-out-2.md has no row `{label}`, which the landing page quotes")
+        return [int(n) for n in found.groups()]
+
+    said = re.search(r"held in all (\d+) cases, on (\d+) different projects", text)
+    day = re.search(r"The same eight searches as before, on (\d{4}-\d\d-\d\d)", text)
+    listed = re.search(r"^# .*\? (\d+) projects nobody had looked at", text)
+    if not (said and day and listed and "up to about one in twenty" in text):
+        raise SystemExit("error: docs/notes/held-out-2.md no longer says what the landing page quotes from it")
+    ran, cmake, both = row("Run"), row("Plain CMake builds"), row("Both")
+    if sum(both) != int(said.group(1)):
+        raise SystemExit("error: docs/notes/held-out-2.md: its table and its text differ")
+    names = ("Linux", "Windows", "macOS")
+    return {
+        "date": day.group(1), "listed": int(listed.group(1)), "projects": int(said.group(2)),
+        "cmake": sum(cmake), "both": sum(both),
+        "systems": [{"name": n, "ran": r, "cmake": c, "both": b} for n, r, c, b in zip(names, ran, cmake, both)],
+    }
+
+
+def landing(libraries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every number of the landing page."""
+    by_name = {data["name"]: data for data in libraries}
+    kinds = {
+        kind: {"count": len(lines), "median": round(median(lines))}
+        for kind in ("cmake", "sources", "commands")
+        for lines in [[d["recipe"]["lines"] for d in libraries if d["defaults"]["kind"] == kind]]
+    }
+    systems = []
+    for i, system in enumerate(SYSTEMS):
+        states = [d["platforms"][i]["state"] for d in libraries]
+        systems.append(
+            {
+                "name": SYSTEM_NAMES[system], "machine": MACHINES[system], "entries": len(states) - states.count("na"),
+                "pass": states.count("pass"), "fail": states.count("fail"), "unknown": states.count("unknown"),
+            }
+        )
+    dates = sorted(p["date"] for d in libraries for p in d["platforms"] if p["state"] in ("pass", "fail"))
+    # From the shortest build a reader knows to the longest.
+    builds = {
+        n: {"seconds": by_name[n]["platforms"][0]["seconds"], "with": by_name[n]["platforms"][0]["builtWith"]}
+        for n in ("fmt", "protobuf", "qt")
+    }
+    shown = by_name["protobuf"]
+    return {
+        "libraries": len(libraries),
+        "lines": round(median(d["recipe"]["lines"] for d in libraries)),
+        "kinds": kinds,
+        "systems": systems,
+        "everywhere": sum(all(p["state"] == "pass" for p in d["platforms"]) for d in libraries),
+        "from": dates[0], "to": dates[-1],
+        "builds": builds,
+        "recipe": {**shown["recipe"], "name": shown["name"], "found": shown["dependsOn"]["linux"]},
+        "unseen": unseen_projects(),
+    }
+
+
 def llms_text(libraries: list[dict[str, Any]]) -> str:
     lines = [
         "# mudskipper (mud)", "",
@@ -478,6 +544,7 @@ def main() -> int:
         write_json(OUT / "libraries" / f"{data['name']}.json", data)
     write_json(OUT / "search.json", [registry.search_record(data) for data in libraries], indent=None)
     write_json(OUT / "docs.json", [{"slug": s, "title": t, "description": d, "group": g} for s, t, d, g in build.USER_PAGES])
+    write_json(OUT / "landing.json", landing(libraries))
     (OUT / "llms.txt").write_text(llms_text(libraries), encoding="utf-8")
     print(f"{len(libraries)} libraries, {len(registry.notes)} with notes")
     return 0

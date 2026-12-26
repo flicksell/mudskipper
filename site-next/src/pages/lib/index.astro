@@ -22,8 +22,9 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 	<div class="index not-content">
 		<h1 id="_top">Libraries</h1>
 		<p class="lead">
-			The mud index: {libraries.length} C and C++ libraries that <code>mud add &lt;name&gt;</code> knows. Each is built from its own source and measured on
-			Linux, macOS and Windows.
+			The mud index: {libraries.length} C and C++ libraries that <code>mud add &lt;name&gt;</code> knows. Each is built from its source on
+			the systems named beside it, and a small program that uses it is built and run. Where the last run failed there is a cross,
+			and the library's page says why.
 		</p>
 		<form data-library-search role="search" hidden>
 			<label class="library-query">

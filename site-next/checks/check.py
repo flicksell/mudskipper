@@ -206,20 +206,34 @@ def check_commands(pages: dict[Path, Page]) -> list[str]:
 
 
 def check_landing() -> list[str]:
-    """Each session's lines are, in this order, lines of one document."""
+    """What the landing page shows of a terminal is, line by line and in this order, in one
+    document; and no number stands in its text, where nobody would correct it."""
     errors = []
     source = (SITE / "src" / "pages" / "index.astro").read_text(encoding="utf-8")
-    sessions = re.findall(r"text: `((?:[^`\\]|\\.)*)`", source)
-    documents = [REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md"]
-    texts = [d.read_text(encoding="utf-8").splitlines() for d in documents]
-    for session in sessions:
-        def inside(lines: list[str]) -> bool:
-            rest = iter(lines)
-            return all(line in rest for line in session.replace("\\`", "`").splitlines())
-        if not any(inside(lines) for lines in texts):
-            errors.append(f"the landing page's session `{session.splitlines()[0]}` is not in the documents")
+    documents = [
+        REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md",
+        REPO_ROOT / "docs" / "examples.md", REPO_ROOT / "docs" / "getting-started.md",
+    ]
+    texts = [[line.removeprefix("$ ") for line in d.read_text(encoding="utf-8").splitlines()] for d in documents]
+
+    def inside(shown: str, lines: list[str]) -> bool:
+        rest = iter(lines)
+        return all(line.removeprefix("$ ") in rest for line in shown.splitlines())
+
+    sessions = [s.replace("\\`", "`") for s in re.findall(r"text: `((?:[^`\\]|\\.)*)`", source)]
+    building = re.search(r"const building = `([^`]*)`", source)
+    # The clone is in one document, the build in another.
+    shown = [*sessions, *("\n".join(part) for part in (building.group(1).splitlines()[:1], building.group(1).splitlines()[2:]))]
+    for each in shown:
+        if not any(inside(each, lines) for lines in texts):
+            errors.append(f"the landing page's `{each.splitlines()[0]}` and what follows it are not in the documents")
     if len(sessions) != 3:
         errors.append(f"the landing page has {len(sessions)} sessions, not 3")
+    markup = re.sub(r"\{[^{}]*\}", "", source.split("---", 2)[2])
+    for text in re.findall(r">([^<>{}]+)<", markup):
+        # C++23 is a name; `isolated but for 1` is what mud prints.
+        if re.search(r"\d", text.replace("C++23", "").replace("isolated but for 1", "")):
+            errors.append(f"the landing page has a number typed in its text: `{' '.join(text.split())}`")
     return errors
 
 

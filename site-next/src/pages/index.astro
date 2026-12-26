@@ -1,10 +1,18 @@
 ---
+import { readFileSync } from 'node:fs';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 import { Code } from '@astrojs/starlight/components';
-import { getCollection } from 'astro:content';
-import { to } from '../links';
+import { library, repository, to } from '../links';
 
-const count = (await getCollection('libraries')).length;
+// Every number on the page is computed by data/build_data.py from the mud index, its
+// measurements and the note of the trial quoted. None is typed here: checks/check.py looks.
+const facts = JSON.parse(readFileSync('.data/landing.json', 'utf8'));
+const { recipe, unseen, kinds, builds } = facts;
+
+const day = (iso: string) =>
+	new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const time = (seconds: number) => (seconds < 90 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`);
+const needed = recipe.found.map((name: string) => `<a href="${library(name)}">${name}</a>`).join(', ');
 
 // Real output, from docs/index.md and examples/existing-cmake/README.md: checks/check.py compares.
 const sessions = [
@@ -37,7 +45,7 @@ Hello from hello!`,
 	{
 		title: 'One library moved over',
 		about: 'zlib now comes from source, pinned in mud.lock. The rest stays as it was.',
-		more: { label: 'Moving libraries', href: to('docs/adopting/') },
+		more: { label: 'Moving one library at a time', href: to('docs/adopting/#moving-one-library-at-a-time') },
 		text: `$ mud add zlib
     Creating mud.toml for \`checksum\`
       Adding zlib 1.4 to dependencies
@@ -49,47 +57,285 @@ zlib     mud store 1.4, isolated
 fmt      FetchContent, built by mud, isolated`,
 	},
 ];
+
+// From docs/getting-started.md, compared as well.
+const building = `git clone https://github.com/flicksell/mudskipper
+cd mudskipper
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target mud`;
 ---
 
 <StarlightPage
 	frontmatter={{
-		title: 'A build and package tool for C and C++',
-		description: 'mud builds C and C++ projects and their libraries, with CMake and Ninja underneath.',
+		title: 'Add a library to a C or C++ project',
+		description:
+			'mud fetches a C or C++ library, builds it from source with your compiler, pins it in a lockfile and keeps it once per machine. It drives CMake and Ninja.',
 		template: 'splash',
 		hero: {},
 		pagefind: false,
 	}}
 >
 	<div class="landing not-content">
-		<h1 id="_top">A build and package tool for C and C++</h1>
-		<p class="lead">
-			<code>mud</code> drives CMake and Ninja. It builds a new project from a short <code>mud.toml</code>, or the CMake project you
-			have as it is. Libraries are built from source, pinned in a lockfile, and kept once per machine for all your projects.
-		</p>
-		<p class="actions">
-			<a class="primary" href={to('docs/getting-started/')}>Get started</a>
-			<a href={to('lib/')}>Browse {count} libraries</a>
-		</p>
-		<p class="release">
-			There is no release to download yet: <a href={to('docs/getting-started/#build-mud-from-source')}>build <code>mud</code> from its source</a> with a C++23
-			compiler, CMake and Ninja.
-		</p>
-		<div class="sessions">
+		<header>
+			<h1 id="_top">C and C++ never came with a way to add a library to a project.</h1>
+			<p class="lead">
+				With <code>mud</code> you name the library: it fetches the source, builds it with your compiler and your settings, pins it in
+				a lockfile, and keeps the result once per machine. A project you already have in CMake builds as it does today, and you
+				move its libraries over one at a time.
+			</p>
+			<p class="actions">
+				<a class="primary" href={to('docs/getting-started/')}>Get started</a>
+				<a href={to('lib/')}>See the {facts.libraries} libraries</a>
+			</p>
+			<p class="basis">Not released yet: for now you <a href="#not">build <code>mud</code> itself from source</a>.</p>
+		</header>
+
+		<section aria-labelledby="looks">
+			<h2 id="looks">What it looks like</h2>
 			{
 				sessions.map((session) => (
-					<section>
+					<div class="row">
 						<div>
-							<h2>{session.title}</h2>
+							<h3>{session.title}</h3>
 							<p>{session.about}</p>
 							<p>
 								<a href={session.more.href}>{session.more.label}</a>
 							</p>
 						</div>
-						<Code code={session.text} lang="mud" frame="none" />
-					</section>
+						<Code code={session.text} lang="mud" />
+					</div>
 				))
 			}
-		</div>
-		<p class="basis">Real output, with the lines in between left out.</p>
+			<p class="basis">Real output, with some lines left out.</p>
+		</section>
+
+		<section aria-labelledby="hard">
+			<h2 id="hard">Why this has been hard</h2>
+			<dl class="points">
+				<div>
+					<dt>Every library brings its own build.</dt>
+					<dd>
+						CMake, autotools, Meson, a makefile, a script. Each has its own names for its options and its own idea of what it
+						installs and what that is called.
+					</dd>
+				</div>
+				<div>
+					<dt>Somebody has to write that down again.</dt>
+					<dd>
+						A package manager needs a description of each library: how to build it, with which options, and what comes out. It has
+						to be kept up with every release. <code>mud</code> needs one too, so its length matters.
+					</dd>
+				</div>
+				<div>
+					<dt>A prebuilt binary has to match.</dt>
+					<dd>
+						Compiler, standard library, runtime, language standard, flags. When one of them does not, you learn it from the
+						linker, or later from the program.
+					</dd>
+				</div>
+				<div>
+					<dt>The project already exists.</dt>
+					<dd>
+						It has a build that works, with years of decisions in it. A tool that first wants all of it rewritten is one you
+						cannot try.
+					</dd>
+				</div>
+			</dl>
+		</section>
+
+		<section aria-labelledby="does">
+			<h2 id="does">What <code>mud</code> does about it</h2>
+
+			<div class="row">
+				<div>
+					<h3>It reads the library's own build</h3>
+					<p>
+						Which options turn off the tests, which packages it looks for, which targets it exports: the library's build files
+						already say. An entry of the index holds what they do not.
+					</p>
+					<p>
+						This is all of the entry for {recipe.name}. That it needs <Fragment set:html={needed} /> is not in it:
+						<code>mud</code> sees the build ask for it.
+					</p>
+				</div>
+				<div>
+					<Code code={recipe.text} lang="toml" title={`registry/${recipe.name}.toml`} frame="code" />
+					<p class="basis">
+						Over all {facts.libraries} entries the median is {facts.lines} lines, without blank ones and comments. It is {kinds.cmake.median} for the {kinds.cmake.count}
+						libraries built with their own CMake files, and {kinds.commands.median} for the {kinds.commands.count} that need their own commands.
+					</p>
+				</div>
+			</div>
+
+			<div class="row">
+				<div>
+					<h3>It builds from source, so nothing has to match</h3>
+					<p>
+						The library is compiled by the compiler that compiles your project. The result is a static library; shared ones are
+						not supported yet.
+					</p>
+				</div>
+				<div class="panel">
+					<p>
+						A build is kept under a key made of its source commit, its options, the compiler and its version, the standard
+						library, the C++ standard, the build type, the runtime or SDK, and the keys of its own dependencies. If one of them
+						changes, it is another build. If none does, every project on the machine uses the same one.
+					</p>
+					<p><a href={to('docs/how-it-works/#content-addressed-build-keys')}>Everything the key covers</a></p>
+				</div>
+			</div>
+
+			<div class="row">
+				<div>
+					<h3>It says what came from the machine</h3>
+					<p>
+						Every build ends with one of these, and <code>mud status</code> lists each package with where it came from.
+					</p>
+					<p>
+						On Linux a library that searches <code>/usr</code> by itself can still find something there.
+						<a href={to('docs/how-it-works/#honest-limits-of-isolation')}>The limits are written down.</a>
+					</p>
+				</div>
+				<div class="table">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">A build ends with</th>
+								<th scope="col">Its libraries come from</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr>
+								<th scope="row"><code>not isolated</code></th>
+								<td>wherever CMake finds them, as without <code>mud</code>; those you added, from source</td>
+							</tr>
+							<tr>
+								<th scope="row"><code>isolated but for 1</code></th>
+								<td>source, but for one package of the machine that <code>mud.toml</code> names</td>
+							</tr>
+							<tr>
+								<th scope="row"><code>isolated</code></th>
+								<td>source; the machine gives the compiler and the platform</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</div>
+
+			<div class="row">
+				<div>
+					<h3>It takes a CMake project as it is</h3>
+					<p>
+						On {day(unseen.date)} we drew {unseen.listed} projects <code>mud</code> had never been run on and built each with plain
+						CMake and with <code>mud build</code>, nothing added. Where CMake built one, so did <code>mud</code>: {unseen.both} of {unseen.cmake} times,
+						over {unseen.projects} projects.
+					</p>
+					<p>
+						With no failure in {unseen.cmake}, a real failure rate of up to about one in twenty is still possible.
+						<a href={repository('docs/notes/held-out-2.md')}>The whole trial</a>
+					</p>
+				</div>
+				<div class="table">
+					<table>
+						<thead>
+							<tr>
+								<th scope="col">System</th>
+								<th scope="col" class="number">Projects run</th>
+								<th scope="col" class="number">CMake built</th>
+								<th scope="col" class="number"><code>mud</code> built of those</th>
+							</tr>
+						</thead>
+						<tbody>
+							{
+								unseen.systems.map((system: any) => (
+									<tr>
+										<th scope="row">{system.name}</th>
+										<td class="number">{system.ran}</td>
+										<td class="number">{system.cmake}</td>
+										<td class="number">{system.both}</td>
+									</tr>
+								))
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+
+			<div class="row">
+				<div>
+					<h3>Every library is built, and a program with it</h3>
+					<p>
+						A workflow builds each entry and a small program that uses it, and runs the program. The page of a library shows the
+						program, the date and a link to the run. An entry that fails stays listed, as failing.
+					</p>
+					<p><a href={to('lib/')}>The libraries, by system</a></p>
+				</div>
+				<div>
+					<div class="table">
+						<table>
+							<thead>
+								<tr>
+									<th scope="col">System</th>
+									<th scope="col" class="number">Entries for it</th>
+									<th scope="col" class="number">Work</th>
+									<th scope="col" class="number">Fail</th>
+									<th scope="col" class="number">Not measured</th>
+								</tr>
+							</thead>
+							<tbody>
+								{
+									facts.systems.map((system: any) => (
+										<tr>
+											<th scope="row">
+												{system.name}
+												<small>{system.machine}</small>
+											</th>
+											<td class="number">{system.entries}</td>
+											<td class="number">{system.pass}</td>
+											<td class="number">{system.fail}</td>
+											<td class="number">{system.unknown}</td>
+										</tr>
+									))
+								}
+							</tbody>
+						</table>
+					</div>
+					<p class="basis">
+						Of {facts.libraries} entries, {facts.everywhere} work on all three. Measured from {day(facts.from)} to {day(facts.to)}.
+					</p>
+				</div>
+			</div>
+		</section>
+
+		<section aria-labelledby="not">
+			<h2 id="not">What it is not</h2>
+			<dl class="points">
+				<div>
+					<dt>A new build language.</dt>
+					<dd>
+						CMake and Ninja do the building, and you get the usual <code>compile_commands.json</code>. A new project has a short
+						<code>mud.toml</code>; what that cannot say goes into <code>build.cmake</code>, in CMake.
+					</dd>
+				</div>
+				<div>
+					<dt>A source of prebuilt binaries.</dt>
+					<dd>
+						There are none yet, so the first build of a library takes as long as compiling it. On GitHub's Linux machines that was {time(builds.fmt.seconds)}
+						for fmt, {time(builds.protobuf.seconds)} for protobuf{builds.protobuf.with.length > 0 && ` with ${builds.protobuf.with.join(' and ')}`}, and {time(builds.qt.seconds)}
+						for Qt. After that it is on your machine.
+					</dd>
+				</div>
+				<div>
+					<dt>Released.</dt>
+					<dd>
+						<p>
+							There is nothing to download yet. To try <code>mud</code> you build it, with a C++23 compiler, CMake and Ninja.
+							<a href={to('docs/getting-started/#build-mud-from-source')}>Compiler versions, and the steps for each system</a>
+						</p>
+						<Code code={building} lang="sh" />
+					</dd>
+				</div>
+			</dl>
+		</section>
 	</div>
 </StarlightPage>
