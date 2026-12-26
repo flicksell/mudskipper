@@ -12,7 +12,7 @@ The index builds Drogon's web framework alone. Each of these is an option of Dro
 | PostgreSQL | `BUILD_ORM`, `BUILD_POSTGRESQL` | `mud add libpq` |
 | SQLite | `BUILD_ORM`, `BUILD_SQLITE` | `mud add sqlite3` |
 | Redis | `BUILD_ORM`, `BUILD_REDIS` | `mud add hiredis` |
-| MySQL | `BUILD_ORM`, `BUILD_MYSQL` | a MySQL or MariaDB client, which the index does not have |
+| MySQL | `BUILD_ORM`, `BUILD_MYSQL` | on Linux and macOS, [mariadb-connector-c](mariadb-connector-c.md), as below |
 | The `drogon_ctl` program | `BUILD_CTL` | nothing |
 
 In Drogon's own CMake file every database, and Redis too, is available only when `BUILD_ORM` is on. The libraries have to be named in your `mud.toml`, because Drogon looks them up as optional and `mud` gives a library only the optional ones your project names. For PostgreSQL:
@@ -22,13 +22,9 @@ In Drogon's own CMake file every database, and Redis too, is available only when
 drogon = { options = { BUILD_ORM = true, BUILD_POSTGRESQL = true } }
 ```
 
-and then `mud add libpq`.
+and then `mud add libpq`. Drogon looks for MySQL with a CMake module of its own, which does not say what library it means, so there the client is named in Drogon's own line, with `deps = ["mariadb-connector-c"]` beside `options`.
 
-These settings have not been measured with the entry. What was: Drogon's own repository, with everything on, builds with `mud` on Linux and macOS with PostgreSQL, SQLite and Redis, and on Windows with SQLite and Redis ([how](../notes/wrapped-projects.md#drogon-and-userver)).
-
-### PostgreSQL on Windows
-
-[libpq](libpq.md) does not build on Windows: its recipe is a Unix one. So Drogon has no PostgreSQL from the index there.
+These settings have not been measured with the entry. What was: Drogon's own repository, with everything on, builds with `mud` on Linux, macOS and Windows with PostgreSQL, SQLite and Redis, without MySQL ([how](../notes/wrapped-projects.md#drogon-and-userver)).
 
 ### Also left out
 

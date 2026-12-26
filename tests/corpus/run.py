@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -1209,13 +1210,31 @@ def discover_result_files(paths: list[Path]) -> list[Path]:
     return found
 
 
+def machine_facts(mud_bin: str, env: dict[str, str]) -> dict[str, str]:
+    """What the libraries are measured on: the compiler `mud` detects, as `mud doctor` names it
+    (`GNU 13.3.0`), and the image: GitHub's, which a job in a container is not told, or else the
+    Linux distribution's name."""
+    doctor = subprocess.run(
+        [mud_bin, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    ).stdout
+    compiler = re.search(r"^(?:ok|warn)\s+compiler\s+([^,;]+)", doctor, re.MULTILINE)
+    image = " ".join(filter(None, (os.environ.get("ImageOS"), os.environ.get("ImageVersion"))))
+    if not image and sys.platform == "linux":
+        try:
+            image = platform.freedesktop_os_release().get("PRETTY_NAME", "")
+        except OSError:
+            pass
+    return {"compiler": compiler.group(1).strip() if compiler else "", "image": image}
+
+
 def merge_result_files(paths: list[Path], out_dir: Path | None) -> dict[str, Any]:
     result_files = discover_result_files(paths)
     records: list[dict[str, Any]] = []
     seen_names: set[str] = set()
     mode: str | None = None
     dry_run: bool | None = None
-    platform: str | None = None
+    system: str | None = None
+    machines: dict[str, set[str]] = {"compiler": set(), "image": set()}
     log_dirs: list[Path] = []
 
     for file_path in result_files:
@@ -1239,8 +1258,11 @@ def merge_result_files(paths: list[Path], out_dir: Path | None) -> dict[str, Any
                 )
         if dry_run is None and isinstance(data.get("dry_run"), bool):
             dry_run = data["dry_run"]
-        if platform is None and isinstance(data.get("platform"), str):
-            platform = data["platform"]
+        if system is None and isinstance(data.get("platform"), str):
+            system = data["platform"]
+        for fact, values in machines.items():
+            if data.get(fact):
+                values.add(str(data[fact]))
 
         for rec in data["libraries"]:
             if not isinstance(rec, dict) or not isinstance(rec.get("name"), str):
@@ -1259,7 +1281,9 @@ def merge_result_files(paths: list[Path], out_dir: Path | None) -> dict[str, Any
     payload: dict[str, Any] = {
         "mode": mode if mode is not None else "default",
         "dry_run": bool(dry_run) if dry_run is not None else False,
-        "platform": platform if platform is not None else sys.platform,
+        "platform": system if system is not None else sys.platform,
+        # More than one when GitHub gave the shards different images.
+        **{fact: ", ".join(sorted(values)) for fact, values in machines.items()},
         "total": len(records),
         "worked": sum(1 for rec in records if rec.get("works")),
         "libraries": records,
@@ -2020,6 +2044,7 @@ def main(argv: list[str] | None = None) -> int:
                 "overridden": overridden,
                 "dry_run": args.dry_run,
                 "platform": sys.platform,
+                **({} if args.dry_run else machine_facts(mud_bin, mud_env)),
                 "total": len(records),
                 "worked": sum(1 for rec in records if rec["works"]),
                 "libraries": records,
