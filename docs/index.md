@@ -19,7 +19,7 @@
 | `mud.lock` | The exact source of each library, written by `mud`. Commit it, and everyone builds the same source |
 | Store | The folder in which `mud` keeps the libraries it has built, once for all projects on the machine |
 | Index | The list of libraries that `mud add` knows by name |
-| Isolated | What `mud` calls a build that takes no library from the machine. Elsewhere this is called hermetic; [How it works](how-it-works.md#isolation) says what it covers and what it does not |
+| Isolated | What `mud` calls a build that can take no library from the machine. Elsewhere this is called hermetic; [How it works](how-it-works.md#isolation) says what it covers and what it does not |
 
 ## Before you try it
 

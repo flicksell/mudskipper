@@ -63,7 +63,7 @@ Two `mud` processes never build the same library twice at once: the second waits
 
 ## Isolation
 
-`mud` calls a build isolated when it takes no library from your machine. Other tools call this a hermetic build. In `mud` it holds for the libraries, not for the compiler: each library is built from pinned source, with the compiler you have installed.
+`mud` calls a build isolated when it can take no library from your machine. Other tools call this a hermetic build. In `mud` it holds for the libraries, not for the compiler: each library is built from pinned source, with the compiler you have installed.
 
 An isolated build takes nothing from your machine but the compiler, the [platform's own libraries](platforms.md#libraries-of-the-platform) and [programs](platforms.md#programs-that-a-build-runs) that the build runs. Every library in the store is built this way, and so is every project with a `mud.toml`, unless it lists something in `from-machine`.
 
