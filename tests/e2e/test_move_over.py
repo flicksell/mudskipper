@@ -115,6 +115,7 @@ class MoveOver(MudTestCase):
             rows = self.rows(project, env)
             self.assertEqual(set(rows), {"tern"}, msg=rows)
             self.assertIn("mud store 1.3.18, isolated", rows["tern"])
+            self.assertRunsAgain(project, "66\n", env)
 
     def test_find_package(self):
         env = self.machine()
@@ -269,6 +270,10 @@ class MoveOver(MudTestCase):
                         ran = subprocess.run([project / ".mud" / "build" / "dev" / program],
                                              capture_output=True, text=True)
                         self.assertEqual(ran.stdout, value, msg=f"{program}: {built!r}")
+                    again = self.mud("build", cwd=project, env=env)
+                    self.assertOk(again)
+                    self.assertNotIn("Configuring", again.err, msg=repr(again))
+                    self.assertIn("isolated", self.rows(project, env)["finch"])
 
     def test_found_and_not_linked(self):
         """A package looked up for what is not a library: a program, a file."""
@@ -467,6 +472,7 @@ class MoveOver(MudTestCase):
         self.assertEqual(ran.out, "5\n")
         self.assertIn("warning: `tern` is in mud.toml, but nothing in the project's build uses it",
                       ran.err)
+        self.assertRunsAgain(project, "5\n", env)
 
     def test_a_lookup_that_still_reaches_the_machine_is_reported(self):
         env = self.machine()

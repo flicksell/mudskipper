@@ -76,6 +76,7 @@ class MovedBack(MudTestCase):
         ran = self.mud("run", cwd=project)
         self.assertOk(ran)
         self.assertIn("Using nothing from this machine but its platform", ran.err)
+        self.assertRunsAgain(project, "")
 
     def test_a_packages_settings_do_not_reach_the_project(self):
         # mud's own lookup of gull leaves CMAKE_FIND_PACKAGE_PREFER_CONFIG on, as SDL2_mixer's does.
@@ -91,6 +92,7 @@ class MovedBack(MudTestCase):
         ran = self.mud("run", cwd=project)
         self.assertOk(ran)
         self.assertEqual(ran.out, "66\n")
+        self.assertRunsAgain(project, "66\n")
 
     def test_a_build_that_an_add_broke_says_so_and_goes_back(self):
         env = self.machine()

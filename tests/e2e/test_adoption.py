@@ -620,3 +620,6 @@ class EnvironmentAndCmakePkgConfigTest(MudTestCase):
         built = self.mud("-v", "build", cwd=proj, env=env)
         self.assertOk(built)
         self.assertIn("fakemod=1.2", built.err)
+        # The copy of the machine's .pc file in .mud is one the next command takes.
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        self.assertOk(self.mud("status", cwd=proj, env=env))

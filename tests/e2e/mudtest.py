@@ -348,6 +348,15 @@ class MudTestCase(unittest.TestCase):
     def assertOk(self, completed):
         self.assertEqual(completed.code, 0, msg=repr(completed))
 
+    def assertRunsAgain(self, project, out, env=None):
+        """After a `mud run` that worked: with what it left in .mud, a second one works too, with
+        the same output and nothing configured again, and `mud status` reads it."""
+        again = self.mud("run", cwd=project, env=env)
+        self.assertOk(again)
+        self.assertEqual(again.out, out, msg=repr(again))
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
+        self.assertOk(self.mud("status", cwd=project, env=env))
+
     def assertExit(self, completed, code):
         self.assertEqual(completed.code, code, msg=repr(completed))
 

@@ -198,10 +198,12 @@ class OpenBuild(MudTestCase):
         self.assertOk(run)
         self.assertRegex(run.out, "^base=[0-9]+\n$")
         self.assertTrue((proj / ".mud/build/dev/.mud-hook/found.txt").read_text().endswith("\n.\n"))
+        self.assertRunsAgain(proj, run.out)
         (proj / "mud.toml").write_text(manifest.format(open=""), encoding="utf-8")
         run = self.mud("run", cwd=proj)
         self.assertOk(run)
         self.assertRegex(run.out, "^base=[0-9]+\n$")
+        self.assertRunsAgain(proj, run.out)
 
     def test_an_optional_lookup_is_not_blamed_for_another_failure(self):
         self.index()
@@ -448,6 +450,7 @@ class OpenFetchContent(MudTestCase):
         self.assertFellBack(ran)
         self.assertEqual(ran.out, "base=202\n", msg=repr(ran))
         self.assertIn("the project patches `mybase`", ran.err, msg=repr(ran))
+        self.assertRunsAgain(proj, "base=202\n")
 
     def test_a_library_that_requires_a_package_of_the_machine_is_built_with_the_project(self):
         # flameshot and Notepad Next declare Qt libraries: the project takes Qt from the machine,
@@ -472,6 +475,7 @@ class OpenFetchContent(MudTestCase):
                       "machine)", ran.err, msg=repr(ran))
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
         self.assertEqual(self.entries("basic-find"), [])
+        self.assertRunsAgain(proj, "base=101\n", env)
 
     def test_a_build_that_fails_with_muds_copy_is_tried_with_fetchcontents(self):
         # The project reads a file of the library's source by its place beside the build folder,
@@ -487,6 +491,7 @@ class OpenFetchContent(MudTestCase):
         ran = self.mud("run", cwd=proj)
         self.assertFellBack(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertRunsAgain(proj, "base=101\n")
 
     def test_the_tree_of_a_profile_left_to_fetchcontent(self):
         """Its release build has the pin, which the dev build does not use."""
