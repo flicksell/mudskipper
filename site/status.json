@@ -7,8 +7,8 @@
     "51650424187": {"date": "2026-12-24T19:11:25Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "linux": {"compiler": "GNU 13.3.0", "image": "ubuntu-24.04 20261129.29.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "windows-2025-vs2026 20261213.340.1"}},
     "51650428547": {"date": "2026-12-24T19:11:26Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "linux": {"compiler": "GNU 13.3.0", "image": "ubuntu-24.04 20261129.29.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "windows-2025-vs2026 20261213.340.1"}},
     "51650531970": {"date": "2026-12-24T19:12:08Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
-    "51650537288": {"date": "2026-12-24T19:12:10Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
     "51678290064": {"date": "2026-12-24T22:27:26Z", "commit": "8251190becc6b60f734f19fd85e553dc5b7a5061", "windows": {"compiler": "MSVC 19.52.37032.0", "image": "windows-2025-vs2026 20261213.340.1"}},
+    "51831957687": {"date": "2026-12-25T18:50:33Z", "commit": "19f0c9813cb02de446cc4d8a2311dccfbf816b2e", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
     "51842629058": {"date": "2026-12-25T20:20:16Z", "commit": "efd485fcd4a79da12c673583937899891a129089", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "51843646625": {"date": "2026-12-25T20:29:01Z", "commit": "3d876fc836bb25bb558c2439d78cb00a39e267fe", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
@@ -51,7 +51,7 @@
     "armadillo": {
       "15.8.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "c24b48773039", "deps": ["openblas"], "seconds": 378.2, "built": ["armadillo", "openblas"], "disk_gib": [0.7, 0.4]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "ff271840c5e7", "seconds": 10.4, "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "ff271840c5e7", "seconds": 34.2, "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "1f9c2dd82bb6", "deps": ["openblas"], "seconds": 437.5, "built": ["armadillo", "openblas"], "disk_gib": [0.9, 0.5]}
       }
     },
@@ -72,7 +72,7 @@
     "assimp": {
       "6.0.6": {
         "linux": {"result": "pass", "run": "51650424187", "of": "4213c7a9f362", "deps": ["zlib"], "seconds": 196.7, "disk_gib": [1.6, 0.6], "tools": ["pkg-config"], "system": ["librt.a"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "4213c7a9f362", "deps": ["zlib"], "seconds": 110.7, "disk_gib": [0.6, 0.4], "not_found": ["RT"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "4213c7a9f362", "deps": ["zlib"], "seconds": 122.8, "disk_gib": [0.8, 0.4], "not_found": ["RT"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "4213c7a9f362", "seconds": 78.1, "disk_gib": [0.9, 0.6]}
       }
     },
@@ -184,14 +184,14 @@
     "cairo": {
       "1.18.6": {
         "linux": {"result": "pass", "run": "51650424187", "of": "272c39ca5e14", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"], "seconds": 35.7, "built": ["cairo", "pixman"], "disk_gib": [0.2, 0.1], "tools": ["meson", "ninja"]},
-        "macos": {"result": "fail", "run": "51650531970", "of": "272c39ca5e14", "reason": "building `cairo` failed: `meson compile -j 3` exited with 1", "seconds": 31.7, "built": ["pixman"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "fail", "run": "51831957687", "of": "272c39ca5e14", "reason": "building `cairo` failed: `meson compile -j 3` exited with 1", "seconds": 95.2, "built": ["expat", "fontconfig", "freetype", "libpng", "pixman"], "disk_gib": [0.3, 0.3]},
         "windows": {"result": "pass", "run": "51650424187", "of": "4dae031ae6b6", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"], "seconds": 112.0, "built": ["cairo", "fontconfig", "freetype", "libpng", "pixman"], "disk_gib": [0.2, 0.1], "tools": ["cmd", "meson", "ninja"]}
       }
     },
     "capnproto": {
       "1.6.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "d1aec3ca3ca2", "deps": ["zlib"], "seconds": 79.7, "disk_gib": [0.4, 0.2]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "d1aec3ca3ca2", "deps": ["zlib"], "seconds": 46.0, "disk_gib": [0.2, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "d1aec3ca3ca2", "deps": ["zlib"], "seconds": 50.9, "disk_gib": [0.2, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "d1aec3ca3ca2", "deps": ["zlib"], "seconds": 44.6, "disk_gib": [0.7, 0.2]}
       }
     },
@@ -303,7 +303,7 @@
     "cpptrace": {
       "1.0.4": {
         "linux": {"result": "pass", "run": "51650424187", "of": "654cc2a4bfc4", "deps": ["zstd"], "seconds": 37.7, "built": ["cpptrace", "zstd"], "disk_gib": [0.1, 0.1], "not_found": ["ZLIB"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "654cc2a4bfc4", "deps": ["zstd"], "seconds": 28.2, "built": ["cpptrace", "zstd"], "disk_gib": [0.0, 0.0], "not_found": ["ZLIB"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "654cc2a4bfc4", "deps": ["zstd"], "seconds": 35.1, "built": ["cpptrace", "zstd"], "disk_gib": [0.1, 0.0], "not_found": ["ZLIB"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "654cc2a4bfc4", "seconds": 18.7, "disk_gib": [0.1, 0.0]}
       }
     },
@@ -317,7 +317,7 @@
     "cpr": {
       "1.15.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 148.7, "built": ["cpr", "curl", "openssl"], "disk_gib": [0.5, 0.3], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 71.4, "built": ["cpr", "curl"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 115.4, "built": ["cpr", "curl", "openssl"], "disk_gib": [0.3, 0.2]},
         "windows": {"result": "pass", "run": "51650424187", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 44.0, "built": ["cpr", "curl"], "disk_gib": [0.1, 0.1]}
       }
     },
@@ -352,7 +352,7 @@
     "curl": {
       "8.24.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "520398edc58f", "deps": ["openssl"], "seconds": 121.5, "built": ["curl", "openssl"], "disk_gib": [0.7, 0.5], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl", "pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "520398edc58f", "deps": ["openssl"], "seconds": 134.8, "built": ["curl", "openssl"], "disk_gib": [0.4, 0.3], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl"], "system": ["CoreFoundation.framework", "CoreServices.framework", "SystemConfiguration.framework"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "520398edc58f", "deps": ["openssl"], "seconds": 141.3, "built": ["curl", "openssl"], "disk_gib": [0.6, 0.6], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl"], "system": ["CoreFoundation.framework", "CoreServices.framework", "SystemConfiguration.framework"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "8a0c5825a383", "seconds": 42.1, "disk_gib": [0.2, 0.2], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["msys2_shell.cmd", "perl"]}
       }
     },
@@ -412,7 +412,7 @@
     "double-conversion": {
       "3.4.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "2e14df32eaf1", "seconds": 4.6, "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "2e14df32eaf1", "seconds": 6.7, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "2e14df32eaf1", "seconds": 5.4, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "2e14df32eaf1", "seconds": 6.4, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -461,7 +461,7 @@
     "eastl": {
       "3.27.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "4f70671488bb", "deps": ["eabase"], "seconds": 4.4, "built": ["eabase", "eastl"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "4f70671488bb", "deps": ["eabase"], "seconds": 5.1, "built": ["eabase", "eastl"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "4f70671488bb", "deps": ["eabase"], "seconds": 4.6, "built": ["eabase", "eastl"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "4f70671488bb", "deps": ["eabase"], "seconds": 12.4, "built": ["eabase", "eastl"], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -559,7 +559,7 @@
     "flac": {
       "1.5.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "95fecd0e7ff8", "deps": ["libogg"], "seconds": 7.8, "disk_gib": [0.0, 0.0], "tools": ["git", "pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "95fecd0e7ff8", "deps": ["libogg"], "seconds": 9.6, "disk_gib": [0.0, 0.0], "tools": ["git"], "system": ["libiconv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "95fecd0e7ff8", "deps": ["libogg"], "seconds": 15.6, "built": ["flac", "libogg"], "disk_gib": [0.0, 0.0], "tools": ["git"], "system": ["libiconv.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "95fecd0e7ff8", "deps": ["libogg"], "seconds": 12.2, "disk_gib": [0.0, 0.0], "tools": ["git"]}
       }
     },
@@ -601,7 +601,7 @@
     "fontconfig": {
       "2.18.4": {
         "linux": {"result": "pass", "run": "51650424187", "of": "b8c2e39fb9c2", "deps": ["expat", "freetype"], "seconds": 43.3, "built": ["expat", "fontconfig", "freetype"], "disk_gib": [0.3, 0.2], "tools": ["gperf", "make", "python3", "sh"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "b8c2e39fb9c2", "deps": ["expat", "freetype"], "seconds": 102.8, "built": ["expat", "fontconfig", "freetype"], "disk_gib": [0.4, 0.4], "tools": ["gperf", "make", "python3", "sh"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "b8c2e39fb9c2", "deps": ["expat", "freetype"], "seconds": 70.7, "built": ["expat", "fontconfig", "freetype"], "disk_gib": [0.2, 0.2], "tools": ["gperf", "make", "python3", "sh"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "297efef4033c", "deps": ["expat", "freetype"], "seconds": 71.4, "built": ["expat", "fontconfig", "freetype"], "disk_gib": [0.2, 0.2], "tools": ["gperf", "meson", "ninja"]}
       }
     },
@@ -636,7 +636,7 @@
     "gamenetworkingsockets": {
       "1.6.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "5ed0e68dab38", "deps": ["openssl", "protobuf"], "seconds": 482.4, "built": ["gamenetworkingsockets", "protobuf"], "disk_gib": [3.5, 1.5], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "5ed0e68dab38", "deps": ["openssl", "protobuf"], "seconds": 103.1, "built": ["gamenetworkingsockets", "openssl"], "disk_gib": [0.3, 0.2]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "5ed0e68dab38", "deps": ["openssl", "protobuf"], "seconds": 35.0, "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "51717152cd36", "deps": ["openssl", "protobuf"], "seconds": 292.9, "built": ["gamenetworkingsockets", "openssl"], "disk_gib": [0.5, 0.4]}
       }
     },
@@ -720,7 +720,7 @@
     "grpc": {
       "1.86.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 2676.4, "built": ["abseil", "c-ares", "grpc", "protobuf", "re2", "zlib"], "disk_gib": [12.4, 5.8], "not_found": ["systemd"], "tools": ["pkg-config"], "system": ["librt.a"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 2011.2, "built": ["abseil", "c-ares", "grpc", "protobuf", "re2"], "disk_gib": [7.1, 2.5]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 1743.8, "built": ["abseil", "c-ares", "grpc", "protobuf", "re2", "zlib"], "disk_gib": [6.9, 2.4]},
         "windows": {"result": "pass", "run": "51650424187", "of": "15da7058b550", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 2512.3, "built": ["abseil", "c-ares", "grpc", "protobuf", "re2", "zlib"], "disk_gib": [11.2, 5.5]}
       }
     },
@@ -790,7 +790,7 @@
     "imgui-node-editor": {
       "0.9.4": {
         "linux": {"result": "pass", "run": "51650424187", "of": "c5e78148c800", "deps": ["imgui"], "seconds": 10.8, "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "c5e78148c800", "deps": ["imgui"], "seconds": 14.1, "built": ["imgui", "imgui-node-editor"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "c5e78148c800", "deps": ["imgui"], "seconds": 15.3, "built": ["imgui", "imgui-node-editor"], "disk_gib": [0.0, -0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "c5e78148c800", "deps": ["imgui"], "seconds": 10.4, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -804,7 +804,7 @@
     "imnodes": {
       "0.5": {
         "linux": {"result": "pass", "run": "51650424187", "of": "468b3c6f465f", "deps": ["imgui"], "seconds": 14.2, "built": ["imgui", "imnodes"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "468b3c6f465f", "deps": ["imgui"], "seconds": 11.0, "built": ["imgui", "imnodes"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "468b3c6f465f", "deps": ["imgui"], "seconds": 11.1, "built": ["imgui", "imnodes"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "468b3c6f465f", "deps": ["imgui"], "seconds": 8.7, "built": ["imgui", "imnodes"], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -818,7 +818,7 @@
     "implot3d": {
       "0.5": {
         "linux": {"result": "pass", "run": "51650424187", "of": "1cf21700d5bf", "deps": ["imgui"], "seconds": 34.2, "disk_gib": [0.1, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "1cf21700d5bf", "deps": ["imgui"], "seconds": 11.2, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "1cf21700d5bf", "deps": ["imgui"], "seconds": 14.4, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "1cf21700d5bf", "deps": ["imgui"], "seconds": 9.9, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -846,14 +846,14 @@
     "ixwebsocket": {
       "13.0.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "fed2d4eb41c9", "deps": ["openssl", "zlib"], "seconds": 25.7, "disk_gib": [0.1, 0.1], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "fed2d4eb41c9", "deps": ["zlib"], "seconds": 18.8, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "fed2d4eb41c9", "deps": ["zlib"], "seconds": 17.3, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "fed2d4eb41c9", "deps": ["mbedtls", "zlib"], "seconds": 46.5, "built": ["ixwebsocket", "mbedtls"], "disk_gib": [0.2, 0.1]}
       }
     },
     "jemalloc": {
       "5.4.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "7f5ba6d1f583", "seconds": 41.5, "disk_gib": [0.2, 0.1], "tools": ["make", "sh"]},
-        "macos": {"result": "fail", "run": "51650531970", "of": "7f5ba6d1f583", "reason": "building `jemalloc` failed: `make -j3 build_lib_static` exited with 2", "seconds": 11.7, "built": [], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "fail", "run": "51831957687", "of": "7f5ba6d1f583", "reason": "building `jemalloc` failed: `make -j3 build_lib_static` exited with 2", "seconds": 15.4, "built": [], "disk_gib": [0.1, 0.1]},
         "windows": {"result": "fail", "run": "50779358931", "of": "7f5ba6d1f583", "reason": "`jemalloc` needs `sh`, which is not installed; its recipe is not one for Windows", "seconds": 3.2, "built": []}
       }
     },
@@ -944,7 +944,7 @@
     "libarchive": {
       "3.8.12": {
         "linux": {"result": "pass", "run": "51650424187", "of": "717092dad963", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 59.4, "built": ["bzip2", "libarchive", "lz4", "xz"], "disk_gib": [0.1, 0.1], "not_found": ["EXPAT", "LibXml2", "OpenSSL"], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "f8c47155d20c", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 49.2, "built": ["bzip2", "libarchive"], "disk_gib": [0.0, 0.0], "not_found": ["EXPAT"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "f8c47155d20c", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 83.1, "built": ["bzip2", "libarchive", "lz4", "xz", "zstd"], "disk_gib": [0.1, 0.1], "not_found": ["EXPAT"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "9ab8b81dbede", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 94.5, "built": ["bzip2", "libarchive", "lz4", "xz", "zstd"], "disk_gib": [0.1, 0.1], "not_found": ["EXPAT", "LIBGCC", "OpenSSL", "PCRE2POSIX", "PCREPOSIX"]}
       }
     },
@@ -1039,7 +1039,7 @@
     "libgit2": {
       "2.0.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "57be5385a391", "deps": ["openssl"], "seconds": 42.3, "disk_gib": [0.2, 0.1], "not_found": ["GSSAPI", "PCRE", "ZLIB", "mbedTLS"], "tools": ["pkg-config"], "system": ["libc.so"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "c25c392996ec", "seconds": 27.3, "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"], "tools": ["krb5-config"], "system": ["CoreFoundation.framework", "GSS.framework", "Security.framework", "libiconv.tbd", "libpcre.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "c25c392996ec", "seconds": 28.9, "disk_gib": [0.2, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"], "tools": ["krb5-config"], "system": ["CoreFoundation.framework", "GSS.framework", "Security.framework", "libiconv.tbd", "libpcre.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "fac03a34765e", "seconds": 36.6, "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"]}
       }
     },
@@ -1107,7 +1107,7 @@
     "librdkafka": {
       "2.16.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 29.6, "disk_gib": [0.1, 0.1], "not_found": ["CURL", "LZ4", "ZSTD"], "tools": ["pkg-config"], "system": ["librt.a"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 23.1, "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 29.2, "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 199.7, "built": ["librdkafka", "openssl"], "disk_gib": [0.4, 0.3], "not_found": ["CURL", "LZ4", "ZSTD"]}
       }
     },
@@ -1149,7 +1149,7 @@
     "libssh": {
       "0.12.2": {
         "linux": {"result": "pass", "run": "51650424187", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 16.4, "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Doxygen", "GSSAPI", "NaCl"], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 28.7, "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Argp", "Doxygen", "NaCl"], "tools": ["krb5-config"], "system": ["libcom_err.tbd", "libgssapi_krb5.tbd", "libk5crypto.tbd", "libkrb5.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 34.6, "built": ["libssh", "zlib"], "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Argp", "Doxygen", "NaCl"], "tools": ["krb5-config"], "system": ["libcom_err.tbd", "libgssapi_krb5.tbd", "libk5crypto.tbd", "libkrb5.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 270.5, "built": ["libssh", "openssl"], "disk_gib": [0.4, 0.3], "not_found": ["Argp", "Doxygen", "GSSAPI", "NSIS", "NaCl"]}
       }
     },
@@ -1163,7 +1163,7 @@
     "libtcod": {
       "2.3.4": {
         "linux": {"result": "pass", "run": "51650424187", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 87.1, "built": ["libtcod", "sdl3", "utf8proc"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 87.4, "built": ["libtcod", "sdl3", "utf8proc"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 97.6, "built": ["libtcod", "sdl3", "utf8proc"], "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 54.5, "built": ["libtcod", "sdl3", "utf8proc", "zlib"], "disk_gib": [0.1, 0.1]}
       }
     },
@@ -1253,7 +1253,7 @@
     "libzip": {
       "1.12.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "07ad918d58b3", "deps": ["zlib"], "seconds": 10.0, "disk_gib": [0.0, 0.0], "not_found": ["BZip2", "LibLZMA", "OpenSSL", "zstd"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "07ad918d58b3", "deps": ["zlib"], "seconds": 22.0, "disk_gib": [0.0, 0.0], "not_found": ["BZip2", "LibLZMA", "OpenSSL", "zstd"], "tools": ["mandoc"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "07ad918d58b3", "deps": ["zlib"], "seconds": 22.8, "disk_gib": [0.0, 0.0], "not_found": ["BZip2", "LibLZMA", "OpenSSL", "zstd"], "tools": ["mandoc"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "07ad918d58b3", "deps": ["zlib"], "seconds": 43.8, "disk_gib": [0.0, 0.0], "not_found": ["BZip2", "LibLZMA", "OpenSSL", "zstd"]}
       }
     },
@@ -1301,7 +1301,7 @@
     "luafilesystem": {
       "1.9.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "684cfb6f4d40", "deps": ["lua"], "seconds": 7.3, "built": ["lua", "luafilesystem"], "disk_gib": [0.0, 0.0], "tools": ["ar", "ranlib", "sh"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "684cfb6f4d40", "deps": ["lua"], "seconds": 7.9, "built": ["lua", "luafilesystem"], "disk_gib": [0.0, 0.0], "tools": ["ar", "ranlib", "sh"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "684cfb6f4d40", "deps": ["lua"], "seconds": 8.3, "built": ["lua", "luafilesystem"], "disk_gib": [0.0, 0.0], "tools": ["ar", "ranlib", "sh"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "34629feeb1d2", "deps": ["lua"], "seconds": 6.8, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -1322,7 +1322,7 @@
     "luv": {
       "1.53.0.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "683f44aae5e1", "deps": ["libuv", "lua"], "seconds": 9.7, "built": ["libuv", "luv"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "683f44aae5e1", "deps": ["libuv", "lua"], "seconds": 11.0, "built": ["libuv", "luv"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "683f44aae5e1", "deps": ["libuv", "lua"], "seconds": 15.3, "built": ["libuv", "lua", "luv"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "683f44aae5e1", "deps": ["libuv", "lua"], "seconds": 20.5, "built": ["libuv", "luv"], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -1434,7 +1434,7 @@
     "mongo-c-driver": {
       "2.6.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "9e06f12a09d3", "deps": ["openssl", "utf8proc", "zlib"], "seconds": 29.1, "built": ["mongo-c-driver", "utf8proc"], "disk_gib": [0.1, 0.1], "not_found": ["SASL2", "mongocrypt"], "tools": ["pkg-config"], "system": ["libm.so", "librt.a"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "d005533508d1", "deps": ["utf8proc", "zlib"], "seconds": 29.6, "disk_gib": [0.1, 0.1], "not_found": ["mongocrypt"], "system": ["libsasl2.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "d005533508d1", "deps": ["utf8proc", "zlib"], "seconds": 29.7, "disk_gib": [0.1, 0.1], "not_found": ["mongocrypt"], "system": ["libsasl2.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "fa75f05ede32", "deps": ["utf8proc", "zlib"], "seconds": 44.5, "disk_gib": [0.1, 0.1], "not_found": ["mongocrypt"]}
       }
     },
@@ -1588,7 +1588,7 @@
     "openexr": {
       "3.5.5": {
         "linux": {"result": "pass", "run": "51650424187", "of": "f6a416b868e5", "deps": ["imath"], "seconds": 109.3, "built": ["imath", "openexr"], "disk_gib": [0.2, 0.1], "not_found": ["libdeflate", "openjph", "zstd"], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "f6a416b868e5", "deps": ["imath"], "seconds": 71.3, "built": ["imath", "openexr"], "disk_gib": [0.1, 0.1], "not_found": ["libdeflate", "openjph", "zstd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "f6a416b868e5", "deps": ["imath"], "seconds": 70.6, "built": ["imath", "openexr"], "disk_gib": [0.2, 0.1], "not_found": ["libdeflate", "openjph", "zstd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "f6a416b868e5", "deps": ["imath"], "seconds": 65.2, "built": ["imath", "openexr"], "disk_gib": [0.2, 0.1], "not_found": ["libdeflate", "openjph", "zstd"], "tools": ["clang-format"]}
       }
     },
@@ -1651,7 +1651,7 @@
     "paho-mqtt-c": {
       "1.3.17": {
         "linux": {"result": "pass", "run": "51650424187", "of": "d3e4aa3c4e94", "deps": ["openssl"], "seconds": 6.7, "disk_gib": [0.0, 0.0], "tools": ["pkg-config"], "system": ["libanl.so"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "d3e4aa3c4e94", "deps": ["openssl"], "seconds": 8.0, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "d3e4aa3c4e94", "deps": ["openssl"], "seconds": 7.2, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "d3e4aa3c4e94", "deps": ["openssl"], "seconds": 10.3, "disk_gib": [0.1, 0.1]}
       }
     },
@@ -1749,7 +1749,7 @@
     "prometheus-cpp": {
       "1.3.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 44.0, "built": ["curl", "prometheus-cpp"], "disk_gib": [0.2, 0.1], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 15.8, "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 13.8, "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 33.0, "built": ["curl", "prometheus-cpp"], "disk_gib": [0.2, 0.1]}
       }
     },
@@ -1782,7 +1782,7 @@
     "pybind11": {
       "3.1.0": {
         "linux": {"result": "fail", "run": "51650424187", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine (Could NOT find Python (missing: Python_INCLUDE_DIRS Development.Module) (found suitable version \"3.12.3\", minimum required is \"3.9\"))", "seconds": 1.6, "built": [], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "fail", "run": "51650531970", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine", "seconds": 4.0, "built": [], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "fail", "run": "51831957687", "of": "0632411f08c0", "reason": "`pybind11` picked up python3.9 from the machine (pybind11_INCLUDE_DIRS)", "seconds": 4.4, "built": [], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "fail", "run": "51650424187", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine", "seconds": 4.9, "built": [], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -1796,105 +1796,105 @@
     "qt": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "27650eea2cc0", "seconds": 1661.7, "disk_gib": [29.3, 5.2], "not_found": ["ATSPI2", "Cups", "DB2", "DirectFB", "Fontconfig", "Freetype", "GLESv2", "GLIB2", "GSSAPI", "GTK3", "ICU", "Interbase", "JPEG", "JeMalloc", "LTTngUST", "Libb2", "Libdrm", "Libinput", "Libproxy", "Libsystemd", "Liburing", "Mimer", "Mtdev", "MySQL", "ODBC", "OpenSSL", "Oracle", "PCRE2", "PNG", "PlatformGraphics", "PostgreSQL", "RenderDoc", "SQLite3", "Slog2", "Tslib", "WrapFontconfig", "WrapOpenSSL", "WrapOpenSSLHeaders", "WrapSystemDoubleConversion", "WrapSystemFreetype", "WrapSystemHarfbuzz", "WrapSystemJpeg", "WrapSystemMd4c", "WrapSystemPCRE2", "WrapSystemPNG", "WrapSystemSQLite3", "WrapSystemZLIB", "WrapVulkanHeaders", "WrapZSTD", "X11_XCB", "XCB", "XKB_COMMON_X11", "ZLIB", "double-conversion", "gbm", "harfbuzz", "md4c", "unofficial-brotli", "zstd"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "27650eea2cc0", "seconds": 1260.8, "disk_gib": [8.8, 2.9], "not_found": ["ATSPI2", "DB2", "DBus1", "DirectFB", "EGL", "Fontconfig", "Freetype", "GLESv2", "GLIB2", "GTK3", "ICU", "Interbase", "JPEG", "JeMalloc", "LTTngUST", "Libb2", "Libdrm", "Libinput", "Libproxy", "Libsystemd", "Libudev", "Liburing", "Mimer", "Mtdev", "MySQL", "ODBC", "OpenSSL", "Oracle", "PCRE2", "PNG", "PlatformGraphics", "PostgreSQL", "RenderDoc", "SQLite3", "Slog2", "Tslib", "Wayland", "WrapBrotli", "WrapDBus1", "WrapFontconfig", "WrapOpenSSL", "WrapOpenSSLHeaders", "WrapSystemDoubleConversion", "WrapSystemFreetype", "WrapSystemHarfbuzz", "WrapSystemJpeg", "WrapSystemMd4c", "WrapSystemPCRE2", "WrapSystemPNG", "WrapSystemSQLite3", "WrapSystemZLIB", "WrapVulkanHeaders", "WrapZSTD", "X11_XCB", "ZLIB", "double-conversion", "gbm", "harfbuzz", "md4c", "unofficial-brotli", "zstd"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "27650eea2cc0", "seconds": 1096.9, "disk_gib": [8.7, 2.8], "not_found": ["ATSPI2", "DB2", "DBus1", "DirectFB", "EGL", "Fontconfig", "Freetype", "GLESv2", "GLIB2", "GTK3", "ICU", "Interbase", "JPEG", "JeMalloc", "LTTngUST", "Libb2", "Libdrm", "Libinput", "Libproxy", "Libsystemd", "Libudev", "Liburing", "Mimer", "Mtdev", "MySQL", "ODBC", "OpenSSL", "Oracle", "PCRE2", "PNG", "PlatformGraphics", "PostgreSQL", "RenderDoc", "SQLite3", "Slog2", "Tslib", "Wayland", "WrapBrotli", "WrapDBus1", "WrapFontconfig", "WrapOpenSSL", "WrapOpenSSLHeaders", "WrapSystemDoubleConversion", "WrapSystemFreetype", "WrapSystemHarfbuzz", "WrapSystemJpeg", "WrapSystemMd4c", "WrapSystemPCRE2", "WrapSystemPNG", "WrapSystemSQLite3", "WrapSystemZLIB", "WrapVulkanHeaders", "WrapZSTD", "X11_XCB", "ZLIB", "double-conversion", "gbm", "harfbuzz", "md4c", "unofficial-brotli", "zstd"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "0afcee599adb", "seconds": 1028.6, "disk_gib": [14.4, 3.1], "not_found": ["ATSPI2", "Cups", "DB2", "DBus1", "DirectFB", "EGL", "Fontconfig", "Freetype", "GLESv2", "GLIB2", "GSSAPI", "GTK3", "ICU", "Interbase", "JPEG", "JeMalloc", "LTTngUST", "Libb2", "Libdrm", "Libinput", "Libproxy", "Libsystemd", "Libudev", "Liburing", "Mimer", "Mtdev", "MySQL", "ODBC", "OpenSSL", "Oracle", "PCRE2", "PNG", "PlatformGraphics", "PostgreSQL", "RenderDoc", "SQLite3", "Slog2", "Tslib", "Wayland", "WrapBrotli", "WrapDBus1", "WrapFontconfig", "WrapOpenSSL", "WrapOpenSSLHeaders", "WrapResolv", "WrapRt", "WrapSystemDoubleConversion", "WrapSystemFreetype", "WrapSystemHarfbuzz", "WrapSystemJpeg", "WrapSystemMd4c", "WrapSystemPCRE2", "WrapSystemPNG", "WrapSystemSQLite3", "WrapSystemZLIB", "WrapVulkanHeaders", "WrapZSTD", "X11_XCB", "ZLIB", "double-conversion", "gbm", "harfbuzz", "md4c", "unofficial-brotli", "zstd"], "tools": ["git"]}
       }
     },
     "qt5compat": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "e8afecb7829a", "deps": ["qt"], "seconds": 117.8, "disk_gib": [0.5, 0.2], "not_found": ["ICU", "PlatformGraphics", "Qt6Quick", "Qt6ShaderTools", "WrapIconv"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "e8afecb7829a", "deps": ["qt"], "seconds": 79.6, "disk_gib": [0.2, 0.1], "not_found": ["ICU", "Qt6Quick", "Qt6ShaderTools", "WrapIconv"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "e8afecb7829a", "deps": ["qt"], "seconds": 1137.9, "built": ["qt", "qt5compat"], "disk_gib": [8.2, 2.3], "not_found": ["ICU", "Qt6Quick", "Qt6ShaderTools", "WrapIconv"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "e8afecb7829a", "deps": ["qt"], "seconds": 87.8, "disk_gib": [0.3, 0.2], "not_found": ["ICU", "Qt6Quick", "Qt6ShaderTools", "WrapIconv"], "tools": ["git"]}
       }
     },
     "qtcharts": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "d4d2de27fd1f", "deps": ["qt"], "seconds": 208.5, "disk_gib": [1.3, 0.9], "not_found": ["PlatformGraphics", "Qt6Multimedia", "Qt6Qml", "Qt6Quick", "Qt6QuickTest"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "d4d2de27fd1f", "deps": ["qt"], "seconds": 155.5, "disk_gib": [1.2, 0.3], "not_found": ["Qt6Multimedia", "Qt6Qml", "Qt6Quick", "Qt6QuickTest"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "d4d2de27fd1f", "deps": ["qt"], "seconds": 141.3, "disk_gib": [1.0, 0.3], "not_found": ["Qt6Multimedia", "Qt6Qml", "Qt6Quick", "Qt6QuickTest"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "d4d2de27fd1f", "deps": ["qt"], "seconds": 242.5, "disk_gib": [0.7, 0.6], "not_found": ["Qt6Multimedia", "Qt6Qml", "Qt6Quick", "Qt6QuickTest"], "tools": ["git"]}
       }
     },
     "qtconnectivity": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "2f3caee81d80", "deps": ["qt"], "seconds": 109.1, "disk_gib": [0.9, 0.2], "not_found": ["BlueZ", "PCSCLITE", "PlatformGraphics", "Qt6Quick", "Qt6QuickControls2"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "2f3caee81d80", "deps": ["qt"], "seconds": 122.4, "disk_gib": [0.3, 0.0], "not_found": ["BlueZ", "PCSCLITE", "Qt6Quick", "Qt6QuickControls2"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "PCSC.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "2f3caee81d80", "deps": ["qt"], "seconds": 134.6, "disk_gib": [0.4, 0.1], "not_found": ["BlueZ", "PCSCLITE", "Qt6Quick", "Qt6QuickControls2"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "PCSC.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "2f3caee81d80", "deps": ["qt"], "seconds": 184.3, "disk_gib": [0.9, 0.3], "not_found": ["BlueZ", "PCSCLITE", "Qt6Quick", "Qt6QuickControls2"], "tools": ["git"]}
       }
     },
     "qtdeclarative": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"], "seconds": 3652.7, "built": ["qtdeclarative", "qtshadertools", "qtsvg"], "disk_gib": [38.1, 17.3], "not_found": ["LTTngUST", "PlatformGraphics", "Qt6LanguageServerPrivate"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"], "seconds": 2399.3, "built": ["qtdeclarative", "qtshadertools", "qtsvg"], "disk_gib": [12.8, 4.0], "not_found": ["LTTngUST", "Qt6LanguageServerPrivate"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "0d9235241805", "deps": ["qtshadertools", "qtsvg"], "seconds": 2928.7, "built": ["qtdeclarative", "qtshadertools", "qtsvg"], "disk_gib": [13.3, 4.6], "not_found": ["LTTngUST", "Qt6LanguageServerPrivate"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
         "windows": {"result": "fail", "run": "51650428547", "of": "0d9235241805", "reason": "installing `qtdeclarative` failed", "seconds": 3662.5, "built": ["qtshadertools", "qtsvg"], "disk_gib": [20.7, 14.6]}
       }
     },
     "qtgraphs": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "c0a31e16370f", "deps": ["qtdeclarative", "qtshadertools"], "seconds": 632.6, "disk_gib": [2.1, 1.1], "not_found": ["PlatformGraphics", "Qt6CanvasPainter", "Qt6CanvasPainterPrivate", "Qt6QmlCompilerPlusPrivateTools", "Qt6Quick3D"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "c0a31e16370f", "deps": ["qtdeclarative", "qtshadertools"], "seconds": 490.2, "disk_gib": [0.7, 0.2], "not_found": ["Qt6CanvasPainter", "Qt6CanvasPainterPrivate", "Qt6QmlCompilerPlusPrivateTools", "Qt6Quick3D"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "c0a31e16370f", "deps": ["qtdeclarative", "qtshadertools"], "seconds": 3519.1, "built": ["qtdeclarative", "qtgraphs", "qtshadertools", "qtsvg"], "disk_gib": [13.4, 4.8], "not_found": ["Qt6CanvasPainter", "Qt6CanvasPainterPrivate", "Qt6QmlCompilerPlusPrivateTools", "Qt6Quick3D"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
         "windows": {"result": "fail", "run": "51650428547", "of": "c0a31e16370f", "reason": "installing `qtdeclarative` failed", "seconds": 3505.7, "built": [], "disk_gib": [5.9, 0.3]}
       }
     },
     "qtimageformats": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "6e87998da870", "deps": ["qt"], "seconds": 100.3, "disk_gib": [2.0, 0.5], "not_found": ["Jasper", "Libmng", "PlatformGraphics", "TIFF", "WebP", "WrapJasper", "WrapJpeg", "WrapWebP"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "6e87998da870", "deps": ["qt"], "seconds": 75.5, "disk_gib": [0.6, 0.1], "not_found": ["Jasper", "Libmng", "TIFF", "WebP", "WrapJasper", "WrapJpeg", "WrapWebP"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "6e87998da870", "deps": ["qt"], "seconds": 76.7, "disk_gib": [0.6, 0.1], "not_found": ["Jasper", "Libmng", "TIFF", "WebP", "WrapJasper", "WrapJpeg", "WrapWebP"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "6e87998da870", "deps": ["qt"], "seconds": 91.0, "disk_gib": [1.5, 0.4], "not_found": ["Jasper", "Libmng", "TIFF", "WebP", "WrapJasper", "WrapJpeg", "WrapWebP"], "tools": ["git"]}
       }
     },
     "qtmultimedia": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "958e92dece55", "deps": ["qtshadertools"], "seconds": 268.6, "disk_gib": [3.0, 0.8], "not_found": ["FFmpeg", "GLIB2", "GObject", "GStreamer", "MMRenderer", "MMRendererCore", "PlatformGraphics", "Qt6Qml", "Qt6Quick", "Qt6Quick3D", "Qt6QuickControls2", "Qt6QuickTest", "Qt6Svg", "VAAPI", "WrapPulseAudio"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libasound.so", "libdbus-1.so", "libpulse.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "958e92dece55", "deps": ["qtshadertools"], "seconds": 196.6, "disk_gib": [1.4, 0.3], "not_found": ["ALSA", "EGL", "FFmpeg", "GLIB2", "GObject", "GStreamer", "MMRenderer", "MMRendererCore", "PipeWire", "PulseAudio", "Qt6Qml", "Qt6Quick", "Qt6Quick3D", "Qt6QuickControls2", "Qt6QuickTest", "Qt6Svg", "VAAPI", "WrapPulseAudio"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "AudioUnit.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreAudio.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMedia.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "VideoToolbox.framework", "libcups.tbd", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "958e92dece55", "deps": ["qtshadertools"], "seconds": 218.2, "disk_gib": [1.4, 0.3], "not_found": ["ALSA", "EGL", "FFmpeg", "GLIB2", "GObject", "GStreamer", "MMRenderer", "MMRendererCore", "PipeWire", "PulseAudio", "Qt6Qml", "Qt6Quick", "Qt6Quick3D", "Qt6QuickControls2", "Qt6QuickTest", "Qt6Svg", "VAAPI", "WrapPulseAudio"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "AudioUnit.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreAudio.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMedia.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "VideoToolbox.framework", "libcups.tbd", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "958e92dece55", "deps": ["qtshadertools"], "seconds": 256.6, "disk_gib": [2.6, 0.8], "not_found": ["ALSA", "EGL", "FFmpeg", "GLIB2", "GObject", "GStreamer", "MMRenderer", "MMRendererCore", "PipeWire", "PulseAudio", "Qt6Qml", "Qt6Quick", "Qt6Quick3D", "Qt6QuickControls2", "Qt6QuickTest", "Qt6Svg", "VAAPI", "WrapPulseAudio"], "tools": ["git"]}
       }
     },
     "qtnetworkauth": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "5c9a4dccdb87", "deps": ["qt"], "seconds": 94.9, "disk_gib": [0.5, 0.5], "not_found": ["PlatformGraphics"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "5c9a4dccdb87", "deps": ["qt"], "seconds": 53.6, "disk_gib": [0.1, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "5c9a4dccdb87", "deps": ["qt"], "seconds": 63.2, "disk_gib": [0.1, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "5c9a4dccdb87", "deps": ["qt"], "seconds": 79.2, "disk_gib": [0.6, 0.4], "tools": ["git"]}
       }
     },
     "qtserialport": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "ada3ce39c983", "deps": ["qt"], "seconds": 77.5, "disk_gib": [0.3, 0.1], "not_found": ["Libudev", "PlatformGraphics"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "ada3ce39c983", "deps": ["qt"], "seconds": 53.7, "disk_gib": [0.1, 0.0], "not_found": ["Libudev"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "ada3ce39c983", "deps": ["qt"], "seconds": 51.4, "disk_gib": [0.1, 0.0], "not_found": ["Libudev"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "ada3ce39c983", "deps": ["qt"], "seconds": 65.8, "disk_gib": [0.3, 0.1], "not_found": ["Libudev"], "tools": ["git"]}
       }
     },
     "qtshadertools": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "191857e4cfa2", "deps": ["qt"], "seconds": 19.7, "built": [], "disk_gib": [0.5, 0.5], "not_found": ["PlatformGraphics"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "191857e4cfa2", "deps": ["qt"], "seconds": 8.1, "built": [], "disk_gib": [0.0, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "191857e4cfa2", "deps": ["qt"], "seconds": 9.2, "built": [], "disk_gib": [0.0, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "191857e4cfa2", "deps": ["qt"], "seconds": 18.9, "built": [], "disk_gib": [0.5, 0.4], "tools": ["git"]}
       }
     },
     "qtsvg": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51843646625", "of": "948a91114c04", "deps": ["qt"], "seconds": 1495.5, "built": ["qt", "qtsvg"], "disk_gib": [29.1, 5.4], "not_found": ["PlatformGraphics"], "tools": ["git", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "948a91114c04", "deps": ["qt"], "seconds": 7.9, "built": [], "disk_gib": [0.0, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "948a91114c04", "deps": ["qt"], "seconds": 9.3, "built": [], "disk_gib": [0.0, 0.0], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51843646625", "of": "948a91114c04", "deps": ["qt"], "seconds": 1068.2, "built": ["qt", "qtsvg"], "disk_gib": [14.4, 3.4], "tools": ["git"]}
       }
     },
     "qttools": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51843646625", "of": "536f562bfbc5", "deps": ["qt"], "seconds": 446.3, "disk_gib": [13.7, 5.8], "not_found": ["LLVM", "PlatformGraphics", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "fail", "run": "51650537288", "of": "536f562bfbc5", "reason": "`corpus-qt-widgets` requires `Qt6Svg`, which the built `qtsvg` does not satisfy: Qt6Svg could not be found because dependency Qt6Gui could not be found; Qt6Gui could not be found because dependency WrapOpenGL could not be found", "deps": ["qt"], "seconds": 318.4, "disk_gib": [2.7, 0.7], "not_found": ["LLVM", "Qt6InputSupportPrivate", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "536f562bfbc5", "deps": ["qt"], "seconds": 330.5, "disk_gib": [2.7, 0.8], "not_found": ["LLVM", "Qt6InputSupportPrivate", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libcups.tbd", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51843646625", "of": "536f562bfbc5", "deps": ["qt"], "seconds": 360.7, "disk_gib": [8.7, 2.9], "not_found": ["LLVM", "Qt6AxContainer", "Qt6InputSupportPrivate", "Qt6Qml", "Qt6QmlLSPrivate", "Qt6Quick", "Qt6QuickLayouts", "Qt6QuickWidgets", "WrapLibClang", "WrapZSTD"], "tools": ["git"]}
       }
     },
     "qtwebchannel": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "1295bd135827", "deps": ["qt"], "seconds": 84.9, "disk_gib": [0.3, 0.1], "not_found": ["PlatformGraphics", "Qt6Quick", "Qt6QuickTest", "Qt6WebSockets"], "tools": ["git", "pkg-config", "wayland-scanner"], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libdbus-1.so", "libresolv.so", "librt.a", "libudev.so", "libwayland-client.so", "libwayland-cursor.so", "libwayland-egl.so", "libwayland-server.so", "libxcb.so", "libxkbcommon.so"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "1295bd135827", "deps": ["qt"], "seconds": 56.2, "disk_gib": [0.1, 0.0], "not_found": ["Qt6Quick", "Qt6QuickTest", "Qt6WebSockets"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "1295bd135827", "deps": ["qt"], "seconds": 62.9, "disk_gib": [0.1, 0.0], "not_found": ["Qt6Quick", "Qt6QuickTest", "Qt6WebSockets"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51650428547", "of": "1295bd135827", "deps": ["qt"], "seconds": 68.5, "disk_gib": [0.3, 0.2], "not_found": ["Qt6Quick", "Qt6QuickTest", "Qt6WebSockets"], "tools": ["git"]}
       }
     },
     "qtwebsockets": {
       "6.12.1": {
         "linux": {"result": "pass", "run": "51650428547", "of": "39536126de34", "deps": ["qt"], "seconds": 77.2, "disk_gib": [0.4, 0.2], "not_found": ["Qt6Quick", "Qt6QuickTest"], "tools": ["git", "pkg-config"], "system": ["libdbus-1.so", "libresolv.so", "librt.a"]},
-        "macos": {"result": "pass", "run": "51650537288", "of": "39536126de34", "deps": ["qt"], "seconds": 52.7, "disk_gib": [0.1, 0.0], "not_found": ["Qt6Quick", "Qt6QuickTest"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "39536126de34", "deps": ["qt"], "seconds": 57.0, "disk_gib": [0.1, 0.0], "not_found": ["Qt6Quick", "Qt6QuickTest"], "tools": ["git", "xcrun"], "system": ["AVFoundation.framework", "Accelerate.framework", "AppKit.framework", "ApplicationServices.framework", "AudioToolbox.framework", "CFNetwork.framework", "Carbon.framework", "Contacts.framework", "CoreBluetooth.framework", "CoreFoundation.framework", "CoreGraphics.framework", "CoreLocation.framework", "CoreMotion.framework", "CoreServices.framework", "CoreText.framework", "CoreVideo.framework", "CryptoTokenKit.framework", "DiskArbitration.framework", "EventKit.framework", "Foundation.framework", "GSS.framework", "GameController.framework", "HealthKit.framework", "IOBluetooth.framework", "IOKit.framework", "IOSurface.framework", "ImageIO.framework", "Metal.framework", "Network.framework", "OpenGL.framework", "Photos.framework", "QuartzCore.framework", "ScreenCaptureKit.framework", "Security.framework", "SystemConfiguration.framework", "UniformTypeIdentifiers.framework", "libresolv.tbd"]},
         "windows": {"result": "pass", "run": "51678290064", "of": "39536126de34", "deps": ["qt"], "seconds": 76.2, "disk_gib": [0.3, 0.2], "not_found": ["Qt6Quick", "Qt6QuickTest"], "tools": ["git"]}
       }
     },
@@ -1943,7 +1943,7 @@
     "raygui": {
       "5.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "690d71376c24", "deps": ["raylib"], "seconds": 22.4, "built": ["raygui", "raylib"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "690d71376c24", "deps": ["raylib"], "seconds": 22.1, "built": ["raygui", "raylib"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "690d71376c24", "deps": ["raylib"], "seconds": 21.3, "built": ["raygui", "raylib"], "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "690d71376c24", "deps": ["raylib"], "seconds": 20.8, "built": ["raygui", "raylib"], "disk_gib": [0.2, 0.1]}
       }
     },
@@ -1964,7 +1964,7 @@
     "re2": {
       "2026.12.8": {
         "linux": {"result": "pass", "run": "51650424187", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 96.5, "built": ["abseil", "re2"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 19.6, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 200.2, "built": ["abseil", "re2"], "disk_gib": [1.1, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 124.0, "built": ["abseil", "re2"], "disk_gib": [0.2, 0.1]}
       }
     },
@@ -2019,7 +2019,7 @@
     "restinio": {
       "0.7.10": {
         "linux": {"result": "pass", "run": "51650424187", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 18.8, "built": ["asio", "expected-lite", "fmt", "llhttp", "restinio"], "disk_gib": [0.1, 0.1], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 12.8, "built": ["expected-lite", "llhttp", "restinio"], "disk_gib": [0.0, 0.0], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"], "system": ["libpcre.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 19.3, "built": ["asio", "expected-lite", "fmt", "llhttp", "restinio"], "disk_gib": [0.0, 0.0], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"], "system": ["libpcre.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 28.3, "built": ["asio", "expected-lite", "llhttp", "restinio"], "disk_gib": [0.1, 0.1], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"]}
       }
     },
@@ -2033,7 +2033,7 @@
     "rmlui": {
       "6.3": {
         "linux": {"result": "pass", "run": "51650424187", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 76.7, "disk_gib": [0.6, 0.3]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 37.8, "disk_gib": [0.4, 0.2]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 46.8, "disk_gib": [0.5, 0.2]},
         "windows": {"result": "pass", "run": "51650424187", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 23.3, "disk_gib": [0.3, 0.2]}
       }
     },
@@ -2075,7 +2075,7 @@
     "sdl2_image": {
       "2.8.12": {
         "linux": {"result": "pass", "run": "51650424187", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 55.1, "built": ["sdl2", "sdl2_image"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 52.3, "built": ["sdl2", "sdl2_image"], "disk_gib": [0.3, 0.2]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 71.7, "built": ["libjpeg-turbo", "sdl2", "sdl2_image"], "disk_gib": [0.3, 0.3]},
         "windows": {"result": "pass", "run": "51650424187", "of": "6342c5b7d6cf", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 62.5, "built": ["libjpeg-turbo", "sdl2", "sdl2_image"], "disk_gib": [0.2, 0.2]}
       }
     },
@@ -2089,7 +2089,7 @@
     "sdl2_ttf": {
       "2.24.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "93e57e680134", "deps": ["freetype", "sdl2"], "seconds": 62.8, "built": ["sdl2", "sdl2_ttf"], "disk_gib": [0.2, 0.2]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "93e57e680134", "deps": ["freetype", "sdl2"], "seconds": 17.9, "built": ["freetype", "sdl2_ttf"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "93e57e680134", "deps": ["freetype", "sdl2"], "seconds": 52.5, "built": ["sdl2", "sdl2_ttf"], "disk_gib": [0.3, 0.3]},
         "windows": {"result": "pass", "run": "51650424187", "of": "93e57e680134", "deps": ["freetype", "sdl2"], "seconds": 35.7, "built": ["sdl2", "sdl2_ttf"], "disk_gib": [0.2, 0.2]}
       }
     },
@@ -2110,7 +2110,7 @@
     "sdl3_image": {
       "3.4.10": {
         "linux": {"result": "pass", "run": "51650424187", "of": "197f78c5615c", "deps": ["sdl3"], "seconds": 5.6, "disk_gib": [0.1, 0.0], "not_found": ["PNG", "TIFF", "libavif", "webp"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "197f78c5615c", "deps": ["sdl3"], "seconds": 69.7, "built": ["sdl3", "sdl3_image"], "disk_gib": [0.1, 0.1], "not_found": ["PNG", "libavif", "webp"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "197f78c5615c", "deps": ["sdl3"], "seconds": 8.1, "disk_gib": [0.0, 0.0], "not_found": ["PNG", "libavif", "webp"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "197f78c5615c", "deps": ["sdl3"], "seconds": 10.2, "disk_gib": [0.1, 0.1], "not_found": ["PNG", "TIFF", "libavif", "webp"]}
       }
     },
@@ -2124,7 +2124,7 @@
     "sdl3_net": {
       "3.2.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "eb4717b656b6", "deps": ["sdl3"], "seconds": 69.7, "built": ["sdl3", "sdl3_net"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "eb4717b656b6", "deps": ["sdl3"], "seconds": 7.8, "disk_gib": [0.0, -0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "eb4717b656b6", "deps": ["sdl3"], "seconds": 73.2, "built": ["sdl3", "sdl3_net"], "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "eb4717b656b6", "deps": ["sdl3"], "seconds": 6.4, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -2166,7 +2166,7 @@
     "soci": {
       "4.1.4": {
         "linux": {"result": "pass", "run": "51650424187", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"], "seconds": 18.8, "disk_gib": [0.0, 0.0], "not_found": ["Boost"], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"], "seconds": 42.0, "built": ["soci", "sqlite3"], "disk_gib": [0.1, 0.0], "not_found": ["Boost"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"], "seconds": 44.5, "built": ["soci", "sqlite3"], "disk_gib": [0.1, 0.0], "not_found": ["Boost"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "9bff5bb53bf6", "deps": ["fmt", "sqlite3"], "seconds": 28.0, "built": ["fmt", "soci", "sqlite3"], "disk_gib": [0.1, 0.1], "not_found": ["Boost"]}
       }
     },
@@ -2228,7 +2228,7 @@
     "spirv-reflect": {
       "1.4.370.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 4.2, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 5.7, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 6.6, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 7.2, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -2242,7 +2242,7 @@
     "sqlite-orm": {
       "1.10": {
         "linux": {"result": "pass", "run": "51650424187", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 29.7, "built": ["sqlite-orm", "sqlite3"], "disk_gib": [0.1, 0.0], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 5.7, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 7.0, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 12.9, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -2305,7 +2305,7 @@
     "tesseract": {
       "5.5.5": {
         "linux": {"result": "pass", "run": "51650424187", "of": "d3bd5beeb5fb", "deps": ["leptonica"], "seconds": 137.5, "built": ["leptonica", "tesseract"], "disk_gib": [0.8, 0.4], "not_found": ["CURL", "LibArchive"], "tools": ["nproc", "pkg-config", "sysctl"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "d3bd5beeb5fb", "deps": ["leptonica"], "seconds": 110.6, "built": ["leptonica", "tesseract"], "disk_gib": [0.3, 0.2], "not_found": ["CURL", "LibArchive"], "tools": ["sysctl"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "d3bd5beeb5fb", "deps": ["leptonica"], "seconds": 86.2, "built": ["leptonica", "tesseract"], "disk_gib": [0.5, 0.2], "not_found": ["CURL", "LibArchive"], "tools": ["sysctl"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "d3bd5beeb5fb", "deps": ["leptonica"], "seconds": 96.3, "built": ["leptonica", "tesseract"], "disk_gib": [0.5, 0.3], "not_found": ["CURL", "LibArchive"]}
       }
     },
@@ -2508,7 +2508,7 @@
     "uwebsockets": {
       "20.81.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 3.9, "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 7.7, "built": ["usockets", "uwebsockets"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 6.5, "built": ["usockets", "uwebsockets"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 6.3, "disk_gib": [0.0, 0.0]}
       }
     },
