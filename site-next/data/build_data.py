@@ -33,11 +33,11 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from settings import (  # noqa: E402  (first: it finds the checkouts)
-    INDEX_URL, NOTES, NOTES_URL, RECIPE_URL, REGISTRY, RUNS_URL, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
+    INDEX_URL, NOTES, NOTES_URL, RECIPE_URL, REGISTRY, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
 )
 import build  # noqa: E402  (site/build.py: the list of user documents)
 import libraries as lib_site  # noqa: E402
-from libraries import SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
+from libraries import BUILD_SYSTEMS, SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
 from notes import NotesError, read_notes  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, load_status  # noqa: E402
 
@@ -62,6 +62,12 @@ def in_our_words(text: str) -> str:
     text = re.sub(r"`corpus-[\w-]+`", "The test program", text)
     text = text.replace("Changed since the last run, in which it worked", "The recipe has changed since the last test, which passed.")
     return text.replace("in the entry", "in the recipe").replace("the entry lists", "the recipe lists")
+
+
+def run_address(number: str, run: dict[str, Any]) -> str:
+    """Where a run of the measurements can be read: one that names no repository is of the tool's."""
+    where = f"https://github.com/{run['repository']}" if "repository" in run else TOOL_URL
+    return f"{where}/actions/runs/{number}"
 
 
 def rewrite_links(text: str, folder: str) -> str:
@@ -129,6 +135,26 @@ def dependency_line(lib: dict[str, Any], settings: list[dict[str, Any]]) -> str:
         else:
             blocks.setdefault("[overrides]", []).append(f"{key} = {{ {', '.join(parts)} }}")
     return "\n\n".join("\n".join([table, *dict.fromkeys(lines)]) for table, lines in blocks.items())
+
+
+# The order of the documents. A page of the tool's own list that is not here yet goes into its
+# "Guides" or "Reference", or after the rest.
+NAVIGATION = [
+    ("Start here", ["index", "getting-started", "examples"]),
+    ("Guides", ["new-project", "adopting", "dependencies", "adding-libraries", "workspaces", "cross-platform", "continuous-integration", "troubleshooting"]),
+    ("Reference", ["manifest", "commands", "environment", "lockfile", "contributing-to-index", "platforms", "compilers"]),
+    ("", ["how-it-works", "limits", "for-contributors"]),
+]
+
+
+def navigation() -> list[dict[str, str]]:
+    pages = {slug: {"slug": slug, "title": title, "description": about, "group": group} for slug, title, about, group in build.USER_PAGES}
+    rows = []
+    for group, slugs in NAVIGATION:
+        placed = {slug for _, other in NAVIGATION for slug in other}
+        late = [s for s, p in pages.items() if s not in placed and (p["group"] == group or not group and p["group"] not in ("Guides", "Reference"))]
+        rows += [{**pages[slug], "group": group} for slug in [*slugs, *late] if slug in pages]
+    return rows
 
 
 class Registry:
@@ -267,8 +293,8 @@ class Registry:
         rows = []
         for system in lib["entry"].get("systems", SYSTEMS):
             settings = lib_site.on_system(lib["entry"], system)
-            if settings.get("build") == "commands":
-                tools = settings["commands"].get("tools", [])
+            if settings.get("build") in ("commands", *BUILD_SYSTEMS):
+                tools = [*BUILD_SYSTEMS.get(settings["build"], []), *settings.get("commands", {}).get("tools", [])]
                 rows.append({"system": system, "programs": [{"name": t, "from": TOOL_SOURCES.get((system, t), "")} for t in tools]})
         return rows
 
@@ -283,7 +309,7 @@ class Registry:
             if "run" in said:
                 machine = self.runs[said["run"]].get(system, {})
                 row |= {
-                    "date": said["date"], "run": f"{RUNS_URL}/{said['run']}",
+                    "date": said["date"], "run": run_address(said["run"], self.runs[said["run"]]),
                     "compiler": compiler_name(machine.get("compiler", "")), "image": machine.get("image", ""),
                 }
             found = self.measured(lib["name"], system)
@@ -395,7 +421,7 @@ class Registry:
             },
             "defaults": {
                 "build": in_our_words(lib_site.build_sentence(entry)),
-                "kind": lib["build"],
+                "kind": "commands" if lib["build"] in BUILD_SYSTEMS else lib["build"],  # with a build system of its own
                 "headerOnly": lib["build"] == "sources" and not entry["sources"].get("files"),
                 "trimmed": lib["build"] == "cmake" and entry.get("trim") is not False,
                 "options": self.options(lib),
@@ -598,7 +624,7 @@ def main() -> int:
     for data in libraries:
         write_json(OUT / "libraries" / f"{data['name']}.json", data)
     write_json(OUT / "search.json", [registry.search_record(data) for data in libraries], indent=None)
-    write_json(OUT / "docs.json", [{"slug": s, "title": t, "description": d, "group": g} for s, t, d, g in build.USER_PAGES])
+    write_json(OUT / "docs.json", navigation())
     write_json(OUT / "build.json", sources())
     write_json(OUT / "landing.json", landing(libraries))
     (OUT / "llms.txt").write_text(llms_text(libraries), encoding="utf-8")

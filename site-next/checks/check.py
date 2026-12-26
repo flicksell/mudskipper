@@ -29,7 +29,7 @@ from urllib.parse import unquote, urlsplit
 
 SITE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SITE / "data"))
-from settings import BASE, WHOLE  # noqa: E402  (first: it finds the checkouts)
+from settings import BASE, NOTES, WHOLE  # noqa: E402  (first: it finds the checkouts)
 import build  # noqa: E402
 from notes import CATEGORIES  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree  # noqa: E402
@@ -235,15 +235,20 @@ def check_landing() -> list[str]:
 
     sessions = [s.replace("\\`", "`") for s in re.findall(r"text: `((?:[^`\\]|\\.)*)`", source)]
     building = re.search(r"const building = `([^`]*)`", source)
-    # The documents remove fmt where the page removes zlib: the same line, with another name.
-    sessions = [s.replace("zlib", "fmt") if s.startswith("$ mud remove ") else s for s in sessions]
+    # What mud says of a library that does not fit is specified, word by word.
+    said = [s for s in sessions if s.startswith("error: ")]
+    sessions = [s for s in sessions if s not in said]
+    specified = (REPO_ROOT / "docs" / "contracts" / "wrapped.md").read_text(encoding="utf-8")
+    for text in said:
+        if text.partition("  help: ")[2] not in specified:
+            errors.append(f"docs/contracts/wrapped.md does not have the landing page's `{text}`")
     # The clone is in one document, the build in another.
     shown = [*sessions, *("\n".join(part) for part in (building.group(1).splitlines()[:1], building.group(1).splitlines()[2:]))]
     for each in shown:
         if not any(inside(each, lines) for lines in texts):
             errors.append(f"the landing page's `{each.splitlines()[0]}` and what follows it are not in the documents")
-    if len(sessions) != 6:
-        errors.append(f"the landing page has {len(sessions)} sessions: the first, three of a CMake project, one error and one of a new project make six")
+    if (len(sessions), len(said)) != (5, 1):
+        errors.append(f"the landing page has {len(sessions)} sessions and {len(said)} errors, not five (the first, three of a CMake project, a new one) and one")
     markup = re.sub(r"\{[^{}]*\}", "", source.split("---", 2)[2])
     for text in re.findall(r">([^<>{}]+)<", markup):
         # C++23 is a name; `isolated but for 1` is what mud prints.
@@ -260,7 +265,12 @@ def check_words(pages: dict[Path, Page]) -> list[str]:
     errors = []
     for page in pages.values():
         text = "" if page.name.startswith("docs/") else " ".join(" ".join(page.words).split())
+        # The words of a note are the mud index's own.
+        library = re.fullmatch(r"lib/([^/]+)/index\.html", page.name)
+        note = (NOTES / f"{library.group(1)}.md").read_text(encoding="utf-8") if library else ""
         for found in INSIDE.finditer(text):
+            if INSIDE.search(note):
+                continue
             near = text[max(0, found.start() - 40):found.end() + 40]
             errors.append(f"{page.name}: `{found.group(0)}` is a word of our own testing: `{near}`")
     return errors

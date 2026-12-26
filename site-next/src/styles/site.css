@@ -94,6 +94,7 @@
 	--sl-text-h3: 1.125rem;
 	--sl-text-h4: 1rem;
 	--sl-line-height: 1.6;
+	--sl-sidebar-width: 16.5rem;
 }
 
 :is(code, kbd, pre) {
@@ -244,6 +245,11 @@ button.sl-menu-button,
 .sl-markdown-content code:not(pre code, .not-content *) {
 	background: var(--control);
 }
+.sl-markdown-content :is(h2, h3, h4) code:not(.not-content *) {
+	padding: 0;
+	background: none;
+	font-size: 0.94em;
+}
 .sl-markdown-content table:not(.not-content *) {
 	width: fit-content;
 	max-width: 100%;
@@ -265,6 +271,22 @@ button.sl-menu-button,
 }
 .sl-markdown-content th:not(.not-content *) {
 	font-size: 0.875rem;
+}
+/* A long value, such as an address, may break: it must not push the text beside it out of sight. */
+.sl-markdown-content td + td code:not(.not-content *) {
+	overflow-wrap: anywhere;
+}
+@media (max-width: 50rem) {
+	.sl-markdown-content table:not(.not-content *) {
+		font-size: 0.875rem;
+	}
+	.sl-markdown-content :is(th, td):not(:first-child, .not-content *) {
+		padding-inline-start: var(--space-2);
+	}
+	.sl-markdown-content td code:not(.not-content *) {
+		padding-inline: 0.25rem;
+		font-size: 0.75rem;
+	}
 }
 .sidebar-content a {
 	border-radius: var(--radius-s);
@@ -863,7 +885,11 @@ html:has(.home) .page > header.header {
 }
 .steps .drawing {
 	max-width: 22rem;
+	margin-top: var(--space-4);
 	font-size: 16px;
+}
+.steps .session {
+	align-self: start;
 }
 .steps .session pre {
 	font-size: 0.75rem;
@@ -1162,9 +1188,8 @@ html:has(.home) .page > header.header {
 		grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
 	}
 	.steps li {
-		grid-template-columns: 15rem 17rem minmax(0, 1fr);
-		column-gap: 2rem;
-		align-items: center;
+		grid-template-columns: 17rem minmax(0, 1fr);
+		column-gap: var(--space-6);
 	}
 	.evidence,
 	.pair {

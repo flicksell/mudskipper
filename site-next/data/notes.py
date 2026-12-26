@@ -1,6 +1,6 @@
 """Reads a notes file: what a person knows of a library and nothing can measure.
 
-A notes file is Markdown beside the recipe, `registry/<name>.md`. Every part is optional:
+A notes file is Markdown, `notes/<name>.md` in the mud index. Every part is optional:
 
   ---
   description: one line
@@ -14,8 +14,6 @@ A notes file is Markdown beside the recipe, `registry/<name>.md`. Every part is 
   ## If you need more     a table: For, Add, Set, and optionally Built and Note
   ## Platforms
   ## Warnings
-
-The files are in notes/ until the index has a place for them.
 """
 
 from __future__ import annotations

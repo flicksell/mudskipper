@@ -1,7 +1,7 @@
 name: Site
 
 # The site is made from this repository, from mudskipper (the documents) and from the mud index (the
-# recipes and their measurements). A push to either of those can start this workflow by sending
+# recipes, their notes and measurements). A push to either of those can start this workflow by sending
 # `sources-changed` here. Once an hour it looks for itself, and stops there when nothing is new.
 on:
   push:
@@ -69,11 +69,10 @@ jobs:
           path: mudskipper
           persist-credentials: false
 
-      # The same repository, until the index has moved to flicksell/mudskipper-index: README.md.
       - name: Check out the mud index
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          repository: flicksell/mudskipper
+          repository: flicksell/mudskipper-index
           ref: main
           path: mud-index
           # The day each version was added is in the history of its entry.

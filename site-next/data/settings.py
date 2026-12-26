@@ -1,10 +1,9 @@
 """The settings of site.json, and the two checkouts the site is made from.
 
-  tool   the documents, and the code that reads an entry, a measurement and a `mud` command
-  index  the entries, their example programs and their measurements
+  tool   mudskipper: the documents, and the code that reads an entry, a measurement and a `mud` command
+  index  the mud index: the entries, the notes on them, their example programs and their measurements
 
-They are one repository today. Where each thing lies is a setting, so that they can be two. MUDSKIPPER
-and INDEX replace the two paths for one build, SITE_BASE the path the site is served under.
+MUDSKIPPER and INDEX replace the two paths for one build, SITE_BASE the path the site is served under.
 """
 
 from __future__ import annotations
@@ -21,14 +20,9 @@ _file = json.loads((SITE / "site.json").read_text(encoding="utf-8"))
 TOOL = (SITE / os.environ.get("MUDSKIPPER", _file["tool"]["path"])).resolve()
 INDEX = (SITE / os.environ.get("INDEX", _file["index"]["path"])).resolve()
 SITE_URL, TOOL_URL, INDEX_URL = _file["url"], _file["tool"]["url"], _file["index"]["url"]
-REGISTRY = INDEX / _file["index"]["registry"]
-CONSUMERS = INDEX / _file["index"]["consumers"]
-STATUS = INDEX / _file["index"]["status"]
-# Notes lie in this repository or, with a path that says so, in the index.
-NOTES = (SITE / _file["notes"]["path"].replace("{index}", str(INDEX))).resolve()
-NOTES_URL = _file["notes"]["url"]
-RUNS_URL = _file["index"]["runs"]
-RECIPE_URL = f"{INDEX_URL}/blob/main/{_file['index']['registry']}"
+REGISTRY, NOTES, CONSUMERS = INDEX / "registry", INDEX / "notes", INDEX / "consumers"
+STATUS = INDEX / "status" / "status.json"
+RECIPE_URL, NOTES_URL = f"{INDEX_URL}/blob/main/registry", f"{INDEX_URL}/edit/main/notes"
 
 BASE = os.environ.get("SITE_BASE", _file["base"]).rstrip("/") + "/"
 ORIGIN = _file["origin"]
@@ -50,7 +44,7 @@ def one_tree() -> Path:
     for link, target in {
         "site/status.json": STATUS, "registry": REGISTRY, "src": TOOL / "src", "docs": TOOL / "docs",
         "examples": TOOL / "examples", "corpus": TOOL / "corpus", "README.md": TOOL / "README.md",
-        "tests/corpus/consumers": CONSUMERS / "consumers", "tests/corpus/consumers.toml": CONSUMERS / "consumers.toml",
+        "tests/corpus/consumers": CONSUMERS, "tests/corpus/consumers.toml": CONSUMERS / "consumers.toml",
     }.items():
         (tree / link).symlink_to(target)
     return tree

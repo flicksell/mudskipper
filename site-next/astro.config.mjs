@@ -36,12 +36,11 @@ export default defineConfig({
 				Footer: './src/components/Footer.astro',
 			},
 			markdown: { processedDirs: [`${tool}/docs`] },
-			sidebar: groups.map((group) => ({
-				label: group,
-				items: documents
-					.filter((d) => d.group === group)
-					.map((d) => ({ label: d.title, slug: slugOf(d.slug) })),
-			})),
+			// Pages without a group stand on their own, after the groups.
+			sidebar: groups.flatMap((group) => {
+				const items = documents.filter((d) => d.group === group).map((d) => ({ label: d.title, slug: slugOf(d.slug) }));
+				return group ? [{ label: group, items }] : items;
+			}),
 		}),
 		relativeLinks(),
 	],

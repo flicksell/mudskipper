@@ -9,6 +9,8 @@ vcpkg and in Conan Center.
       '/recipes/*/*/conanfile.py' '/recipes/*/*/conandata.yml' && git checkout)
   python3 data/compare_recipes.py vcpkg conan-center-index
 
+Without folders it counts the recipes of mud again and keeps the other two columns as they are.
+
 What is counted, for each library that all three have: the lines that are neither blank nor only a
 comment, of
 
@@ -145,7 +147,37 @@ def commit(folder: Path) -> dict[str, str]:
     return {"commit": sha, "date": day}
 
 
+def kind(entry: dict[str, Any]) -> str:
+    """How mud builds it: cmake, sources, or commands, which here is any other build system."""
+    build = entry.get("build", "cmake")
+    return build if build in ("cmake", "sources") else "commands"
+
+
+def write(head: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    lines = [json.dumps(row, ensure_ascii=False) for row in rows]
+    top = "{\n" + ",\n".join(f" {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in head.items())
+    (HERE / "recipe-sizes.json").write_text(top + ',\n "libraries": [\n  ' + ",\n  ".join(lines) + "\n ]\n}\n", encoding="utf-8")
+    print(f"{len(rows)} libraries in all three")
+
+
+def count_ours_again() -> int:
+    head = json.loads((HERE / "recipe-sizes.json").read_text(encoding="utf-8"))
+    rows = []
+    for row in head.pop("libraries"):
+        path = REGISTRY / f"{row['name']}.toml"
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            entry = tomllib.loads(text)
+            rows.append({**row, "kind": kind(entry), "version": str(entry["version"]), "mud": size(written(text))})
+    head["mud"] = {"repository": INDEX_URL, **commit(REGISTRY)}
+    head["shown"]["mud"] = outline(written((REGISTRY / f"{SHOWN}.toml").read_text(encoding="utf-8")))
+    write(head, rows)
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    if not argv:
+        return count_ours_again()
     if len(argv) != 2:
         raise SystemExit("usage: compare_recipes.py <vcpkg> <conan-center-index>")
     vcpkg, conan = (Path(a).resolve() for a in argv)
@@ -202,7 +234,7 @@ def main(argv: list[str]) -> int:
             theirs = recipes[recipe]
             rows.append(
                 {
-                    "name": name, "kind": entry.get("build", "cmake"), "version": str(entry["version"]),
+                    "name": name, "kind": kind(entry), "version": str(entry["version"]),
                     "port": port, "recipe": recipe, "folder": theirs["folder"], "conan_version": theirs["version"],
                     "mud": size(written(text)), "vcpkg": size(ports[port]),
                     "conan": size(theirs["one"]), "conan_all": size(theirs["all"]),
@@ -217,11 +249,7 @@ def main(argv: list[str]) -> int:
         "shown": {"name": SHOWN, "mud": outline(written((REGISTRY / f"{SHOWN}.toml").read_text(encoding="utf-8"))),
                   "vcpkg": outline(ports[SHOWN]), "conan": outline(recipes[SHOWN]["one"])},
     }
-    lines = [json.dumps(row, ensure_ascii=False) for row in rows]
-    head = "{\n" + ",\n".join(f" {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in head.items())
-    out = head + ',\n "libraries": [\n  ' + ",\n  ".join(lines) + "\n ]\n}\n"
-    (HERE / "recipe-sizes.json").write_text(out, encoding="utf-8")
-    print(f"{len(rows)} libraries in all three")
+    write(head, rows)
     return 0
 
 

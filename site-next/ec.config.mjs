@@ -29,7 +29,8 @@ const patient = {
 
 export default {
 	shiki: { langs: [session], transformers: [patient] },
-	defaultProps: { frame: 'none' },
+	// What a terminal prints is read to its end; a line of a file stays one line.
+	defaultProps: { frame: 'none', overridesByLang: { 'mud,text,sh,powershell': { wrap: true } } },
 	frames: { showCopyToClipboardButton: true },
 	customizeTheme: (theme) => {
 		const colours = sessionColours[theme.type];

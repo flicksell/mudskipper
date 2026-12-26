@@ -23,9 +23,9 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from settings import RUNS_URL, TOOL  # noqa: E402
+from settings import TOOL, TOOL_URL  # noqa: E402
 
-REPOSITORY = RUNS_URL.removeprefix("https://github.com/").removesuffix("/actions/runs")
+REPOSITORY = TOOL_URL.removeprefix("https://github.com/")
 RUNS = [
     # like-cmake.md
     51133978392, 51141640799, 51155414687,

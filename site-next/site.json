@@ -7,15 +7,7 @@
     "url": "https://github.com/flicksell/mudskipper"
   },
   "index": {
-    "path": "..",
-    "url": "https://github.com/flicksell/mudskipper",
-    "registry": "registry",
-    "consumers": "tests/corpus",
-    "status": "site/status.json",
-    "runs": "https://github.com/flicksell/mudskipper/actions/runs"
-  },
-  "notes": {
-    "path": "notes",
-    "url": "https://github.com/mudbuild/mudbuild.github.io/edit/main/notes"
+    "path": "mud-index",
+    "url": "https://github.com/flicksell/mudskipper-index"
   }
 }

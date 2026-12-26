@@ -36,36 +36,51 @@ $ mud run
     Fetching fmt 12.2.1
     Building fmt 12.2.1
     Building hello v0.1.0 (dev)
-    Finished dev in 4.38s
+    Finished dev in 4.22s
      Running .mud/build/dev/bin/hello
 hello from fmt 120201`,
 };
 const steps = [
 	{
-		state: 'before',
+		state: 'machine',
 		title: 'Build it as it is',
 		text: `$ mud build
- Configuring existing-cmake (dev) as CMake does on this machine
-       Using fmt 12.2.1, declared at CMakeLists.txt:10
-    Finished dev in 4.79s, not isolated`,
-		about: 'No file changes. The libraries come from your machine, as with CMake: `not isolated`.',
+ Configuring viewer (dev) as CMake does on this machine
+    Building viewer (dev)
+       Using 1 package from this machine: mud status lists it, mud init records it
+    Finished dev in 1.06s, not isolated`,
+		about: 'No file changes. The project uses the zlib of your machine, as with CMake: `not isolated`.',
 	},
 	{
-		state: 'moved',
+		state: 'store',
 		title: 'Move one library',
 		text: `$ mud add zlib
+    Creating mud.toml for \`viewer\`
       Adding zlib 1.4 to dependencies
+$ mud build
+    Fetching zlib 1.4
+   Resolving zlib 1.4
+    Building zlib 1.4
+ Configuring viewer v0.1.0 (dev) as CMake does on this machine
+    Building viewer v0.1.0 (dev)
+       Using nothing from this machine but its platform: without \`from-machine = ["*"]\` it stays so
+    Finished dev in 4.27s, not isolated
 $ mud status
-zlib     mud store 1.4, isolated
-fmt      FetchContent, built by mud, isolated`,
-		about: 'zlib is now built from source, at the version pinned in `mud.lock`. Everything else stays.',
+Package  From                     To move it to mud
+zlib     mud store 1.4, isolated`,
+		about: 'zlib is now built from source, at the version pinned in `mud.lock`. `CMakeLists.txt` stays as it was.',
 	},
 	{
 		state: 'back',
 		title: 'Or move it back',
 		text: `$ mud remove zlib
-    Removing zlib from dependencies`,
-		about: 'zlib comes from your machine again. Delete the files `mud` added, and no trace of it is left.',
+    Removing zlib from dependencies
+$ mud build
+ Configuring viewer v0.1.0 (dev) as CMake does on this machine
+    Building viewer v0.1.0 (dev)
+       Using 1 package from this machine: mud status lists it
+    Finished dev in 0.82s, not isolated`,
+		about: 'The project uses the zlib of your machine again. To leave `mud` altogether, delete `mud.toml`, `mud.lock` and `.mud/`.',
 	},
 ] as const;
 const misfit = {
@@ -76,11 +91,12 @@ const fresh = {
 	text: `$ mud new hello
     Creating application \`hello\`
 $ cd hello
-$ mud add fmt
-      Adding fmt 12.2.1 to dependencies
 $ mud run
+ Downloading ninja 1.13.2
+ Downloading cmake 4.5.1
+ Configuring hello v0.1.0 (dev)
     Building hello v0.1.0 (dev)
-    Finished dev in 4.38s
+    Finished dev in 18.79s
      Running .mud/build/dev/bin/hello
 Hello from hello!`,
 };
@@ -170,8 +186,8 @@ cmake --build build --target mud`;
 							<div>
 								<h3>{step.title}</h3>
 								<p set:html={code(step.about)} />
+								<Project state={step.state} />
 							</div>
-							<Project state={step.state} />
 							<Session text={step.text} />
 						</li>
 					))
@@ -266,7 +282,7 @@ cmake --build build --target mud`;
 					</p>
 					<Key />
 					<p class="basis">
-						Static libraries only, for now. <a href={to('docs/how-it-works/#content-addressed-build-keys')}>The full list</a>
+						Static libraries only, for now. <a href={to('docs/how-it-works/#the-build-key')}>The full list</a>
 					</p>
 				</article>
 				<article>
@@ -286,7 +302,7 @@ cmake --build build --target mud`;
 							<dd>None did. All of them were built from source.</dd>
 						</div>
 					</dl>
-					<p class="basis"><a href={to('docs/how-it-works/#honest-limits-of-isolation')}>What isolated covers</a></p>
+					<p class="basis"><a href={to('docs/how-it-works/#what-isolation-does-not-cover')}>What isolated covers</a></p>
 				</article>
 				<article class="whole">
 					<h3>Every library is tested on every system it supports</h3>
@@ -344,7 +360,7 @@ cmake --build build --target mud`;
 				<div>
 					<h2 id="build">Build it</h2>
 					<p>With a C++23 compiler, CMake and Ninja.</p>
-					<p class="onward"><a href={to('docs/getting-started/#build-mud-from-source')}>The steps for each system</a></p>
+					<p class="onward"><a href={to('docs/getting-started/#install')}>The steps for each system</a></p>
 				</div>
 				<Session text={building.replace(/^/gm, '$ ')} copy={building} />
 			</div>
