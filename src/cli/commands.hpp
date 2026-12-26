@@ -40,7 +40,7 @@ std::string help_topic_list();
 // "commands".
 std::string build_kind(const Settings& settings);
 
-// `mud search [<text>]` and `mud info <name>`, printing on stdout. Return the exit code.
+// `mud search [<text>]` and `mud info <name>[@<version>]`, printing on stdout. Return the exit code.
 Result<int> search_command(std::string_view text);
 Result<int> info_command(std::string_view name, const std::filesystem::path& cwd);
 

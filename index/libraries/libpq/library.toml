@@ -32,10 +32,6 @@ build = [
   ["make", "-j{jobs}", "-C", "src/common", "libpgcommon_shlib.a"],
   ["make", "-j{jobs}", "-C", "src/interfaces/libpq", "SHLIB_PREREQS=", "libpq.a", "libpq.pc"],
 ]
-# PostgreSQL's own Meson build, which makes the static library beside a DLL: only the static one is
-# built, with the two libraries its objects need. No grammar is, so Perl stands in for the flex and
-# bison its configure asks for. The header names the system libraries that libpq and OpenSSL need;
-# configure's checks, which link OpenSSL, get them from c_link_args.
 install = [[
   "sh", "-ec",
   "rm -rf _merge; mkdir -p \"{destdir}{prefix}/lib/pkgconfig\" \"{destdir}{prefix}/include/libpq\"; for a in \"{build}/src/interfaces/libpq/libpq.a\" \"{build}/src/common/libpgcommon_shlib.a\" \"{build}/src/port/libpgport_shlib.a\" \"{deps.openssl}/lib/libssl.a\" \"{deps.openssl}/lib/libcrypto.a\"; do mkdir -p \"_merge/${{a##*/}}\"; (cd \"_merge/${{a##*/}}\" && ar x \"$a\"); done; ar rcs \"{destdir}{prefix}/lib/libpq.a\" _merge/*/*.o; ranlib \"{destdir}{prefix}/lib/libpq.a\"; cp \"{source}/src/interfaces/libpq/libpq-fe.h\" \"{source}/src/interfaces/libpq/libpq-events.h\" \"{source}/src/include/postgres_ext.h\" \"{source}/src/include/pg_config_manual.h\" src/include/pg_config.h src/include/pg_config_os.h \"{destdir}{prefix}/include/\"; cp \"{source}/src/include/libpq/libpq-fs.h\" \"{destdir}{prefix}/include/libpq/\"; sed -e 's/-lpgcommon//g' -e 's/-lpgport//g' src/interfaces/libpq/libpq.pc > \"{destdir}{prefix}/lib/pkgconfig/libpq.pc\"",

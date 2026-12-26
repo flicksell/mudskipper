@@ -1,0 +1,4 @@
+version = "5.1.0"
+tag = "v5.1.0"
+rev = "5f39aa483715b813f4d85a692fcb361b5d8d0c1b"
+withdrawn = "its CMake package names OpenSSL as -lssl, which finds no library on Linux"

@@ -7,6 +7,7 @@ git = "https://github.com/BinomialLLC/basis_universal"
 build = "sources"
 
 [sources]
+# Every file of the encoder but its basisu_wasm_*.cpp.
 files = [
   "encoder/3rdparty/*.cpp", "encoder/basisu_a*.cpp", "encoder/basisu_b*.cpp", "encoder/basisu_c*.cpp",
   "encoder/basisu_d*.cpp", "encoder/basisu_e*.cpp", "encoder/basisu_f*.cpp", "encoder/basisu_g*.cpp",

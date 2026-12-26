@@ -8,8 +8,6 @@ build = "meson"
 
 [commands]
 deps = ["pixman", "freetype", "fontconfig", "libpng", "zlib"]
-# libpng installs no .pc file on Windows, where cairo asks pkg-config for it, and cairo does not
-# compile there without its DirectWrite fonts.
 args = [
   "--prefer-static", "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled",
   "-Dzlib=enabled",

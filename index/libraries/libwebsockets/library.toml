@@ -1,4 +1,3 @@
-# Version 5 names OpenSSL as -lssl in its CMake package, which on Linux finds no library.
 name = "libwebsockets"
 description = "WebSocket, HTTP and MQTT client and server in C"
 licence = "MIT"

@@ -1138,4 +1138,9 @@ TEST_CASE("cli: a library is shown by its title, with what it is and its version
   const std::string info = mud_in(temp.path, {"info", "delta"}).out;
   CHECK(info.starts_with("delta 1.10 (My amazing library #69)\n  about     Amazes\n  licence   MIT\n"
                          "  versions  2.0 (withdrawn), 1.10, 1.9\n"));
+  const std::string old = mud_in(temp.path, {"info", "delta@2.0"}).out;
+  CHECK(old.starts_with("delta 2.0 (My amazing library #69)\n"));
+  CHECK(contains(old, "  withdrawn it breaks\n"));
+  CHECK(contains(usage_error(temp.path, {"info", "delta@3"}),
+                 "the index has no version 3 of `delta`\n  help: `mud info delta` lists those it has"));
 }

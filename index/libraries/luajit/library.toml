@@ -17,8 +17,6 @@ build = [[
   "make", "-j{jobs}", "BUILDMODE=static", "PREFIX={prefix}", "DEFAULT_CC={cc}", "HOST_CC={cc}",
   "TARGET_CFLAGS={cflags}", "TARGET_LDFLAGS={ldflags}", "HOST_CFLAGS={cflags}", "HOST_LDFLAGS={ldflags}",
 ]]
-# LuaJIT's own build for Visual C++, src\msvcbuild.bat, run on a copy of the source. Its static
-# library names no C runtime (`lib /nodefaultlib`), so it links with any.
 install = [[
   "make", "install", "BUILDMODE=static", "PREFIX={prefix}", "DESTDIR={destdir}", "DEFAULT_CC={cc}",
   "HOST_CC={cc}",

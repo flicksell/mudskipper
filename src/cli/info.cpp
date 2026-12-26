@@ -174,12 +174,23 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
 
 } // namespace
 
-Result<int> info_command(std::string_view name, const std::filesystem::path& cwd) {
+Result<int> info_command(std::string_view asked, const std::filesystem::path& cwd) {
   auto index = load_index();
   if (!index) {
     return std::unexpected(index.error());
   }
+  // `<name>@<version>` is that version, a name alone the newest.
+  const std::string_view name = asked.substr(0, asked.find('@'));
   const IndexEntry* entry = index->find(name);
+  if (entry != nullptr && name.size() < asked.size()) {
+    const std::string_view version = asked.substr(name.size() + 1);
+    entry = is_library_version(version) ? index->find(name, version) : nullptr;
+    if (entry == nullptr) {
+      return fail("the index has no version " + std::string(version) + " of " + ticked(name),
+                  "`" + std::string(names::tool) + " info " + std::string(name) + "` lists those it has",
+                  exit_usage);
+    }
+  }
   const std::string project = project_lines(cwd, name);
   if (entry == nullptr && project.empty()) {
     std::string help = "look for it with `" + std::string(names::tool) + " search <text>`";

@@ -22,16 +22,16 @@ A later run's result replaces an earlier one for the libraries it ran. The machi
 
 | Build | Libraries | Lines | Of these, for a version | Beyond description and source | Of those, none | Settings (without `repositories`) | Of those, none |
 |---|---:|---|---|---|---:|---|---:|
-| cmake | 271 | 9.9 / 9 / 13 / 24 | 3.0 / 3 / 3 / 7 | 1.9 / 1 / 5 / 16 | 90 | 1.6 / 1 / 4 / 16 | 99 |
+| cmake | 273 | 9.8 / 9 / 13 / 24 | 3.0 / 3 / 3 / 7 | 1.9 / 1 / 5 / 16 | 91 | 1.6 / 1 / 4 / 16 | 100 |
 | sources | 75 | 12.4 / 12 / 15 / 22 | 2.7 / 3 / 3 / 3 | 4.6 / 4 / 7 / 15 | 0 | 4.5 / 4 / 6 / 14 | 0 |
 | autotools | 22 | 17.5 / 15 / 28 / 46 | 3.0 / 3 / 3 / 3 | 10.5 / 8 / 21 / 37 | 0 | 9.8 / 7 / 20 / 33 | 0 |
 | meson | 5 | 22.4 / 21 / 33 / 33 | 3.0 / 3 / 3 / 3 | 14.6 / 13 / 26 / 26 | 0 | 13.8 / 13 / 24 / 24 | 0 |
-| commands | 8 | 25.2 / 26.5 / 30 / 30 | 2.9 / 3 / 3 / 3 | 17.5 / 19 / 21 / 21 | 0 | 17.0 / 18 / 21 / 21 | 0 |
-| all | 381 | 11.3 / 10 / 16 / 46 | 3.0 / 3 / 3 / 7 | 3.4 / 2 / 8 / 37 | 90 | 3.1 / 2 / 7 / 33 | 99 |
+| commands | 6 | 26.2 / 27 / 30 / 30 | 2.8 / 3 / 3 / 3 | 18.3 / 19 / 21 / 21 | 0 | 17.7 / 18.5 / 21 / 21 | 0 |
+| all | 381 | 11.2 / 10 / 15 / 46 | 3.0 / 3 / 3 / 7 | 3.3 / 2 / 7 / 37 | 91 | 3.1 / 2 / 7 / 33 | 100 |
 
 Lines are mean / median / 90th percentile / max per library.
 
-Before a library had a folder, the same 381 entries were one file each of 7 lines (median) and 12 (90th percentile), without the description, the licence and the categories, which stood in the header of the library's note. The three lines more are those; nothing about how a library is built got longer. "Beyond description and source" counts what says how it is built: nothing for 90 libraries, two lines at the median.
+Before a library had a folder, the same 381 entries were one file each of 7 lines (median) and 12 (90th percentile), without the description, the licence and the categories, which stood in the header of the library's note. The three lines more are those; nothing about how a library is built got longer. "Beyond description and source" counts what says how it is built: nothing for 91 libraries, two lines at the median.
 
 The parts below were measured with one file per library, in `registry/`.
 

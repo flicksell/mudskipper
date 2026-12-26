@@ -10,7 +10,6 @@ args = [
   "--disable-readme", "--disable-cairo", "--disable-libxml2", "--disable-io", "--disable-libudev",
   "--without-x",
 ]
-# hwloc's own CMake build for Windows, which builds a static library and its headers.
 install = [
   ["make", "install", "DESTDIR={destdir}"],
   [

@@ -16,7 +16,6 @@ build = "meson"
 tools = ["sh", "python3"]
 deps = ["libffi", "pcre2", "zlib", "proxy-libintl"]
 args = ["-Dtests=false"]
-# Its libintl comes in through the flags, as on macOS, and glib-2.0.pc names the package.
 install = [
   ["meson", "install"],
   [

@@ -415,7 +415,7 @@ std::string usage(std::string_view command) {
            "version, how it is built, and its source.\n";
   }
   if (command == "info") {
-    return "Usage: " + tool + " info <name>\n\n"
+    return "Usage: " + tool + " info <name>[@<version>]\n\n"
            "Shows a library of the index: where the index comes from, its source, the CMake\n"
            "package names that mean it, the targets it links and its settings; and, in a\n"
            "project, its table in " + manifest_name + " and what " + lockfile_name +

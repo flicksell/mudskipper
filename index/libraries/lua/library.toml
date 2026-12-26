@@ -14,6 +14,7 @@ subdir = "src"
 build = "sources"
 
 [sources]
+# Every file but the two programs, lua.c and luac.c.
 files = [
   "la*.c", "lb*.c", "lc*.c", "ld*.c", "lf*.c", "lg*.c", "li*.c", "ll*.c", "lm*.c", "lo*.c", "lp*.c",
   "ls*.c", "lt*.c", "lun*.c", "lut*.c", "lv*.c", "lz*.c",
