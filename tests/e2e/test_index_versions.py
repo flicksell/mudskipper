@@ -3,7 +3,6 @@ patches and files the index has for one (docs/contracts/index.md, "Versions", "P
 
 import re
 import shutil
-from pathlib import Path
 
 from mudtest import MudTestCase, read_entries, write_index
 
@@ -43,7 +42,9 @@ class VersionsTestCase(MudTestCase):
             folder.mkdir(parents=True)
             self._git(folder, "init", "--quiet")
             self._git(folder, "config", "uploadpack.allowAnySHA1InWant", "true")
-        self.make_project(Path("libs") / name, files)
+        for path, text in files.items():
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_bytes(text.encode())  # the line ends that a patch is written for
         self._git(folder, "add", "--all")
         self._git(folder, "commit", "--quiet", "--message", name)
         if tag:

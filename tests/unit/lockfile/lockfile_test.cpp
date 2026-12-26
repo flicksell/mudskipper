@@ -360,7 +360,7 @@ TEST_CASE("lockfile: parse errors name file, line, and give delete help") {
         "version = 1\n"
         "[[package]]\n"
         "name = \"fmt\"\n"
-        "version = \"1.2.3-beta\"\n"
+        "version = \"v1.2\"\n"
         "source = \"git+https://example.com/fmt#" +
         std::string(commit_a) + "\"\n";
     const mud::Error err = parse_err(text, 4);
