@@ -4,3 +4,5 @@ version = "2.12.0"
 git = "https://github.com/JuliaStrings/utf8proc"
 tag = "v2.12.0"
 rev = "79cdd5ab40c79afa559f689ffc13b76812dee1ac"
+
+repositories = ["https://github.com/JuliaLang/utf8proc"]

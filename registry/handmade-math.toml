@@ -5,6 +5,8 @@ git = "https://github.com/HandmadeMath/HandmadeMath"
 tag = "v2.0.0"
 rev = "422bc588e9e8ae580f472f05e47c01a646acff38"
 
+repositories = ["https://github.com/HandmadeMath/Handmade-Math"]
+
 build = "sources"
 
 [sources]
