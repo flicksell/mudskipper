@@ -1,0 +1,5 @@
+name = "chipmunk2d"
+description = "2D rigid-body physics for games, in C"
+licence = "MIT"
+categories = ["Game development"]
+git = "https://github.com/slembcke/Chipmunk2D"

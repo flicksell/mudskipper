@@ -1,0 +1,5 @@
+name = "tinyobjloader"
+description = "Loader of Wavefront OBJ models in one header"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/tinyobjloader/tinyobjloader"

@@ -1,0 +1,7 @@
+name = "leptonica"
+description = "Image processing and analysis in C, for document pages"
+licence = "BSD-2-Clause"
+categories = ["Images"]
+git = "https://github.com/DanBloomberg/leptonica"
+
+options = { SW_BUILD = false }

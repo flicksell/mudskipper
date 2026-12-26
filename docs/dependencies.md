@@ -4,20 +4,28 @@ This guide shows how to find a library, add it, change how it is built, update i
 
 ## Find a library
 
-`mud search` looks for a text in the names, CMake package names and repository URLs of the index:
+`mud search` looks for a text in the names, descriptions, CMake package names and repository URLs of the index:
 
 ```mud
 $ mud search json
-cjson          1.7.19  cmake     https://github.com/DaveGamble/cJSON
-json-c         0.19    cmake     https://github.com/json-c/json-c
-jsoncons       1.10.0  cmake     https://github.com/danielaparker/jsoncons
-jsoncpp        1.9.8   cmake     https://github.com/open-source-parsers/jsoncpp
-nlohmann-json  3.12.0  cmake     https://github.com/nlohmann/json
-rapidjson      1.1.0   cmake     https://github.com/Tencent/rapidjson
-simdjson       5.4.1   cmake     https://github.com/simdjson/simdjson
-yyjson         0.13.0  cmake     https://github.com/ibireme/yyjson
+cereal         1.3.2   cmake     C++11 serialization to binary, JSON and XML, header-only
+cjson          1.7.19  cmake     JSON parser and writer in C
+glaze          9.1.0   cmake     JSON and binary serialization for C++23 through reflection, header-only
+json-c         0.19    cmake     JSON parser and writer in C, with reference-counted objects
+jsoncons       1.10.0  cmake     JSON, CBOR, MessagePack and CSV for C++, with JSONPath and JSON Schema
+jsoncpp        1.9.8   cmake     JSON parser and writer for C++ that can keep comments
+jwt-cpp        0.7.3   cmake     Creates and verifies JSON Web Tokens, header-only
+nlohmann-json  3.12.0  cmake     JSON for C++ with the feel of a standard container, header-only
+rapidjson      1.1.0   cmake     JSON parser and writer for C++, header-only
+reflect-cpp    0.27.1  cmake     Reads and writes C++20 structs as JSON, YAML, TOML and more
+simdjson       5.4.1   cmake     JSON parser for C++ that uses SIMD instructions
+yyjson         0.13.0  cmake     JSON parser and writer in C
 $ mud info sdl2
 sdl2 2.32.10
+  about     Windows, input, audio and 2D rendering for games and multimedia programs
+  licence   Zlib
+  homepage  https://www.libsdl.org
+  docs      https://wiki.libsdl.org/SDL2/FrontPage
   from      ...
   source    url https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
   sha256    5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
@@ -27,13 +35,13 @@ sdl2 2.32.10
   options   CMAKE_C_FLAGS=-fmodules, SDL_LIBSAMPLERATE=OFF
 ```
 
-`find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../registry/) has a page for each library with the systems it works on.
+`find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../index/libraries/) has a page for each library with the systems it works on.
 
 ## Add a library from the index
 
 ```mud
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
       Adding fmt 12.2.1 to dependencies
 ```
 
@@ -41,11 +49,26 @@ This writes a line to `mud.toml` and pins the exact commit in `mud.lock`. The ne
 
 ```toml
 [dependencies]
-fmt = "12"
+fmt = "12.2.1"
 zlib = "*"
 ```
 
-The version is the lowest one you accept: `"12"` means 12 or higher, and `"*"` any. The index holds one version of each library, so asking for a higher one is an error.
+`"*"` takes the newest version. For another one than the newest, name it: `mud add fmt@11.2.0`. `mud info fmt` lists the versions there are.
+
+### Which version you get
+
+You get the version you write. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
+
+```
+     Raising fmt 11.2.0 to 12.2.1, which mylib asks for
+```
+
+So each version is the lowest one that works for whoever wrote it, and the highest of them is built. `mud.lock` keeps the result. For a library that only others bring, you can decide it, whatever they ask for, under [`[overrides]`](manifest.md#overrides):
+
+```toml
+[overrides]
+fmt = "11.2.0"
+```
 
 Libraries that a library needs come along by themselves: `libpng` brings `zlib`.
 
@@ -134,7 +157,17 @@ $ mud update
     Updating nothing: mud.lock is up to date
 ```
 
+A library of the index gets its newest version. To go to another, also an older one, name it: `mud update fmt@11.2.0`. It cannot be lower than what `mud.toml` asks for.
+
 `mud update` changes `mud.lock` only. The next build fetches and builds.
+
+### Withdrawn versions
+
+A version that turned out to be broken or unsafe is withdrawn from the index. Nobody new gets it. A project whose `mud.lock` has it still builds, and `mud` says what is wrong:
+
+```
+warning: `greet` 1.3.0 is withdrawn: it writes past the end of its buffer (`mud update greet` takes another version)
+```
 
 ## Remove
 

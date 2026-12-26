@@ -1,0 +1,12 @@
+name = "qtimageformats"
+description = "TIFF, WebP, TGA and other image formats for Qt"
+licence = "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR LicenseRef-Qt-Commercial"
+categories = ["Images"]
+git = "https://github.com/qt/qtimageformats"
+
+repositories = ["https://code.qt.io/qt/qtimageformats.git"]
+
+find = [
+  "Qt6ImageFormats",
+  "Qt6QTgaPlugin", "Qt6QWbmpPlugin", "Qt6QICNSPlugin", "Qt6QTiffPlugin", "Qt6QWebpPlugin",
+]

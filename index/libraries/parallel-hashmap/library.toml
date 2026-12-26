@@ -1,0 +1,7 @@
+name = "parallel-hashmap"
+description = "Hash maps and B-trees with the standard interface, header-only"
+licence = "Apache-2.0"
+categories = ["Utilities", "Concurrency"]
+git = "https://github.com/greg7mdp/parallel-hashmap"
+
+find = ["phmap"]

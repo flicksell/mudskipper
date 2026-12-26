@@ -1,0 +1,14 @@
+# Files and memory only: opening a URL needs opusurl, which is not built.
+name = "opusfile"
+description = "Decodes and seeks in Ogg Opus files"
+licence = "BSD-3-Clause"
+categories = ["Audio"]
+git = "https://github.com/xiph/opusfile"
+
+aliases = { "OpusFile::opusfile" = "opusfile::opusfile" }
+
+build = "sources"
+
+[sources]
+files = ["src/info.c", "src/internal.c", "src/opusfile.c", "src/stream.c"]
+deps = ["opus", "libogg"]

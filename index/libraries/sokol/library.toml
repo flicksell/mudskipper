@@ -1,0 +1,12 @@
+# Single-file headers; a program defines SOKOL_IMPL and a backend (SOKOL_GLCORE) in one of its files.
+name = "sokol"
+description = "C headers for windows, 3D rendering, audio and time"
+licence = "Zlib"
+categories = ["Graphics", "User interface"]
+git = "https://github.com/floooh/sokol"
+
+build = "sources"
+
+[sources]
+include = [".", "util"]
+headers = ["sokol_*.h", "util/sokol_*.h"]

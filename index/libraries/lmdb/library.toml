@@ -1,0 +1,15 @@
+name = "lmdb"
+description = "Memory-mapped key-value store with transactions"
+licence = "OLDAP-2.8"
+categories = ["Databases"]
+git = "https://github.com/LMDB/lmdb"
+
+repositories = ["https://git.openldap.org/openldap/openldap.git"]
+
+subdir = "libraries/liblmdb"
+
+build = "sources"
+
+[sources]
+files = ["mdb.c", "midl.c", "module.c"]
+headers = ["lmdb.h"]

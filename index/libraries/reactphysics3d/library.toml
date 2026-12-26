@@ -1,0 +1,10 @@
+name = "reactphysics3d"
+description = "3D rigid-body physics and collision detection in C++"
+licence = "Zlib"
+categories = ["Game development"]
+git = "https://github.com/DanielChappuis/reactphysics3d"
+
+# Its DefaultLogger.h uses <chrono> without including it. With MSVC a program includes <chrono>
+# before <reactphysics3d/reactphysics3d.h>.
+[windows]
+options = { CMAKE_CXX_FLAGS = "/DWIN32 /D_WINDOWS /EHsc /FIchrono" }

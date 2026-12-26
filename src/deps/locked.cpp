@@ -232,7 +232,7 @@ bool from_index_source(const Pin& index, std::string_view index_version, const P
   if (pin.kind != index.kind) {
     return false;
   }
-  if (version == index_version) {
+  if (compare_versions(version, index_version) == 0) {
     return index.kind == Pin::Kind::git
                ? pin.url == index.url && pin.ref_kind == index.ref_kind && pin.ref == index.ref &&
                      pin.commit == index.commit
@@ -264,8 +264,8 @@ LockAnswer answer_spec(const PackageSpec& spec, const LockedPackage& locked) {
     return out;
   };
   if (spec.from_index) {
-    if (is_version(locked.version) &&
-        (spec.min_version.empty() || !is_version(spec.min_version) ||
+    if (is_library_version(locked.version) &&
+        (!is_library_version(spec.min_version) ||
          compare_versions(locked.version, spec.min_version) >= 0)) {
       if (from_index_source(spec.source, spec.index_version, locked.source, locked.version)) {
         return keep(locked.version == spec.index_version ||
@@ -398,6 +398,82 @@ Result<PinPlan> plan_pin(const PackageSpec& spec, const LockedPackage* locked) {
 
 // ---------------------------------------------------------------------------- index entries
 
+bool from_same_source(const IndexEntry& index, const LockedPackage& locked) {
+  return is_library_version(locked.version) &&
+         from_index_source(index.source, index.version, locked.source, locked.version);
+}
+
+Result<Selection> select_versions(const Index& index, const Minimums& minimums,
+                                  const Lockfile& lockfile, bool trying) {
+  Selection selection;
+  std::vector<IndexEntry> recorded; // taken from the lockfile
+  for (const IndexEntry* newest : index.libraries()) {
+    const std::string& name = newest->name;
+    const auto asked = minimums.find(name);
+    const std::string minimum = asked == minimums.end() ? std::string() : asked->second;
+    const LockedPackage* locked = lockfile.find(name);
+    const IndexEntry* entry = nullptr;
+    if (locked != nullptr && !locked->declared && locked->populate.empty()) {
+      const bool pinned = is_library_version(locked->version);
+      auto parsed = trying || locked->entry.empty()
+                        ? Result<IndexEntry>(fail(""))
+                        : read_index_entry(locked->entry, name + ".toml");
+      if (!parsed && !parsed.error().message.empty()) {
+        selection.warnings.push_back(
+            std::string(names::lockfile) + ": the index entry recorded for " + ticked(name) +
+            " does not load, so the index's is used: " + parsed.error().message);
+      }
+      // The index's entry of the pinned version. What it lacks is held against its newest.
+      const std::string& version = pinned ? locked->version : parsed ? parsed->version : minimum;
+      const IndexEntry* own = is_library_version(version) ? index.find(name, version) : nullptr;
+      const IndexEntry& known = own != nullptr ? *own : *newest;
+      if (pinned && (own != nullptr || from_same_source(known, *locked)) &&
+          (!is_library_version(minimum) || compare_versions(locked->version, minimum) >= 0)) {
+        entry = &known;
+        selection.kept.insert(name);
+      } else if (!pinned && locked->version.empty()) {
+        entry = &known; // a source of its own, which takes the settings of a version alone
+      }
+      if (entry != nullptr && parsed) {
+        RecordedEntry usable = recorded_entry(*parsed, known, *locked);
+        if (usable.entry) {
+          // From here on the index names this release, on the lockfile's word.
+          if (own == nullptr && pinned) {
+            selection.unproven.insert(name);
+          }
+          recorded.push_back(std::move(*usable.entry));
+          continue;
+        }
+        if (!usable.refused.empty()) {
+          selection.warnings.push_back(
+              "the index entry " + std::string(names::lockfile) + " records for " + ticked(name) +
+              " is not used, because " + usable.refused +
+              ": the package is built with the index's settings");
+        }
+      }
+    }
+    if (entry == nullptr) {
+      std::string passed_over;
+      const auto chosen = choose_version(index, name, minimum, &passed_over);
+      entry = chosen ? *chosen : newest;
+      if (!passed_over.empty()) {
+        selection.warnings.push_back(std::move(passed_over));
+      }
+    }
+    selection.index.entries.push_back(*entry);
+  }
+  selection.index.fetched = index.fetched;
+  if (!recorded.empty()) {
+    auto laid = with_locked_entries(selection.index, std::move(recorded));
+    if (!laid) {
+      return std::unexpected(laid.error());
+    }
+    laid->fetched = index.fetched;
+    selection.index = std::move(*laid);
+  }
+  return selection;
+}
+
 namespace {
 
 // ON, OFF or a whole number: a value that can name no program, file, flag or target.
@@ -473,6 +549,9 @@ RecordedEntry recorded_entry(const IndexEntry& recorded, const IndexEntry& index
       {mine.deps == theirs.deps, "deps"},
       {mine.sources == theirs.sources, "sources"},
       {mine.commands == theirs.commands, "commands"},
+      // A source of mud.toml's own is not changed by them.
+      {!pinned || recorded.changes.patches == index.changes.patches, "patches"},
+      {!pinned || recorded.changes.files == index.changes.files, "files"},
   };
   for (const auto& [is_same, key] : same) {
     if (!is_same) {

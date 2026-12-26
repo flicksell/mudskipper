@@ -1,0 +1,20 @@
+name = "ncurses"
+description = "Text interfaces in the terminal: windows, colors, keys"
+licence = "X11-distribute-modifications-variant"
+categories = ["User interface"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+find = ["Curses"]
+targets = ["ncurses::ncursesw"]
+
+build = "autotools"
+
+[commands]
+args = [
+  "--with-normal", "--without-debug", "--without-profile", "--without-cxx-binding", "--without-ada",
+  "--without-manpages", "--without-progs", "--without-tests", "--enable-widec", "--enable-pc-files",
+  "--with-pkg-config-libdir={prefix}/lib/pkgconfig", "--disable-pkg-ldflags", "--disable-stripping",
+]
+install = [["make", "install.libs", "install.includes", "DESTDIR={destdir}"]]

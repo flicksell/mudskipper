@@ -1,0 +1,1 @@
+target = "libssh2::libssh2_static"

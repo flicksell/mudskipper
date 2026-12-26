@@ -1,6 +1,0 @@
-name = "termcolor"
-version = "2.1.0"
-
-git = "https://github.com/ikalnytskyi/termcolor"
-tag = "v2.1.0"
-rev = "b3cb0f365f8435588df7a6b12a82b2ac5fc1fe95"

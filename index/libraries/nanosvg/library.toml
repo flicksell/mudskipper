@@ -1,0 +1,8 @@
+# Both headers are built as libraries: a program defines no NANOSVG_IMPLEMENTATION.
+name = "nanosvg"
+description = "SVG parser and rasterizer in two C headers"
+licence = "Zlib"
+categories = ["Images", "Graphics"]
+git = "https://github.com/memononen/nanosvg"
+
+targets = ["NanoSVG::nanosvg", "NanoSVG::nanosvgrast"]

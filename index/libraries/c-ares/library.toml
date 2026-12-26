@@ -1,0 +1,7 @@
+name = "c-ares"
+description = "Asynchronous DNS resolver in C"
+licence = "MIT"
+categories = ["Networking"]
+git = "https://github.com/c-ares/c-ares"
+
+find = ["Cares", "Libcares"]

@@ -1,0 +1,11 @@
+# Needs Lua beside it: `lua` or `luajit`.
+name = "sol2"
+description = "C++ interface to Lua, header-only"
+licence = "MIT"
+categories = ["Scripting"]
+git = "https://github.com/ThePhD/sol2"
+
+build = "sources"
+
+[sources]
+include = ["include"]

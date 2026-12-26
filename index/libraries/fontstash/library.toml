@@ -1,0 +1,14 @@
+# Single-file headers; a program defines FONTSTASH_IMPLEMENTATION in one of its files.
+# On Windows that file includes <windows.h> first.
+name = "fontstash"
+description = "Builds a font texture atlas while the program runs"
+licence = "Zlib"
+categories = ["Text and formats", "Graphics"]
+git = "https://github.com/memononen/fontstash"
+
+build = "sources"
+
+[sources]
+include = ["src"]
+headers = ["src/*fontstash.h"]
+deps = ["stb"]

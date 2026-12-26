@@ -1,0 +1,7 @@
+name = "angelscript"
+description = "Scripting language with C-like syntax, embedded in C++ programs"
+licence = "Zlib"
+categories = ["Scripting"]
+git = "https://github.com/anjo76/angelscript"
+
+subdir = "sdk/angelscript/projects/cmake"

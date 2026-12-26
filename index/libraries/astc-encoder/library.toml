@@ -1,0 +1,13 @@
+# The codec library only. Built for the baseline of the processor: SSE2 on x64, NEON on arm64.
+name = "astc-encoder"
+description = "Encoder and decoder of ASTC compressed textures"
+licence = "Apache-2.0"
+categories = ["Images", "Graphics"]
+git = "https://github.com/ARM-software/astc-encoder"
+
+build = "sources"
+
+[sources]
+files = ["Source/astcenc_*.cpp"]
+include = ["Source"]
+headers = ["Source/astcenc.h"]

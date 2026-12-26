@@ -1,0 +1,13 @@
+name = "libsixel"
+description = "Encoder and decoder of SIXEL graphics for terminals"
+licence = "MIT"
+categories = ["Images", "User interface"]
+git = "https://github.com/libsixel/libsixel"
+
+# Not on Windows: its terminal code needs termios, which Windows lacks.
+systems = ["linux", "macos"]
+
+build = "meson"
+
+[commands]
+args = ["-Dimg2sixel=disabled", "-Dsixel2png=disabled"]

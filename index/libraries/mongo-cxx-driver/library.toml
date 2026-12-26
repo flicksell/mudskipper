@@ -1,0 +1,11 @@
+name = "mongo-cxx-driver"
+description = "MongoDB client for C++"
+licence = "Apache-2.0"
+categories = ["Databases"]
+git = "https://github.com/mongodb/mongo-cxx-driver"
+
+# Not on Windows, where its install adds Visual Studio's runtime DLLs.
+systems = ["linux", "macos"]
+
+find = ["mongocxx", "bsoncxx"]
+options = { BUILD_VERSION = "4.6.2" }

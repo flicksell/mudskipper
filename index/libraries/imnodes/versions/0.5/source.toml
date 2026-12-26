@@ -1,0 +1,3 @@
+# After 0.5, which does not compile with a current Dear ImGui.
+version = "0.5"
+rev = "2d0c280b07b2f62b120034811cc6e41251673961"

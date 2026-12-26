@@ -1,0 +1,8 @@
+name = "gflags"
+description = "Command-line flags defined in the source file that uses them"
+licence = "BSD-3-Clause"
+categories = ["Utilities"]
+git = "https://github.com/gflags/gflags"
+
+# Its install otherwise registers the prefix in ~/.cmake/packages, outside the entry.
+options = { REGISTER_INSTALL_PREFIX = false }

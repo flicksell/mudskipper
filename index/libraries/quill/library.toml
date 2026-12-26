@@ -1,0 +1,5 @@
+name = "quill"
+description = "Asynchronous logging for C++17"
+licence = "MIT"
+categories = ["Logging"]
+git = "https://github.com/odygrd/quill"

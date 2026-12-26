@@ -1,0 +1,9 @@
+name = "folly"
+description = "Meta's C++ library: futures, containers, strings and I/O"
+licence = "Apache-2.0"
+categories = ["Utilities", "Concurrency"]
+git = "https://github.com/facebook/folly"
+
+repositories = ["https://github.com/meta/folly"]
+
+options = { FOLLY_BUILD_OPENSSL = false, FOLLY_FETCH_BOOST = false }

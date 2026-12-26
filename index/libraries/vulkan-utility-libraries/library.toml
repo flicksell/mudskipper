@@ -1,0 +1,9 @@
+name = "vulkan-utility-libraries"
+description = "Helpers for Vulkan: names of enums, formats, copies of structs"
+licence = "Apache-2.0"
+categories = ["Graphics"]
+git = "https://github.com/KhronosGroup/Vulkan-Utility-Libraries"
+
+find = ["VulkanUtilityLibraries"]
+deps = ["vulkan-headers"]
+targets = ["Vulkan::UtilityHeaders", "Vulkan::LayerSettings", "Vulkan::SafeStruct"]

@@ -1,6 +1,0 @@
-name = "spirv-headers"
-version = "1.4.370.0"
-
-git = "https://github.com/KhronosGroup/SPIRV-Headers"
-tag = "vulkan-sdk-1.4.370.0"
-rev = "fb1379425b16e58dcbdda7be0f8604a7f5cdce78"

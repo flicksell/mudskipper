@@ -1,0 +1,10 @@
+# Official release archive carries the pre-generated headers and sources.
+name = "glew"
+description = "Loader of OpenGL functions and extensions"
+licence = "BSD-3-Clause AND MIT"
+categories = ["Graphics"]
+
+repositories = ["https://github.com/nigels-com/glew"]
+
+subdir = "build/cmake"
+targets = ["GLEW::glew_s"]

@@ -1,0 +1,14 @@
+name = "luafilesystem"
+description = "Directories and file attributes for Lua"
+licence = "MIT"
+categories = ["Scripting"]
+git = "https://github.com/lunarmodules/luafilesystem"
+
+find = ["lfs"]
+
+build = "sources"
+
+[sources]
+files = ["src/lfs.c"]
+include = ["src"]
+deps = ["lua"]

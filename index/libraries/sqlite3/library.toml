@@ -1,0 +1,13 @@
+# The amalgamation: one C file and its headers, built by mud from the recipe below.
+name = "sqlite3"
+description = "SQL database in one file, inside the program"
+licence = "blessing"
+categories = ["Databases"]
+
+repositories = ["https://github.com/sqlite/sqlite"]
+
+build = "sources"
+
+[sources]
+files = ["sqlite3.c"]
+headers = ["sqlite3.h", "sqlite3ext.h"]

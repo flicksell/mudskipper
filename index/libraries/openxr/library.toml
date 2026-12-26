@@ -1,0 +1,8 @@
+name = "openxr"
+description = "Loader and headers of OpenXR, the interface to VR and AR devices"
+licence = "Apache-2.0 OR MIT"
+categories = ["Graphics", "Game development"]
+git = "https://github.com/KhronosGroup/OpenXR-SDK"
+
+options = { DYNAMIC_LOADER = false }
+targets = ["OpenXR::openxr_loader"]

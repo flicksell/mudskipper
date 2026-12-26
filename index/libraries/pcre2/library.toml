@@ -1,0 +1,9 @@
+name = "pcre2"
+description = "Regular expressions with Perl's syntax, in C"
+licence = "BSD-3-Clause WITH PCRE2-exception"
+categories = ["Text and formats"]
+git = "https://github.com/PCRE2Project/pcre2"
+
+repositories = ["https://github.com/PhilipHazel/pcre2"]
+
+targets = ["pcre2::pcre2-8-static"]

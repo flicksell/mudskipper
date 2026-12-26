@@ -1,0 +1,12 @@
+name = "wren"
+description = "Class-based scripting language for embedding"
+licence = "MIT"
+categories = ["Scripting"]
+git = "https://github.com/wren-lang/wren"
+
+build = "sources"
+
+[sources]
+files = ["src/vm/*.c", "src/optional/*.c"]
+include = ["src/include", "src/vm", "src/optional"]
+headers = ["src/include/*"]

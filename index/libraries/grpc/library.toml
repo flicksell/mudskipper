@@ -1,0 +1,21 @@
+# Without tests, the configure needs only the .proto files of the third_party/grpc-proto submodule.
+# gRPC 1.86 does not compile against OpenSSL 4 (X509_get_subject_name returns a const pointer), so
+# it builds its own BoringSSL from the third_party/boringssl-with-bazel submodule and installs it
+# as gRPC::ssl and gRPC::crypto. Its other submodules are packages of the store (abseil, c-ares,
+# protobuf, re2, zlib) or serve tests only, and are not fetched.
+name = "grpc"
+description = "Remote procedure calls over HTTP/2 with Protocol Buffers"
+licence = "Apache-2.0"
+categories = ["Networking", "Serialization"]
+git = "https://github.com/grpc/grpc"
+submodules = ["third_party/boringssl-with-bazel", "third_party/grpc-proto"]
+targets = ["gRPC::grpc++"]
+
+[options]
+gRPC_ABSL_PROVIDER = "package"
+gRPC_CARES_PROVIDER = "package"
+gRPC_DOWNLOAD_ARCHIVES = false
+gRPC_PROTOBUF_PROVIDER = "package"
+gRPC_RE2_PROVIDER = "package"
+gRPC_SSL_PROVIDER = "module"
+gRPC_ZLIB_PROVIDER = "package"

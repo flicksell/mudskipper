@@ -107,7 +107,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
   const std::string key = format_key(dependency.name);
   if (!dependency.source) {
     std::string version = dependency.version.empty() ? "*" : dependency.version;
-    if (version != "*" && !is_version(version)) {
+    if (version != "*" && !is_library_version(version)) {
       return fail("invalid version for " + ticked(dependency.name) + ": " + ticked(version),
                   "write one to four numbers separated by dots (such as \"12\" or \"1.3.2\"), or "
                   "\"*\" for any",

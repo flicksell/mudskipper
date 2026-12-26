@@ -1,9 +1,0 @@
-name = "lz4"
-version = "1.11.1"
-
-git = "https://github.com/lz4/lz4"
-tag = "v1.11.1"
-rev = "aa4647fad575d01a874aaaadcdbe8e6a40e072f5"
-
-find = ["LibLZ4"]
-subdir = "build/cmake"

@@ -269,11 +269,14 @@ Check index_check() {
   if (!index) {
     return {Status::fail, "index", index.error().message, index.error().help};
   }
-  const std::string count = std::to_string(index->entries.size()) + " libraries";
+  const std::string count = std::to_string(index->libraries().size()) + " libraries";
   std::error_code error;
   if (const auto registry = get_env(names::env_registry); registry && !registry->empty()) {
     std::optional<fs::file_time_type> newest;
-    for (const fs::directory_entry& entry : fs::directory_iterator(*registry, error)) {
+    const fs::path libraries = fs::path(*registry) / "libraries";
+    for (fs::recursive_directory_iterator it(libraries, error), end; !error && it != end;
+         it.increment(error)) {
+      const fs::directory_entry& entry = *it;
       if (entry.path().extension() == ".toml") {
         const fs::file_time_type time = entry.last_write_time(error);
         if (!error && (!newest || time > *newest)) {

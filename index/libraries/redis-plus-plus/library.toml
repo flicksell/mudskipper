@@ -1,0 +1,9 @@
+name = "redis-plus-plus"
+description = "Redis client for C++, on top of hiredis"
+licence = "Apache-2.0"
+categories = ["Databases"]
+git = "https://github.com/sewenew/redis-plus-plus"
+
+find = ["redis++"]
+
+deps = ["hiredis"]

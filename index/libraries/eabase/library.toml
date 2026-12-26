@@ -1,0 +1,12 @@
+name = "eabase"
+description = "Platform and compiler detection macros and types, used by EASTL"
+licence = "BSD-3-Clause"
+categories = ["Utilities"]
+git = "https://github.com/electronicarts/EABase"
+
+aliases = { EABase = "eabase::eabase" }
+
+build = "sources"
+
+[sources]
+include = ["include/Common"]

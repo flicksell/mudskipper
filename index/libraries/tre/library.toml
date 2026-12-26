@@ -1,0 +1,21 @@
+name = "tre"
+description = "POSIX regular expressions with approximate matching"
+licence = "BSD-2-Clause"
+categories = ["Text and formats"]
+
+build = "autotools"
+
+[commands]
+args = ["--disable-agrep"]
+install = [
+  ["make", "install", "DESTDIR={destdir}"],
+  [
+    "sh", "-ec",
+    "sed 's|^Libs:.*|Libs: -L${{libdir}} -ltre|' \"{destdir}{prefix}/lib/pkgconfig/tre.pc\" > tre.pc.tmp && mv tre.pc.tmp \"{destdir}{prefix}/lib/pkgconfig/tre.pc\"",
+  ],
+]
+
+[windows.commands]
+tools = ["cmd"]
+build = [["cmd", "/d", "/c", 'copy "{source}\win32\config.h.in" config.h && cl /nologo /c /MP{jobs} {cflags} /DHAVE_CONFIG_H /I. "{source}\lib\*.c" && lib /nologo /out:tre.lib *.obj']]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include\tre" && copy tre.lib "{prefix}\lib" && copy "{source}\local_includes\*.h" "{prefix}\include\tre"']]

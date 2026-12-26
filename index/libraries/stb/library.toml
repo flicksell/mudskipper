@@ -1,0 +1,11 @@
+# Single-file headers; a program defines STB_<NAME>_IMPLEMENTATION in one of its files.
+name = "stb"
+description = "Single-file C libraries: image loading, fonts, sound and more"
+licence = "MIT OR Unlicense"
+categories = ["Images", "Game development"]
+git = "https://github.com/nothings/stb"
+
+build = "sources"
+
+[sources]
+headers = ["*.h"]

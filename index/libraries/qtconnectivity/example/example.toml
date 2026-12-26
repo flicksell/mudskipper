@@ -1,0 +1,2 @@
+target = "Qt6::Bluetooth"
+timeout = 7200

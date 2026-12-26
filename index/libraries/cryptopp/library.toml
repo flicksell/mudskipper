@@ -1,0 +1,6 @@
+# Crypto++ through cryptopp-cmake, its CMake build, which fetches the library's own sources.
+name = "cryptopp"
+description = "Ciphers, hashes, signatures and key agreement in C++ (Crypto++)"
+licence = "BSL-1.0"
+categories = ["Cryptography"]
+git = "https://github.com/abdes/cryptopp-cmake"

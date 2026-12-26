@@ -1,0 +1,12 @@
+name = "librdkafka"
+description = "Apache Kafka producer and consumer in C and C++"
+licence = "BSD-2-Clause"
+categories = ["Networking"]
+git = "https://github.com/confluentinc/librdkafka"
+
+repositories = ["https://github.com/edenhill/librdkafka"]
+
+find = ["RdKafka"]
+targets = ["RdKafka::rdkafka++"]
+options = { RDKAFKA_BUILD_STATIC = true }
+deps = ["openssl", "zlib"]

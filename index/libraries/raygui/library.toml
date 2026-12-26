@@ -1,0 +1,12 @@
+# A single-file header; a program defines RAYGUI_IMPLEMENTATION in one of its files.
+name = "raygui"
+description = "Immediate-mode interface for raylib"
+licence = "Zlib"
+categories = ["User interface", "Game development"]
+git = "https://github.com/raysan5/raygui"
+
+build = "sources"
+
+[sources]
+include = ["src"]
+deps = ["raylib"]

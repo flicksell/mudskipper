@@ -14,26 +14,92 @@
 
 namespace mud {
 
-// One file of the index: one library at one version.
+inline constexpr std::string_view library_file = "library.toml";
+inline constexpr std::string_view source_file = "source.toml";
+
+// What a reader is told of a library; it changes nothing about a build.
+struct About {
+  std::string title; // what people are shown in place of the name; empty: the name
+  std::string description;
+  std::string licence;
+  std::vector<std::string> categories;
+  std::string homepage;
+  std::string documentation;
+  std::map<std::string, std::string> install_first; // package manager -> what to install with it
+};
+
+// One version of one library: its library.toml with the version's source.toml laid over it
+// (index.md, "How a version is put together").
 struct IndexEntry {
-  std::string name;    // equals the file name without ".toml"
-  std::string version; // satisfies is_version
+  std::string name;
+  std::string version; // satisfies is_library_version
   Pin source;          // complete: a git entry carries its commit, a url entry its hash
   std::vector<std::string> repositories; // other URLs that mean this library
   // The systems it is built on ("linux", "macos", "windows"), sorted; empty: every one.
   std::vector<std::string> systems = {};
   Settings settings;   // those that apply on one system; `cpp` is never set
-  // The file's text with `\n` line ends: what a lockfile records of the entry (lockfile.md,
-  // "Index entries"). Set by load_index and read_index_entry, not by parse_index_entry.
+  // What the index changes in the source. Read from a lockfile it has no texts.
+  SourceChanges changes = {};
+  // Why nobody should start using it; empty for a version that is not withdrawn.
+  std::string withdrawn = {};
+  About about = {};
+  // The entry in one piece: what a lockfile records of it (lockfile.md, "Index entries"). Set by
+  // read_library and read_index_entry, not by parse_index_entry.
   std::string text = {};
 };
 
 struct Index {
-  std::vector<IndexEntry> entries; // sorted by name
+  std::vector<IndexEntry> entries; // sorted by name, then from the oldest version to the newest
   bool fetched = false; // load_index: these are the copy fetched from the index source
 
-  const IndexEntry* find(std::string_view name) const; // null when absent
+  // The newest version of a library: neither withdrawn nor a pre-release, when it has such a
+  // one, else the highest. Null when there is no library of that name.
+  const IndexEntry* find(std::string_view name) const;
+  // That version of it, withdrawn or not; null when absent.
+  const IndexEntry* find(std::string_view name, std::string_view version) const;
+  // Every version of it, oldest first; empty when absent.
+  std::vector<const IndexEntry*> versions(std::string_view name) const;
+  // Each library once, at find(name), by name.
+  std::vector<const IndexEntry*> libraries() const;
 };
+
+// One file of the index: its name as errors give it, and its bytes.
+struct IndexFile {
+  std::string name;
+  std::string text;
+};
+
+// The files of one library's folder.
+struct LibraryFiles {
+  struct Version {
+    IndexFile source;
+    SourceChanges changes = {};
+  };
+  IndexFile library;
+  std::vector<Version> versions;
+};
+
+// Every version of one library, put together and checked, in the order of `files`. As for
+// parse_index_entry, every system's settings are checked and those of `system` kept.
+Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files,
+                                             std::string_view system = host_system());
+
+// The index in the files of a folder that holds `libraries/`, each by its path in that folder
+// with `/`; paths that are no file of an index are passed over (index_reads). `where` is put
+// before a path in errors.
+Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where = {},
+                         std::string_view system = host_system());
+
+// Whether mud reads the file at `path` of an index: a library.toml, a source.toml, a patch or
+// file of a version, or measured/installs.txt.
+bool index_reads(std::string_view path);
+// The same as patterns of git's sparse checkout.
+std::vector<std::string> index_read_patterns();
+
+// The files of the index in the folder `dir` that mud reads, by path. An error when it is no
+// folder, which `what` names, or when one cannot be read or is a symbolic link.
+Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
+                                              const std::string& what);
 
 // The package a name that is not in the index most likely means, for the help of an error:
 // the entry that has it among its `find` names (case ignored), else the entry whose name is
@@ -44,9 +110,9 @@ struct PackageGuess {
 };
 std::optional<PackageGuess> guess_package(const Index& index, std::string_view name);
 
-// Parses one index file. `file_name` is "<name>.toml"; it is checked against the `name` key
-// and used in error messages. Every system's settings are checked; the entry holds those that
-// apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
+// Parses an entry in one piece, as a lockfile records it: library.toml and source.toml in one.
+// `file_name` is used in error messages. Every system's settings are checked; the entry holds
+// those that apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
                                      std::string_view system = host_system());
 
@@ -67,9 +133,9 @@ struct PackageFile {
 Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_view file_name,
                                        std::string_view system = host_system());
 
-// Sorts the entries and checks the rules that span files: no two entries with the same name or
-// the same CMake package name (compared without regard to case), and no two with the same
-// normalised URL unless their tags or branches tell them apart (index.md, "Shared
+// Sorts the entries and checks the rules that span files: no two with the same name and version,
+// and no two libraries with the same CMake package name (compared without regard to case), or
+// with the same normalised URL unless their tags or branches tell them apart (index.md, "Shared
 // repositories").
 Result<Index> make_index(std::vector<IndexEntry> entries);
 
@@ -78,41 +144,42 @@ Result<Index> make_index(std::vector<IndexEntry> entries);
 // that a recorded entry claims is left out. Fails as make_index does.
 Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> locked);
 
-// The index this process uses: the `*.toml` files of the folder MUD_REGISTRY names when that
-// variable is set; otherwise the copy fetched from the index source, when there is one and it
-// loads; otherwise the files embedded under "registry/". An entry that does not parse is an
+// The index this process uses: that in the folder MUD_REGISTRY names when that variable is set;
+// otherwise the copy fetched from the index source, when there is one and it loads; otherwise
+// the files embedded under "index/". An entry that does not parse is an
 // error; nothing is skipped. Never uses the network.
 Result<Index> load_index();
 
-// What one index entry installs that a project may ask for by name (index.md, "What entries
-// install"): one row of `installs.txt` beside the index's files.
+// What one version installs that a project may ask for by name (index.md, "What versions
+// install"): one row of the index's measured/installs.txt.
 struct Installs {
   std::string package;
-  std::string version;               // the entry's version when it was measured
+  std::string version;
   std::vector<std::string> modules;  // its pkg-config modules, without `.pc`
   std::vector<std::string> includes; // the names directly under its include folder
 };
 
-inline constexpr std::string_view installs_file = "installs.txt";
+inline constexpr std::string_view installs_file = "measured/installs.txt";
 
 // The rows of an `installs.txt`. A line that is empty or starts with `#` is skipped, and so is
 // one with fewer than two words or a word other than `pc=` and `include=` after them.
 std::vector<Installs> parse_installs(std::string_view text);
 
-// The `installs.txt` beside the index load_index uses: in MUD_REGISTRY's folder, else in the
+// The table of the index load_index uses: in MUD_REGISTRY's folder, else in the
 // fetched copy, else the built-in one. Empty when there is none.
 std::vector<Installs> load_installs();
 
-// The packages whose rows hold `name` among `modules` (pkg-config) or `includes` (a header's
-// first path component, as `openssl` of `openssl/ssl.h`), in row order. Case is ignored.
+// The packages, each once, whose rows hold `name` among `modules` (pkg-config) or `includes` (a
+// header's first path component, as `openssl` of `openssl/ssl.h`), in row order. Case is ignored.
 std::vector<std::string> packages_installing_module(const std::vector<Installs>& rows,
                                                     std::string_view module);
 std::vector<std::string> packages_installing_header(const std::vector<Installs>& rows,
                                                     std::string_view header);
 
-// The SHA-256 of the files of the index load_index uses, by name and bytes, read but not parsed:
-// what a project's input hash takes to notice a changed index entry (generated-cmake.md,
-// "Regeneration"). Fails as load_index does on a MUD_REGISTRY that is not a readable folder.
+// What a project's input hash takes to notice a changed index entry (generated-cmake.md,
+// "Regeneration"): the commit of the fetched copy, else the SHA-256 of the files load_index uses,
+// by name and bytes, read but not parsed. Fails as load_index does on a MUD_REGISTRY that is not
+// a readable folder.
 Result<std::string> load_index_digest();
 
 // ---------------------------------------------------------------------------- fetched index

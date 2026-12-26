@@ -1,0 +1,10 @@
+name = "mikktspace"
+description = "Tangent vectors for normal maps, as most tools compute them"
+licence = "Zlib"
+categories = ["Graphics"]
+git = "https://github.com/mmikk/MikkTSpace"
+
+build = "sources"
+
+[sources]
+files = ["mikktspace.c"]

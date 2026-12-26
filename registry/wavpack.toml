@@ -1,6 +1,0 @@
-name = "wavpack"
-version = "5.9.0"
-
-git = "https://github.com/dbry/WavPack"
-tag = "5.9.0"
-rev = "5803634a030e2a11dba602ba057b89cc34486c67"

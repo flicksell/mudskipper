@@ -24,7 +24,7 @@ runs:
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: .ccache
-        key: mud-${{ inputs.type }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.type == 'Debug' && env.CXX || 'default' }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'tests/unit/**', 'third_party/**', 'registry/**', 'docs/help/**') }}
+        key: mud-${{ inputs.type }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.type == 'Debug' && env.CXX || 'default' }}-${{ hashFiles('CMakeLists.txt', 'src/**', 'tests/unit/**', 'third_party/**', 'index/**', 'docs/help/**') }}
         restore-keys: mud-${{ inputs.type }}-${{ runner.os }}-${{ runner.arch }}-${{ inputs.type == 'Debug' && env.CXX || 'default' }}-
 
     - name: Configure and build

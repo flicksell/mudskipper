@@ -1,0 +1,5 @@
+name = "flecs"
+description = "Entity component system for C and C++"
+licence = "MIT"
+categories = ["Game development"]
+git = "https://github.com/SanderMertens/flecs"

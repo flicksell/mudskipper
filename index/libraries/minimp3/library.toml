@@ -1,0 +1,11 @@
+# Single-file headers; a program defines MINIMP3_IMPLEMENTATION in one of its files.
+name = "minimp3"
+description = "MP3 decoder in one C header"
+licence = "CC0-1.0"
+categories = ["Audio"]
+git = "https://github.com/lieff/minimp3"
+
+build = "sources"
+
+[sources]
+headers = ["minimp3.h", "minimp3_ex.h"]

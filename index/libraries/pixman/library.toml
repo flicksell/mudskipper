@@ -1,0 +1,14 @@
+name = "pixman"
+description = "Composites and fills blocks of pixels; used by cairo"
+licence = "MIT"
+categories = ["Graphics", "Images"]
+git = "https://gitlab.freedesktop.org/pixman/pixman"
+
+build = "meson"
+
+[commands]
+# Its processor code is chosen by options that `auto` leaves on.
+args = [
+  "--auto-features=auto", "-Dtests=disabled", "-Ddemos=disabled", "-Dgtk=disabled",
+  "-Dlibpng=disabled", "-Dopenmp=disabled",
+]

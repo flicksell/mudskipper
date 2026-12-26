@@ -1,0 +1,11 @@
+name = "date"
+description = "Dates, calendars and time zones on top of std::chrono"
+licence = "MIT"
+categories = ["Utilities"]
+git = "https://github.com/HowardHinnant/date"
+
+targets = ["date::date-tz"]
+options = { BUILD_TZ_LIB = true, USE_SYSTEM_TZ_DB = true }
+
+[windows]
+options = { MANUAL_TZ_DB = true, USE_SYSTEM_TZ_DB = false }

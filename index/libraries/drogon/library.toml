@@ -1,0 +1,13 @@
+name = "drogon"
+description = "HTTP server and web application framework for C++17 and later"
+licence = "MIT"
+categories = ["Web", "Networking"]
+documentation = "https://github.com/drogonframework/drogon/wiki"
+install-first = { apt = "uuid-dev", dnf = "libuuid-devel", pacman = "util-linux-libs" }
+git = "https://github.com/drogonframework/drogon"
+
+[options]
+BUILD_CTL = false
+BUILD_ORM = false
+USE_STATIC_LIBS_ONLY = true
+USE_SUBMODULE = false

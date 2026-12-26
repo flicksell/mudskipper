@@ -1,0 +1,5 @@
+name = "nng"
+description = "Messages between programs without a broker: request, publish, pipeline"
+licence = "MIT"
+categories = ["Networking"]
+git = "https://github.com/nanomsg/nng"

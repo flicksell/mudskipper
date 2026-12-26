@@ -1,0 +1,11 @@
+name = "nativefiledialog-extended"
+description = "The system's own open, save and folder dialogs, for C and C++"
+licence = "Zlib"
+categories = ["User interface"]
+git = "https://github.com/btzy/nativefiledialog-extended"
+
+# The Wayland backend (on by default on Linux) generates code from this submodule.
+submodules = ["3ps/wayland-protocols"]
+find = ["nfd"]
+
+options = { NFD_PORTAL = true }

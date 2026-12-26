@@ -1,0 +1,10 @@
+name = "argon2"
+description = "Reference implementation of the Argon2 password hash"
+licence = "CC0-1.0 OR Apache-2.0"
+categories = ["Cryptography"]
+git = "https://github.com/P-H-C/phc-winner-argon2"
+
+build = "sources"
+
+[sources]
+files = ["src/argon2.c", "src/blake2/*.c", "src/core.c", "src/encoding.c", "src/ref.c", "src/thread.c"]

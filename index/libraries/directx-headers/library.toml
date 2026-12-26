@@ -1,0 +1,8 @@
+name = "directx-headers"
+description = "Microsoft's Direct3D 12 headers and helpers"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/microsoft/DirectX-Headers"
+
+systems = ["windows"]
+targets = ["Microsoft::DirectX-Headers", "Microsoft::DirectX-Guids"]

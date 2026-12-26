@@ -1,0 +1,7 @@
+name = "pugixml"
+description = "XML parser for C++ with XPath"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/zeux/pugixml"
+
+aliases = { pugixml-static = "pugixml::pugixml" }

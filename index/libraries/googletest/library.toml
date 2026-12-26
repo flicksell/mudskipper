@@ -1,0 +1,9 @@
+name = "googletest"
+description = "Google's test and mock frameworks for C++"
+licence = "BSD-3-Clause"
+categories = ["Testing"]
+git = "https://github.com/google/googletest"
+
+find = ["GTest"]
+# The names a project that takes googletest through FetchContent links.
+aliases = { gtest = "GTest::gtest", gtest_main = "GTest::gtest_main", gmock = "GTest::gmock", gmock_main = "GTest::gmock_main" }

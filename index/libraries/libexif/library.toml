@@ -1,0 +1,9 @@
+name = "libexif"
+description = "Reads and writes EXIF data of photographs"
+licence = "LGPL-2.0-or-later"
+categories = ["Images"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+build = "autotools"

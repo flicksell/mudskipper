@@ -1,0 +1,12 @@
+name = "backward-cpp"
+description = "Stack traces with source lines, printed when a C++ program crashes"
+licence = "MIT"
+categories = ["Logging"]
+git = "https://github.com/bombela/backward-cpp"
+
+find = ["Backward"]
+
+build = "sources"
+
+[sources]
+headers = ["backward.hpp"]

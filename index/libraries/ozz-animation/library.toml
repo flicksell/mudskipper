@@ -1,0 +1,12 @@
+name = "ozz-animation"
+description = "Skeletal animation: sampling, blending and skinning at run time"
+licence = "MIT"
+categories = ["Game development"]
+git = "https://github.com/guillaumeblanc/ozz-animation"
+
+build = "sources"
+
+[sources]
+files = ["src/base/**/*.cc", "src/animation/runtime/*.cc", "src/animation/offline/*.cc", "src/geometry/**/*.cc"]
+include = ["include", "src"]
+headers = ["include/**/*.h"]

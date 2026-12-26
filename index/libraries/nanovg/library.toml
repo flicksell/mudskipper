@@ -1,0 +1,13 @@
+# A program picks its renderer: it defines NANOVG_GL3_IMPLEMENTATION before including nanovg_gl.h.
+name = "nanovg"
+description = "2D vector drawing on top of OpenGL"
+licence = "Zlib"
+categories = ["Graphics"]
+git = "https://github.com/memononen/nanovg"
+
+build = "sources"
+
+[sources]
+files = ["src/nanovg.c"]
+include = ["src"]
+headers = ["src/nanovg*.h"]

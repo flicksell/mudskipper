@@ -1,0 +1,10 @@
+name = "sdl3"
+description = "Windows, input, audio and 2D and GPU rendering for games"
+licence = "Zlib"
+categories = ["User interface", "Game development"]
+install-first = { apt = "xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev" }
+git = "https://github.com/libsdl-org/SDL"
+
+repositories = ["https://github.com/SDL-mirror/SDL"]
+
+find = ["SDL"]

@@ -1,0 +1,12 @@
+name = "implot"
+description = "2D plots for Dear ImGui"
+licence = "MIT"
+categories = ["User interface"]
+git = "https://github.com/epezent/implot"
+
+build = "sources"
+
+[sources]
+files = ["implot*.cpp"]
+headers = ["implot*.h"]
+deps = ["imgui"]

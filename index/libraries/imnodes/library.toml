@@ -1,0 +1,12 @@
+name = "imnodes"
+description = "Node graph editor for Dear ImGui"
+licence = "MIT"
+categories = ["User interface"]
+git = "https://github.com/Nelarius/imnodes"
+
+build = "sources"
+
+[sources]
+files = ["imnodes.cpp"]
+headers = ["imnodes*.h"]
+deps = ["imgui"]

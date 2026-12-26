@@ -1,0 +1,9 @@
+name = "soci"
+description = "SQL access for C++ with stream syntax, over several databases"
+licence = "BSL-1.0"
+categories = ["Databases"]
+git = "https://github.com/SOCI/soci"
+
+targets = ["SOCI::SQLite3"]
+options = { SOCI_DB2 = false, SOCI_FIREBIRD = false, SOCI_MYSQL = false, SOCI_ODBC = false, SOCI_ORACLE = false, SOCI_POSTGRESQL = false, SOCI_SQLITE3_BUILTIN = false }
+deps = ["fmt", "sqlite3"]

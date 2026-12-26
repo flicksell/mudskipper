@@ -1,0 +1,30 @@
+# LuaJIT uses rolling releases on v2.1; version tracks the pinned commit date.
+name = "luajit"
+description = "Just-in-time compiler for Lua 5.1"
+licence = "MIT"
+categories = ["Scripting"]
+git = "https://github.com/LuaJIT/LuaJIT"
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "-ec",
+  "cp -R \"{source}/.\" . && printf '%s\\n' 1795877850 > .relver",
+]]
+build = [[
+  "make", "-j{jobs}", "BUILDMODE=static", "PREFIX={prefix}", "DEFAULT_CC={cc}", "HOST_CC={cc}",
+  "TARGET_CFLAGS={cflags}", "TARGET_LDFLAGS={ldflags}", "HOST_CFLAGS={cflags}", "HOST_LDFLAGS={ldflags}",
+]]
+install = [[
+  "make", "install", "BUILDMODE=static", "PREFIX={prefix}", "DESTDIR={destdir}", "DEFAULT_CC={cc}",
+  "HOST_CC={cc}",
+]]
+
+# LuaJIT's own build for Visual C++, src\msvcbuild.bat, run on a copy of the source. Its static
+# library names no C runtime (`lib /nodefaultlib`), so it links with any.
+[windows.commands]
+tools = ["cmd"]
+build = [["cmd", "/d", "/c", 'xcopy /e /i /q "{source}" . >nul && (echo 1795877850)>.relver && cd src && msvcbuild.bat static']]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include" && copy src\lua51.lib "{prefix}\lib" && for %h in (lua.h lualib.h lauxlib.h luaconf.h lua.hpp luajit.h) do copy src\%h "{prefix}\include"']]

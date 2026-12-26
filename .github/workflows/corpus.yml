@@ -9,20 +9,15 @@ on:
         default: ""
         type: string
       select:
-        description: "Without only: ranks 1 to 50 (top50), or every index entry with a consumer (with-consumer)"
+        description: "Without only: ranks 1 to 50 (top50), or every library of the index (all)"
         required: false
         default: top50
         type: choice
-        options: [top50, with-consumer]
+        options: [top50, all]
       mode:
-        description: "Comma-separated: default (the index), bare (no settings), both, overrides (Windows only: the index with tests/corpus/windows-overrides.toml)"
+        description: "default (the index), bare (no settings) or both"
         required: false
         default: default
-        type: string
-      overrides_only:
-        description: "With the overrides mode: the libraries it runs (empty: as for the other modes)"
-        required: false
-        default: ""
         type: string
       platforms:
         description: "Comma-separated machine kinds: minimal, loaded, minimal-arm, macos, windows"
@@ -79,7 +74,7 @@ jobs:
           for m in os.environ["INPUT_MODE"].split(","):
               m = m.strip()
               for one in (["default", "bare"] if m == "both" else [m]):
-                  if one not in ("default", "bare", "overrides"):
+                  if one not in ("default", "bare"):
                       raise SystemExit(f"unknown mode: {one}")
                   if one not in modes:
                       modes.append(one)
@@ -88,16 +83,14 @@ jobs:
           only = os.environ["INPUT_ONLY"].strip()
           if only:
               args += ["--only", only]
-          elif os.environ["INPUT_SELECT"] == "with-consumer":
-              args += ["--with-consumer"]
+          elif os.environ["INPUT_SELECT"] == "all":
+              args += ["--all"]
           names = subprocess.run(args, check=True, capture_output=True, text=True).stdout.split()
           shard_count = max(1, min(int(os.environ["INPUT_SHARDS"]), len(names)))
 
           include = []
           for profile in profiles:
               for m in modes:
-                  if m == "overrides" and profile != "windows":
-                      continue  # the overrides file holds Windows settings only
                   for shard in range(1, shard_count + 1):
                       include.append({"profile": profile, "mode": m, "shard": shard,
                                       "shard_count": shard_count, **machines[profile]})
@@ -113,7 +106,7 @@ jobs:
     # Linux runs in a bare Ubuntu image; macOS on the runner itself, with Homebrew's libraries
     # installed, which the build must not pick up; Windows on the runner with its Visual Studio.
     container: ${{ matrix.container }}
-    # Qt and gRPC alone take up to an hour on a 4-core runner (consumers.toml `timeout`), longer
+    # Qt and gRPC alone take up to an hour on a 4-core runner (the `timeout` of its example.toml), longer
     # with MSVC; the shards are balanced so that each holds at most one of them.
     timeout-minutes: 340
     strategy:
@@ -256,10 +249,9 @@ jobs:
       - name: Run library corpus
         shell: bash
         env:
-          MUD_REGISTRY: ${{ github.workspace }}/registry
+          MUD_REGISTRY: ${{ github.workspace }}/index
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_SELECT: ${{ inputs.select }}
-          INPUT_OVERRIDES_ONLY: ${{ inputs.overrides_only }}
           MODE: ${{ matrix.mode }}
           PROFILE: ${{ matrix.profile }}
           SHARD: ${{ matrix.shard }}
@@ -285,20 +277,15 @@ jobs:
           trap 'chmod -R u+w "${tmp_parent}" 2>/dev/null || true; rm -rf "${tmp_parent}" || true' EXIT
 
           args=(--mud "${mud}" --out corpus-out --keep-tmp --shard "${SHARD}/${SHARD_COUNT}")
-          if [[ "${MODE}" == "overrides" && -n "${INPUT_OVERRIDES_ONLY// /}" ]]; then
-            INPUT_ONLY="${INPUT_OVERRIDES_ONLY}"
-          fi
           only_trimmed="${INPUT_ONLY#"${INPUT_ONLY%%[![:space:]]*}"}"
           only_trimmed="${only_trimmed%"${only_trimmed##*[![:space:]]}"}"
           if [[ -n "${only_trimmed}" ]]; then
             args+=(--only "${only_trimmed}")
-          elif [[ "${INPUT_SELECT}" == "with-consumer" ]]; then
-            args+=(--with-consumer)
+          elif [[ "${INPUT_SELECT}" == "all" ]]; then
+            args+=(--all)
           fi
           if [[ "${MODE}" == "bare" ]]; then
             args+=(--bare)
-          elif [[ "${MODE}" == "overrides" ]]; then
-            args+=(--entry-overrides tests/corpus/windows-overrides.toml)
           fi
 
           TMPDIR="${tmp_parent}" "${python}" tests/corpus/run.py "${args[@]}"

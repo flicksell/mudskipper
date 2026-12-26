@@ -1,0 +1,11 @@
+name = "tinygltf"
+description = "glTF 2.0 loader and writer"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/syoyo/tinygltf"
+
+build = "sources"
+
+[sources]
+files = ["tiny_gltf_v3.c"]
+headers = ["tiny_gltf_v3.h", "tinygltf_json_c.h"]

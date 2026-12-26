@@ -1,0 +1,9 @@
+# Uses the release archive; the git checkout omits generated codelet sources.
+name = "fftw3"
+description = "Discrete Fourier transforms in one or more dimensions"
+licence = "GPL-2.0-or-later"
+categories = ["Math"]
+
+repositories = ["https://github.com/FFTW/fftw3"]
+
+find = ["FFTW"]

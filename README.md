@@ -13,7 +13,7 @@ $ mud new hello
     Creating application `hello`
 $ cd hello
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
       Adding fmt 12.2.1 to dependencies
 ```
 
@@ -70,4 +70,4 @@ The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on 
 
 ## Contributing
 
-To add a library to the index, see [Index entries](docs/contributing-to-index.md). To work on `mud` itself, see [For contributors](docs/for-contributors.md).
+To add a library to the index, see [Adding libraries to the index](docs/contributing-to-index.md). To work on `mud` itself, see [For contributors](docs/for-contributors.md).

@@ -1,0 +1,28 @@
+name = "lua"
+description = "The Lua scripting language, for embedding"
+licence = "MIT"
+categories = ["Scripting"]
+
+repositories = ["https://github.com/lua/lua"]
+
+find = ["Lua"]
+# FindLua adds libm with find_library(m) on Linux, which cannot see the system libraries from
+# inside the build; naming it lets the link line say -lm.
+find-variables = { LUA_MATH_LIBRARY = "m" }
+subdir = "src"
+
+build = "sources"
+
+[sources]
+# Every file but the two programs, lua.c and luac.c.
+files = [
+  "la*.c", "lb*.c", "lc*.c", "ld*.c", "lf*.c", "lg*.c", "li*.c", "ll*.c", "lm*.c", "lo*.c", "lp*.c",
+  "ls*.c", "lt*.c", "lun*.c", "lut*.c", "lv*.c", "lz*.c",
+]
+headers = ["lua.h", "luaconf.h", "lualib.h", "lauxlib.h", "lua.hpp"]
+
+[sources.macos]
+defines = ["LUA_USE_MACOSX"]
+
+[sources.linux]
+defines = ["LUA_USE_LINUX"]

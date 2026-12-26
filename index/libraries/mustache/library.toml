@@ -1,0 +1,10 @@
+name = "mustache"
+description = "Mustache text templates for C++, header-only"
+licence = "BSL-1.0"
+categories = ["Text and formats"]
+git = "https://github.com/kainjow/Mustache"
+
+build = "sources"
+
+[sources]
+headers = ["mustache.hpp"]

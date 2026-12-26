@@ -1,0 +1,11 @@
+name = "qtgraphs"
+description = "2D and 3D graphs for Qt Quick"
+licence = "GPL-3.0-only OR LicenseRef-Qt-Commercial"
+categories = ["User interface"]
+git = "https://github.com/qt/qtgraphs"
+
+repositories = ["https://code.qt.io/qt/qtgraphs.git"]
+
+find = ["Qt6Graphs"]
+# Built on Qt Quick, with its shaders compiled by qsb.
+deps = ["qtdeclarative", "qtshadertools"]

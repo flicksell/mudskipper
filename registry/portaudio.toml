@@ -1,8 +1,0 @@
-name = "portaudio"
-version = "19.7.0"
-
-git = "https://github.com/PortAudio/portaudio"
-tag = "v19.7.0"
-rev = "147dd722548358763a8b649b3e4b41dfffbcfbb6"
-
-options = { PA_USE_ASIO = false, PA_USE_JACK = false }

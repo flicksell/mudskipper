@@ -1,0 +1,9 @@
+name = "cereal"
+description = "C++11 serialization to binary, JSON and XML, header-only"
+licence = "BSD-3-Clause"
+categories = ["Serialization"]
+git = "https://github.com/USCiLab/cereal"
+
+[options]
+BUILD_SANDBOX = false
+SKIP_PERFORMANCE_COMPARISON = true

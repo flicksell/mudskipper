@@ -1,0 +1,9 @@
+name = "libavif"
+description = "Encoder and decoder of AVIF images"
+licence = "BSD-2-Clause"
+categories = ["Images"]
+git = "https://github.com/AOMediaCodec/libavif"
+
+aliases = { avif = "libavif::libavif" }
+
+options = { AVIF_LIBYUV = "OFF" }

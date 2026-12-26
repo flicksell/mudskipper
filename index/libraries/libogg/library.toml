@@ -1,0 +1,9 @@
+name = "libogg"
+description = "The Ogg container format"
+licence = "BSD-3-Clause"
+categories = ["Audio"]
+git = "https://github.com/xiph/ogg"
+
+repositories = ["https://gitlab.xiph.org/xiph/ogg"]
+
+find = ["Ogg"]

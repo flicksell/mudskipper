@@ -1,0 +1,13 @@
+name = "restinio"
+description = "Asynchronous HTTP and WebSocket server for C++"
+licence = "BSD-3-Clause"
+categories = ["Web", "Networking"]
+git = "https://github.com/Stiffstream/restinio"
+
+subdir = "dev"
+
+[options]
+RESTINIO_DEP_EXPECTED_LITE = "find"
+RESTINIO_DEP_FMT = "find"
+RESTINIO_DEP_LLHTTP = "find"
+RESTINIO_WITH_SOBJECTIZER = false

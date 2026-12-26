@@ -1,0 +1,7 @@
+name = "utf8proc"
+description = "UTF-8 normalization, case folding and character properties, in C"
+licence = "MIT"
+categories = ["Text and formats"]
+git = "https://github.com/JuliaStrings/utf8proc"
+
+repositories = ["https://github.com/JuliaLang/utf8proc"]

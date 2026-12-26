@@ -1,0 +1,10 @@
+name = "outcome"
+description = "result and outcome types for errors without exceptions"
+licence = "Apache-2.0 OR BSL-1.0"
+categories = ["Utilities"]
+git = "https://github.com/ned14/outcome"
+
+build = "sources"
+
+[sources]
+include = ["single-header"]

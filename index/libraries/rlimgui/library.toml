@@ -1,0 +1,12 @@
+name = "rlimgui"
+description = "Dear ImGui drawn with raylib"
+licence = "Zlib"
+categories = ["User interface", "Game development"]
+git = "https://github.com/raylib-extras/rlImGui"
+
+build = "sources"
+
+[sources]
+files = ["rlImGui.cpp"]
+headers = ["rlImGui*.h", "imgui_impl_raylib.h", "extras/*.h"]
+deps = ["imgui", "raylib"]

@@ -1,0 +1,10 @@
+name = "libssh2"
+description = "SSH client library in C, with SFTP and SCP"
+licence = "BSD-3-Clause"
+categories = ["Networking", "Cryptography"]
+git = "https://github.com/libssh2/libssh2"
+
+options = { CRYPTO_BACKEND = "OpenSSL" }
+
+[windows]
+options = { CRYPTO_BACKEND = "WinCNG" }

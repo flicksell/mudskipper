@@ -1,0 +1,1 @@
+target = "sqlite_orm::sqlite_orm"

@@ -1,6 +1,0 @@
-name = "ldtkloader"
-version = "1.5.3.1"
-
-git = "https://github.com/Madour/LDtkLoader"
-tag = "1.5.3.1"
-rev = "6344cb147a010e641a480545f4f6e65551bd382b"

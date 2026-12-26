@@ -1,0 +1,8 @@
+name = "rapidyaml"
+description = "YAML parser and writer for C++"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/biojppm/rapidyaml"
+
+find = ["ryml"]
+submodules = true

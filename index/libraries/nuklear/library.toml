@@ -1,0 +1,11 @@
+# Single-file header; a program defines NK_IMPLEMENTATION in one of its files.
+name = "nuklear"
+description = "Immediate-mode interface in one C header, drawn by your renderer"
+licence = "MIT OR Unlicense"
+categories = ["User interface"]
+git = "https://github.com/Immediate-Mode-UI/Nuklear"
+
+build = "sources"
+
+[sources]
+headers = ["nuklear.h"]

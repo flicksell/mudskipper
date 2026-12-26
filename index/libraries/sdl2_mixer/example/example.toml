@@ -1,0 +1,1 @@
+target = "SDL2_mixer::SDL2_mixer-static"

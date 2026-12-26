@@ -1,0 +1,11 @@
+# Header-only: add vulkan-headers alongside volk and define VOLK_IMPLEMENTATION in one file.
+name = "volk"
+description = "Loads Vulkan's functions at run time"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/zeux/volk"
+
+build = "sources"
+
+[sources]
+headers = ["volk.h", "volk.c"]

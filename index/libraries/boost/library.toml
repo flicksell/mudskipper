@@ -1,0 +1,12 @@
+# Uses the CMake release archive; the git repository requires ~150 submodules.
+name = "boost"
+description = "Collection of C++ libraries: containers, strings, files, networking, parsing, math"
+licence = "BSL-1.0"
+categories = ["Utilities"]
+homepage = "https://www.boost.org"
+documentation = "https://www.boost.org/libraries/"
+
+targets = ["Boost::filesystem"]
+# The store's Boost is static. Its version files refuse a static library when this is OFF, as a
+# project that wants Boost's DLLs sets it (i2pd on Windows).
+find-variables = { Boost_USE_STATIC_LIBS = true }

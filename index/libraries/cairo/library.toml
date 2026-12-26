@@ -1,0 +1,34 @@
+name = "cairo"
+description = "2D vector drawing to images, PDF, SVG and windows"
+licence = "LGPL-2.1-only OR MPL-1.1"
+categories = ["Graphics"]
+git = "https://gitlab.freedesktop.org/cairo/cairo"
+
+build = "meson"
+
+[commands]
+deps = ["pixman", "freetype", "fontconfig", "libpng", "zlib"]
+args = [
+  "--prefer-static", "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled",
+  "-Dzlib=enabled",
+]
+
+# libpng installs no .pc file on Windows, where cairo asks pkg-config for it, and cairo does not
+# compile there without its DirectWrite fonts.
+[windows.commands]
+tools = ["meson", "ninja", "cmd"]
+deps = ["pixman", "freetype", "fontconfig", "libpng", "zlib"]
+configure = [
+  ["cmd", "/d", "/c", '(echo Name: libpng& echo Version: 1.6.59& echo Requires: zlib& echo Cflags: "-I{deps.libpng}\include"& echo Libs: "-L{deps.libpng}\lib" -lpng16)>libpng.pc'],
+  [
+    "meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
+    "--default-library=static", "--wrap-mode=nodownload", "--auto-features=disabled",
+    "-Dpkg_config_path={build}", "-Dfreetype=enabled", "-Dfontconfig=enabled", "-Dpng=enabled",
+    "-Dzlib=enabled", "-Ddwrite=enabled",
+  ],
+]
+build = [["meson", "compile", "-j", "{jobs}"]]
+install = [
+  ["meson", "install"],
+  ["cmd", "/d", "/c", 'echo #define CAIRO_WIN32_STATIC_BUILD>>"{prefix}\include\cairo\cairo-features.h"'],
+]

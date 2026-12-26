@@ -9,7 +9,7 @@ import time
 import unittest
 
 import mudtest
-from mudtest import MudTestCase, _toml_key, _toml_value
+from mudtest import MudTestCase, write_index
 
 
 def manifest(rest=""):
@@ -24,9 +24,9 @@ OPTS_MAIN = (
 
 class IndexFetchTest(MudTestCase):
     def index_repo(self, entries):
-        """Writes `entries` ({name: {key: value}}) as registry/<name>.toml of the git repository
-        <tmp>/index-repo, replacing what was there, and commits. Returns the MUD_INDEX value
-        that names that folder of its `main` branch."""
+        """Writes `entries` ({name: {key: value}}) as the index in the folder `registry` of the git
+        repository <tmp>/index-repo, replacing what was there, and commits. Returns the MUD_INDEX
+        value that names that folder of its `main` branch."""
         repo = self.tmp / "index-repo"
         folder = repo / "registry"
         if not repo.exists():
@@ -34,14 +34,8 @@ class IndexFetchTest(MudTestCase):
             self._git(repo, "init", "--quiet")
             self._git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
             (repo / "README.md").write_text("an index\n", encoding="utf-8")
-        for old in folder.glob("*.toml"):
-            old.unlink()
-        for name, entry in entries.items():
-            text = "".join(
-                f"{_toml_key(key)} = {_toml_value(value)}\n"
-                for key, value in {"name": name, **entry}.items()
-            )
-            (folder / f"{name}.toml").write_text(text, encoding="utf-8")
+        shutil.rmtree(folder / "libraries", ignore_errors=True)
+        write_index(folder, entries)
         self._git(repo, "add", "--all")
         self._git(repo, "commit", "--quiet", "--allow-empty", "--message", "index")
         return f"{repo.as_uri()}#main:registry"
@@ -208,8 +202,11 @@ class IndexFetchTest(MudTestCase):
     def test_the_table_of_what_entries_install_is_fetched_with_the_index(self):
         source = self.index_repo({"basic-leaf": self.leaf_entry()})
         repo = self.tmp / "index-repo"
-        (repo / "registry" / "installs.txt").write_text(
+        (repo / "registry" / "measured").mkdir()
+        (repo / "registry" / "measured" / "installs.txt").write_text(
             "basic-leaf 1.0.0 include=weirdhdr\n", encoding="utf-8")
+        # What mud does not read is not downloaded.
+        (repo / "registry" / "libraries" / "basic-leaf" / "notes.md").write_text("a note\n", encoding="utf-8")
         self._git(repo, "add", "--all")
         self._git(repo, "commit", "--quiet", "--message", "what entries install")
         env = self.env_with(source)
@@ -222,12 +219,11 @@ class IndexFetchTest(MudTestCase):
         res = self.mud("build", cwd=proj, env=env)
         self.assertExit(res, 1)
         self.assertIn("mud add basic-leaf", res.err)
-
-        # A copy of the same commit without the table, as an older mud left it, is given it.
-        [table] = list((self.home / "index").glob("*/*/installs.txt"))
-        table.unlink()
-        self.assertOk(self.mud("index", "update", env=env))
-        self.assertTrue(table.is_file())
+        [copy] = [path for path in (self.home / "index").glob("*/*") if path.is_dir()]
+        self.assertEqual(
+            sorted(path.relative_to(copy).as_posix() for path in copy.rglob("*") if path.is_file()),
+            ["libraries/basic-leaf/library.toml", "libraries/basic-leaf/versions/1.0.0/source.toml",
+             "measured/installs.txt"])
 
     @unittest.skipIf(os.name == "nt", "the git that waits is a shell script")
     def test_a_process_that_waited_for_a_refresh_uses_its_result(self):
@@ -278,7 +274,7 @@ class IndexFetchTest(MudTestCase):
         used = self.mud("doctor", env=env)
         self.assertRegex(used.out, r"(?m)^ok    index     fetched from .*, 1 libraries, ")
         # As a mud older than the index finds it.
-        (copy,) = (self.home / "index").glob("*/*/basic-leaf.toml")
+        (copy,) = (self.home / "index").glob("*/*/libraries/basic-leaf/library.toml")
         copy.chmod(0o644)
         copy.write_text(
             copy.read_text(encoding="utf-8") + "from-the-future = 1\n", encoding="utf-8"

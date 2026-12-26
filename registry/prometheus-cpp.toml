@@ -1,9 +1,0 @@
-name = "prometheus-cpp"
-version = "1.3.0"
-
-git = "https://github.com/jupp0r/prometheus-cpp"
-tag = "v1.3.0"
-rev = "e5fada43131d251e9c4786b04263ce98b6767ba5"
-
-submodules = ["3rdparty/civetweb"]
-targets = ["prometheus-cpp::pull", "prometheus-cpp::push"]

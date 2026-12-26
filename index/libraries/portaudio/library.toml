@@ -1,0 +1,7 @@
+name = "portaudio"
+description = "Audio input and output on many systems, in C"
+licence = "MIT"
+categories = ["Audio"]
+git = "https://github.com/PortAudio/portaudio"
+
+options = { PA_USE_ASIO = false, PA_USE_JACK = false }

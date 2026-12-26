@@ -1,0 +1,13 @@
+# The core library only. Its platform and renderer backends (backends/) are left to the program.
+name = "imgui"
+description = "Immediate-mode graphical interface for tools and games (Dear ImGui)"
+licence = "MIT"
+categories = ["User interface", "Game development"]
+documentation = "https://github.com/ocornut/imgui/wiki"
+git = "https://github.com/ocornut/imgui"
+
+build = "sources"
+
+[sources]
+files = ["imgui*.cpp"]
+headers = ["*.h"]

@@ -1,0 +1,22 @@
+name = "libepoxy"
+description = "Loader of OpenGL, GLX, EGL and WGL functions"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/anholt/libepoxy"
+
+find = ["epoxy"]
+
+build = "meson"
+
+[commands]
+tools = ["python3"]
+args = ["-Dtests=false"]
+build = [
+  # Its headers import every function from a DLL with Visual C++ unless this is defined.
+  ["python3", "-c", "open('src/config.h', 'a').write('#define EPOXY_PUBLIC extern\\n')"],
+  ["meson", "compile", "-j", "{jobs}"],
+]
+install = [
+  ["meson", "install"],
+  ["python3", "-c", "import sys; f = open(sys.argv[1], 'r+'); t = f.read(); f.seek(0); f.write('#define EPOXY_PUBLIC extern\\n' + t)", "{destdir}{prefix}/include/epoxy/common.h"],
+]

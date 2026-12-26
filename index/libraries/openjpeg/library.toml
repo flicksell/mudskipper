@@ -1,0 +1,8 @@
+name = "openjpeg"
+description = "JPEG 2000 encoder and decoder"
+licence = "BSD-2-Clause"
+categories = ["Images"]
+git = "https://github.com/uclouvain/openjpeg"
+
+# Its packaging includes InstallRequiredSystemLibraries, which installs MSVC's runtime DLLs.
+options = { CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP = true }

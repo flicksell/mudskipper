@@ -14,13 +14,13 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock`, `.mud/mud.lock` and `.mud/.gitignore` when they are files, not links) and removes the root `compile_commands.json`. |
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
-| `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
+| `mud update [<name>[@<version>]...]` | Resolves dependencies again and rewrites `mud.lock`. |
 | `mud status` | Lists every dependency and where it comes from. |
 | `mud tree [--why <name>]` | Shows the dependency graph of the last build. |
 | `mud doctor` | Checks what building needs on this machine. |
 | `mud completions <shell>` | Prints a completion script for `bash`, `zsh`, `fish` or `powershell`. |
 | `mud search [<text>]` | Lists the libraries of the index that match. |
-| `mud info <name>` | Shows one library of the index, and what the project pins for it. |
+| `mud info <name>[@<version>]` | Shows one library of the index, and what the project pins for it. |
 | `mud index update` | Fetches the newest library index ([index.md](index.md), "Where it comes from"). |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
 | `mud --version` | Prints `mud <version> (<commit> <target>)`, such as `mud 0.0.1 (9645c699ca8f x86_64-unknown-linux-musl)`: the commit, the first 12 characters, when it was built from a git checkout or given one; the target it was compiled for. |
@@ -112,7 +112,7 @@ When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry 
 ### `mud add`
 
 ```
-mud add <name>                                             from the index
+mud add <name>[@<version>]                                 from the index
 mud add <name> --git <url> [--tag <t> | --branch <b> | --rev <commit>]
 mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
@@ -124,7 +124,7 @@ Each form takes `--dev`.
 
   | Form | Line written |
   |---|---|
-  | index | `<name> = "<the index's version>"` |
+  | index | `<name> = "<version>"`: the newest, or the one named ([index.md](index.md), "Versions") |
   | git | `<name> = { git = "<url>", tag = "<t>" }`, or with `branch` or `rev`, or with `git` alone |
   | url | `<name> = { url = "<url>", sha256 = "<hash>" }` |
   | path | `<name> = { path = "<folder>" }`, the folder relative to the project's, with `/` |
@@ -142,6 +142,7 @@ Usage errors (exit 2), with nothing changed:
 - the name is in `[overrides]`. The help says to move its entry to the table it was added to;
 - the name is not a valid dependency name;
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise the `--git` form;
+- the version after `@` is not one the index has, whose help lists those it has, or is withdrawn, whose message is the reason; or a source is given as well;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
 - `--path` names something that is not a folder;
 - more than one of `--git`, `--url` and `--path` (``only one of `--git`, `--url` and `--path` may be used``); more than one ref flag among `--tag`, `--branch`, `--rev` (including repeating the same flag); one of them without `--git`; `--sha256` without `--url`; a `--rev` that is not 40 hexadecimal characters; a `--sha256` that is not 64 hexadecimal characters.
@@ -171,7 +172,7 @@ mud status
 ### `mud update`
 
 - Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2). A package named in `[overrides]` is updated as any package only the graph needs: its entry is dropped and the next build pins it again.
-- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md).
+- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md). A library of the index gets its newest version, or the one named after `@`, which may be older than the pinned one, but not lower than what `mud.toml` asks for. One that only the graph needs is pinned to the version named; without one its entry is dropped.
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 
@@ -252,15 +253,15 @@ No shell, or another one, is a usage error whose help lists these four. The scri
 
 Both read the index through the function every command loads it with ([index.md](index.md)): the fetched copy, or `MUD_REGISTRY`'s folder, or the built-in one. They never fetch it. They need no network and no project, write nothing, and print on stdout.
 
-`mud search [<text>]` lists every library of the index whose name, one of its `find` names, or its source or `repositories` URL contains `<text>`, case ignored; without `<text>`, every library. One line each, sorted by name, in aligned columns: name, version, how it is built (`cmake`, `sources` or `commands`), source URL:
+`mud search [<text>]` lists every library of the index whose name, title, description, one of its `find` names, or its source or `repositories` URL contains `<text>`, case ignored; without `<text>`, every library. One line each, sorted by name, in aligned columns: name, newest version, how it is built (`cmake`, `sources`, `autotools`, `meson` or `commands`), and the description, after `<title>: ` when the library has a title other than its name. One without a description shows its source URL there:
 
 ```
-nlohmann-json  3.12.0  cmake     https://github.com/nlohmann/json
+nlohmann-json  3.12.0  cmake     JSON for C++ with the feel of a standard container, header-only
 ```
 
 When nothing matches, stdout is empty, a warning says so (``no library in the index matches `<text>` ``), and the exit code is 0.
 
-`mud info <name>` prints the entry: a first line `<name> <version>`, then one `<label>  <value>` line each, indented two spaces with the label padded to ten columns: `from` (the index fetched from its source, with the commit; the index built into `mud`; or the folder `MUD_REGISTRY` names), `source` (`git <url>, tag <tag>` or `url <url>`), `commit` or `sha256`, `also` for each further repository URL, `find` (its own name and its `find` names: what `find_package` calls it by), `targets` (the index's `targets`, else that the default-target rule chooses them when it is built), `build`, and each other setting the entry sets. In a project (found as for `build`, wrapped mode included) that names the package in `mud.toml` or pins it in its lockfile, a section `In this project (<root>):` follows: `table` (the table of `mud.toml` that names it), `pinned` (the version when it has one, and the lockfile's path; or that the next build pins it), and the pinned `source` and `commit` or `sha256` (for a `path` dependency `folder <path>`, as `mud.toml` writes it, which nothing pins further). A name the index lacks that the project pins is shown with `from  not in the index` and that section. A name neither has is a usage error (exit 2), ``` `<name>` is not in the index ```, whose help is the package the name means as a CMake package name (``the package is called `libpng`: mud info libpng``), else an index name within two edits, else `mud search`. A project whose `mud.toml` or lockfile does not load is ignored, not an error.
+`mud info <name>` prints the library at its newest version, and `mud info <name>@<version>` at that one: a first line `<name> <version>`, with the title in parentheses when it has one other than its name, then one `<label>  <value>` line each, indented two spaces with the label padded to ten columns: `about`, `licence`, `homepage` and `docs` (what its `library.toml` says, each when it is given), `needs` (what to install on this system first, with the package manager in parentheses, a line for each), `versions` (when the index has more than one: all, newest first, a withdrawn one marked `(withdrawn)`), `withdrawn` (the reason, when the version shown is), `from` (the index fetched from its source, with the commit; the index built into `mud`; or the folder `MUD_REGISTRY` names), `source` (`git <url>, tag <tag>` or `url <url>`), `commit` or `sha256`, `also` for each further repository URL, `find` (its own name and its `find` names: what `find_package` calls it by), `targets` (the index's `targets`, else that the default-target rule chooses them when it is built), `build`, and each other setting the entry sets. In a project (found as for `build`, wrapped mode included) that names the package in `mud.toml` or pins it in its lockfile, a section `In this project (<root>):` follows: `table` (the table of `mud.toml` that names it), `pinned` (the version when it has one, and the lockfile's path; or that the next build pins it), and the pinned `source` and `commit` or `sha256` (for a `path` dependency `folder <path>`, as `mud.toml` writes it, which nothing pins further). A name the index lacks that the project pins is shown with `from  not in the index` and that section. A name neither has is a usage error (exit 2), ``` `<name>` is not in the index ```, whose help is the package the name means as a CMake package name (``the package is called `libpng`: mud info libpng``), else an index name within two edits, else `mud search`. A project whose `mud.toml` or lockfile does not load is ignored, not an error.
 
 ## Output
 
@@ -426,7 +427,7 @@ A dependency problem that is found by fetching or building is exit code 1, even 
 | `MUD_HOME` | Location of the per-user folder. Default `~/.mud`, `%LOCALAPPDATA%\mud` on Windows. |
 | `MUD_CMAKE`, `MUD_NINJA` | Use these executables instead of the managed ones. |
 | `MUD_REGISTRY` | A folder of index files to use instead of the index; nothing is fetched ([index.md](index.md)). |
-| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper-index#main:registry` ([index.md](index.md)). |
+| `MUD_INDEX` | Where the index is fetched from: `<git repository>[#[<branch>][:<folder>]]`, or `builtin` for the copy inside `mud` only. Default `https://github.com/flicksell/mudskipper-index#main` ([index.md](index.md)). |
 | `MUD_NO_PACKAGE_COMMANDS` | Refuse a `commands` recipe that comes from neither the index nor the project's `mud.toml`: from a library's own `mud-package.toml`, or from the `mud.toml` of a library that is a `mud` project, for one of its dependencies ([index.md](index.md), "The library's own file"). |
 | `MUD_UNPACK_LIMITS` | `off`: unpack an archive however much it holds. Any other value is ignored ([store.md](store.md), "Unpacking"). |
 | `CC`, `CXX` | Choose the compiler. |

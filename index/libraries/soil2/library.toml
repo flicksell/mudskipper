@@ -1,0 +1,8 @@
+name = "soil2"
+description = "Loads images into OpenGL textures"
+licence = "MIT-0"
+categories = ["Images", "Graphics"]
+git = "https://github.com/SpartanJ/SOIL2"
+
+# On macOS it does not link: its CMake build leaves out the CoreFoundation framework.
+systems = ["linux", "windows"]

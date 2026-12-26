@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -42,6 +43,8 @@ std::string ascii_lower(std::string_view text) {
   return lower;
 }
 
+constexpr std::string_view embedded_index = "index/"; // the copy inside the binary
+
 constexpr std::string_view archive_suffixes[] = {".tar",    ".tar.gz", ".tgz",    ".tar.bz2",
                                                   ".tar.xz", ".tar.zst", ".zip"};
 
@@ -72,73 +75,76 @@ bool is_archive_off_forge(std::string_view url) {
                      [&](std::string_view suffix) { return file.ends_with(suffix); });
 }
 
-// One file of the index in effect: its name as errors give it, and its bytes.
-struct IndexFile {
-  std::string name;
-  std::string text;
+// A path of an index taken apart: which library's folder, which version's, and what is below.
+struct IndexPath {
+  enum class Kind { none, library, source, patch, file };
+  Kind kind = Kind::none;
+  std::string_view library; // the folder, an address and nothing more
+  std::string_view version;
+  std::string_view below; // patch, file: the path in `patches/` or `files/`
 };
 
-// The `*.toml` files directly in `dir`. `what` names the folder in errors.
-Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
-                                              const std::string& what) {
-  std::error_code ec;
-  if (!std::filesystem::is_directory(dir, ec) || ec) {
-    return fail(what + " is not a folder: " + dir.string());
+IndexPath index_path(std::string_view path) {
+  const auto part = [&] {
+    const std::size_t end = path.find('/');
+    const std::string_view name = path.substr(0, end);
+    path = end == std::string_view::npos ? std::string_view() : path.substr(end + 1);
+    return name;
+  };
+  IndexPath found;
+  if (part() != "libraries") {
+    return {};
   }
-
-  std::vector<std::filesystem::path> paths;
-  std::filesystem::directory_iterator it(dir, ec);
-  if (ec) {
-    return fail("cannot read " + what + " " + dir.string() + ": " + os_message(ec));
+  found.library = part();
+  if (path == library_file) {
+    found.kind = IndexPath::Kind::library;
+    return found;
   }
-  const std::filesystem::directory_iterator end;
-  for (; !ec && it != end; it.increment(ec)) {
-    std::error_code entry_ec;
-    if (!it->is_regular_file(entry_ec) || entry_ec) {
-      continue;
-    }
-    const std::string file_name = it->path().filename().string();
-    if (!file_name.ends_with(".toml")) {
-      continue;
-    }
-    paths.push_back(it->path());
+  if (part() != "versions") {
+    return {};
   }
-  if (ec) {
-    return fail("cannot read " + what + " " + dir.string() + ": " + os_message(ec));
+  found.version = part();
+  if (path == source_file) {
+    found.kind = IndexPath::Kind::source;
+    return found;
   }
-  std::sort(paths.begin(), paths.end());
-
-  std::vector<IndexFile> files;
-  files.reserve(paths.size());
-  for (const std::filesystem::path& path : paths) {
-    auto text = read_file(path);
-    if (!text) {
-      return std::unexpected(text.error());
-    }
-    files.push_back(IndexFile{path.string(), std::move(*text)});
+  const std::string_view folder = part();
+  found.below = path;
+  // Finder's file of a folder's looks, which a clone tried out with MUD_REGISTRY may hold.
+  if (path.empty() || path == ".DS_Store" || path.ends_with("/.DS_Store")) {
+    return {};
   }
-  return files;
+  found.kind = folder == "patches" ? IndexPath::Kind::patch
+               : folder == "files" ? IndexPath::Kind::file
+                                   : IndexPath::Kind::none;
+  return found;
 }
 
 std::vector<IndexFile> embedded_index_files() {
-  constexpr std::string_view prefix = "registry/";
   std::vector<IndexFile> files;
-  for (const std::string_view name : embedded_files(prefix)) {
-    const std::string_view relative = name.substr(prefix.size());
-    if (relative.find('/') != std::string_view::npos || !relative.ends_with(".toml")) {
-      continue;
-    }
-    files.push_back(IndexFile{std::string(name), std::string(embedded_file(name).value_or(""))});
+  for (const std::string_view name : embedded_files(embedded_index)) {
+    files.push_back({std::string(name.substr(embedded_index.size())),
+                     std::string(embedded_file(name).value_or(""))});
   }
   return files;
 }
 
 // The files of the index this process uses: MUD_REGISTRY's folder, else the fetched copy,
-// else the embedded ones. `fetched` says that they are the fetched copy.
-Result<std::vector<IndexFile>> index_files(bool& fetched) {
-  fetched = false;
+// else the embedded ones.
+struct UsedIndex {
+  std::vector<IndexFile> files;
+  std::string where; // before a path in errors
+  bool fetched = false;
+};
+
+Result<UsedIndex> used_index() {
   if (const auto env = get_env(names::env_registry); env && !env->empty()) {
-    return read_index_dir(*env, "the index folder " + std::string(names::env_registry) + " names");
+    auto files =
+        read_index_dir(*env, "the index folder " + std::string(names::env_registry) + " names");
+    if (!files) {
+      return std::unexpected(files.error());
+    }
+    return UsedIndex{std::move(*files), *env + "/", false};
   }
   auto source = index_source();
   if (!source) {
@@ -147,25 +153,11 @@ Result<std::vector<IndexFile>> index_files(bool& fetched) {
   if (*source) {
     if (const auto dir = fetched_index_dir(**source)) {
       if (auto files = read_index_dir(*dir, "the fetched index"); files) {
-        fetched = true;
-        return files;
+        return UsedIndex{std::move(*files), dir->generic_string() + "/", true};
       }
     }
   }
-  return embedded_index_files();
-}
-
-Result<Index> index_of(const std::vector<IndexFile>& files) {
-  std::vector<IndexEntry> entries;
-  entries.reserve(files.size());
-  for (const IndexFile& file : files) {
-    auto entry = read_index_entry(file.text, file.name);
-    if (!entry) {
-      return std::unexpected(entry.error());
-    }
-    entries.push_back(std::move(*entry));
-  }
-  return make_index(std::move(entries));
+  return UsedIndex{embedded_index_files(), std::string(embedded_index), false};
 }
 
 std::string without_carriage_returns(std::string_view text) {
@@ -180,6 +172,181 @@ std::string without_carriage_returns(std::string_view text) {
 }
 
 } // namespace
+
+bool index_reads(std::string_view path) {
+  return path == installs_file || index_path(path).kind != IndexPath::Kind::none;
+}
+
+std::vector<std::string> index_read_patterns() {
+  const std::string version = "/libraries/*/versions/*/";
+  return {"/libraries/*/" + std::string(library_file), version + std::string(source_file),
+          version + "patches/", version + "files/", "/" + std::string(installs_file)};
+}
+
+Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
+                                              const std::string& what) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  if (!fs::is_directory(dir, ec) || ec) {
+    return fail(what + " is not a folder: " + dir.string());
+  }
+  std::vector<IndexFile> files;
+  const auto cannot = [&](const fs::path& path, const std::error_code& why) {
+    return fail("cannot read " + what + " " + path.string() + ": " + os_message(why));
+  };
+  // Folder by folder, so that nothing is read of the notes, the examples and what else a clone
+  // of the index holds.
+  const auto names_in = [&](const fs::path& folder) -> Result<std::vector<std::string>> {
+    std::vector<std::string> names;
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+      names.push_back(it->path().filename().string());
+    }
+    if (error && error != std::errc::no_such_file_or_directory &&
+        error != std::errc::not_a_directory) {
+      return cannot(folder, error);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+  };
+  const auto take = [&](const std::string& path) -> Result<bool> {
+    std::error_code error;
+    const fs::file_status status = fs::symlink_status(dir / path, error);
+    if (fs::is_symlink(status)) {
+      return fail(what + " holds a symbolic link: " + (dir / path).string());
+    }
+    if (!fs::is_regular_file(status)) {
+      return false;
+    }
+    auto text = read_file(dir / path);
+    if (!text) {
+      return std::unexpected(text.error());
+    }
+    files.push_back({path, std::move(*text)});
+    return true;
+  };
+  // Every file below `path`, at any depth.
+  const auto take_tree = [&](const auto& self, const std::string& path) -> Result<void> {
+    auto names = names_in(dir / path);
+    if (!names) {
+      return std::unexpected(names.error());
+    }
+    for (const std::string& name : *names) {
+      const std::string child = path + "/" + name;
+      auto taken = take(child);
+      if (!taken) {
+        return std::unexpected(taken.error());
+      }
+      if (!*taken) {
+        if (auto below = self(self, child); !below) {
+          return below;
+        }
+      }
+    }
+    return {};
+  };
+  auto libraries = names_in(dir / "libraries");
+  if (!libraries) {
+    return std::unexpected(libraries.error());
+  }
+  for (const std::string& library : *libraries) {
+    const std::string folder = "libraries/" + library + "/";
+    auto taken = take(folder + std::string(library_file));
+    if (!taken) {
+      return std::unexpected(taken.error());
+    }
+    if (!*taken) {
+      continue;
+    }
+    auto versions = names_in(dir / (folder + "versions"));
+    if (!versions) {
+      return std::unexpected(versions.error());
+    }
+    for (const std::string& version : *versions) {
+      const std::string below = folder + "versions/" + version + "/";
+      auto source = take(below + std::string(source_file));
+      if (!source) {
+        return std::unexpected(source.error());
+      }
+      if (!*source) {
+        continue;
+      }
+      for (const char* changes : {"patches", "files"}) {
+        if (auto tree = take_tree(take_tree, below + changes); !tree) {
+          return std::unexpected(tree.error());
+        }
+      }
+    }
+  }
+  if (auto installs = take(std::string(installs_file)); !installs) {
+    return std::unexpected(installs.error());
+  }
+  return files;
+}
+
+Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where,
+                         std::string_view system) {
+  // By folder: they say which files belong together, and nothing else.
+  struct Folder {
+    std::optional<IndexFile> library;
+    std::map<std::string_view, LibraryFiles::Version> versions;
+  };
+  std::map<std::string_view, Folder> folders;
+  for (const IndexFile& file : files) {
+    const IndexPath path = index_path(file.name);
+    if (path.kind == IndexPath::Kind::none) {
+      continue;
+    }
+    const std::string shown = std::string(where) + file.name;
+    Folder& folder = folders[path.library];
+    if (path.kind == IndexPath::Kind::library) {
+      folder.library = IndexFile{shown, file.text};
+      continue;
+    }
+    LibraryFiles::Version& version = folder.versions[path.version];
+    if (path.kind == IndexPath::Kind::source) {
+      version.source = IndexFile{shown, file.text};
+      continue;
+    }
+    const bool patch = path.kind == IndexPath::Kind::patch;
+    if (patch && (!path.below.ends_with(".patch") ||
+                  path.below.find('/') != std::string_view::npos)) {
+      return fail(shown + ": `patches/` holds files that end in `.patch`, and nothing else");
+    }
+    (patch ? version.changes.patches : version.changes.files)
+        .push_back({std::string(path.below), sha256_hex(file.text), file.text});
+  }
+  std::vector<IndexEntry> entries;
+  for (auto& [name, folder] : folders) {
+    if (!folder.library) {
+      continue;
+    }
+    LibraryFiles library{std::move(*folder.library), {}};
+    for (auto& [version, own] : folder.versions) {
+      if (own.source.name.empty()) {
+        continue;
+      }
+      for (std::vector<SourceChange>* changes : {&own.changes.patches, &own.changes.files}) {
+        std::sort(changes->begin(), changes->end(),
+                  [](const SourceChange& a, const SourceChange& b) { return a.path < b.path; });
+      }
+      library.versions.push_back(std::move(own));
+    }
+    auto versions = read_library(library, system);
+    if (!versions) {
+      return std::unexpected(versions.error());
+    }
+    // Two folders of one name would be one library to everything else.
+    if (std::ranges::any_of(entries, [&](const IndexEntry& entry) {
+          return entry.name == versions->front().name;
+        })) {
+      return fail(library.library.name + ": another library is named " +
+                  ticked(versions->front().name) + " too");
+    }
+    std::ranges::move(*versions, std::back_inserter(entries));
+  }
+  return make_index(std::move(entries));
+}
 
 std::optional<PackageGuess> guess_package(const Index& index, std::string_view name) {
   const std::string wanted = ascii_lower(name);
@@ -204,23 +371,57 @@ std::optional<PackageGuess> guess_package(const Index& index, std::string_view n
   return PackageGuess{closest->name, false};
 }
 
+std::vector<const IndexEntry*> Index::versions(std::string_view name) const {
+  std::vector<const IndexEntry*> found;
+  for (auto it = std::lower_bound(entries.begin(), entries.end(), name,
+                                  [](const IndexEntry& entry, std::string_view target) {
+                                    return entry.name < target;
+                                  });
+       it != entries.end() && it->name == name; ++it) {
+    found.push_back(&*it);
+  }
+  return found;
+}
+
 const IndexEntry* Index::find(std::string_view name) const {
-  const auto it = std::lower_bound(
-      entries.begin(), entries.end(), name,
-      [](const IndexEntry& entry, std::string_view target) { return entry.name < target; });
-  if (it != entries.end() && it->name == name) {
-    return &(*it);
+  const std::vector<const IndexEntry*> all = versions(name);
+  for (auto it = all.rbegin(); it != all.rend(); ++it) {
+    if ((*it)->withdrawn.empty() && !is_prerelease((*it)->version)) {
+      return *it;
+    }
+  }
+  return all.empty() ? nullptr : all.back();
+}
+
+const IndexEntry* Index::find(std::string_view name, std::string_view version) const {
+  for (const IndexEntry* entry : versions(name)) {
+    if (compare_versions(entry->version, version) == 0) {
+      return entry;
+    }
   }
   return nullptr;
 }
 
+std::vector<const IndexEntry*> Index::libraries() const {
+  std::vector<const IndexEntry*> found;
+  for (const IndexEntry& entry : entries) {
+    if (found.empty() || found.back()->name != entry.name) {
+      found.push_back(find(entry.name));
+    }
+  }
+  return found;
+}
+
 Result<Index> make_index(std::vector<IndexEntry> entries) {
-  std::sort(entries.begin(), entries.end(),
-            [](const IndexEntry& a, const IndexEntry& b) { return a.name < b.name; });
+  std::sort(entries.begin(), entries.end(), [](const IndexEntry& a, const IndexEntry& b) {
+    return a.name != b.name ? a.name < b.name : compare_versions(a.version, b.version) < 0;
+  });
 
   for (std::size_t i = 1; i < entries.size(); ++i) {
-    if (entries[i - 1].name == entries[i].name) {
-      return fail("duplicate index entry " + ticked(entries[i].name));
+    if (entries[i - 1].name == entries[i].name &&
+        compare_versions(entries[i - 1].version, entries[i].version) == 0) {
+      return fail("the index has version " + entries[i].version + " of " +
+                  ticked(entries[i].name) + " twice");
     }
   }
 
@@ -259,7 +460,7 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
       const UrlClaim claim{entry.name, entry_ref_prefix(entry.source)};
       for (const UrlClaim& owner : owners) {
         if (owner.package == entry.name) {
-          return {};
+          continue; // another version of it
         }
         // Told apart only by what their refs start with (index.md, "Shared repositories").
         if (owner.ref_prefix.empty() || claim.ref_prefix.empty() ||
@@ -270,7 +471,9 @@ Result<Index> make_index(std::vector<IndexEntry> entries) {
                       "differently before the first digit, as `c-7.0.2` and `cpp-9.0.0` do");
         }
       }
-      owners.push_back(claim);
+      if (std::ranges::find(owners, claim) == owners.end()) {
+        owners.push_back(claim);
+      }
       return {};
     };
 
@@ -338,21 +541,20 @@ Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> lo
 }
 
 Result<Index> load_index() {
-  bool fetched = false;
-  auto files = index_files(fetched);
-  if (!files) {
-    return std::unexpected(files.error());
+  auto used = used_index();
+  if (!used) {
+    return std::unexpected(used.error());
   }
-  auto index = index_of(*files);
+  auto index = read_index(used->files, used->where);
   // A fetched copy that this mud cannot read, such as one written for a newer mud: the
   // built-in index answers.
-  if (!index && fetched) {
+  if (!index && used->fetched) {
     warning("the fetched index does not load, so the built-in one is used: " +
             index.error().message);
-    return index_of(embedded_index_files());
+    return read_index(embedded_index_files(), embedded_index);
   }
   if (index) {
-    index->fetched = fetched;
+    index->fetched = used->fetched;
   }
   return index;
 }
@@ -405,7 +607,8 @@ std::vector<Installs> load_installs() {
       if (auto text = read_file(*dir / installs_file)) return parse_installs(*text);
     }
   }
-  return parse_installs(embedded_file("registry/" + std::string(installs_file)).value_or(""));
+  return parse_installs(
+      embedded_file(std::string(embedded_index) + std::string(installs_file)).value_or(""));
 }
 
 namespace {
@@ -417,6 +620,7 @@ std::vector<std::string> packages_holding(const std::vector<Installs>& rows,
   const std::string wanted = ascii_lower(name);
   for (const Installs& row : rows) {
     if (!wanted.empty() &&
+        std::ranges::find(out, row.package) == out.end() &&
         std::ranges::any_of(row.*list, [&](const std::string& n) { return ascii_lower(n) == wanted; })) {
       out.push_back(row.package);
     }
@@ -438,15 +642,22 @@ std::vector<std::string> packages_installing_header(const std::vector<Installs>&
 }
 
 Result<std::string> load_index_digest() {
-  bool fetched = false;
-  auto files = index_files(fetched);
-  if (!files) {
-    return std::unexpected(files.error());
+  // A fetched copy is never changed: its commit says what is in it.
+  if (const auto source = index_source(); source && *source) {
+    if (const auto dir = fetched_index_dir(**source)) {
+      return sha256_hex("fetched " + dir->filename().string());
+    }
+  }
+  auto used = used_index();
+  if (!used) {
+    return std::unexpected(used.error());
   }
   std::string input;
-  for (const IndexFile& file : *files) {
-    const std::string name = std::filesystem::path(file.name).filename().string();
-    for (const std::string_view field : {std::string_view(name), std::string_view(file.text)}) {
+  for (const IndexFile& file : used->files) {
+    if (file.name == installs_file) {
+      continue; // names packages in what mud says, and changes no build
+    }
+    for (const std::string_view field : {std::string_view(file.name), std::string_view(file.text)}) {
       input += std::to_string(field.size()) + ':';
       input += field;
     }
@@ -618,9 +829,11 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
         return;
       }
       std::vector<UrlClaim>& claims = map.by_url[normalize_url(url)];
-      if (std::ranges::none_of(claims,
-                               [&](const UrlClaim& claim) { return claim.package == entry.name; })) {
+      const auto own = std::ranges::find(claims, entry.name, &UrlClaim::package);
+      if (own == claims.end()) {
         claims.push_back({entry.name, entry_ref_prefix(entry.source)});
+      } else {
+        own->ref_prefix = entry_ref_prefix(entry.source); // the newest version's
       }
     };
     add_index_url(entry.source.url);

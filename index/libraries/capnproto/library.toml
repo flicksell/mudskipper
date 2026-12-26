@@ -1,0 +1,9 @@
+name = "capnproto"
+description = "Data interchange format read without parsing, with remote calls"
+licence = "MIT"
+categories = ["Serialization", "Networking"]
+git = "https://github.com/capnproto/capnproto"
+
+# kj-gzip.pc is installed whenever CAPNP_LITE is off, so build libkj-gzip too.
+options = { WITH_OPENSSL = "OFF", WITH_ZLIB = "ON" }
+targets = ["CapnProto::capnp"]

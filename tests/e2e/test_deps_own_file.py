@@ -231,11 +231,12 @@ class DepsOwnFile(MudTestCase):
             rev = self.lib_commit("basic-leaf", {"mud-package.toml": recipe})
             url = (self.tmp / "libs" / "basic-leaf").as_uri()
             index = self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "rev": rev}})
-            entry = (index / "basic-leaf.toml").read_text(encoding="utf-8")
+            library = index / "libraries" / "basic-leaf" / "library.toml"
+            entry = library.read_text(encoding="utf-8")
             for giver in ("the library", "the index"):
                 if giver == "the index":
                     self.lib_commit("basic-leaf", {"mud-package.toml": ""})
-                    (index / "basic-leaf.toml").write_text(entry + recipe, encoding="utf-8")
+                    library.write_text(entry + recipe, encoding="utf-8")
                 with self.subTest(start=what, given_by=giver):
                     (proj / "mud.toml").write_text(
                         '[package]\nname = "starts"\nversion = "0.1.0"\n\n'

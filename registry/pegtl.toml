@@ -1,6 +1,0 @@
-name = "pegtl"
-version = "4.0.2"
-
-git = "https://github.com/taocpp/PEGTL"
-tag = "4.0.2"
-rev = "b60f6110abd37e502d202d13a6c565410c552c33"

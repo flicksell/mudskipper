@@ -1,6 +1,0 @@
-name = "jsoncons"
-version = "1.10.0"
-
-git = "https://github.com/danielaparker/jsoncons"
-tag = "v1.10.0"
-rev = "9e57e421285422d7aeeb5aa7dc839f6a19121ee6"

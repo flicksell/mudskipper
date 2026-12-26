@@ -1,0 +1,19 @@
+name = "curl"
+description = "Client for HTTP, HTTPS, FTP, SMTP, MQTT and other protocols (libcurl)"
+licence = "curl"
+categories = ["Networking", "Web"]
+homepage = "https://curl.se"
+documentation = "https://curl.se/libcurl/c/"
+git = "https://github.com/curl/curl"
+
+# Built with OpenSSL, it also exports CURL::OpenSSL_Crypto.
+
+[options]
+BUILD_CURL_EXE = false
+CURL_DISABLE_LDAP = true
+CURL_USE_OPENSSL = true
+CURL_USE_LIBPSL = false
+
+# Windows' own TLS: it trusts the certificates Windows has, and OpenSSL would need Perl to build.
+[windows]
+options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
