@@ -1,89 +1,112 @@
-# Adding a library not in the index
+# Libraries outside the index
 
-When a library is not in the index, add it by git URL, archive URL, or local `path`. With automatic trimming of tests, examples, docs, and tools enabled, 51% to 56% of CMake libraries tried bare build with no settings at all ([notes/recipe-size.md](notes/recipe-size.md)); the rest need a few options, a target name, or a short recipe when the library has no CMake build.
+When `mud search` does not find a library, give `mud add` its source. This guide goes from the case that needs one command to a library with no CMake build at all, and ends with how a library's author can save users the work.
 
-## Case 1: A CMake library that needs nothing
+About half of the CMake libraries outside the index build with no settings (51% to 56% of those tried in December 2026, [measured here](notes/recipe-size.md)). For the others, the error names what is missing.
 
-Add it with `--git` (and `--tag`, `--branch`, or `--rev`):
+## From a git repository
 
 ```mud
-$ mud new case1
-    Creating application `case1`
-$ cd case1
 $ mud add tinymath --git https://example.com/tinymath.git --tag v1.0.0
       Adding tinymath v1.0.0 to dependencies
+$ mud run
+    Fetching tinymath v1.0.0
+   Resolving tinymath v1.0.0
+    Building tinymath v1.0.0
+...
 ```
 
-`mud.toml` gets one line:
+This wrote:
 
 ```toml
 [dependencies]
 tinymath = { git = "https://example.com/tinymath.git", tag = "v1.0.0" }
 ```
 
-Include its header and run `mud run`. If the library installs a static library and exports a single target (`tinymath::tinymath`), `mud` links it automatically.
+Use `--branch <name>` or `--rev <40-character commit>` in place of `--tag`, or none of them for the default branch. `mud.lock` pins the commit in every case, and a branch moves only when you run `mud update`.
 
-## Case 2: A CMake library that needs `options` and `targets`
+## From an archive
 
-`mud` automatically switches off a dependency's tests, examples, benchmarks, docs, fuzzers, and CLI tools (`mud build -v` shows which on its `Trimming` line). Libraries can still enable optional features that require unindexed packages, ignore `BUILD_SHARED_LIBS=OFF`, or export multiple targets with no obvious default. Work through each error in turn:
+```mud
+$ mud add tinymath --url https://example.com/tinymath-1.0.0.tar.gz
+      Adding tinymath to dependencies
+```
 
-**1. Turn off an unwanted optional feature** when configure fails:
+`mud` downloads the archive once and writes its SHA-256 into `mud.toml`; pass `--sha256 <hash>` to give the hash yourself. Zip files and tar files work, plain or compressed with gzip, bzip2, xz or zstd. A single folder at the top of the archive is stripped.
+
+## From a folder
+
+To work on a library and a program side by side, use the library's folder:
+
+```mud
+$ mud add shapes --path ../shapes
+```
 
 ```toml
 [dependencies]
-greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_WITH_ICU = false } }
+shapes = { path = "../shapes" }
 ```
 
-Inspect `~/.mud/src/<name>-*/CMakeLists.txt` or the log file named in `help` to find option names.
+An edit in the folder builds the library again at your next `mud build`. `mud.lock` records the path only, so this is not reproducible on another machine, and `mud` warns when the folder is outside your repository. For packages of one repository, a [workspace](workspaces.md) is the better choice.
 
-**2. Turn off the library's own shared-build option** if it installs a shared library:
+`mud` notices changes by file names, sizes and times inside the folder. After changing a file outside it that the library reads through `../`, run `mud clean`.
+
+## A library written with `mud`
+
+A repository with a `mud.toml` is added in the same ways. The name you give must be its `package.name`. Its library is built, without its programs and tests, and its `[dependencies]` join yours and are pinned in your `mud.lock`. Its own `[overrides]` and `mud.lock` are not used.
+
+## When the build fails
+
+Work through the errors in turn. Each fix is a setting on the library's entry. After several, an entry looks like this:
+
+```toml
+[dependencies.greeter]
+git = "https://example.com/greeter.git"
+tag = "v1.0.0"
+options = { GREETER_WITH_ICU = false, GREETER_SHARED = false }
+targets = ["greeter::greeter_core"]
+```
+
+**It needs something you do not want.** Turn the feature off with the library's own CMake option, in `options`. The option's name is in the library's `CMakeLists.txt`, under `~/.mud/src/<name>-*/`.
+
+**It installs a shared library.**
 
 ```text
-error: `sharedlib` installs a shared library: lib/libsharedlib.dylib
+error: `shlib` installs a shared library: lib/libshlib.dylib
   help: set the library's own option that switches its shared build off, in `options`; dependencies are static
 ```
 
-```toml
-[dependencies]
-greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_WITH_ICU = false, GREETER_SHARED = false } }
-```
+`mud` already sets `BUILD_SHARED_LIBS=OFF`. Some libraries have an option of their own besides, such as `ZLIB_BUILD_SHARED`.
 
-**3. Pick targets** if the library exports several targets and none matches `<name>::<name>`:
+**It has several targets.**
 
 ```text
-error: `multitgt` has no default target to link; it exports multitgt::alpha, multitgt::beta
-  help: choose in mud.toml: multitgt = { ..., targets = ["multitgt::alpha"] }, or, as the library's author, in its own mud-package.toml: targets = ["multitgt::alpha"]
+error: `multi` has no default target to link; it exports multi::alpha, multi::beta
+  help: choose in mud.toml: multi = { ..., targets = ["multi::alpha"] }, or, as the library's author, in its own mud-package.toml: targets = ["multi::alpha"]
 ```
 
-```toml
-[dependencies]
-greeter = { git = "https://example.com/greeter.git", tag = "v1.0.0", options = { GREETER_WITH_ICU = false, GREETER_SHARED = false }, targets = ["greeter::greeter_core"] }
-```
+List those you use in `targets`. Changing `targets` does not rebuild the library.
 
-Changing `targets` does not rebuild the dependency in the store.
-
-### Other CMake settings
-
-- `subdir = "build/cmake"` when `CMakeLists.txt` lives in a subfolder.
-- `find = ["OtherName"]` when another dependency looks up this library under a different `find_package` name.
-- `submodules = ["third_party/foo"]` (or `true`) when the repository requires git submodules.
-- `cpp = 17` when the library needs a different C++ standard than `package.cpp`.
-- `aliases = { "Foo::Foo" = "foo::foo" }` for extra target names (exposed for both `find_package` and `FetchContent`).
-- `[dependencies.<name>.windows]` (or `.linux` / `.macos`) for OS-specific options, with `{ unset = true }` to drop a top-level or index option on that OS.
-- `trim = false` to keep tests/tools/docs that automatic trimming switches off (or set one option explicitly in `options` to keep just that option).
-
-Old Find-module variables (`${FOO_INCLUDE_DIRS}`, `${FOO_LIBRARIES}`) need no setting: `mud` fills any missing standard variables from the library's exported targets.
-
-## Case 3: A library with no build system (`sources`)
-
-Some C and C++ libraries ship plain source and header files with no `CMakeLists.txt` (`sqlite3`, `stb`, `imgui`, `lua`, `inih`). Adding one without a recipe stops before configure:
+**It installs nothing.**
 
 ```text
-error: `nocmakelib` has no CMakeLists.txt
-  help: set `subdir` to the folder that holds it; a library without a CMake build needs a `build` recipe, in mud.toml or in the library's own mud-package.toml
+error: `noinst` installs nothing
+  help: the library has no install rules, or they are behind an option
 ```
 
-Describe it with `build = "sources"` and `[dependencies.<name>.sources]`:
+Look for an option such as `MYLIB_INSTALL`. When there is none, describe the library with a `sources` recipe, below.
+
+**It has no `CMakeLists.txt`.** Set `subdir = "build/cmake"` if the file is in a subfolder. Otherwise write a recipe.
+
+**A folder of it is empty.** The library uses git submodules. Name those it needs with `submodules = ["third_party/foo"]`, or use `submodules = true` for all.
+
+**It uses another library that `mud` does not notice.** Name it with `deps = ["openblas"]`.
+
+All settings are in the [manifest reference](manifest.md#settings).
+
+## A library that is only source files
+
+`build = "sources"` compiles the files you name into a static library:
 
 ```toml
 [dependencies.cdict]
@@ -94,30 +117,16 @@ build = "sources"
 [dependencies.cdict.sources]
 files = ["cdict.c"]
 include = ["."]
-headers = ["cdict.h"]
 ```
 
-`mud` generates a small `CMakeLists.txt`, builds a static library (or an `INTERFACE` target when `files = []` for header-only libraries), installs the library and headers, and exports `<name>::<name>`. `sources` works on macOS, Linux, and Windows.
+- `files` are the C and C++ files to compile. `files = []` makes a header-only library.
+- `include` are the folders your code includes its headers from.
+- `headers` narrows down which headers are installed; without it, all headers under `include` are.
+- `defines`, `links` and `deps` give definitions, system libraries and other packages to whoever uses the library.
 
-Keys inside `[dependencies.<name>.sources]`:
-
-| Key | Required | Meaning |
-|---|---|---|
-| `files` | yes | Globs (`*`, `?`, `**`) of C/C++ files to compile (`[]` for header-only). Every glob must match at least one file. |
-| `include` | yes | Public include folders relative to source root (or `subdir`). At least one required. |
-| `headers` | no | Globs of headers to install. Default: all headers under `include` — `.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`, plus extensionless files that start (after comments) with a preprocessor directive (`armadillo`, `Eigen/Dense`). Every header must lie under an `include` folder and keeps its relative path beneath the deepest matching `include` folder. |
-| `defines` | no | Public compile definitions (`["SQLITE_ENABLE_FTS5"]`). |
-| `links` | no | System libraries users link (`["m", "dl", "pthread"]`). |
-| `deps` | no | Other packages (by `mud` name) built first and linked publicly (`["imgui"]`). |
-
-Add platform-specific `files`, `defines`, or `links` in `.linux`, `.macos`, or `.windows`:
+What one system needs more goes in a table of its own. This is SQLite on Linux:
 
 ```toml
-[dependencies.sqlite3]
-url = "https://sqlite.org/2026/sqlite-amalgamation-3550000.zip"
-sha256 = "c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782"
-build = "sources"
-
 [dependencies.sqlite3.sources]
 files = ["sqlite3.c"]
 include = ["."]
@@ -127,124 +136,41 @@ headers = ["sqlite3.h", "sqlite3ext.h"]
 links = ["m", "dl", "pthread"]
 ```
 
-**Multiple libraries from one source (`sources.libraries`):** when one source tree builds more than one library (such as `inih`, which installs `libinih` and `libINIReader`), add `[dependencies.<name>.sources.libraries.<Name>]` tables (each with `files`, optional `include`, `headers`, `defines`, `links`). Each extra library links the main library publicly, exports `<name>::<Name>`, and causes `mud` to install `.pc` files for all of them. The main library stays the default target; select another with `targets = ["inih::INIReader"]`.
+## A library with its own build script
 
-**Building against another library (`sources.deps`):**
-
-```toml
-[dependencies.implot]
-git = "https://github.com/epezent/implot"
-tag = "v1.1"
-build = "sources"
-
-[dependencies.implot.sources]
-files = ["implot*.cpp"]
-include = ["."]
-deps = ["imgui"]
-```
-
-## CMake libraries that need an explicit dependency (`deps`)
-
-Usually `mud` discovers transitive dependencies from a CMake library's `find_package` calls. When a library instead uses `find_library` by file name or silently skips features if another package's tool is absent, list the package in `deps`:
+`build = "commands"` runs the library's `configure` script, `Makefile`, Meson or other build:
 
 ```toml
-[dependencies.armadillo]
-url = "https://example.com/armadillo-15.8.1.tar.xz"
-sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-options = { STATIC_LIB = true, OPENBLAS_PROVIDES_LAPACK = true }
-deps = ["openblas"]
-```
-
-`openblas` is built first and placed on the library's search prefix. `deps` is for CMake entries only; `sources` and `commands` take `deps` inside their own tables.
-
-## Split libraries and CMake-module packages
-
-- **Libraries released in parts:** when one ecosystem ships separate repositories that install into one logical package (such as `qt` and `qtsvg`), add each repository as its own dependency and list the CMake package names it provides in `find`:
-
-```toml
-[dependencies]
-qt = "6"
-
-[dependencies.qtsvg]
-git = "https://github.com/qt/qtsvg"
-tag = "v6.12.1"
-find = ["Qt6Svg", "Qt6SvgWidgets"]
-targets = ["Qt6::Svg"]
-```
-
-When a part is missing in a wrapped build, `mud` reports which package to add:
-
-```text
-     Missing `Qt6Svg` (find_package): mud add qtsvg
-```
-
-- **CMake-module-only packages:** a package that installs only `.cmake` files (such as `extra-cmake-modules`) needs only its `find` name; no library target is required.
-
-## Case 4: Libraries with their own build script (`commands`)
-
-When a library uses `./configure`, `Makefile`, Meson, or a Perl configure script (such as OpenSSL, libsodium, or LuaJIT), use `build = "commands"`.
-
-Example from `registry/openssl.toml` (Unix top level plus Windows subtable):
-
-```toml
+[dependencies.oldlib]
+url = "https://example.com/oldlib-1.0.tar.gz"
+sha256 = "<64 hexadecimal characters>"
 build = "commands"
 
-[commands]
-tools = ["perl", "make"]
-configure = [[
-  "perl", "{source}/Configure", "--prefix={prefix}", "--openssldir={prefix}/ssl", "--libdir=lib",
-  "no-shared", "no-module", "no-apps", "no-tests", "no-docs",
-]]
-build = [["make", "-j{jobs}", "build_libs"]]
-install = [["make", "install_dev", "DESTDIR={destdir}"]]
-
-[windows]
-build = "commands"
-
-[windows.commands]
-tools = ["perl", "nmake"]
-configure = [[
-  "perl", "{source}/Configure", "VC-WIN64A", "--prefix={prefix}", "--openssldir={prefix}/ssl", "--libdir=lib",
-  "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "no-asm", "no-makedepend",
-]]
-build = [["nmake", "build_libs"]]
-install = [["nmake", "install_dev"]]
+[dependencies.oldlib.commands]
+tools = ["make"]
+configure = [["{source}/configure", "--prefix={prefix}", "--disable-shared"]]
+build = [["make", "-j{jobs}"]]
+install = [["make", "install"]]
 ```
 
-### Rules for `commands`
+- Each command is a list of arguments. No shell runs them, so `&&`, `*` and `$VAR` mean nothing.
+- The first word is a program named in `tools`, or a script that starts with `{source}/` or `{build}/`.
+- Commands run in an empty build folder. `{prefix}` is where the library is installed; the other placeholders are in the [manifest reference](manifest.md#commands-recipe).
+- On macOS and Linux the install is staged with `DESTDIR`. A makefile that sets `DESTDIR` itself needs `DESTDIR={destdir}` as an argument.
+- On Windows the commands run in Visual Studio's environment, and there is no `sh` or `make`. Give the library a recipe of its own there, in a [`windows` table](cross-platform.md#another-recipe-on-one-system).
 
-- **No shell:** `configure`, `build`, and `install` are arrays of argument arrays (`[["cmd", "arg1", ...]]`). Each command's first word must be listed in `tools` or start with `{source}/` or `{build}/`.
-- **Required fields:** `build` and `install` are required; `configure`, `tools`, and `deps` are optional. `options` and `vendor` cannot be combined with `commands`.
-- **Environment:** commands run in the empty `{build}` folder with `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `PKG_CONFIG_LIBDIR` (over `deps`), and offline variables set. On macOS and Linux, `install` runs with `DESTDIR=<staging folder>`.
-- **On Windows:** commands run in Visual Studio's environment with no shell (`nmake`, `cl`, `lib` from Visual Studio, plus tools found on `PATH` such as Strawberry Perl, skipping MSYS2/Cygwin). Install writes directly into `{prefix}` (`{destdir}` is empty). A recipe written for `sh` and `make` needs a `[dependencies.<name>.windows]` table with a Windows `commands` recipe, a `sources` recipe, or `build = "cmake"` if the library has a Windows CMake build.
-- **Placeholders:**
+When the library installs no CMake package, `mud` makes one from its `.pc` files or, without those, from its headers and its single static library.
 
-| Placeholder | Expands to |
-|---|---|
-| `{prefix}` | Final install prefix (`~/.mud/store/<name>-<key16>`) |
-| `{destdir}` | Staging folder for `install` on macOS/Linux (empty on Windows) |
-| `{source}` | Source folder (including `subdir` if set) |
-| `{build}` | Empty scratch build folder |
-| `{jobs}` | Value of `-j`, or CPU count |
-| `{cc}`, `{cxx}` | Absolute compiler paths for the current profile |
-| `{cflags}`, `{cxxflags}`, `{ldflags}` | Profile compiler and linker flags |
-| `{deps.<name>}` | Store prefix of a package listed in `deps` |
+## For library authors: `mud-package.toml`
 
-Use `{{` and `}}` for literal braces. After install, `mud` runs the shared-library check and target discovery; if the library installed no CMake config files, `mud` generates one from `.pc` files, headers alone, or headers plus one static library.
-
-## If you maintain the library: `mud-package.toml`
-
-As a library author, commit a `mud-package.toml` in your repository root (or inside `subdir` in a multi-library repo) so users can run `mud add yourlib --git <url>` without writing options, targets, or recipes themselves:
+Put these settings in your own repository, and your users need nothing but `mud add yourlib --git <url>`. Commit a `mud-package.toml` beside your `CMakeLists.txt`:
 
 ```toml
-# mud-package.toml
-name = "greeter"
-version = "1.2.0"
-options = { GREETER_SHARED = false }
-targets = ["greeter::core"]
+options = { YOURLIB_SHARED = false }
+targets = ["yourlib::core"]
 ```
 
-Or with a recipe:
+or, for a library without a CMake build:
 
 ```toml
 build = "sources"
@@ -252,16 +178,12 @@ build = "sources"
 [sources]
 files = ["cdict.c"]
 include = ["."]
-
-[sources.linux]
-links = ["m"]
 ```
 
-- Accepts the same settings as a `[dependencies]` entry (except `cpp`), including `[linux]`, `[macos]`, and `[windows]` subtables, `deps`, `sources`, and `commands`.
-- Cannot set source keys (`git`, `url`, `rev`, `tag`, `sha256`, `path`), `repositories`, `subdir`, or `submodules`.
-- Narrower safety rules: `find-variables` cannot steer CMake lookups (`CMAKE_*`, `PKG_CONFIG*`, `*_DIR`, `*_ROOT`, `*_FOUND`, `*_LIBRARY`, `*_INCLUDE*`), and `vendor` sources must be remote URLs (never local paths or `file://`).
-- Layer order: `mud-package.toml` is lowest; an index entry overrides it; the user's `mud.toml` or `[overrides]` wins over both.
-- Read from the pinned commit in `mud.lock`, so updates happen only when a user runs `mud update`.
-- When `mud-package.toml` supplies a `commands` recipe, `mud` announces ``Using the `commands` recipe of `<name>`'s own mud-package.toml``. Users who set `MUD_NO_PACKAGE_COMMANDS=1` refuse `commands` recipes from `mud-package.toml`, and those your `mud.toml` gives for your library's dependencies (they can still write their own recipe in `mud.toml`).
+It takes the settings of a `[dependencies]` entry, with these exceptions: no source (`git`, `url`, `path` and what belongs to them), no `subdir`, no `submodules` and no `cpp`. An index entry of the same name wins over it, and the user's `mud.toml` wins over both.
 
-Test a `mud-package.toml` locally with `mud add yourlib --path /path/to/yourlib` or `--git file:///path/to/yourlib --branch main`, then `mud build`.
+To test it, add your library to a scratch project with `--path`, or with `--git` and `--branch`, and run `mud build`.
+
+A `commands` recipe in this file runs programs on your users' machines, so `mud` says when it uses one. A user can refuse such recipes with [`MUD_NO_PACKAGE_COMMANDS`](environment.md).
+
+To make the library available by name to everyone, add it to the index: [Index entries](contributing-to-index.md).

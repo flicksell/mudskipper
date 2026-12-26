@@ -1,309 +1,354 @@
 # Troubleshooting
 
-Real error messages and warnings produced by `mud`, grouped by stage, with what to do for each.
+Find the message you see, then its cause and its fix. An error starts with `error:`, and the `help:` line below it usually says what to do. `mud build -v` shows the commands that ran and their whole output. `mud doctor` checks the machine.
 
-Errors print on stderr as `error: <message>` followed by `help: <what to do>`. Exit code `2` means the command, manifest, lockfile, or project layout needs a change; exit code `1` means a tool, download, configure, compile, link, install, or test failed. Re-run with `-v` to see the commands `mud` executes and full compiler output.
+| Where it fails | Section |
+|---|---|
+| Before anything is built | [Project and `mud.toml`](#project-and-mudtoml) |
+| Compiler, CMake, tools | [Compiler and tools](#compiler-and-tools) |
+| `mud add`, `mud update`, fetching | [Finding and fetching libraries](#finding-and-fetching-libraries) |
+| `configuring`, `building` or `installing` a library | [Building a library](#building-a-library) |
+| A project with a `CMakeLists.txt` | [Existing CMake projects](#existing-cmake-projects) |
+| Your own code | [Compiling and linking](#compiling-and-linking) |
+| `warning:` | [Warnings](#warnings) |
 
----
+## Project and `mud.toml`
 
-## Project and command errors
-
-### Outside any project
+### No project found
 
 ```text
-error: no mud.toml found in `/path/to/dir` or any folder above it
+error: no mud.toml found in `/home/ada/work` or any folder above it
   help: run `mud init` here, `mud new <name>` to start a project, or run mud in a folder with a CMakeLists.txt
 ```
 
-Run `mud init` or `mud new <name>`, or run `mud` from the folder holding the top-level `CMakeLists.txt` (without `mud.toml`, `mud` does not walk upward).
+**Cause:** the folder is not in a project. A `CMakeLists.txt` counts only in the folder you are in, not above it. A `mud.toml` above it that belongs to another user is passed over, and the error names it.
 
-A `mud.toml` above the current folder is used only when it and its folder belong to you, or to the owner of the current folder (on Windows, also to the administrators or the system). The error names one passed over: `mud -C <its folder> build` uses it all the same.
-
-### `git tracks files in .mud/ of this project`
-
-`mud` uses only a `.mud/` it made itself, on this machine. Files of it that were committed come from the repository, so `mud` stops. Take them out, and commit that:
-
-```sh
-git rm -r --cached .mud
-echo .mud/ >> .gitignore
-```
-
-A committed `.mud/mud.lock` (a project without `mud.toml`) is no error: `mud` moves it to `mud.lock`, where you commit it.
-
-### `Removing what is in .mud/` and `.mud.old/`
-
-`.mud/` came with the project, was copied or moved with it, or was made by an older `mud` or with another `MUD_HOME`. `mud` makes it again, which costs one build. When something in it is not `mud`'s, all of it is moved to `.mud.old/` instead: take from there what you need and delete the rest.
-
-### After unpacking an archive over a project
-
-When you unpack a downloaded archive over a project you have built, run `mud clean` before you build. `mud` notices a `.mud/` that git brought or that was made elsewhere, but not files that an archive wrote into your own: it would use them.
-
-### Multiple executables on `mud run`
-
-```text
-error: package `twobins` has several executables
-  help: choose one with `--bin <name>`: a, b
-```
-
-Pass `--bin <name>`. In wrapped mode, `mud run` ignores CTest test executables unless every executable is a test; `--bin` still selects any executable by target or file name.
-
-### Unknown test name on `mud test`
-
-```text
-error: package `calc` has no test named `nope`
-  help: its tests: add
-```
-
-Test names match exactly; pass one of the names printed in `help`, or pass no name to run all tests.
-
-### `package <name> has nothing to build`
-
-Add `src/main.cpp` for an application, sources under `src/` or headers under `include/` for a library, or `tests/<name>.cpp` for a test.
-
-### Invalid package name or C++ keyword with `--lib`
-
-Package, `[[bin]]`, and `[[test]]` names must match `^[a-z][a-z0-9_-]{0,63}$`. With `mud init`, pass `--name <valid-name>` if the folder name contains capitals or dots. With `--lib`, the name (with `-` turned into `_`) becomes a C++ namespace, so C++ keywords (`class`, `new`, `and`) are rejected.
-
----
-
-## Compiler, toolchain, and environment errors
-
-### `no C++ compiler found` / `no C compiler found` / `macOS SDK not found`
-
-Run `mud doctor` to inspect your machine and install the toolchain printed in `help` (`xcode-select --install`, `sudo apt install build-essential`, `sudo dnf install gcc-c++`, `sudo pacman -S base-devel`, or `winget install Microsoft.VisualStudio.2022.BuildTools` with the C++ workload), or set `CC` and `CXX`.
-
-### `environment variable <VAR> is set to <path>, which is not an executable file`
-
-Applies to `CC`, `CXX`, `MUD_CMAKE`, and `MUD_NINJA`. Unset the variable (or set it to empty) for the default, or point it at a real executable.
-
-### `checksum mismatch for <cmake-or-ninja-url>`
-
-The managed CMake or Ninja download failed SHA-256 verification and was deleted. Retry on a stable connection, or point `MUD_CMAKE` and `MUD_NINJA` at installed copies.
-
----
-
-## Manifest (`mud.toml`) and lockfile (`mud.lock`) errors
+**Fix:** go to the project's folder, or name it with `mud -C <folder> build`.
 
 ### Unknown table or key
 
 ```text
-error: /path/to/mud.toml:6: unknown table [dependecies]
-  help: did you mean `dependencies`?
+error: mud.toml:6: unknown table [dev-dependecies]
+  help: did you mean `dev-dependencies`?
 ```
 
-Follow the suggestion or check [`mud.toml` reference](manifest.md) (or `mud help manifest`). Wrong types also name the file, line, expected type, and found type (`cpp = 20`, not `"20"`).
+**Fix:** correct the spelling. The [manifest reference](manifest.md) lists every key. For `is not supported yet`, see [Reserved names](manifest.md#reserved-names).
 
-### Reserved keys not supported yet
+### Cannot insert into existing inline table
 
 ```text
-error: /path/to/mud.toml:7: `dependencies.fmt.features` is not supported yet
+error: mud.toml:10: invalid TOML: error while parsing table header: cannot insert 'dependencies.mk.windows' into existing inline table
 ```
 
-`features`, `default-features`, and `[profile.*]` are reserved for future versions. Local folder dependencies (`path = "../lib"`) **are** supported.
+**Cause:** `mk` is written on one line, and a table for `mk` follows further down.
 
-### Package in both `[overrides]` and `[dependencies]`
+**Fix:** write the entry as a table, `[dependencies.mk]`, with one line for each key.
+
+### A pattern that matches no file
 
 ```text
-error: /path/to/mud.toml:8: `fmt` is in both [overrides] and [dependencies]
-  help: put its settings on the dependency itself and remove it from [overrides]
+error: `sources` of library `p1` matches no source file: `lib/**/*.cpp`
 ```
 
-A package can appear in only one of `[dependencies]`, `[dev-dependencies]`, and `[overrides]`.
+**Cause:** the path is misspelt, or the pattern uses `!`, `{}` or `[]`, which are not supported.
 
-### Reserved CMake options, `$<`, or bad paths
+**Fix:** see [Source patterns](manifest.md#source-patterns).
 
-- `options` cannot set `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR`, or `FETCHCONTENT_SOURCE_DIR_*`.
-- Generator expressions (`$<`) are rejected in manifest paths, defines, `targets`, and `aliases`; put them in `build.cmake`.
-- Manifest paths always use `/` (never `\`). Only `path` dependencies may use `..` outside the project, and `[cmake] toolchain` may start with `$env{NAME}`.
+### Several programs, or none
 
-### `mud.lock` is invalid or too new
+```text
+error: package `calc` has several executables
+  help: choose one with `--bin <name>`: one, two
+```
 
-Upgrade `mud` if the lockfile version is newer than your binary. If corrupted or hand-edited, delete `mud.lock` and run `mud build` or `mud update`.
+**Fix:** `mud run --bin one`. For `has no executable to run`, add `src/main.cpp` or a file in `src/bin/`.
 
-### `mud.lock` pins a package to a commit "which cannot be used"
+### `CMakeLists.txt` beside `mud.toml`
 
-`mud` asked the repository, and the commit is not the one the tag names, or is not on the branch. Either the tag or branch was changed after the project was locked, or `mud.lock` was edited to point somewhere else. Look at who changed the entry before you go on; then run `mud update <name>` to pin what the repository has now.
+```text
+error: `CMakeLists.txt` is beside mud.toml, which has no `cmake.root`
+```
 
-### A URL "holds a user name or a password"
+**Cause:** `mud` does not guess which of the two describes the project.
 
-Take it out of `mud.toml`: the URL ends up in `mud.lock` and in messages. For a private repository, set up a git credential helper or an SSH key, or, on CI, `git config --global url."https://<token>@host/".insteadOf "https://host/"`.
+**Fix:** to build with the CMake file, add `root = "CMakeLists.txt"` under `[cmake]`. To build from `mud.toml`, delete the CMake file.
 
----
+### Git tracks files in `.mud/`
 
-## Index, `add`/`remove`/`update`, and fetch errors
+```text
+error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses only what it made there itself
+```
 
-### Package name not in the index
+**Fix:** `git rm -r --cached .mud`, add `.mud/` to `.gitignore`, and commit.
+
+### The project builds from old files
+
+**Cause:** an archive was unpacked over a project that had been built, or a library that the project looks for optionally was installed after the first build.
+
+**Fix:** `mud clean`, then build.
+
+## Compiler and tools
+
+### No compiler found
+
+```text
+error: no C++ compiler found
+```
+
+**Fix:** install one with the command in `help`, or set `CC` and `CXX`. See [Supported systems](platforms.md#install-what-is-missing).
+
+### The compiler does not know the C++ standard
+
+**Cause:** `cpp` in `mud.toml` asks for a standard that this compiler, or CMake for it, does not have.
+
+**Fix:** lower `cpp`, or set `CXX` to a [newer compiler](compilers.md#versions).
+
+### A tool is not installed
+
+``error: `<name>` needs `<tool>`, which is not installed``
+
+**Cause:** a library or your project runs this program while it builds. On macOS and Linux an isolated build looks in `/usr/bin` and `/bin` only, so a copy from Homebrew is not found.
+
+**Fix:** install it with the command in `help`. To use Homebrew's copy in your project, add the `from-machine` line that `help` shows. On Windows, install a native program: those of MSYS2 and Cygwin are skipped.
+
+## Finding and fetching libraries
+
+### Not in the index
 
 ```text
 error: `png` is not in the index
   help: the package is called `libpng`: mud add libpng
 ```
 
+**Fix:** use the name in `help`, or look with `mud search`. A library that is not there can still be added [from its source](adding-libraries.md).
+
+### The URL belongs to a library of the index
+
 ```text
-error: `zlb` is not in the index
-  help: did you mean `zlib`?
+error: the URL given for `myfmt` belongs to the index package `fmt`
+  help: add it under that name: mud add fmt
 ```
 
-Use `mud search <text>` to look up names. If the library is not in the index, add it with `--git <url>`, `--url <url>`, or `--path <folder>`.
+**Cause:** the same library under two names would be built and linked twice.
 
-### URL belongs to an index package
+**Fix:** use the index's name. For a fork, use that name with `--git <your url>`.
 
-`the URL given for <name> belongs to the index package <other>`: use `<other>` as the dependency name (with your fork's `--git` URL if forking) so the same library is never built twice under two names.
-
-### `tag` / `branch` not found, checksum mismatch, or missing submodule
-
-- Missing git tag or branch lists up to ten existing refs on the remote; check prefixes like `v1.2.0` vs `1.2.0`.
-- Archive checksum mismatch: verify the URL and update `sha256` in `mud.toml`, then run `mud update <name>`.
-- Missing submodule path: check the list of paths from `.gitmodules` printed in `help`.
-
-### `it unpacks to over 250 times its size`
-
-An archive that would unpack to more than 250 times its size (beyond 64 MB), 20 GB or 2,000,000 entries is refused, because it may be made to fill your disk. If you trust it, build once with `MUD_UNPACK_LIMITS=off`.
-
----
-
-## Dependency build, recipe, and check errors
-
-### No `CMakeLists.txt` in dependency
+### The index has a lower version
 
 ```text
-error: `nocmakelib` has no CMakeLists.txt
-  help: set `subdir` to the folder that holds it; a library without a CMake build needs a `build` recipe, in mud.toml or in the library's own mud-package.toml
+error: `fmt` asks for version 99 or higher, but the index has 12.2.1
 ```
 
-Set `subdir` if `CMakeLists.txt` is in a subfolder, or add a `sources` or `commands` recipe (see [Adding a library not in the index](adding-libraries.md)).
+**Fix:** run `mud index update`. If that does not help, take the version from git: `fmt = { git = "...", tag = "..." }`.
 
-### Dependency installs a shared library
+### Tag not found
 
 ```text
-error: `sharedlib` installs a shared library: lib/libsharedlib.dylib
+error: `fmt`: tag `99.9` not found in https://github.com/fmtlib/fmt
+  help: available tags: 0.10.0, 0.12.0, 0.8.0, ...
+```
+
+**Fix:** use a tag as the repository writes it. Often it is `v1.2.0`, not `1.2.0`.
+
+### The pinned commit cannot be used
+
+**Message:** `mud.lock` pins a library to a commit `which cannot be used`.
+
+**Cause:** the tag was moved, the branch was rewritten, or somebody edited `mud.lock`.
+
+**Fix:** find out which. Then `mud update <name>` pins what the repository has now.
+
+### A URL with a password
+
+```text
+error: mud.toml:7: `dependencies.fmt.git` holds a user name or a password
+```
+
+**Fix:** take it out, and let git add it. See [Private repositories](dependencies.md#private-repositories).
+
+### An archive unpacks to too much
+
+**Message:** `it unpacks to over 250 times its size`
+
+**Cause:** `mud` refuses an archive that could fill the disk: more than 20 GB, 2,000,000 files, or 250 times its own size.
+
+**Fix:** if you trust the archive, build once with `MUD_UNPACK_LIMITS=off`.
+
+## Building a library
+
+When a library fails to build, `mud` prints the output of the failing step, and `help` names the log file with all of it, `~/.mud/build/<name>-<key>.log`.
+
+### Installs a shared library
+
+```text
+error: `shlib` installs a shared library: lib/libshlib.dylib
   help: set the library's own option that switches its shared build off, in `options`; dependencies are static
 ```
 
-Find the library's own shared-build CMake option (such as `PNG_SHARED = false`) and set it in `options`.
+**Fix:** find the option in the library's `CMakeLists.txt` and set it: `options = { SHLIB_SHARED = false }`.
 
 ### No default target to link
 
 ```text
-error: `multitgt` has no default target to link; it exports multitgt::alpha, multitgt::beta
-  help: choose in mud.toml: multitgt = { ..., targets = ["multitgt::alpha"] }, or, as the library's author, in its own mud-package.toml: targets = ["multitgt::alpha"]
+error: `multi` has no default target to link; it exports multi::alpha, multi::beta
+  help: choose in mud.toml: multi = { ..., targets = ["multi::alpha"] }, or, as the library's author, in its own mud-package.toml: targets = ["multi::alpha"]
 ```
 
-Add `targets = [...]` in `mud.toml` (or `mud-package.toml` if you maintain the library). Changing `targets` does not rebuild the store entry.
+**Fix:** list the targets you use in `targets`.
 
-### `MUD_NO_PACKAGE_COMMANDS` refuses a library's `mud-package.toml`
+### No `CMakeLists.txt`
 
 ```text
-error: `pkgcmd` would be built with the `commands` recipe of its own mud-package.toml, which MUD_NO_PACKAGE_COMMANDS refuses
-  help: give it a recipe of your own in mud.toml (`build` with `commands` or `sources`), or unset MUD_NO_PACKAGE_COMMANDS
+error: `cdict` has no CMakeLists.txt
+  help: set `subdir` to the folder that holds it; a library without a CMake build needs a `build` recipe, in mud.toml or in the library's own mud-package.toml
 ```
 
-Either supply your own `sources` or `commands` recipe in `mud.toml` or unset `MUD_NO_PACKAGE_COMMANDS`. The message says ``of `<library>`'s mud.toml`` when the recipe is one that a library, itself a `mud` project, gives for a dependency of its own.
+**Fix:** set `subdir`, or write a [recipe](adding-libraries.md#a-library-that-is-only-source-files).
 
-### Library restricted to other operating systems
+### Installs nothing
 
 ```text
-error: `syslim` requires `pthreads4w`, and the index builds `pthreads4w` on windows only
-  help: switch off what needs it on macos, or look it up only on windows
+error: `noinst` installs nothing
+  help: the library has no install rules, or they are behind an option
 ```
 
-Guard the lookup by OS in CMake (`if(WIN32)`) or turn off the feature on unsupported systems.
+**Fix:** set the library's install option. Without one, write a [recipe](adding-libraries.md#a-library-that-is-only-source-files).
 
-### `commands` recipe needs `sh` or `make` on Windows
+### Picked up a file from the machine
 
-On Windows, `commands` recipes run in Visual Studio's environment with no shell. Give the dependency a `[dependencies.<name>.windows]` table with a Windows `commands` recipe (as `openssl`, `luajit`, `libsodium`, and `icu` do), a `sources` recipe (as `lpeg` and `libusb` do), or `build = "cmake"` (as `hwloc` does). For `openssl` on Windows, install Strawberry Perl (`winget install StrawberryPerl.StrawberryPerl`).
+``error: `<name>` picked up <path> from the machine``
 
-### MSVC runtime mismatch (`__imp_...` or `LNK2038`) on Windows
+**Cause:** the library's build found a copy of something outside the store and used it.
 
-Objects built for `/MD` and `/MT` (or debug vs release variants) cannot be linked together. Set `[build] msvc-runtime = "static"` in `mud.toml` if you want `/MT`; in wrapped projects, give every target that links a dependency the same runtime so `mud`'s detected runtime matches all of them.
+**Fix:** add that library with `mud add`, so that it comes from the store, or turn the feature off in `options`.
 
-### Missing host build tool (`<name> needs <tool>, which is not installed`)
+### A header of the library itself is missing
 
-Install the tool printed in `help` (`apt`/`dnf`/`pacman`, `brew`, `winget`, or `choco`). On macOS and Linux, isolated builds search only `/usr/bin` and `/bin`: for a Homebrew copy (such as Bison 3, where Apple's `/usr/bin/bison` 2.3 rejects `--file-prefix-map`), add the `[cmake]` `from-machine` or `variables-from-machine` line named in `help`. On Windows, MSYS2/Cygwin folders are skipped; install native Windows builds (WinFlexBison, NASM, Strawberry Perl).
+**Cause:** often a git submodule that was not fetched.
 
-### Leak check failure (`<name> picked up <path> from the machine`)
+**Fix:** set `submodules`, as `help` says when `mud` recognises this case.
 
-A dependency picked up a file outside the store, compiler, and platform roots (for example from Homebrew or `/usr/local`). Add that library to `[dependencies]` so `mud` provides it from the store, or turn off the feature in `options`.
+### Builds on other systems only
 
-When the message is `<name> is built from <path>, which a link leads out of its folder` (or `installs ..., a link that leads out of its folder`), a source or header of a library is a symbolic link to something outside the library's folder. That works in its own project, but a library used as a dependency is built from its own folder alone: move the file or folder into it.
+``error: `<name>` requires `pthreads4w`, and the index builds `pthreads4w` on windows only``
 
-### Configure, build, or install failure in a dependency
+**Fix:** turn off the feature that needs it, or guard the lookup with `if(WIN32)`.
 
-`mud` prints the failing output and names `~/.mud/build/<name>-<key16>.log` in `help`. Check for `.gitmodules` (needs `submodules`), unwanted features (turn off in `options`), or a Makefile overriding `DESTDIR` (pass `DESTDIR={destdir}` in `install`).
-
----
-
-## Existing CMake project (wrapped mode) errors
-
-### `CMakeLists.txt` beside `mud.toml` without `cmake.root`
+### A recipe is refused
 
 ```text
-error: `CMakeLists.txt` is beside mud.toml, which has no `cmake.root`
-  help: add `root = "CMakeLists.txt"` under [cmake] to build it in wrapped mode, or remove CMakeLists.txt to build from mud.toml alone
+error: `mk` would be built with the `commands` recipe of its own mud-package.toml, which MUD_NO_PACKAGE_COMMANDS refuses
 ```
 
-### `find_package()` or toolchain override before `project()` (isolated build)
+**Fix:** write the recipe in your own `mud.toml`, or unset the variable.
+
+### Two libraries ask for a third in different ways
+
+**Message:** `ask for <name> in different ways`
+
+**Fix:** say which one counts, with an entry for it in [`[overrides]`](manifest.md#overrides).
+
+## Existing CMake projects
+
+### A required package is missing
+
+In an isolated build:
 
 ```text
-error: `CMakeLists.txt:2` calls find_package() before project(), before mud's toolchain and hook are loaded
-  help: move the find_package() call after the first project() call: there mud answers it; before it, only an optional lookup is let through, as not found
-```
-
-Move required lookups and `CMAKE_PREFIX_PATH` changes after `project()`, or guard `set(CMAKE_TOOLCHAIN_FILE ...)` with `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`.
-
-### Missing package in an open or isolated build
-
-Open build (`from-machine = ["*"]` or no `mud.toml`):
-
-```text
-error: `miss-open` requires the CMake package `spdlog`, which CMake does not find on this machine
-  help: install it, or take it from the index: mud add spdlog
-```
-
-Isolated build (package in index):
-
-```text
-error: `cmakeapp` requires the CMake package `ZLIB`, which is in the index
+error: `viewer` requires the CMake package `ZLIB`, which is in the index
   help: add it with: mud add zlib, or leave it to this machine with `from-machine = ["ZLIB"]` under [cmake]
 ```
 
-Isolated build (package not in index):
+In one that is not isolated:
 
 ```text
-error: `unidx` requires the CMake package `SomeCustomLib`, which is neither a dependency nor in the index
-  help: add it with: mud add somecustomlib --git <url>, or leave it to this machine with `from-machine = ["SomeCustomLib"]` under [cmake]
+error: `miss` requires the CMake package `spdlog`, which CMake does not find on this machine
+  help: install it, or take it from the index: mud add spdlog
 ```
 
-### `Missing` lines after an optional lookup fails configure or build
+**Fix:** run the `mud add` in `help`. When the index does not have the package, add it with `mud add <name> --git <url>`, list it in `from-machine`, or turn the feature off in `[cmake] options`.
+
+### `Missing` lines
 
 ```text
      Missing `OpenSSL` (find_package, optional): mud add openssl
-error: configuring `missopt` failed
+error: configuring `opt` failed
   help: mud answered `OpenSSL` "not found": mud add openssl
 ```
 
-Run the `mud add` command in `help`, list the package in `[cmake] from-machine` / `pkg-config-from-machine`, or disable the optional feature in `[cmake] options`.
+**Cause:** the project looked the package up as optional, got "not found", and then failed without it.
 
-### Stopped download in an isolated configure
+**Fix:** as above.
+
+### A download was stopped
 
 ```text
 error: configuring `dl` failed, and mud stopped a download it made: https://example.com/file.txt, at CMakeLists.txt:3
-  help: configures run offline, and mud fetches a download itself only when the project gives its hash (EXPECTED_HASH), which this one does not: look for an option of `dl` that uses an installed copy of what it downloads, or turns that off, and set it in [cmake] options in mud.toml, and add the library it uses with mud add
 ```
 
-Set the project option that uses an installed library instead of downloading (under `[cmake] options`), and `mud add` that library. See [Existing CMake projects](adopting.md#errors-in-wrapped-mode) for the full wrapped-mode error table.
+**Cause:** an isolated configure has no network, and the download gives no hash.
 
----
+**Fix:** find an option of the project that turns the download off, set it in `[cmake] options`, and `mud add` the library it was for. If the project cannot do without, set `from-machine = ["*"]`.
+
+### Something before `project()`
+
+```text
+error: `CMakeLists.txt:2` calls find_package() before project(), before mud's toolchain and hook are loaded
+```
+
+**Cause:** `mud` answers lookups from the first `project()` call on. The same error appears for lines that set the compiler, the toolchain file or search paths before it.
+
+**Fix:** move the line below `project()`. A project that sets its own toolchain file can guard it with `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`. A build with `from-machine = ["*"]` does not have this rule.
+
+### CMake is too old for the project
+
+``error: `CMakeLists.txt` requires CMake <version> or newer, and mud's CMake is <version>``
+
+**Fix:** install that version and set `MUD_CMAKE` to it.
+
+### It fails after `mud add`
+
+**Cause:** the store's copy differs from the machine's: it is static, and may be newer.
+
+**Fix:** `mud remove <name>` goes back to the build that worked, and `help` names the library. If CMake says that a `_SHARED` property does not agree, a library left on the machine was built against the machine's copy: move that one as well.
+
+## Compiling and linking
+
+### A header of a known library is not found
+
+```text
+/home/ada/p1/src/main.cpp:1:10: fatal error: 'fmt/format.h' file not found
+...
+error: building `p1` failed
+  help: `fmt/format.h` is of `fmt`: mud add fmt
+```
+
+**Fix:** run the command in `help`.
+
+### `LNK2038` or `__imp_` symbols on Windows
+
+**Cause:** code for the DLL runtime (`/MD`) and for the static one (`/MT`) is linked together, or debug with release.
+
+**Fix:** set [`msvc-runtime`](manifest.md#build) for the whole project. In a CMake project, give all targets that link libraries the same runtime.
+
+### Tests that register themselves do not run
+
+**Cause:** the linker drops object files that nothing refers to. `mud` prevents this for your own library in your own tests, but not for a library you depend on.
+
+**Fix:** refer to something in that file, or link the library whole in `build.cmake`.
 
 ## Warnings
 
-Warnings print to stderr (hidden by `-q`) and do not fail the build:
+A warning does not stop the build.
 
-- **Unused override:** ``warning: `zlib` is in [overrides], but nothing in the dependency graph uses it``. Remove it or check the package name.
-- **Git LFS:** ``warning: `mylib` keeps files in Git LFS, such as `data/model.bin`, which mud does not fetch: its build gets the short text files that stand for them``. Nothing to do when the build does not need those files; otherwise use an archive that contains them (`url`).
-- **Optional lookup before `project()`:** answered "not found" with a warning; move after `project()` to resolve from the store.
-- **Promoted optional lookup:** a dependency looked up an optional package, failed without it, and `mud` promoted it to required; add it explicitly or disable the feature in `options`.
-- **Transitive-only package not offered to an optional lookup:** add the package to root `[dependencies]` if you want the other dependency to enable support for it.
-- **Optional cycle cut:** two dependencies had an optional circular lookup; `mud` broke the cycle by building one without the other.
-- **Libraries this machine does not have (Linux):** ``warning: `qt` looked for libraries this machine does not have, and is built without what needs them: `xcb-cursor`, ...``. A Qt built so opens no window under X11. Install the development packages it names (Debian and Ubuntu: `libxcb-cursor-dev` and the like; Fedora: `pkgconfig(xcb-cursor)`), and the next build makes the library again with them. Nothing to do for a program that needs none of it.
-- **Unresolved `.pc` requirement:** informational notice when an installed `.pc` file lists a module not present in the closure (nothing from the machine was used).
+| Message contains | Meaning |
+|---|---|
+| `is in [overrides], but nothing in the dependency graph uses it` | The override has no effect. Check the name, or delete it |
+| `outside this project's repository` | A `path` dependency that another machine will not have |
+| `the project still takes it from this machine` | The project names the machine's copy in a way `mud` cannot redirect |
+| `nothing in the project's build uses it` | The library is in `mud.toml`, and the project's CMake never uses it |
+| `keeps files in Git LFS` | The library's large files are missing. If the build needs them, use an archive |
+| `looked for libraries this machine does not have` | On Linux, a library was built without what needs those system packages. Install them and build again |
+| `before project(), where mud cannot answer it` | An optional lookup before `project()` was answered "not found" |
+
+`Waiting for another mud process` is not an error: commands in one project take turns.

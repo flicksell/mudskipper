@@ -1,23 +1,22 @@
 # Workspaces
 
-A workspace is several packages of one repository, such as a library, the application that uses it and a tool, built together: one `mud build`, one `.mud/` and one `mud.lock` at the root. An edit in the library recompiles the library and relinks the application, and nothing else.
+A workspace builds several packages of one repository together, such as a library and the programs that use it. It has one `mud build`, one `.mud/` folder and one `mud.lock`. When you edit the library, `mud` recompiles it and relinks the programs, and nothing else.
 
 ## Set one up
 
-Give each package its own folder with its own `mud.toml`, and list the folders in a `mud.toml` above them:
+Give each package a folder with its own `mud.toml`, and list the folders in a `mud.toml` above them:
 
 ```text
 repo/
-  mud.toml              [workspace]
-  mud.lock              one for all
+  mud.toml              lists the members
   greet/
-    mud.toml            [package] name = "greet"
+    mud.toml            the library `greet`
     include/greet/greet.hpp
     src/greet.cpp
-    tests/value.cpp
+    tests/add.cpp
   apps/
     app/
-      mud.toml          [package] name = "app"
+      mud.toml          the program `app`
       src/main.cpp
 ```
 
@@ -25,27 +24,48 @@ repo/
 # repo/mud.toml
 [workspace]
 members = ["greet", "apps/*"]
-exclude = ["apps/old"]    # optional
 ```
 
-`apps/*` is every folder in `apps/` that has a `mud.toml`. The root can be a package as well: put `[package]` in the same file.
+`apps/*` stands for every folder in `apps/` that has a `mud.toml`. `exclude = ["apps/old"]` leaves one out. The root can be a package as well: put `[package]` in the same file.
 
-A member uses another one with an ordinary `path` dependency, which `mud add` writes for you when you give it a member's name:
+`mud new greet --lib` and `mud new app` create the packages; add them to `members` yourself.
+
+## Use one member in another
+
+In the member that needs the library, `mud add` with the other member's name writes the `path` for you:
 
 ```mud
 $ cd apps/app
 $ mud add greet
+    Updating index from https://github.com/flicksell/mudskipper (main, registry)
       Adding greet (../../greet) to dependencies
 ```
 
 ```toml
-# repo/apps/app/mud.toml
 [dependencies]
 greet = { path = "../../greet" }
-fmt = "12"
 ```
 
 ## Build, run and test
+
+```mud
+$ mud build
+ Configuring workspace (dev)
+    Building workspace (dev)
+[1/6] Building CXX object greet/src/greet.cpp.o
+[2/6] Building CXX object greet/tests/add.cpp.o
+[3/6] Linking CXX static library lib/libgreet.a
+[4/6] Linking CXX executable bin/test_add
+[5/6] Building CXX object apps/app/src/main.cpp.o
+[6/6] Linking CXX executable bin/app
+    Finished dev in 0.93s
+$ mud run -p app
+    Finished dev in 0.03s
+     Running .mud/build/dev/bin/app
+5
+```
+
+What a command works on depends on the folder you run it in:
 
 | Command | In the root folder | In a member's folder |
 |---|---|---|
@@ -56,36 +76,25 @@ fmt = "12"
 | `mud status`, `mud tree` | Every member's dependencies | That member's |
 | `mud update`, `mud clean` | The whole workspace | The whole workspace |
 
-From anywhere in the workspace, `-p <name>` picks a member by its package name:
+`-p <name>` picks a member from anywhere in the workspace. `mud build` and `mud test` take it several times. When the root is not a package, `mud run`, `mud add` and `mud remove` need it there.
 
-```sh
-mud build -p app -p tool
-mud test -p greet
-mud run -p app
-mud add fmt -p app
-```
+## Libraries that members share
 
-When the root has no `[package]`, `mud run`, `mud add` and `mud remove` need `-p` there.
-
-## Dependencies
-
-All members share one dependency graph, so each library has one version and is built once. Two members that name the same library must ask for it in the same way; otherwise `mud` stops:
+All members share one set of libraries, so each library has one version and is built once. Two members that name the same library must ask for it in the same way. Otherwise `mud` stops:
 
 ```text
 error: `app` and `greet` ask for `zlib` in different ways
   help: write the same entry in both, or settle it for the workspace: an entry for `zlib` in [overrides] of the root's mud.toml takes the place of both
 ```
 
-`"1.3"` and `"1.3.1"` do not count as different: the higher one is used. `[overrides]` belongs in the root's `mud.toml` only.
+Different lowest versions are no conflict: the higher one counts. `[overrides]` belongs in the root's `mud.toml` only.
 
-## Good to know
+## Rules
 
-- Each member keeps its own C++ standard, `[build]` settings and `build.cmake`. In `build.cmake`, `MUD_PROJECT_DIR` is the member's folder, and `MUD_MEMBER_DIR_<name>` the folder of any member. `msvc-runtime` must be the same in all of them.
-- Executables of different members need different names, and so do tests: `tests/basic.cpp` in two members is an error.
+- Each member keeps its own C++ standard, `[build]` settings and `build.cmake`. In `build.cmake`, `MUD_PROJECT_DIR` is the member's folder and `MUD_MEMBER_DIR_<name>` the folder of any member. `msvc-runtime` must be the same in all of them.
+- Programs of different members need different names, and so do tests: a `tests/basic.cpp` in two members is an error.
 - Tests run in their member's folder.
-- A package with its own `CMakeLists.txt` (`[cmake] root`) cannot be a member yet. Leave it out and use it as a `path` dependency.
-- A folder with a `mud.toml` that no pattern in `members` matches is a project of its own.
-- A `mud.lock` left in a member's folder is not used, and `mud` says so. Delete it.
-- To use one member from another repository, name its folder: `greet = { git = "<url>", subdir = "greet" }`. This works for a member that does not itself depend on other members.
-
-The exact rules are in [`docs/contracts/workspace.md`](contracts/workspace.md).
+- A package with its own `CMakeLists.txt` (`[cmake] root`) cannot be a member. Use it as a `path` dependency.
+- A folder with a `mud.toml` that `members` does not match is a project of its own.
+- A `mud.lock` in a member's folder is not used, and `mud` warns about it.
+- Another repository can use one member by its folder: `greet = { git = "<url>", subdir = "greet" }`. This works for a member that does not depend on other members.
