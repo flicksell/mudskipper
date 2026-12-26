@@ -1,19 +1,31 @@
 # mud documentation
 
-`mud` builds C and C++ projects and the libraries they use. It builds every library from source, pins it in `mud.lock`, and keeps the result in a store that all your projects share.
+`mud` is a build and package tool for C and C++. You name a library, and `mud` fetches its source, builds it with your compiler and has it ready to include. It runs CMake underneath, so it works in a new project and in the CMake project you already have.
 
-`mud` does not replace CMake: it runs it. An existing CMake project keeps its `CMakeLists.txt` as its build, and `mud` supplies the libraries.
+## Start from where you are
 
-This page lists every page of the documentation.
+| You have | Read | What you will do |
+|---|---|---|
+| Nothing yet | [Getting started](getting-started.md) | Build `mud`, create a project, add a library and a test |
+| A project that builds with CMake | [Existing CMake projects](adopting.md) | Build it with no file changed, move one library to `mud`, and move it back |
+| A library you want to use | [Library index](../index/libraries/) | See which systems it works on and what to type |
+| Doubts | [Limits](limits.md) | See what `mud` does not do, before you spend time on it |
 
-## Where to start
+## Five words you will meet
 
-| You want to | Read |
+| Word | Meaning |
 |---|---|
-| Install `mud` and build something | [Getting started](getting-started.md) |
-| Build a CMake project you already have | [Existing CMake projects](adopting.md) |
-| See complete projects | [Examples](examples.md) |
-| Know what `mud` does not do | [Limits](limits.md) |
+| `mud.toml` | The file that describes a project and lists its libraries. A CMake project needs none until you add the first library |
+| `mud.lock` | The exact source of each library, written by `mud`. Commit it, and everyone builds the same source |
+| Store | The folder in which `mud` keeps the libraries it has built, once for all projects on the machine |
+| Index | The list of libraries that `mud add` knows by name |
+| Isolated | What `mud` calls a build that takes no library from the machine. Elsewhere this is called hermetic; [How it works](how-it-works.md#isolation) says what it covers and what it does not |
+
+## Before you try it
+
+- There is no release yet. You build `mud` from source, which takes a few minutes.
+- The first build of a library takes as long as compiling it: seconds for fmt, half an hour for Qt. After that, all your projects reuse it.
+- Libraries are static. `mud` offers no prebuilt binaries and no cross-compilation.
 
 ## Guides
 

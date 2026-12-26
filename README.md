@@ -2,9 +2,11 @@
 
 [![CI](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml/badge.svg)](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml)
 
-`mud` builds C and C++ projects and the libraries they use, on macOS, Linux and Windows. Libraries are built from source, pinned in `mud.lock`, and kept in one store that all your projects share.
+Adding a C++ library shouldn't be a project of its own.
 
-**`mud` does not replace CMake: it runs it.** An existing project keeps its `CMakeLists.txt` as its build, and `mud` supplies the libraries. A new project needs only a short `mud.toml`.
+`mud` is a build and package tool for C and C++, on Linux, macOS and Windows. You name a library, and `mud` fetches its source, builds it with your compiler and has it ready to include. The exact source is pinned in `mud.lock`, and each library is built once for all your projects.
+
+**`mud` does not replace CMake: it runs it.** An existing project keeps its `CMakeLists.txt`, builds with no file changed, and can move one library at a time. A new project needs only a short `mud.toml`.
 
 ## A first session
 
