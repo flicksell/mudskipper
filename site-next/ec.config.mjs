@@ -20,8 +20,15 @@ const sessionColours = {
 /** The raised background of site.css, as the colour itself: contrast is worked out from it. */
 const raised = ({ theme }) => (theme.type === 'dark' ? '#1c201f' : '#f4f5f5');
 
+// A line that takes the highlighter more than half a second loses its colours, so a busy machine
+// would build other pages than an idle one. Here it takes the time it needs.
+const patient = {
+	name: 'no time limit',
+	preprocess: (_, options) => void (options.tokenizeTimeLimit = 0),
+};
+
 export default {
-	shiki: { langs: [session] },
+	shiki: { langs: [session], transformers: [patient] },
 	defaultProps: { frame: 'none' },
 	frames: { showCopyToClipboardButton: true },
 	customizeTheme: (theme) => {
