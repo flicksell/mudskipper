@@ -65,7 +65,7 @@ fmt      FetchContent, built by mud, isolated`,
 		title: 'Or move it back',
 		text: `$ mud remove zlib
     Removing zlib from dependencies`,
-		about: 'zlib comes from your machine again. Delete the files `mud` added, and it is gone.',
+		about: 'zlib comes from your machine again. Delete the files `mud` added, and no trace of it is left.',
 	},
 ] as const;
 const misfit = {
@@ -159,8 +159,8 @@ cmake --build build --target mud`;
 			<div class="section-head">
 				<h2 id="existing"><code>mud</code> does not replace CMake. It runs it.</h2>
 				<p>
-					Your <code>CMakeLists.txt</code> stays the build, and plain CMake still works on it. <code>mud</code> supplies the libraries, as many as
-					you choose to move over.
+					Your <code>CMakeLists.txt</code> stays the build, and plain CMake still works on it. <code>mud</code> supplies the libraries you
+					choose to move over.
 				</p>
 			</div>
 			<ol class="steps">
