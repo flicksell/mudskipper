@@ -1,7 +1,7 @@
 ---
 description: Application framework with widgets, networking, SQL and painting (the qtbase modules)
-licence: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR commercial
-categories: GUI, Networking
+licence: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR LicenseRef-Qt-Commercial
+categories: User interface, Networking
 homepage: https://www.qt.io
 documentation: https://doc.qt.io/qt-6/
 apt: xorg-dev libx11-xcb-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libegl-dev libgl-dev libdbus-1-dev

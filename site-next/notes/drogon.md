@@ -18,10 +18,10 @@ pacman: util-linux-libs
 
 | For | Add | Set | Note |
 |---|---|---|---|
-| PostgreSQL | libpq | `BUILD_ORM = true` `BUILD_POSTGRESQL = true` | The mud index builds libpq without TLS, so the connection to the server is not encrypted. |
+| PostgreSQL | libpq | `BUILD_ORM = true` `BUILD_POSTGRESQL = true` | |
 | SQLite | sqlite3 | `BUILD_ORM = true` `BUILD_SQLITE = true` | |
 | Redis | hiredis | `BUILD_ORM = true` `BUILD_REDIS = true` | Drogon offers Redis only with its ORM on. |
-| MySQL, MariaDB | | | Not available from the mud index: Drogon asks for a package named `MySQL`, and [mariadb-connector-c](mariadb-connector-c.toml) does not answer to that name. |
+| MySQL, MariaDB | | `BUILD_ORM = true` `BUILD_MYSQL = true` `deps = ["mariadb-connector-c"]` | Linux and macOS. Drogon finds MySQL with a CMake module of its own, which does not say what library it means, so [mariadb-connector-c](mariadb-connector-c.toml) is named in `deps`. |
 | HTTPS, WSS | openssl | `trantor.TRANTOR_USE_TLS = "openssl"` | TLS is in [trantor](trantor.toml), Drogon's network library, which the mud index builds without it. |
 | Brotli responses | brotli | | |
 | YAML configuration files | yaml-cpp | | JSON configuration files need nothing. |
@@ -30,7 +30,7 @@ pacman: util-linux-libs
 
 A small server to start from is the [drogon-api](../examples/drogon-api/) example.
 
-Drogon's own repository, a different build from this recipe, has been built with `mud` on all three systems with PostgreSQL, SQLite, Redis, OpenSSL, Brotli, c-ares and yaml-cpp together ([how](../docs/notes/wrapped-projects.md#drogon-and-userver)).
+Drogon's own repository, a different build from this recipe, has been built with `mud` on all three systems with PostgreSQL, SQLite, Redis, OpenSSL, Brotli, c-ares and yaml-cpp together, without MySQL ([how](../docs/notes/wrapped-projects.md#drogon-and-userver)).
 
 ## Platforms
 

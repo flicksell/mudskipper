@@ -1,7 +1,7 @@
 ---
-description: Peer-reviewed C++ libraries, from containers and strings to networking
+description: "Collection of C++ libraries: containers, strings, files, networking, parsing, math"
 licence: BSL-1.0
-categories: General purpose
+categories: Utilities
 homepage: https://www.boost.org
 documentation: https://www.boost.org/libraries/
 ---

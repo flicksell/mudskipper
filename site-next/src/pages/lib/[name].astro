@@ -47,6 +47,12 @@ const sameEverywhere = new Set(dependencies.map(([, list]) => list.join())).size
 const allDependencies = [...new Set(dependencies.flatMap(([, list]) => list))].sort();
 const indexed = defaults.optional.filter((o: any) => o.library);
 const elsewhere = defaults.optional.filter((o: any) => !o.library);
+const seen = [
+	['Programs', lib.machine.ran],
+	['Libraries', lib.machine.libraries],
+].flatMap(([label, found]) =>
+	Object.entries(found as Record<string, string[]>).map(([system, list]) => [`${label}, ${names[system]}`, list])
+) as [string, string[]][];
 const fails = lib.platforms.filter((p: any) => p.state === 'fail').map((p: any) => p.system);
 const install = Object.entries(lib.machine.install) as [string, string][];
 const measuredTimes = lib.platforms.some((p: any) => p.seconds);
@@ -60,7 +66,6 @@ const contents = [
 	['use', 'Use it'],
 	['defaults', 'What you get'],
 	hasNeeds && ['needs', 'If you need more'],
-	lib.notesText && ['notes', 'Notes'],
 	['platforms', 'Platforms'],
 	['versions', 'Versions'],
 	['dependencies', 'Dependencies'],
@@ -100,8 +105,7 @@ const contents = [
 				<div>
 					<dt>Licence</dt>
 					<dd>
-						{lib.licence || <a href={lib.links[0].url}>In its source</a>}
-						{lib.licenceFrom === 'GitHub' && <small>as GitHub reads it</small>}
+						{lib.licence || <a href={lib.links[0].url}>See its source</a>}
 					</dd>
 				</div>
 				{
@@ -162,6 +166,7 @@ const contents = [
 						</>
 					)
 				}
+				{lib.use.notes && <Fragment set:html={html[lib.use.notes]} />}
 				{
 					answers.length > 0 && (
 						<details>
@@ -353,15 +358,6 @@ const contents = [
 				)
 			}
 
-			{
-				lib.notesText && (
-					<section aria-labelledby="notes">
-						<h2 id="notes">Notes</h2>
-						<Fragment set:html={html[lib.notesText]} />
-					</section>
-				)
-			}
-
 			<section aria-labelledby="platforms">
 				<h2 id="platforms">Platforms</h2>
 				<div class="scroll" tabindex="0" role="region" aria-label="Results by system">
@@ -381,7 +377,7 @@ const contents = [
 								lib.platforms.map((p: any) => (
 									<tr>
 										<th scope="row">{p.name}<small>{p.machine}</small></th>
-										<td>{p.compiler}</td>
+										<td>{p.compiler ?? ''}</td>
 										<td class={`state-${p.state}`}>{states[p.state]}</td>
 										<td>{p.run ? <a href={p.run}>{p.date}</a> : 'never'}</td>
 										{measuredTimes && (
@@ -452,22 +448,16 @@ const contents = [
 					)
 				}
 				{
-					(lib.machine.libraries.length > 0 || Object.keys(lib.machine.ran).length > 0) && (
+					seen.length > 0 && (
 						<details>
-							<summary>Measured: what it used of the machine</summary>
+							<summary>Measured: what its build found on the machine</summary>
 							<dl class="names">
-								{(Object.entries(lib.machine.ran) as [string, string[]][]).map(([system, ran]) => (
+								{seen.map(([label, list]) => (
 									<div>
-										<dt>Programs, {names[system]}</dt>
-										<dd>{ran.map((name) => <code>{name}</code>)}</dd>
+										<dt>{label}</dt>
+										<dd>{list.map((name) => <code>{name}</code>)}</dd>
 									</div>
 								))}
-								{lib.machine.libraries.length > 0 && (
-									<div>
-										<dt>Libraries, Linux</dt>
-										<dd>{lib.machine.libraries.map((name: string) => <code>{name}</code>)}</dd>
-									</div>
-								)}
 							</dl>
 						</details>
 					)

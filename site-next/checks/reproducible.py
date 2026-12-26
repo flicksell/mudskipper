@@ -11,13 +11,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SITE_NEXT = Path(__file__).resolve().parent.parent
+SITE = Path(__file__).resolve().parent.parent
 
 
 def build(folder: Path) -> dict[str, str]:
-    subprocess.run(["npm", "run", "--silent", "data"], cwd=SITE_NEXT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["npm", "run", "--silent", "data"], cwd=SITE, check=True, stdout=subprocess.DEVNULL)
     # --force: without what the build before left in Astro's cache.
-    subprocess.run(["npx", "astro", "build", "--force", "--outDir", str(folder)], cwd=SITE_NEXT, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["npx", "astro", "build", "--force", "--outDir", str(folder)], cwd=SITE, check=True, stdout=subprocess.DEVNULL)
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
 
 

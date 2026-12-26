@@ -1,7 +1,7 @@
 ---
 description: Immediate-mode graphical interface for tools and games (Dear ImGui)
 licence: MIT
-categories: GUI, Games, Graphics
+categories: User interface, Game development
 documentation: https://github.com/ocornut/imgui/wiki
 ---
 

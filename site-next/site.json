@@ -1,1 +1,6 @@
-{ "origin": "https://mudbuild.github.io", "base": "/" }
+{
+  "origin": "https://mudbuild.github.io",
+  "base": "/",
+  "mudskipper": "..",
+  "notes": "https://github.com/mudbuild/mudbuild.github.io/edit/main/notes"
+}

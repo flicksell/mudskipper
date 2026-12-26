@@ -78,12 +78,14 @@ fmt      FetchContent, built by mud, isolated`,
 			{
 				sessions.map((session) => (
 					<section>
-						<h2>{session.title}</h2>
-						<p>{session.about}</p>
+						<div>
+							<h2>{session.title}</h2>
+							<p>{session.about}</p>
+							<p>
+								<a href={session.more.href}>{session.more.label}</a>
+							</p>
+						</div>
 						<Code code={session.text} lang="mud" frame="none" />
-						<p>
-							<a href={session.more.href}>{session.more.label}</a>
-						</p>
 					</section>
 				))
 			}

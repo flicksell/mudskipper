@@ -9,27 +9,34 @@ A notes file is Markdown beside the recipe, `registry/<name>.md`. Every part is 
   apt: uuid-dev
   ---
 
+  ## Use it
   ## What you get
   ## If you need more     a table: For, Add, Set, and optionally Built and Note
   ## Platforms
   ## Warnings
 
-Until the registry is a repository of its own the files are in site-next/notes/.
+The files are in notes/ until the index has a place for them.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import re
 import tomllib
 from typing import Any
 
 FIELDS = {"description", "licence", "categories", "homepage", "documentation", "withdrawn"}
 INSTALLERS = ("apt", "dnf", "pacman", "brew", "winget", "pip")
-SECTIONS = {"What you get": "defaults", "If you need more": "needs", "Platforms": "platforms", "Warnings": "warnings"}
+CATEGORIES = [
+    "Audio", "Compression", "Concurrency", "Cryptography", "Databases", "Game development", "Graphics", "Images", "Logging",
+    "Math", "Networking", "Scripting", "Serialization", "Testing", "Text and formats", "User interface", "Utilities", "Web",
+]
+DESCRIPTION_LENGTH = 95
+SECTIONS = {"Use it": "use", "What you get": "defaults", "If you need more": "needs", "Platforms": "platforms", "Warnings": "warnings"}
 SYSTEMS = {"linux", "macos", "windows"}
 # What a dependency's table in mud.toml may hold besides `options` (docs/manifest.md).
-SETTINGS = {"targets", "components", "cpp", "trim", "subdir", "submodules"}
+SETTINGS = {"deps", "targets", "components", "cpp", "trim", "subdir", "submodules"}
 
 
 class NotesError(ValueError):
@@ -104,13 +111,19 @@ def read_notes(path: Path) -> dict[str, Any]:
         key, colon, value = line.partition(": ")
         if not colon or key not in FIELDS | set(INSTALLERS) or not value.strip():
             raise NotesError(f"{path.name}: cannot read `{line}`")
-        fields[key] = value.strip()
+        # Quoted where YAML, which GitHub reads the block as, needs it.
+        fields[key] = json.loads(value) if value.startswith('"') else value.strip()
     notes: dict[str, Any] = {
         **{k: v for k, v in fields.items() if k in FIELDS},
         "install": {k: fields[k] for k in INSTALLERS if k in fields},
     }
     if "categories" in notes:
         notes["categories"] = [c.strip() for c in notes["categories"].split(",")]
+        unknown = set(notes["categories"]) - set(CATEGORIES)
+        if unknown:
+            raise NotesError(f"{path.name}: no category {', '.join(sorted(unknown))}: {', '.join(CATEGORIES)}")
+    if len(notes.get("description", "")) > DESCRIPTION_LENGTH:
+        raise NotesError(f"{path.name}: the description is longer than {DESCRIPTION_LENGTH} characters")
     parts = re.split(r"^## (.+)$", found.group(2), flags=re.M)
     if parts[0].strip():
         raise NotesError(f"{path.name}: text before the first `##` heading")

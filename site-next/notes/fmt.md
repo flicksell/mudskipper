@@ -1,7 +1,7 @@
 ---
-description: Fast, type-safe text formatting; the library behind std::format
+description: Text formatting with the syntax of std::format, checked at compile time
 licence: MIT
-categories: Text
+categories: Text and formats
 documentation: https://fmt.dev
 ---
 

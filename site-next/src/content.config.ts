@@ -1,11 +1,14 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { docsSchema } from '@astrojs/starlight/schema';
 import { defineCollection } from 'astro:content';
 import { z } from 'astro/zod';
 import type { LoaderContext } from 'astro/loaders';
+import { mudskipper } from '../settings.mjs';
 
 const REPOSITORY = 'https://github.com/flicksell/mudskipper';
-const read = (path: string) => readFileSync(new URL(path, `file://${process.cwd()}/`), 'utf8');
+const read = (file: string) => readFileSync(path.join(process.cwd(), file), 'utf8');
 
 interface Document {
 	slug: string;
@@ -55,7 +58,8 @@ const documents = {
 		const slugs = new Set(list.map((d) => d.slug));
 		const base = config.base.replace(/\/$/, '');
 		for (const { slug, description } of list) {
-			const text = read(`../docs/${slug}.md`);
+			const file = path.join(mudskipper, 'docs', `${slug}.md`);
+			const text = readFileSync(file, 'utf8');
 			const title = /^# (.+)$/m.exec(text)![1]!;
 			const body = rewriteLinks(text.replace(/^# .+\n/m, ''), (t) => documentLink(t, base, slugs));
 			const id = slug === 'index' ? 'docs' : `docs/${slug}`;
@@ -63,9 +67,7 @@ const documents = {
 				id,
 				data: { title: title.replaceAll('`', ''), description, editUrl: `${REPOSITORY}/edit/main/docs/${slug}.md` },
 			});
-			const rendered = await renderMarkdown(body, {
-				fileURL: new URL(`../docs/${slug}.md`, `file://${process.cwd()}/`),
-			});
+			const rendered = await renderMarkdown(body, { fileURL: pathToFileURL(file) });
 			store.set({ id, data, body, rendered, digest: generateDigest(text) });
 		}
 	},
@@ -76,18 +78,18 @@ const libraries = {
 	name: 'libraries',
 	load: async ({ store, parseData, renderMarkdown, generateDigest }: LoaderContext) => {
 		store.clear();
-		for (const file of readdirSync(new URL('.data/libraries/', `file://${process.cwd()}/`)).sort()) {
+		for (const file of readdirSync(path.join(process.cwd(), '.data/libraries')).sort()) {
 			const text = read(`.data/libraries/${file}`);
 			const library = JSON.parse(text);
 			const html: Record<string, string> = {};
 			const texts = [
 				library.defaults.build,
+				library.use.notes,
 				library.defaults.notes,
 				library.needsText,
 				library.platformsText,
 				library.systemsWhy,
 				library.warningsText,
-				library.notesText,
 				...library.warnings,
 				...library.needs.flatMap((n: any) => [n.for, n.note, n.setText]),
 				...library.defaults.options.map((o: any) => o.why),

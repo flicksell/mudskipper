@@ -1,7 +1,7 @@
 ---
 description: Windows, input, audio and 2D rendering for games and multimedia programs
 licence: Zlib
-categories: Games, Graphics, Audio
+categories: User interface, Game development, Audio
 homepage: https://www.libsdl.org
 documentation: https://wiki.libsdl.org/SDL2/FrontPage
 apt: xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev

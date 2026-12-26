@@ -4,11 +4,8 @@
   python3 data/fetch_upstream.py
 
 One line for each library that has a GitHub address, in `git`, `url` or `repositories`: the
-repository's description, homepage, topics and the licence GitHub recognises in it. Needs `gh`,
+repository's website, its topics, which the search looks through, and whether it is archived. Needs `gh`,
 signed in. The file is committed, so a build of the site asks nobody anything.
-
-GitHub reads the licence of the default branch, not of the version in the registry. A notes file
-says it better and wins over this one.
 """
 
 from __future__ import annotations
@@ -19,12 +16,15 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-REGISTRY = HERE.parent.parent / "registry"
-FIELDS = "nameWithOwner description homepageUrl isArchived licenseInfo { spdxId name } repositoryTopics(first: 12) { nodes { topic { name } } }"
+sys.path.insert(0, str(HERE))
+from settings import MUDSKIPPER  # noqa: E402
+
+FIELDS = "nameWithOwner homepageUrl isArchived repositoryTopics(first: 12) { nodes { topic { name } } }"
 BATCH = 40
 
 
@@ -51,7 +51,7 @@ def ask(batch: list[tuple[str, tuple[str, str]]]) -> dict[str, Any]:
 
 def main() -> int:
     wanted = []
-    for path in sorted(REGISTRY.glob("*.toml")):
+    for path in sorted((MUDSKIPPER / "registry").glob("*.toml")):
         entry = tomllib.loads(path.read_text(encoding="utf-8"))
         repository = github_repository(entry)
         if repository:
@@ -63,12 +63,9 @@ def main() -> int:
 
     rows = []
     for name, answer in sorted(answers.items()):
-        licence = answer["licenseInfo"] or {}
         row = {
             "repository": answer["nameWithOwner"],
-            "description": (answer["description"] or "").strip(),
             "homepage": (answer["homepageUrl"] or "").strip(),
-            "licence": "" if licence.get("spdxId") in (None, "NOASSERTION") else licence["spdxId"],
             "topics": sorted(node["topic"]["name"] for node in answer["repositoryTopics"]["nodes"]),
             "archived": answer["isArchived"],
         }

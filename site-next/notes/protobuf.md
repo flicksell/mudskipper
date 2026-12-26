@@ -1,5 +1,5 @@
 ---
-description: Google's data format, with the protoc compiler and the C++ runtime
+description: "Protocol Buffers: Google's data format, its compiler protoc and the C++ runtime"
 licence: BSD-3-Clause
 categories: Serialization
 homepage: https://protobuf.dev

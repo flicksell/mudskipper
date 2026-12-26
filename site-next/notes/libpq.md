@@ -9,16 +9,16 @@ pip: meson
 
 ## What you get
 
-- **On:** the client library with password and SCRAM authentication.
-- **Off:** TLS, on every system; GSSAPI, LDAP, translations, and the `psql` program and server.
-- **One file:** PostgreSQL installs its helper libraries beside libpq; here they are inside `libpq.a`, so one library is all you link.
+- **On:** the client library with password and SCRAM authentication, and TLS from the mud index's [openssl](openssl.toml).
+- **Off:** GSSAPI, LDAP, translations, and the `psql` program and server.
+- **One file:** PostgreSQL's helper libraries and OpenSSL's code are inside the installed `libpq.a` (`libpq.lib` on Windows), so a project that links libpq names no OpenSSL. One that uses OpenSSL itself adds it as well; both then have the same one.
 
 ## If you need more
 
 | For | Add | Set | Note |
 |---|---|---|---|
 | A C++ interface | libpqxx | | Linux and macOS. |
-| Encrypted connections | | | Not available yet: the recipe configures PostgreSQL without OpenSSL. |
+| OpenSSL in your own code | openssl | | |
 
 ## Platforms
 
@@ -26,4 +26,4 @@ pip: meson
 
 ## Warnings
 
-- **No TLS.** A server that requires it (`sslmode=require`, as most hosted PostgreSQL does) refuses the connection. Keep the system's PostgreSQL for such a program: `mud` leaves a library on the machine until you add it.
+- **`sslmode=verify-full` needs to be told the certificates.** Give the file of your server's authority with `sslrootcert`. `sslrootcert=system` looks in the folder this OpenSSL was built for, which holds none: set the environment variable `SSL_CERT_FILE` to your system's file, on Debian and Ubuntu `/etc/ssl/certs/ca-certificates.crt`.

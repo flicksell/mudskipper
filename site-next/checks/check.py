@@ -7,6 +7,7 @@
   base path the site was built for; nothing is loaded from elsewhere.
 - Every library has its page, its JSON and its line in llms.txt, and the JSON says of each system
   what site/status.json measured.
+- Every library has a description, a category of the fixed list and a licence.
 - Every `mud` command shown is one (the check of site/build.py), and `mud add <name>` on the site's
   own pages names a library that is in the mud index.
 - The landing page's output is what the repository's documents have.
@@ -17,22 +18,20 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 import json
-import os
 from pathlib import Path
 import re
 import shlex
 import sys
 from urllib.parse import unquote, urlsplit
 
-SITE_NEXT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SITE_NEXT.parent / "site"))
+SITE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SITE / "data"))
+from settings import BASE, WHOLE  # noqa: E402  (first: it finds the checkout of mudskipper)
 import build  # noqa: E402
+from notes import CATEGORIES  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree  # noqa: E402
 
-DIST = SITE_NEXT / "dist"
-CONFIG = json.loads((SITE_NEXT / "site.json").read_text(encoding="utf-8"))
-BASE = os.environ.get("SITE_BASE", CONFIG["base"]).rstrip("/") + "/"
-WHOLE = CONFIG["origin"] + BASE
+DIST = SITE / "dist"
 
 
 class Page(HTMLParser):
@@ -154,6 +153,12 @@ def check_libraries() -> list[str]:
         except (OSError, ValueError) as exc:
             errors.append(f"lib/{name}.json: {exc}")
             continue
+        if not data["description"]:
+            errors.append(f"notes/{name}.md: no description")
+        if not data["categories"] or set(data["categories"]) - set(CATEGORIES):
+            errors.append(f"notes/{name}.md: no category of the list in data/notes.py")
+        if not data["licence"]:
+            errors.append(f"notes/{name}.md: no licence")
         for i, system in enumerate(SYSTEMS):
             found = status.get(name, {}).get(str(entry["version"]), {}).get(system)
             works = bool(
@@ -203,7 +208,7 @@ def check_commands(pages: dict[Path, Page]) -> list[str]:
 def check_landing() -> list[str]:
     """Each session's lines are, in this order, lines of one document."""
     errors = []
-    source = (SITE_NEXT / "src" / "pages" / "index.astro").read_text(encoding="utf-8")
+    source = (SITE / "src" / "pages" / "index.astro").read_text(encoding="utf-8")
     sessions = re.findall(r"text: `((?:[^`\\]|\\.)*)`", source)
     documents = [REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md"]
     texts = [d.read_text(encoding="utf-8").splitlines() for d in documents]
@@ -237,7 +242,7 @@ def check_pages(pages: dict[Path, Page]) -> list[str]:
             errors.append(f"{page.name}: ids used twice: {', '.join(sorted(twice))}")
         if page.unnamed:
             errors.append(f"{page.name}: without a name: {', '.join(sorted(set(page.unnamed)))}")
-    css = (SITE_NEXT / "src" / "styles" / "site.css").read_text(encoding="utf-8")
+    css = (SITE / "src" / "styles" / "site.css").read_text(encoding="utf-8")
     blocks = re.findall(r"^:root(?:\[data-theme='light'\])? \{\n(.*?)\n\}", css, re.S | re.M)[:2]
     for theme, block in zip(("dark", "light"), blocks, strict=True):
         colours = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block))

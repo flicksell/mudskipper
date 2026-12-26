@@ -8,7 +8,7 @@
   .data/docs.json               the user documents, in the order of the navigation
   .data/llms.txt
 
-Read from the repository: the recipe, what it installs, its example program and what the Library
+Read from a checkout of mudskipper (data/settings.py) and from notes/: the recipe, what it installs, its example program and what the Library
 Corpus measured (through site/libraries.py), the notes file (data/notes.py), the history of
 registry/ in git, and the two files the fetch scripts beside this one write.
 """
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 import json
-import os
 from pathlib import Path
 import posixpath
 import re
@@ -27,48 +26,22 @@ import sys
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-SITE_NEXT = HERE.parent
-sys.path[:0] = [str(HERE), str(SITE_NEXT.parent / "site")]
+sys.path.insert(0, str(HERE))
+from settings import NOTES_URL, SITE, WHOLE  # noqa: E402  (first: it finds the checkout)
 import build  # noqa: E402  (site/build.py: the list of user documents)
 import libraries as lib_site  # noqa: E402
 from libraries import GITHUB_REPO, SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
 from notes import NotesError, read_notes  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, load_status  # noqa: E402
 
-CONFIG = json.loads((SITE_NEXT / "site.json").read_text(encoding="utf-8"))
-SITE = CONFIG["origin"] + os.environ.get("SITE_BASE", CONFIG["base"]).rstrip("/")
-OUT = SITE_NEXT / ".data"
-NOTES = SITE_NEXT / "notes"
+OUT = SITE / ".data"
+NOTES = SITE / "notes"
 BLOB = f"{GITHUB_REPO}/blob/main"
-# The machines the corpus runs on and, from docs/compilers.md, their compilers: status.json has
-# neither.
+# What the machines of the corpus are; the compiler and the image are in status.json, by run.
 MACHINES = {"linux": "Ubuntu 24.04, x86-64", "macos": "macOS 15, arm64", "windows": "Windows Server 2025, x86-64"}
-COMPILERS = {"linux": "GCC 13", "macos": "Apple Clang, Xcode 16.4", "windows": "MSVC 19.52"}
 LONG_BUILD_SECONDS = 600
 LARGE_BUILD_GIB = 5
 
-# A category for a library whose notes give none: the first ones with a word among the topics of
-# its repository.
-TOPIC_CATEGORIES = {
-    "Web": "http http-server https web webserver websocket websockets http2 http-client web-framework rest-api url",
-    "Networking": "networking network mqtt udp tcp quic dns zeromq rpc sockets socket ssh io libuv messaging iot kafka",
-    "Cryptography": "cryptography crypto encryption ssl tls hash hashing password-hash jwt security",
-    "Databases": "database sql nosql postgresql sqlite sqlite3 mongodb redis key-value orm mysql",
-    "Serialization": "serialization json cbor msgpack messagepack xml yaml toml csv protobuf marshalling binary-serialization flatbuffers json-parser xml-parser ini",
-    "Compression": "compression zip zlib xz zstd lz4 brotli gzip decompression archive",
-    "Text": "unicode utf8 utf-8 text formatting regular-expression regex markdown template-engine parser parsing parser-combinators",
-    "Logging": "logging logger logging-library stacktrace",
-    "Testing": "testing tdd bdd unit-testing test-framework benchmark mocking",
-    "Command line": "cli terminal argument-parser command-line tui readline console",
-    "GUI": "gui ui imgui widget qt user-interface",
-    "Graphics": "graphics opengl vulkan directx rendering 3d gpu metal shader fonts font 2d svg egl",
-    "Games": "game-development gamedev game-engine game game-dev games entity-component-system physics-engine",
-    "Images": "png jpeg image-processing images webp image avif openexr computer-vision ocr",
-    "Audio": "audio mp3 flac ogg synthesizer sound music opus midi",
-    "Math": "math matrix linear-algebra geometry blas lapack simd simulation",
-    "Concurrency": "concurrency multithreading async coroutines threadpool thread-pool parallel lock-free taskparallelism",
-    "Scripting": "lua scripting-language javascript-engine interpreter lua-bindings",
-}
 COPYLEFT = re.compile(r"\b(A?GPL|LGPL)-")
 
 
@@ -84,9 +57,9 @@ def rewrite_links(text: str, folder: str) -> str:
         library = re.fullmatch(r"(?:registry|docs/libraries)/([^/]+)\.(?:toml|md)", path)
         document = re.fullmatch(r"docs/([^/]+)\.md", path)
         if library and (REPO_ROOT / "registry" / f"{library.group(1)}.toml").is_file():
-            return f"]({SITE}/lib/{library.group(1)}/)"
+            return f"]({WHOLE}lib/{library.group(1)}/)"
         if document and any(document.group(1) == page[0] for page in build.USER_PAGES):
-            return f"]({SITE}/docs/{document.group(1)}/{hash_}{anchor})"
+            return f"]({WHOLE}docs/{document.group(1)}/{hash_}{anchor})"
         if not (REPO_ROOT / path).exists():
             raise SystemExit(f"error: {folder}: broken link `{match.group(1)}`")
         kind = "tree" if (REPO_ROOT / path).is_dir() else "blob"
@@ -143,13 +116,9 @@ class Registry:
     def __init__(self) -> None:
         self.libraries = {lib["name"]: lib for lib in lib_site.load_libraries()}
         self.upstream = json.loads((HERE / "upstream.json").read_text(encoding="utf-8"))
-        self.runs = load_status()["libraries"]
-        self.measured: dict[tuple[str, str], dict[str, Any]] = {}
-        for row in json.loads((HERE / "measured.json").read_text(encoding="utf-8")):
-            lib = self.libraries.get(row["library"])
-            # Only of the measurement the page shows: another run or an entry changed since is not it.
-            if lib and lib["systems"][row["system"]]["state"] == "pass" and lib["systems"][row["system"]]["run"] == row["run"]:
-                self.measured[row["library"], row["system"]] = row
+        status = load_status()
+        self.runs = status["runs"]
+        self.status = status["libraries"]
         self.history = version_history()
         self.notes: dict[str, dict[str, Any]] = {}
         for path in sorted(NOTES.glob("*.md")):
@@ -169,6 +138,11 @@ class Registry:
             for used in self.direct(name):
                 self.used_by[used].add(name)
 
+    def measured(self, name: str, system: str) -> dict[str, Any]:
+        """What a build that passed was seen to do. Of an entry that changed since, nothing."""
+        lib = self.libraries[name]
+        return self.status[name][lib["version"]][system] if lib["systems"][system]["state"] == "pass" else {}
+
     def direct(self, name: str, system: str | None = None) -> set[str]:
         """The libraries it was built with, or that its recipe names."""
         lib = self.libraries[name]
@@ -177,7 +151,7 @@ class Registry:
             settings = lib_site.on_system(lib["entry"], each)
             # A build that failed also says what it was made with; one of an older recipe does not.
             if lib["systems"][each]["state"] in ("pass", "fail"):
-                found |= set(self.runs[name][lib["version"]][each].get("deps", []))
+                found |= set(self.status[name][lib["version"]][each].get("deps", []))
             for table in (settings, settings.get("sources", {}), settings.get("commands", {})):
                 found |= set(table.get("deps", []))
         return found & set(self.libraries)
@@ -242,7 +216,7 @@ class Registry:
         there is one."""
         asked: dict[str, list[str]] = defaultdict(list)
         for system in SYSTEMS:
-            for wanted in self.measured.get((name, system), {}).get("optional_not_found", []):
+            for wanted in self.measured(name, system).get("not_found", []):
                 if not wanted.startswith("Wrap"):  # Qt's own modules around a name it also asks for
                     asked[wanted].append(system)
         found: dict[str, dict[str, Any]] = {}
@@ -264,6 +238,11 @@ class Registry:
                 rows.append({"name": key, "value": shown, "system": system, "why": lib["comments"].get(f"{prefix}options.{key}", shared)})
         return rows
 
+    def seen(self, name: str, key: str) -> dict[str, list[str]]:
+        """The programs or libraries of the machine its build found, by system."""
+        rows = {s: [re.sub(r"\.(a|so|tbd)[\d.]*$", "", f) for f in self.measured(name, s).get(key, [])] for s in SYSTEMS}
+        return {s: list(dict.fromkeys(f for f in files if "msys2" not in f)) for s, files in rows.items() if files}
+
     def programs(self, lib: dict[str, Any]) -> list[dict[str, Any]]:
         """The programs a `commands` recipe runs, which mud does not install."""
         rows = []
@@ -280,15 +259,21 @@ class Registry:
             said = lib["systems"][system]
             row = {
                 "system": system, "name": SYSTEM_NAMES[system], "machine": MACHINES[system],
-                "compiler": COMPILERS[system], "state": said["state"], "detail": said["detail"],
+                "state": said["state"], "detail": said["detail"],
             }
             if "run" in said:
-                row |= {"date": said["date"], "run": f"{GITHUB_REPO}/actions/runs/{said['run']}"}
-            found = self.measured.get((lib["name"], system), {})
-            also = [b for b in found.get("built", []) if b != lib["name"]]
-            if lib["name"] in found.get("built", []):
-                row |= {"seconds": found["seconds"], "builtWith": also}
-                row |= {k: found[v] for k, v in (("diskGib", "disk_gib"), ("storeGib", "store_gib")) if v in found}
+                machine = self.runs[said["run"]].get(system, {})
+                row |= {
+                    "date": said["date"], "run": f"{GITHUB_REPO}/actions/runs/{said['run']}",
+                    "compiler": compiler_name(machine.get("compiler", "")), "image": machine.get("image", ""),
+                }
+            found = self.measured(lib["name"], system)
+            built = found.get("built", [lib["name"]])
+            # Of a library that was in the store already, the time says nothing.
+            if "seconds" in found and lib["name"] in built:
+                row |= {"seconds": round(found["seconds"]), "builtWith": [b for b in built if b != lib["name"]]}
+                if "disk_gib" in found:
+                    row |= dict(zip(("diskGib", "storeGib"), found["disk_gib"]))
             rows.append(row)
         return rows
 
@@ -346,11 +331,6 @@ class Registry:
         manifest = {"name": "mud.toml", "lang": "toml", "text": f"{manifest}\n\n[dependencies]\n{dependencies}"}
         return {"files": [manifest, *files], "dependencies": list(lib["program_deps"]), "systems": [s for s in SYSTEMS if lib["systems"][s]["state"] == "pass"]}
 
-    def categories(self, notes: dict[str, Any], topics: list[str]) -> list[str]:
-        if "categories" in notes:
-            return notes["categories"]
-        return [c for c, words in TOPIC_CATEGORIES.items() if set(words.split()) & set(topics)][:3]
-
     def library(self, name: str) -> dict[str, Any]:
         lib = self.libraries[name]
         entry, notes = lib["entry"], self.notes.get(name, {})
@@ -363,31 +343,19 @@ class Registry:
             links.append({"name": "Website", "url": homepage})
         if notes.get("documentation"):
             links.append({"name": "Documentation", "url": notes["documentation"]})
-        description, said_by = next(
-            (text, by)
-            for text, by in (
-                (notes.get("description", ""), "notes"),
-                (upstream.get("description", ""), "GitHub"),
-                (f"C and C++ library from {re.sub(r'^https?://', '', links[0]['url'])}", "recipe"),
-            )
-            if text
-        )
-        licence = notes.get("licence") or upstream.get("licence", "")
+        licence = notes.get("licence", "")
         platforms = self.platforms(lib)
         settings_target = lib["target"]
         cmake = [f"find_package({lib['find_name']} REQUIRED)"]
         if settings_target:
             cmake.append(f"target_link_libraries(your_target PRIVATE {settings_target})")
-        old_note = rewrite_links(lib["note"], "docs/libraries") if lib["note"] and not notes else ""
         git = "git" in entry
         return {
             "name": name,
             "version": lib["version"],
-            "description": description,
-            "descriptionFrom": said_by,
+            "description": notes.get("description", ""),
             "licence": licence,
-            "licenceFrom": "notes" if notes.get("licence") else "GitHub" if licence else "",
-            "categories": self.categories(notes, upstream.get("topics", [])),
+            "categories": notes.get("categories", []),
             "links": links,
             "source": {
                 "url": lib["source_url"], "tag": entry.get("tag", ""), "commit": entry.get("rev", ""), "sha256": entry.get("sha256", ""),
@@ -396,6 +364,7 @@ class Registry:
                 "manifest": f'[dependencies]\n{lib_site.toml_key(name)} = "{lib["version"]}"',
                 "cmake": "\n".join(cmake),
                 "example": self.example(lib),
+                "notes": rewrite_links(notes.get("use", ""), "registry"),
             },
             "names": {
                 "find": list(dict.fromkeys([lib["find_name"], *entry.get("find", []), name])),
@@ -424,8 +393,8 @@ class Registry:
                 "install": notes.get("install", {}),
                 "programs": self.programs(lib),
                 # What the corpus saw it use, which includes what it could have done without.
-                "ran": {s: self.measured[name, s]["programs"] for s in SYSTEMS if self.measured.get((name, s), {}).get("programs")},
-                "libraries": self.measured.get((name, "linux"), {}).get("machine_libraries", []),
+                "ran": self.seen(name, "tools"),
+                "libraries": self.seen(name, "system"),
             },
             "versions": self.versions(lib, notes),
             "otherVersion": f'[dependencies]\n{lib_site.toml_key(name)} = {{ git = "{entry["git"]}", tag = "{entry.get("tag") or "v1.2.3"}" }}' if git else "",
@@ -433,13 +402,12 @@ class Registry:
             "usedBy": sorted(self.used_by[name]),
             "warnings": self.warnings(lib, licence, upstream.get("archived", False), platforms),
             "warningsText": rewrite_links(notes.get("warnings", ""), "registry"),
-            "notesText": old_note,
             "recipe": {
                 "text": lib["raw"],
                 "lines": sum(1 for line in lib["raw"].splitlines() if line.strip() and not line.startswith("#")),
                 "url": f"{BLOB}/registry/{name}.toml",
             },
-            "improve": improve_url(name, bool(notes), bool(lib["note"])),
+            "improve": f"{NOTES_URL}/{name}.md",
         }
 
     def search_record(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -462,13 +430,11 @@ class Registry:
         return {k: v for k, v in short.items() if v}
 
 
-def improve_url(name: str, notes: bool, old_note: bool) -> str:
-    """Where a reader adds what the page lacks: the notes file, or a new one with its first lines."""
-    if notes:
-        return f"{GITHUB_REPO}/edit/site-next/site-next/notes/{name}.md"
-    if old_note:
-        return f"{GITHUB_REPO}/edit/main/docs/libraries/{name}.md"
-    return f"{GITHUB_REPO}/new/site-next/site-next/notes?filename={name}.md"
+def compiler_name(said: str) -> str:
+    """CMake's `GNU 13.3.0` and `AppleClang 17.0.0.17000013` as people write them."""
+    names = {"GNU": "GCC", "AppleClang": "Apple Clang"}
+    parts = [each.split(" ") for each in said.split(", ") if each]
+    return ", ".join(f"{names.get(name, name)} {'.'.join(version.split('.')[:2])}" for name, version in parts)
 
 
 def llms_text(libraries: list[dict[str, Any]]) -> str:
@@ -477,7 +443,7 @@ def llms_text(libraries: list[dict[str, Any]]) -> str:
         "> Build and package tool for C and C++ that drives CMake and Ninja underneath.", "",
         "## Documentation", "",
     ]
-    lines += [f"- [{title}]({SITE}/docs/{'' if slug == 'index' else slug + '/'}): {about}" for slug, title, about, _ in build.USER_PAGES]
+    lines += [f"- [{title}]({WHOLE}docs/{'' if slug == 'index' else slug + '/'}): {about}" for slug, title, about, _ in build.USER_PAGES]
     lines += [
         "", "## Libraries of the mud index", "",
         "Each file is JSON: the lines to type, the names the library answers to, what the default build has, "
@@ -487,7 +453,7 @@ def llms_text(libraries: list[dict[str, Any]]) -> str:
     for data in libraries:
         works = [p["name"] for p in data["platforms"] if p["state"] == "pass"]
         said = f"{data['version']}; {data['description'].rstrip('.')}; " + (f"works on {', '.join(works)}" if works else "not measured to work on any system")
-        lines.append(f"- [{data['name']}]({SITE}/lib/{data['name']}.json): {said}")
+        lines.append(f"- [{data['name']}]({WHOLE}lib/{data['name']}.json): {said}")
     return "\n".join(lines) + "\n"
 
 
@@ -507,8 +473,7 @@ def main() -> int:
     write_json(OUT / "search.json", [registry.search_record(data) for data in libraries], indent=None)
     write_json(OUT / "docs.json", [{"slug": s, "title": t, "description": d, "group": g} for s, t, d, g in build.USER_PAGES])
     (OUT / "llms.txt").write_text(llms_text(libraries), encoding="utf-8")
-    categorised = sum(bool(data["categories"]) for data in libraries)
-    print(f"{len(libraries)} libraries, {len(registry.notes)} with notes, {categorised} with a category")
+    print(f"{len(libraries)} libraries, {len(registry.notes)} with notes")
     return 0
 
 

@@ -1,7 +1,7 @@
 ---
 description: Windows, input and OpenGL, OpenGL ES and Vulkan contexts
 licence: Zlib
-categories: Graphics, Games
+categories: User interface, Graphics
 documentation: https://www.glfw.org/docs/latest/
 apt: xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
 ---

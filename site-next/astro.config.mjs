@@ -3,17 +3,16 @@ import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import relativeLinks from './integrations/relative-links.mjs';
+import { base, mudskipper, origin } from './settings.mjs';
 
-const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
-const site = read('./site.json');
-const documents = read('./.data/docs.json'); // written by `npm run data`
+const documents = JSON.parse(readFileSync(new URL('./.data/docs.json', import.meta.url), 'utf8')); // written by `npm run data`
 
 const slugOf = (name) => (name === 'index' ? 'docs' : `docs/${name}`);
 const groups = [...new Set(documents.map((d) => d.group))];
 
 export default defineConfig({
-	site: site.origin,
-	base: process.env.SITE_BASE ?? site.base,
+	site: origin,
+	base,
 	trailingSlash: 'always',
 	prefetch: false,
 	// Keeps the space between a word and the element on the next line.
@@ -31,7 +30,7 @@ export default defineConfig({
 				Header: './src/components/Header.astro',
 				Hero: './src/components/Hero.astro',
 			},
-			markdown: { processedDirs: ['../docs'] },
+			markdown: { processedDirs: [`${mudskipper}/docs`] },
 			sidebar: groups.map((group) => ({
 				label: group,
 				items: documents
