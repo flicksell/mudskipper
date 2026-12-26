@@ -1,14 +1,16 @@
 # Examples
 
-Small, complete projects in [`examples/`](../examples/) of the repository. Each one builds, runs and is tested on Linux, macOS and Windows, in both profiles, by a [workflow](../.github/workflows/examples.yml).
+Small, complete projects from the [`examples/`](../examples/) folder of the repository. A [workflow](../.github/workflows/examples.yml) builds, runs and tests each one on Linux, macOS and Windows, in both profiles.
 
-To try one, clone the repository and run `mud` in its folder:
+To try one, run `mud` in its folder:
 
 ```mud
 $ git clone https://github.com/flicksell/mudskipper
 $ cd mudskipper/examples/word-count
 $ mud run -- sample.txt
 ```
+
+Each folder has a `README.md` that says what to look at.
 
 ## Programs
 
@@ -23,7 +25,9 @@ $ mud run -- sample.txt
 | [sqlite-notes](../examples/sqlite-notes/) | Notes kept in a database file | `sqlite3` |
 | [protobuf-messages](../examples/protobuf-messages/) | Messages whose C++ is generated from a `.proto` file | `protobuf` |
 
-## What `mud` does
+The programs that open a window or wait for requests have an option that does neither: they do one round of their work, print the result and stop.
+
+## Features of `mud`
 
 | Example | What it shows |
 |---|---|
@@ -34,5 +38,3 @@ $ mud run -- sample.txt
 | [cpp23](../examples/cpp23/) | A newer C++ standard |
 | [plain-c](../examples/plain-c/) | A project in C |
 | [existing-cmake](../examples/existing-cmake/) | A `CMakeLists.txt` project, from an unchanged build to an isolated one |
-
-Programs that open a window or wait for requests have an option that does neither: they do one round of their work, print the result and stop.

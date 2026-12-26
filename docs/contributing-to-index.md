@@ -1,116 +1,151 @@
-# Contributing an entry to the index
+# Index entries
 
-Entries are added and changed in the index's own repository, [flicksell/mudskipper-index](https://github.com/flicksell/mudskipper-index): its [CONTRIBUTING.md](https://github.com/flicksell/mudskipper-index/blob/main/CONTRIBUTING.md) says how. Do not change them here: `registry/` in this repository is a copy of the index at the commit in `INDEX_REF`, which `python3 tools/refresh-index.py` brings up to date.
+The library index is a set of small files, one for each library that `mud add` knows by name. This page shows how to add one, then lists every key.
 
-The index holds one TOML file per library (`registry/<name>.toml`). `mud` fetches it from GitHub, so a merged pull request becomes available via `mud index update` or `mud add` without a new `mud` release. CMake also compiles the copy into the binary as the offline fallback.
+An entry says where the library's source is, which commit to use, what CMake calls it, and the few settings it needs to build. The index has a repository of its own, [flicksell/mudskipper-index](https://github.com/flicksell/mudskipper-index). `mud` fetches the entries from there, so a new one works for everyone once it is merged.
 
-An index entry maps CMake `find_package` names and repository URLs to a `mud` package name, lets users run `mud add <name>` without a URL, and holds the minimum settings the library needs to build statically without leaks.
+## Add a library
 
-## File format
+Work in a clone of the index's repository. A pull request adds three files; the example is `tinyxml2`.
 
-Create `registry/<name>.toml`:
+**1. The entry**, `registry/tinyxml2.toml`. The file's name is what people type after `mud add`:
 
 ```toml
-name = "libpng"
-version = "1.6.59"
+name = "tinyxml2"
+version = "11.0.0"
 
-git = "https://github.com/pnggroup/libpng"
-tag = "v1.6.59"
-rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"
-
-repositories = [
-  "https://github.com/glennrp/libpng",
-  "https://git.code.sf.net/p/libpng/code",
-]
-
-find = ["PNG"]
-options = { PNG_FRAMEWORK = false }
-aliases = { png = "PNG::PNG" }
+git = "https://github.com/leethomason/tinyxml2"
+tag = "11.0.0"
+rev = "9148bdf719e997d1f474be6bcc7943881046dba1"
 ```
 
-### Identity and source keys
+`git ls-remote https://github.com/leethomason/tinyxml2 'refs/tags/11.0.0*'` prints the commit for `rev`. When a second line ends in `^{}`, take the commit of that one. For an archive, give `url` and `sha256` in place of `git`, `tag` and `rev`.
 
-| Key | Required | Rule |
+**2. A program that uses the library.** It proves that the library builds, links and runs. Add a table to `consumers/consumers.toml`, or write a file `consumers/<name>.cpp` (or `.c`) that returns 0:
+
+```toml
+[consumers.tinyxml2]
+target = "tinyxml2::tinyxml2"
+includes = ["<tinyxml2.h>"]
+use = """
+tinyxml2::XMLDocument document;
+return document.Parse("<a/>") == tinyxml2::XML_SUCCESS ? 0 : 1;
+"""
+```
+
+**3. A note**, `notes/tinyxml2.md`, with what the library is and its licence:
+
+```markdown
+---
+description: XML parser and writer in two C++ files
+licence: Zlib
+categories: Serialization
+---
+```
+
+**4. Try it.** You need Python 3.11 or newer and a [built `mud`](getting-started.md#install):
+
+```sh
+python3 tools/check.py
+python3 tools/corpus.py --mud mud --only tinyxml2 --out out
+```
+
+The first command checks the files. The second builds the library and runs the program. To use the entry in a project of your own, set `MUD_REGISTRY` to the `registry` folder of your clone, which makes it the whole index, and run `mud add tinyxml2`.
+
+**5. Open a pull request.** It builds the library and runs its program on Linux, Windows and macOS.
+
+The `CONTRIBUTING.md` of that repository has the rest: what else a note can hold, how to move a library to a new version, and what a reviewer looks at.
+
+## Leave out what `mud` does by itself
+
+Most libraries with a CMake build need a name, a version and a source, and nothing else. Add a line only when the build says that something is missing. An entry does not need:
+
+- options that turn off a shared build, tests, examples, benchmarks, documentation, tools or `-Werror`, unless the option has an unusual name
+- an option at the value it has by default
+- `find` for a name that differs in upper and lower case only, unless CMake has a Find module of that name (`ZLIB`, `OpenSSL`)
+- `targets` for a target named after the library, with or without `lib` and `static` (`zstd::libzstd_static`)
+- `include` in a `sources` recipe, when the folder is `include` or the top of the source
+- `m`, `pthread` and `dl` in `links`
+- `--prefix`, `--disable-shared` and the like for a library with a configure script or a Meson build
+
+What does deserve a line is what only the library can say: a feature that needs something the index lacks, another name, an install that is off by default. [Libraries outside the index](adding-libraries.md#when-the-build-fails) goes through the usual errors and their settings.
+
+## Keys
+
+### Name and source
+
+| Key | Required | Meaning |
 |---|---|---|
-| `name` | yes | Must match filename without `.toml` and `^[a-z0-9][a-z0-9_.+-]*$`. |
-| `version` | yes | Upstream version as 1 to 4 dot-separated numbers (`1.6.59`, `20260817.0`). |
-| `git` | one of `git` or `url` | Git repository URL. |
-| `rev` | with `git` | Full 40-character hexadecimal commit SHA. |
-| `tag` | optional with `git` | Tag pointing at `rev` (shown to users and written to `mud.lock`). |
-| `url` | one of `git` or `url` | Archive URL (`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.bz2`, `.tar`, `.zip`). |
-| `sha256` | with `url` | Exact 64-character hexadecimal SHA-256 of the archive. |
-| `repositories` | optional | Extra repository or archive URLs (mirrors, renamed orgs, old homes) that refer to this library. |
-| `systems` | optional | Systems the library builds on: subset of `["linux", "macos", "windows"]`. Default: all three. Setting a `[linux]`, `[macos]`, or `[windows]` table for an omitted system is an error. |
+| `name` | yes | The file's name without `.toml`: lower-case letters, digits and `_ . + -` |
+| `version` | yes | One to four numbers, such as `1.6.59` |
+| `git` | one of the two | The git repository |
+| `rev` | with `git` | The full 40-character commit |
+| `tag` | no | The tag that `rev` belongs to |
+| `url` | one of the two | The archive |
+| `sha256` | with `url` | Its SHA-256 |
+| `repositories` | no | Other URLs of the same library: mirrors, old homes |
+| `systems` | no | Where it builds: any of `"linux"`, `"macos"`, `"windows"`. Default: all three |
 
-### Optional settings keys
+### Settings
 
-Settings match [`mud.toml`](manifest.md) (except `cpp`, which belongs only in a project's `mud.toml`):
+The keys are those of a [dependency in `mud.toml`](manifest.md#settings), except `cpp`:
 
-- `find`: CMake `find_package` names besides `name`. Leave out a name that differs from `name` only in case, unless CMake's own Find module answers for the library (`ZLIB`, `OpenSSL`).
-- `module-only`: names answered by CMake's Find module instead of a config file (must match `name` or an entry in `find`).
-- `components`: component names when a package defines no targets without `COMPONENTS` and its files do not list them.
-- `options`: minimal CMake cache variables to turn off unindexed features. Do not disable shared builds, `-Werror`, tests, examples, benchmarks, docs, fuzzers, or tools unless automatic trimming misses them (for example advanced or non-standard option names).
-- `trim`: set `trim = false` only if automatic trimming breaks the library.
-- `targets`: exported targets to link when the default-target rule cannot pick one. Leave it out first: a target named after the library (`zstd::libzstd_static`, `Qt6::Svg`) is found.
-- `subdir`: relative subfolder holding `CMakeLists.txt` or recipe root.
-- `aliases`: extra target names defined whenever the package is answered by `find_package` or `FetchContent`.
-- `find-variables`: CMake variables set before looking up the package.
-- `vendor`: pinned sources for un-installable `FetchContent` helpers (`{ git, rev }` or `{ url, sha256 }`).
-- `submodules`: `true` or an array of submodule paths (git sources only).
-- `deps`: packages a CMake entry needs that cannot be discovered from `find_package` (`deps = ["openblas"]`).
-- `build`, `sources`, `commands`: build recipes (`build = "autotools"` or `"meson"` may be all of one) for libraries without CMake (see [Adding a library not in the index](adding-libraries.md)).
-- `[linux]`, `[macos]`, `[windows]`: OS-specific overrides (`options` merge with `{ unset = true }` supported; setting `build` and a recipe replaces the top-level backend on that OS).
+| Key | Use it when |
+|---|---|
+| `find` | CMake calls the library by another name than the index does |
+| `options` | A feature has to be turned on or off |
+| `targets` | The library has several targets and none is named after it |
+| `subdir` | Its `CMakeLists.txt` is not at the top |
+| `submodules` | Its build needs git submodules |
+| `deps` | It uses a package that `mud` does not notice |
+| `build` | It has no CMake build. See below |
+| `linux`, `macos`, `windows` | One system needs something else |
+| `aliases` | Projects link it by a target name it does not define itself |
+| `module-only` | Its own CMake package does not work, and CMake's Find module does |
+| `components` | Its package has no targets unless asked for components |
+| `find-variables` | Its CMake package reads a variable |
+| `vendor` | It fetches a helper with `FetchContent` that cannot be a package |
+| `trim` | Set to `false` when turning off its tests and tools breaks it |
 
-Do not add `targets` or `find-variables` solely for old Find-module variables (`<Name>_INCLUDE_DIRS`, `<Name>_LIBRARIES`): `mud` fills those from the library's targets automatically.
+### Recipes
 
-## Validation rules
+A library without a CMake build says how it is built. The keys are those in the [manifest reference](manifest.md#sources-recipe), without `dependencies.<name>` in front:
 
-`mud` validates the entire index on load, and the unit tests check the embedded index:
+| The library | Recipe |
+|---|---|
+| Is source files to compile | `build = "sources"` and a `[sources]` table |
+| Has a configure script | `build = "autotools"` |
+| Has a Meson build | `build = "meson"` |
+| Has another build | `build = "commands"` and a `[commands]` table |
 
-- No unknown keys, wrong types, or reserved `mud` CMake options.
-- `name` must equal the filename stem; `rev` is 40 hex chars; `sha256` is 64 hex chars.
-- No two entries may claim the same CMake package name (`name` or `find`, case-insensitive).
-- No two entries may claim the same normalized URL (across `git`, `url`, and `repositories`), unless they share a repository under distinct tag/branch prefixes before the first digit (for example `msgpack-c` with `c-7.0.2` and `msgpack-cxx` with `cpp-9.0.0`).
+SQLite is one C file and two headers:
 
-URL normalization lower-cases the URL, strips scheme, user info, and port, converts `host:path` to `host/path`, keeps the first three path segments (`host/owner/repo`), and strips trailing `.git`.
+```toml
+build = "sources"
 
-## Testing your entry
-
-Point `MUD_REGISTRY` at `registry/` in your checkout so you do not need to rebuild `mud` while iterating:
-
-```sh
-export MUD_REGISTRY="$PWD/registry"
+[sources]
+files = ["sqlite3.c"]
+headers = ["sqlite3.h", "sqlite3ext.h"]
 ```
 
-1. **Add a consumer** in `tests/corpus/consumers.toml` or `tests/corpus/consumers/<name>.cpp` (or a small wrapped CMake project in `tests/corpus/consumers/<name>/` for CMake-module-only packages like `extra-cmake-modules`).
-2. **Run the corpus runner on your library:**
+libmicrohttpd has a configure script, and says only which features to leave out:
 
-```sh
-python3 tests/corpus/run.py --mud build/mud --only mylib
+```toml
+build = "autotools"
+
+[commands]
+args = ["--disable-examples", "--disable-tools", "--disable-curl", "--enable-https=no"]
 ```
 
-3. **Check whether settings can be trimmed** (for CMake entries):
+### Rules for the whole index
 
-```sh
-python3 tests/corpus/run.py --mud build/mud --only mylib --bare
-```
+- An unknown key or a wrong type is an error, and one bad file stops the whole index from loading.
+- Two entries cannot claim the same CMake package name (`name` and `find`, in any case) or the same URL. Two libraries of one repository need tags that tell them apart.
+- A URL holds no user name or password.
+- A table for a system that `systems` leaves out is an error.
 
-4. **Record installed headers and `.pc` modules** in `registry/installs.txt` (used by `Missing` lines to match headers and pkg-config modules to index entries). Unit tests reject version mismatches between `registry/<name>.toml` and `registry/installs.txt`, so run this on version bumps too:
+## Use an index of your own
 
-```sh
-python3 tests/corpus/run.py --mud build/mud --only mylib --out corpus-out
-python3 tests/corpus/installs.py corpus-out/results.json
-```
+[`MUD_INDEX`](environment.md) names a git repository with a folder of such files, as `<repository>#<branch>:<folder>`. It replaces the public index. For files on your disk, use `MUD_REGISTRY`.
 
-5. **Write a note** if a user has to know something the entry cannot say (a feature that is off, a program to install): `docs/libraries/<name>.md`, shown on the library's page of the site ([how](for-contributors.md#building-and-checking-the-documentation-site)).
-6. **Rebuild `mud` and run the test suite:**
-
-```sh
-cmake -S . -B build -G Ninja
-cmake --build build
-ctest --test-dir build --output-on-failure
-```
-
-7. **Open a pull request.** The **Index entry check** workflow verifies the consumer, checks pins (`tag` -> `rev` or `sha256`), and builds the entry on Linux, macOS, and Windows.
-
-See [`docs/contracts/index.md`](contracts/index.md) and [`docs/contracts/testing.md`](contracts/testing.md) for the exact specification.
+The exact format is specified in the [index contract](contracts/index.md).
