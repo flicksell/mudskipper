@@ -19,7 +19,7 @@ That build is as reproducible as plain CMake. Move one library at a time:
 
 Or isolate from the rest of the machine:
 
-  mud init              observes configure and writes what was found today in
+  mud init              observes configure and writes what it finds in
                         [cmake] from-machine; everything else is isolated
   mud init --isolated   lists nothing: every library must come from mud
 
