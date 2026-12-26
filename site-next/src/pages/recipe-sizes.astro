@@ -9,9 +9,9 @@ const number = (n: number) => n.toLocaleString('en-GB');
 const day = (iso: string) =>
 	new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const kinds: Record<string, string> = {
-	cmake: 'Built with their own CMake files',
-	sources: 'Built from a list of sources',
-	commands: 'Built with commands',
+	cmake: 'built with their own CMake files',
+	sources: 'built from a list of sources',
+	commands: 'built with commands',
 };
 const places = [
 	{ key: 'mud', name: 'mud index' },
@@ -20,7 +20,7 @@ const places = [
 ];
 const medians = [
 	{ what: `Lines, all ${sizes.count}`, size: 'lines', of: sizes.lines },
-	...sizes.kinds.map((k: any) => ({ what: `Lines, ${k.count} ${kinds[k.kind]!.toLowerCase()}`, size: k.kind, of: k })),
+	...sizes.kinds.map((k: any) => ({ what: `Lines, ${k.count} ${kinds[k.kind]}`, size: k.kind, of: k })),
 	{ what: `Characters, all ${sizes.count}`, size: 'characters', of: sizes.characters },
 ];
 const apart = Object.entries(data.apart) as [string, string][];
@@ -68,7 +68,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 				{
 					sizes.mudNotShortest.length
 						? `For ${sizes.mudNotShortest.join(', ')}, the entry of the mud index is not the shortest.`
-						: 'For no library of these is the entry of the mud index the longest or equal to another, by lines.'
+						: 'Each of these libraries has its shortest description, in lines, in the mud index.'
 				}
 			</p>
 		</section>
@@ -79,7 +79,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 				<li>
 					<strong>The recipes do not do the same work.</strong> Those of vcpkg and Conan Center also build shared libraries, serve more platforms
 					and compilers, offer a library's parts as features or options, and feed services of prebuilt binaries. An entry of the mud index builds
-					one static library with fixed options, on three systems.
+					one static library, on three systems.
 				</li>
 				<li>
 					<strong>Part of the work is in <code>mud</code> itself.</strong> What it does for every library, such as switching off tests or finding

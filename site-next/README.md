@@ -2,7 +2,7 @@
 
 The site of [mudskipper](https://github.com/flicksell/mudskipper) (`mud`), a build and package tool for C and C++: a landing page, the user documents, and a page for every library of the mud index. Static files, made with Astro and Starlight; nothing on the pages is loaded from elsewhere.
 
-This repository holds the site and the notes on the libraries. The documents, the recipes and the measurements are read from a checkout of `flicksell/mudskipper` while the site is built.
+This repository holds the site and the notes on the libraries. The documents, the recipes and the measurements are read from other repositories while the site is built: nothing on a library's page is written by hand but its note.
 
 ## Build
 
@@ -21,10 +21,21 @@ npm run check:reproducible    # two builds, same bytes
 
 | Setting | Variable | What it is |
 |---|---|---|
-| `mudskipper` | `MUDSKIPPER` | Path of the checkout, from this folder |
-| `base` | `SITE_BASE` | Path the site is served under |
-| `origin` | | Its address |
-| `notes` | | Where "Improve this page" leads |
+| `origin`, `base` | `SITE_BASE` | Its address, and the path it is served under |
+| `url` | | The repository of the site |
+| `tool` | `MUDSKIPPER` | The checkout of `mudskipper`, from this folder, and its address: the documents, and the code that reads the rest |
+| `index` | `INDEX` | The checkout of the mud index and its address, and where in it the recipes (`registry`), the example programs (`consumers`) and the measurements (`status`) lie, and `runs`, the workflow runs that measured |
+| `notes` | | Where the notes lie, and where "Improve this page" leads |
+
+`SOURCE_DATE_EPOCH` is the time of the build in seconds. Without it, the time of the newest commit is used, so that the same sources always give the same files.
+
+### When the index has a repository of its own
+
+Today the mud index is part of `mudskipper`, and both settings name the same checkout. Once `flicksell/mudskipper-index` holds it:
+
+1. Move `registry/` with its history. The versions a library had, and the day each was added, come from it, and a note on an older version stops the build when the history does not have that version.
+2. In `site.json`, set `index.url`, `index.path`, and the three paths in it. `consumers` is the folder that has `consumers.toml` and `consumers/`. For notes kept there, set `notes.path` to `{index}/notes`, and `notes.url`.
+3. In [deploy.yml](.github/workflows/deploy.yml), change `repository` in "Check out the mud index".
 
 ## Preview
 
@@ -36,7 +47,18 @@ python3 -m http.server --directory dist 8000
 
 ## Deploy
 
-[deploy.yml](.github/workflows/deploy.yml) builds, checks and deploys on a push to `main`, by hand, and once a day, which is when changes to the documents, the recipes and the measurements arrive. The repository's Pages settings must name GitHub Actions as the source.
+[deploy.yml](.github/workflows/deploy.yml) builds, checks and deploys:
+
+- on a push to `main`, and by hand;
+- when another repository sends `sources-changed`, which needs a token that may write to this one:
+
+  ```sh
+  gh api repos/mudbuild/mudbuild.github.io/dispatches -f event_type=sources-changed
+  ```
+
+- once an hour, if something changed. The site serves the commits it was built from as `/build.json`; when the three repositories still have those, the workflow ends there.
+
+The foot of every page says the same commits and the time. The repository's Pages settings must name GitHub Actions as the source.
 
 ## Notes on a library
 
@@ -82,9 +104,14 @@ Links are written as from `registry/` in `mudskipper`: `zlib.toml` for a library
 
 | What | From |
 |---|---|
-| Recipe, options and their reasons, names, example program | `registry/` and `tests/corpus/`, through `site/libraries.py` |
-| Results, times, disk, what a build found or did without, compilers | `site/status.json` |
-| The numbers of the landing page | `data/build_data.py`, from the entries, `site/status.json` and `docs/notes/held-out-2.md`. The checks refuse a number typed into the page |
+| Recipe, options and their reasons, names, example program | The mud index, through `site/libraries.py` of `mudskipper` |
+| Results, times, disk, what a build found or did without, compilers | The measurements of the mud index |
+| The numbers of the landing page | `data/build_data.py`, from the entries, their measurements, and `held-out-2.md` and `moving-over.md` in `docs/notes/`. The build stops when a note no longer says what the page quotes, and the checks refuse a number typed into the page |
+| The sizes of the recipes | `data/recipe-sizes.json`: `data/compare_recipes.py` writes it, from clones of vcpkg and of Conan Center |
 | Website and topics | `data/upstream.json`, from GitHub: `python3 data/fetch_upstream.py` writes it |
 
 [data/build_data.py](data/build_data.py) puts them together in `.data/libraries/<name>.json`. The page is made from that file, and it is served as `/lib/<name>.json`.
+
+## Drawings
+
+Everything drawn is SVG written by hand, in the colours of the theme: the diagrams in [src/drawings](src/drawings), the mark in [brand/c-letter.svg](brand/c-letter.svg). `brand/` also has the other candidates for the mark; [marks.png](brand/marks.png) shows them all, from `marks.html`, which `python3 brand/sheet.py` writes. `public/social.png` is a picture of `brand/social.html`.

@@ -27,6 +27,7 @@ STATUS = INDEX / _file["index"]["status"]
 # Notes lie in this repository or, with a path that says so, in the index.
 NOTES = (SITE / _file["notes"]["path"].replace("{index}", str(INDEX))).resolve()
 NOTES_URL = _file["notes"]["url"]
+RUNS_URL = _file["index"]["runs"]
 RECIPE_URL = f"{INDEX_URL}/blob/main/{_file['index']['registry']}"
 
 BASE = os.environ.get("SITE_BASE", _file["base"]).rstrip("/") + "/"

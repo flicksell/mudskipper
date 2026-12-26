@@ -986,7 +986,7 @@ html:has(.home) .page > header.header {
 .outline.ours path {
 	stroke: var(--sl-color-accent-high);
 }
-.recipe figcaption {
+.outlines + figcaption {
 	margin-top: var(--space-5);
 }
 .recipe > div > .basis {

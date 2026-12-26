@@ -11,7 +11,8 @@
     "url": "https://github.com/flicksell/mudskipper",
     "registry": "registry",
     "consumers": "tests/corpus",
-    "status": "site/status.json"
+    "status": "site/status.json",
+    "runs": "https://github.com/flicksell/mudskipper/actions/runs"
   },
   "notes": {
     "path": "notes",

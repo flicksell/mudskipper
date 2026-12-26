@@ -33,7 +33,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from settings import (  # noqa: E402  (first: it finds the checkouts)
-    INDEX_URL, NOTES, NOTES_URL, RECIPE_URL, REGISTRY, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
+    INDEX_URL, NOTES, NOTES_URL, RECIPE_URL, REGISTRY, RUNS_URL, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
 )
 import build  # noqa: E402  (site/build.py: the list of user documents)
 import libraries as lib_site  # noqa: E402
@@ -275,7 +275,7 @@ class Registry:
             if "run" in said:
                 machine = self.runs[said["run"]].get(system, {})
                 row |= {
-                    "date": said["date"], "run": f"{INDEX_URL}/actions/runs/{said['run']}",
+                    "date": said["date"], "run": f"{RUNS_URL}/{said['run']}",
                     "compiler": compiler_name(machine.get("compiler", "")), "image": machine.get("image", ""),
                 }
             found = self.measured(lib["name"], system)

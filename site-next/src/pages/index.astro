@@ -47,7 +47,7 @@ const steps = [
  Configuring existing-cmake (dev) as CMake does on this machine
        Using fmt 12.2.1, declared at CMakeLists.txt:10
     Finished dev in 4.79s, not isolated`,
-		about: 'No file changes. “Not isolated” means the machine still supplies libraries, as it does for CMake.',
+		about: 'No file changes. Not isolated: the machine still supplies libraries, as for CMake.',
 	},
 	{
 		state: 'moved',
@@ -57,14 +57,14 @@ const steps = [
 $ mud status
 zlib     mud store 1.4, isolated
 fmt      FetchContent, built by mud, isolated`,
-		about: 'zlib now comes from source, pinned in mud.lock. The rest is as it was.',
+		about: 'zlib now comes from source, pinned in mud.lock. The rest stays.',
 	},
 	{
 		state: 'back',
 		title: 'Or move it back',
 		text: `$ mud remove zlib
     Removing zlib from dependencies`,
-		about: 'The machine supplies zlib again. The files mud added are its own: delete them, and it is gone.',
+		about: 'The machine supplies zlib again. Delete the files mud added, and it is gone.',
 	},
 ] as const;
 const fresh = {
@@ -151,8 +151,7 @@ cmake --build build --target mud`;
 			<div class="section-head">
 				<h2 id="existing">You have a CMake project. Keep it.</h2>
 				<p>
-					<code>mud</code> builds it as it stands. Then libraries move over one at a time, or not at all. At every step, plain CMake still
-					builds it too.
+					<code>mud</code> builds it as it stands. Libraries move over one at a time, or not at all, and plain CMake builds it at every step.
 				</p>
 			</div>
 			<ol class="steps">
@@ -172,7 +171,7 @@ cmake --build build --target mud`;
 			<div class="evidence">
 				<p>
 					<strong>Tried on {unseen.listed} projects it had never seen.</strong> Every one that plain CMake built, <code>mud</code> built too,
-					with no file changed: {unseen.both} builds of {unseen.projects} projects on {facts.systems.length} systems.
+					with no <code>mud.toml</code>: {unseen.both} builds of {unseen.projects} projects on {facts.systems.length} systems.
 					<a href={repository('docs/notes/held-out-2.md')}>The trial, and what it cannot show</a>
 				</p>
 				<p>
@@ -263,7 +262,7 @@ cmake --build build --target mud`;
 			<div class="cards">
 				<article>
 					<h3>Nothing has to match</h3>
-					<p>Your compiler builds the library too. Change an ingredient, and it is another build.</p>
+					<p>Your compiler builds the library too. Another ingredient, another build.</p>
 					<Key />
 					<p class="basis">
 						Static libraries only, so far. <a href={to('docs/how-it-works/#content-addressed-build-keys')}>All of the key</a>
@@ -271,19 +270,19 @@ cmake --build build --target mud`;
 				</article>
 				<article>
 					<h3>The last line is honest</h3>
-					<p>Each build says where its libraries came from.</p>
+					<p>It says where the libraries came from.</p>
 					<dl class="isolation">
 						<div>
 							<dt>not isolated</dt>
-							<dd>Source for those you added. The rest is wherever CMake finds it.</dd>
+							<dd>What you added is from source. The rest is what CMake finds.</dd>
 						</div>
 						<div>
 							<dt>isolated but for 1</dt>
-							<dd>Source, except the one you named.</dd>
+							<dd>All from source but the one you named.</dd>
 						</div>
 						<div>
 							<dt>isolated</dt>
-							<dd>All from source. The machine gives the compiler and the platform.</dd>
+							<dd>All from source but compiler and platform.</dd>
 						</div>
 					</dl>
 					<p class="basis"><a href={to('docs/how-it-works/#honest-limits-of-isolation')}>Where isolation ends</a></p>
@@ -297,13 +296,13 @@ cmake --build build --target mud`;
 									<Cells states={facts.states[i]} />
 									<p>
 										<strong>{system.name}</strong> {system.pass} work, <span class="state-fail">{system.fail} fail</span>,{' '}
-										{facts.libraries - system.pass - system.fail} not built or not measured
+										{facts.libraries - system.pass - system.fail} neither
 									</p>
 								</div>
 							))
 						}
 					</div>
-					<p class="basis">Each cell is a library. Failures stay listed. <a href={to('lib/')}>Each library, by system</a></p>
+					<p class="basis">Each cell is a library; the grey ones are not built there, or not measured. <a href={to('lib/')}>Which</a></p>
 				</article>
 			</div>
 		</section>

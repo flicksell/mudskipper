@@ -4,3 +4,4 @@ dist/
 .data/
 __pycache__/
 /mudskipper/
+/mud-index/

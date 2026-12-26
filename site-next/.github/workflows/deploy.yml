@@ -1,12 +1,15 @@
 name: Site
 
-# The site is made from this repository and from flicksell/mudskipper, which cannot start a
-# workflow here: once a day it is built again from what that has by then.
+# The site is made from this repository, from mudskipper (the documents) and from the mud index (the
+# recipes and their measurements). A push to either of those can start this workflow by sending
+# `sources-changed` here. Once an hour it looks for itself, and stops there when nothing is new.
 on:
   push:
     branches: [main]
+  repository_dispatch:
+    types: [sources-changed]
   schedule:
-    - cron: "17 4 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 # A deployment that has begun is finished; of those waiting, the newest runs.
@@ -18,12 +21,40 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Look for changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.compare.outputs.build }}
+    steps:
+      - id: compare
+        name: Compare the sources with those of the deployed site
+        shell: bash
+        env:
+          DEPLOYED: https://mudbuild.github.io/build.json
+        run: |
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && curl -fsSL --retry 3 -o deployed.json "$DEPLOYED"; then
+            build=false
+            jq -r '.site, .tool, .index | "\(.repository) \(.commit)"' deployed.json > sources
+            while read -r repository commit; do
+              now=$(git ls-remote "$repository" refs/heads/main | cut -f1)
+              echo "$repository: deployed $commit, now $now"
+              if [ "$now" != "$commit" ]; then build=true; fi
+            done < sources
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build and check
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       MUDSKIPPER: mudskipper
+      INDEX: mud-index
       ASTRO_TELEMETRY_DISABLED: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -36,6 +67,15 @@ jobs:
           repository: flicksell/mudskipper
           ref: main
           path: mudskipper
+          persist-credentials: false
+
+      # The same repository, until the index has moved to flicksell/mudskipper-index: README.md.
+      - name: Check out the mud index
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: flicksell/mudskipper
+          ref: main
+          path: mud-index
           # The day each version was added is in the history of its entry.
           fetch-depth: 0
           persist-credentials: false
@@ -47,6 +87,9 @@ jobs:
 
       - name: Install packages
         run: npm ci
+
+      - name: Note the time, for the foot of the pages and build.json
+        run: echo "SOURCE_DATE_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Build
         run: npm run build
