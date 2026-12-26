@@ -984,6 +984,9 @@ html:has(.home) .page > header.header {
 .recipe .expressive-code {
 	margin: 0;
 }
+.recipe .expressive-code + .expressive-code {
+	margin-top: var(--space-3);
+}
 .recipe figure:not(.frame) {
 	margin: 0;
 	padding: var(--space-5);
