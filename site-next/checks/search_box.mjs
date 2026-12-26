@@ -116,8 +116,8 @@ const type = (input, text) => {
 	await pagefind.options({ basePath: `${root}pagefind/`, baseUrl: '/' });
 	for (const [query, expected] of [
 		['from-machine', '/docs/adopting/'],
-		['lockfile', '/docs/dependencies/'],
-		['compilers tested weekly', '/docs/compilers/'],
+		['lockfile', '/docs/lockfile/'],
+		['supported compilers', '/docs/compilers/'],
 	]) {
 		const { results } = await pagefind.search(query);
 		const urls = (await Promise.all(results.slice(0, 6).map((r) => r.data()))).map((d) => d.url);

@@ -27,10 +27,21 @@ const patient = {
 	preprocess: (_, options) => void (options.tokenizeTimeLimit = 0),
 };
 
+// What a terminal prints is read to its end, so its lines break. Those of a file do not, nor those
+// of the table of `mud status`, whose columns would come apart.
+const terminalLines = {
+	name: 'terminal lines',
+	hooks: {
+		preprocessMetadata: ({ codeBlock }) => {
+			if (['mud', 'text', 'sh', 'powershell'].includes(codeBlock.language)) codeBlock.props.wrap = !/^Package +From/m.test(codeBlock.code);
+		},
+	},
+};
+
 export default {
 	shiki: { langs: [session], transformers: [patient] },
-	// What a terminal prints is read to its end; a line of a file stays one line.
-	defaultProps: { frame: 'none', overridesByLang: { 'mud,text,sh,powershell': { wrap: true } } },
+	defaultProps: { frame: 'none' },
+	plugins: [terminalLines],
 	frames: { showCopyToClipboardButton: true },
 	customizeTheme: (theme) => {
 		const colours = sessionColours[theme.type];
