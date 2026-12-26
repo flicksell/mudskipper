@@ -375,7 +375,7 @@ class RecordedOptions(LockEntryTestCase):
         # A switch, a number and a word are settings of the library: kept, as when the index has
         # moved on since the project was locked.
         (proj / "mud.lock").write_text(
-            lock.replace("BASIC_NUM = 10", "BASIC_NUM = 11, BASIC_FLAG = true")
+            lock.replace("BASIC_NUM = 10", "BASIC_NUM = 11\nBASIC_FLAG = true")
             .replace('BASIC_LABEL = "index"', 'BASIC_LABEL = "older"'), encoding="utf-8")
         res = self.mud("run", cwd=proj, env=env)
         self.assertOk(res)
@@ -407,7 +407,7 @@ class RecordedOptions(LockEntryTestCase):
 
 
     def test_a_recorded_entry_says_nothing_but_how_the_pinned_source_is_built(self):
-        """Each key of an index file that says where a package comes from, what it is built
+        """Each key of an entry that says where a package comes from, what it is built
         against or what its build runs, changed in the text mud.lock records."""
         url, rev = self.lib_repo("basic-opts")
         env = self.index_repo({
@@ -450,9 +450,9 @@ class RecordedOptions(LockEntryTestCase):
 
     @staticmethod
     def adding(lock, line):
-        """`lock` with `line` at the end of the entry it records."""
-        head, end = lock.rsplit("\'\'\'", 1)
-        return f"{head}{line}\n\'\'\'{end}"
+        """`lock` with `line` in the entry it records, before its tables."""
+        head, tables = lock.split("\n[options]\n", 1)
+        return f"{head}{line}\n\n[options]\n{tables}"
 
 
 class CommandsThatOnlyRead(LockEntryTestCase):
