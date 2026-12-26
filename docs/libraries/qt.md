@@ -29,6 +29,6 @@ The measured Linux machine had Wayland, EGL, OpenGL, D-Bus and the X11 libraries
 
 ### Also worth knowing
 
-- **It takes a while.** The measured runs, Qt and its small program together, took 32 minutes on Linux, 17 on macOS and 21 on Windows, on GitHub's runners. After that it is in the store.
+- **It takes a while.** The measured runs, Qt and its small program together, took 28 minutes on Linux, 21 on macOS and 17 on Windows, on GitHub's runners. After that it is in the store.
 - **No TLS from OpenSSL unless you add it.** Qt looks for OpenSSL as optional, and `mud` gives a library only the optional ones your project names: `mud add openssl`.
 - **macOS may need the whole of Xcode.** In a check on a Mac with only the command line tools, Qt's configure stopped with "Can't determine Xcode version" ([acceptance checks](../notes/acceptance.md#3-registryqttoml-fails-on-command-line-tools-only-macos-hosts)). The measured machine has Xcode.

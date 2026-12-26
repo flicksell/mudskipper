@@ -161,11 +161,13 @@ use = "return SDL_GetVersion() > 0 ? 0 : 1;"
 
 [consumers.libpq]
 target = "PostgreSQL::PostgreSQL"
-includes = ["<libpq-fe.h>"]
+includes = ["<libpq-fe.h>", "<string>"]
 use = """
-if (PQlibVersion() <= 0) return 1;
+// Null in a libpq that was built without TLS.
+const char *tls = PQsslAttribute(nullptr, "library");
+if (!tls || std::string(tls) != "OpenSSL") return 1;
 char *err = nullptr;
-PQconninfoOption *opts = PQconninfoParse("host=localhost", &err);
+PQconninfoOption *opts = PQconninfoParse("host=localhost sslmode=verify-full", &err);
 if (!opts) {
     if (err) PQfreemem(err);
     return 1;
