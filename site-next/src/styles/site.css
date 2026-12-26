@@ -1194,6 +1194,12 @@ html:has(.home) .page > header.header {
 		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
 	}
 }
+@media (max-width: 40rem) {
+	/* The first line is long here: the copy button goes above it. */
+	.build .session pre {
+		padding-top: var(--space-6);
+	}
+}
 @media (max-width: 61.9375rem) {
 	/* One below the other, there is no line to continue. */
 	.path .wire {
