@@ -70,7 +70,7 @@ Most edits are noticed by Ninja, which runs the configure itself. What it found 
 |---|---|
 | Open, something from the machine | ``Using <N> packages from this machine: mud status lists them, mud init records them`` (with a `mud.toml`: `mud status lists them`; `it` for one), then ``Finished <profile> in <time>, not isolated`` |
 | Open, with `file(DOWNLOAD)`s that have no hash | The same, with `and <N> files its configure downloads, with no hash` after `from this machine`; or that alone |
-| Open, nothing | ``Using no library from this machine: to keep it so, run `mud init --isolated` `` (with a `mud.toml`: ``to keep it so, delete `from-machine = ["*"]` from mud.toml``; no such line when the declared libraries were left to `FetchContent`, which an isolated build does not do), then `Finished <profile> in <time>, no library from this machine` |
+| Open, nothing | ``Using no library from this machine: to keep it so, run `mud init --isolated` `` (with a `mud.toml`: ``to keep it so, delete `from-machine = ["*"]` from mud.toml``; no such line when `FetchContent` itself fetched a declared library, which an isolated build does not let it do), then `Finished <profile> in <time>, no library from this machine` |
 | Isolated, with entries in `from-machine` or its kin | ``Using <N> package(s) from this machine, not isolated: see mud status``, then `Finished <profile> in <time>, isolated but for <N>` |
 | Isolated | `Finished <profile> in <time>, isolated` |
 

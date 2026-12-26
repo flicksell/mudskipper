@@ -18,7 +18,7 @@ class WrappedNoManifest(MudTestCase):
         self.assertIn("Configuring plain-exe (dev)", res.err, msg=repr(res))
         self.assertIn("Finished dev", res.err, msg=repr(res))
         self.assertTrue((proj / ".mud" / "build" / "dev" / "build.ninja").is_file())
-        self.assertIn(", not isolated", res.err, msg=repr(res))
+        self.assertIn(", no library from this machine\n", res.err, msg=repr(res))
         self.assertFalse((proj / ".mud" / "gen" / "CMakeLists.txt").exists())
         commands = json.loads((proj / ".mud" / "build" / "dev" / "compile_commands.json")
                               .read_text(encoding="utf-8"))

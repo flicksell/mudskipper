@@ -365,6 +365,8 @@ class OpenFetchContent(MudTestCase):
 
     def assertFellBack(self, ran):
         self.assertOk(ran)
+        # An isolated build would not leave them to FetchContent: no advice to make it one.
+        self.assertNotIn("to keep it so", ran.err, msg=repr(ran))
         said = [line for line in _said(ran, "Using") if "Using FetchContent for" in line]
         self.assertEqual(len(said), 1, msg=repr(ran))
         self.assertIn("as CMake does: mud's copies do not fit (", said[0], msg=repr(ran))

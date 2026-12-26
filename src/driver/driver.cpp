@@ -2759,6 +2759,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   // anything.
   const std::string configure = configure_id(build_dir, hook_dir);
   const bool unseen = !current || state.seen[profile_name] != configure;
+  bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
   if (unseen && has_requests(hook_dir)) {
     std::set<std::string> made;
     std::set<std::string> sources;
@@ -2780,6 +2781,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       } else if (!request.url.empty()) {
         // Left to FetchContent in this profile: another one may take it from the store.
         sources.insert(without_credentials(request.url));
+        fetched_by_cmake = fetched_by_cmake || state.plain_fetch.contains(profile_name);
       }
     }
     // FetchContent_Populate is not the hook's to see: its declarations were made when mud's
@@ -2856,7 +2858,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     } else if (!used.empty()) {
       status("Using", used + ": " + tool + " status lists " + which +
                           (manifest ? "" : ", " + tool + " init records " + which));
-    } else if (!state.plain_fetch.contains(profile_name)) { // else isolated it may not build
+    } else if (!fetched_by_cmake) { // else isolated it may not build
       status("Using", "no library from this machine: to keep it so, " +
                           (manifest ? "delete `from-machine = [\"*\"]` from " +
                                           std::string(names::manifest)
