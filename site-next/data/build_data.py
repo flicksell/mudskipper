@@ -11,8 +11,8 @@
   .data/llms.txt
 
 Read from the checkouts of data/settings.py: the recipe, what it installs, its example program and
-what the Library Corpus measured (through site/libraries.py), the notes file (data/notes.py), the
-history of the recipes in git, and the files that the other scripts beside this one write.
+what the builds of the mud index measured (through site/libraries.py), the notes (data/notes.py),
+the history of the versions in git, and the files that the other scripts beside this one write.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
-import posixpath
 import re
 import shutil
 from statistics import median
@@ -33,8 +32,9 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from settings import (  # noqa: E402  (first: it finds the checkouts)
-    INDEX_URL, NOTES, NOTES_URL, RECIPE_URL, REGISTRY, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
+    INDEX, INDEX_URL, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
 )
+import library as index_reader  # noqa: E402  (the mud index's own reader)
 import build  # noqa: E402  (site/build.py: the list of user documents)
 import libraries as lib_site  # noqa: E402
 from libraries import BUILD_SYSTEMS, SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
@@ -70,48 +70,59 @@ def run_address(number: str, run: dict[str, Any]) -> str:
     return f"{where}/actions/runs/{number}"
 
 
-def rewrite_links(text: str, folder: str) -> str:
-    """Links by their whole address, for whoever reads the JSON; the build shortens the pages'. A file of `folder` links to
-    `<name>.toml` or `<name>.md` for a library and to anything else of the repository by path."""
+def recipe_lines(text: str) -> int:
+    """The lines of a TOML file that are neither blank nor only a comment."""
+    return sum(1 for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
+
+
+def rewrite_links(text: str, folder: Path) -> str:
+    """The links of a note by their whole address, for whoever reads the JSON; the build shortens
+    the pages'. `folder` is the note's, in the mud index: `../<folder>` leads to another library."""
 
     def rewrite(match: re.Match[str]) -> str:
         target, hash_, anchor = match.group(1).partition("#")
-        if re.match(r"[a-z]+:", target) or not target:
-            return match.group(0)
-        path = posixpath.normpath(posixpath.join(folder, target))
-        library = re.fullmatch(r"(?:registry|docs/libraries)/([^/]+)\.(?:toml|md)", path)
-        document = re.fullmatch(r"docs/([^/]+)\.md", path)
-        if library and (REPO_ROOT / "registry" / f"{library.group(1)}.toml").is_file():
-            return f"]({WHOLE}lib/{library.group(1)}/)"
+        document = re.fullmatch(rf"{re.escape(TOOL_URL)}/blob/main/docs/([^/]+)\.md", target)
         if document and any(document.group(1) == page[0] for page in build.USER_PAGES):
             return f"]({WHOLE}docs/{document.group(1)}/{hash_}{anchor})"
-        if not (REPO_ROOT / path).exists():
-            raise SystemExit(f"error: {folder}: broken link `{match.group(1)}`")
-        kind = "tree" if (REPO_ROOT / path).is_dir() else "blob"
-        return f"]({TOOL_URL}/{kind}/main/{path}{hash_}{anchor})"
+        if re.match(r"[a-z]+:", target) or not target:
+            return match.group(0)
+        path = (folder / target).resolve()
+        if (path / "library.toml").is_file():
+            return f"]({WHOLE}lib/{index_reader.read_toml(path / 'library.toml')['name']}/)"
+        if not path.is_relative_to(INDEX) or not path.exists():
+            raise SystemExit(f"error: {folder.relative_to(INDEX)}/notes.md: broken link `{match.group(1)}`")
+        return f"]({index_address(path)}{hash_}{anchor})"
 
     return re.sub(r"\]\(([^)\s]+)\)", rewrite, text)
 
 
-def version_history() -> dict[str, list[dict[str, str]]]:
-    """Each version an entry has had and the day it came, oldest first, from the history of
-    registry/. Empty in a checkout without its history, where the pages leave the days out."""
+def index_address(path: Path, how: str = "") -> str:
+    """Where a file or folder of the mud index is on GitHub."""
+    path = path.resolve()
+    return f"{INDEX_URL}/{how or ('tree' if path.is_dir() else 'blob')}/main/{path.relative_to(INDEX).as_posix()}"
+
+
+def version_days(names: dict[str, str]) -> dict[tuple[str, str], str]:
+    """The day each version of a library came into the index, by its git history: from the
+    source.toml that says it, or before that from the library's one file in registry/. `names` has
+    a library's name by its folder. Empty in a checkout without its history, where the pages leave
+    the days out."""
     def git(*args: str) -> str:
-        return subprocess.run(["git", *args], cwd=REGISTRY, check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", *args], cwd=INDEX, check=True, capture_output=True, text=True).stdout
 
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
         return {}
-    versions: dict[str, list[dict[str, str]]] = defaultdict(list)
+    days: dict[tuple[str, str], str] = {}
     day = name = ""
-    for line in git("log", "-p", "--reverse", "--format=@@@ %cs", "--relative", "--", "*.toml").splitlines():
+    for line in git("log", "-p", "--no-renames", "--reverse", "--format=@@@ %cs", "--", "registry", "libraries").splitlines():
         if line.startswith("@@@ "):
             day = line[4:]
-        elif line.startswith("+++ b/"):
-            name = Path(line[6:]).stem
+        elif line.startswith("+++ "):
+            parts = line.removeprefix("+++ b/").split("/")
+            name = names.get(parts[1], "") if parts[0] == "libraries" else Path(parts[-1]).stem
         elif (found := re.fullmatch(r'\+version = "([^"]+)".*', line)) and name:
-            if found.group(1) not in [v["version"] for v in versions[name]]:
-                versions[name].append({"version": found.group(1), "added": day})
-    return versions
+            days.setdefault((name, found.group(1)), day)
+    return days
 
 
 def dependency_line(lib: dict[str, Any], settings: list[dict[str, Any]]) -> str:
@@ -160,19 +171,22 @@ def navigation() -> list[dict[str, str]]:
 class Registry:
     def __init__(self) -> None:
         self.libraries = {lib["name"]: lib for lib in lib_site.load_libraries()}
+        for lib in self.libraries.values():
+            newest = next(v for v in lib["versions"] if v.version == lib["version"])
+            lib |= {"versions_newest": newest, "folder": newest.folder.parent.parent.resolve()}
         self.upstream = json.loads((HERE / "upstream.json").read_text(encoding="utf-8"))
         status = load_status()
         self.runs = status["runs"]
         self.status = status["libraries"]
-        self.history = version_history()
+        folders = {found.folder.name: name for name, found in index_reader.load_index(INDEX).items()}
+        self.days = version_days(folders)
+        # Of the newest version: the library's note, and after it the version's own.
         self.notes: dict[str, dict[str, Any]] = {}
-        for path in sorted(NOTES.glob("*.md")):
-            if path.stem not in self.libraries:
-                raise SystemExit(f"error: notes/{path.name}: the mud index has no library of that name")
+        for name, lib in self.libraries.items():
             try:
-                self.notes[path.stem] = read_notes(path)
+                self.notes[name] = read_notes(rewrite_links(lib["versions_newest"].notes, lib["folder"]), name)
             except NotesError as exc:
-                raise SystemExit(f"error: notes/{exc}") from exc
+                raise SystemExit(f"error: {lib['folder'].relative_to(INDEX)}/notes.md: {exc}") from exc
         # The names a lookup can use, for what a library asked for and did not get.
         self.by_name = {}
         for name, lib in self.libraries.items():
@@ -220,7 +234,7 @@ class Registry:
         notes file, which can only link to an example that is built."""
         if need["built"]:
             label, url = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", need["built"]).groups()
-            return {"state": "example", "label": label, "url": rewrite_links(f"]({url})", "registry")[2:-1]}
+            return {"state": "example", "label": label, "url": url}
         if not need["add"]:
             if not need["set"]:
                 return None
@@ -242,15 +256,15 @@ class Registry:
         for need in self.notes.get(name, {}).get("needs", []):
             for added in need["add"]:
                 if added not in self.libraries:
-                    raise SystemExit(f"error: notes/{name}.md: the mud index has no `{added}`")
+                    raise SystemExit(f"error: the note on {name}: the mud index has no `{added}`")
             rows.append(
                 {
                     "for": need["for"],
                     "add": need["add"],
                     "set": [{k: v for k, v in s.items() if v is not None} for s in need["set"]],
-                    "setText": rewrite_links(need["setText"], "registry"),
+                    "setText": need["setText"],
                     "manifest": dependency_line(self.libraries[name], need["set"]) if need["set"] else "",
-                    "note": rewrite_links(need["note"], "registry"),
+                    "note": need["note"],
                     "built": self.built(name, need),
                 }
             )
@@ -322,23 +336,39 @@ class Registry:
             rows.append(row)
         return rows
 
-    def versions(self, lib: dict[str, Any], notes: dict[str, Any]) -> list[dict[str, Any]]:
-        withdrawn = {}
-        if "withdrawn" in notes:
-            version, _, reason = notes["withdrawn"].partition(" ")
-            withdrawn[version] = reason
-        known = self.history.get(lib["name"], [])
-        if lib["version"] not in [v["version"] for v in known]:
-            known = [*known, {"version": lib["version"]}]
+    def versions(self, lib: dict[str, Any]) -> list[dict[str, Any]]:
+        """Every version there is, the one `mud add` takes first and the others from the newest down.
+        What only one version has is said with it: its note, its example, what is changed in its source."""
+        name = lib["name"]
         rows = []
-        for entry in known:
-            current = entry["version"] == lib["version"]
-            systems = {s: lib["systems"][s]["state"] for s in SYSTEMS} if current else {}
-            rows.append({**entry, "current": current, "systems": systems, "withdrawn": withdrawn.pop(entry["version"], "")})
-        if withdrawn:
-            raise SystemExit(f"error: notes/{lib['name']}.md: the mud index never had version {', '.join(withdrawn)}")
-        rows.sort(key=lambda r: not r["current"])
+        for version in reversed(lib["versions"]):
+            newest = version is lib["versions_newest"]
+            program = index_reader.program(version.example)
+            states = {}
+            for system in SYSTEMS:
+                said = lib_site.support(version.entry, program, {"runs": self.runs, "libraries": self.status}, system)
+                states[system] = {"name": SYSTEM_NAMES[system], "state": said["state"], "detail": in_our_words(said["detail"])}
+                if "run" in said:
+                    states[system] |= {"date": said["date"], "run": run_address(said["run"], self.runs[said["run"]])}
+            own_note = index_reader.text_of(version.folder / "notes.md").strip()
+            own_example = version.example if version.example and version.example.parent == version.folder else None
+            rows.append(
+                {
+                    "version": version.version, "added": self.days.get((name, version.version)), "current": newest,
+                    "withdrawn": version.withdrawn, "command": f"mud add {name}" + ("" if newest else f"@{version.version}"),
+                    "url": index_address(version.folder), "platforms": [{"system": s, **states[s]} for s in SYSTEMS],
+                    "notes": rewrite_links(own_note, version.folder.resolve()),
+                    "example": self.example_files(own_example, {**lib["program_deps"], name: version.version}) if own_example else [],
+                    **{kind: self.changes(version.folder / kind) for kind in ("patches", "files")},
+                }
+            )
+        rows.sort(key=lambda row: not row["current"])
         return rows
+
+    def changes(self, folder: Path) -> list[dict[str, str]]:
+        """The patches of a version, or the files laid over its source."""
+        files = sorted(p for p in folder.rglob("*") if p.is_file())
+        return [{"name": p.relative_to(folder).as_posix(), "url": index_address(p)} for p in files]
 
     def warnings(self, lib: dict[str, Any], licence: str, archived: bool, platforms: list[dict[str, Any]]) -> list[str]:
         """What the data itself says to warn of."""
@@ -359,36 +389,40 @@ class Registry:
             said.append(f"**The first build is large.** On GitHub's machines: {each}. After that, `mud` reuses it.")
         return said
 
-    def example(self, lib: dict[str, Any]) -> dict[str, Any] | None:
-        if lib["program"] is None:
-            return None
-        path, text = lib["program"]
-        dependencies = "\n".join(f'{lib_site.toml_key(n)} = "{v}"' for n, v in lib["program_deps"].items())
-        folder = REPO_ROOT / "tests" / "corpus" / "consumers" / lib["name"]
-        if folder.is_dir():
+    def example_files(self, folder: Path, versions: dict[str, str]) -> list[dict[str, str]]:
+        """An example as a project: its mud.toml, and the files beside it."""
+        path, text = index_reader.program(folder)
+        if path == "CMakeLists.txt":
             manifest = (folder / "mud.toml").read_text(encoding="utf-8").strip()
-            sources = sorted(folder.glob("*.cpp"))
-            files = [{"name": "CMakeLists.txt", "lang": "cmake", "text": text.rstrip()}]
-            files += [{"name": s.name, "lang": "cpp", "text": s.read_text(encoding="utf-8").rstrip()} for s in sources]
+            files = [{"name": path, "lang": "cmake", "text": text.rstrip()}]
+            files += [{"name": s.name, "lang": "cpp", "text": s.read_text(encoding="utf-8").rstrip()} for s in sorted(folder.glob("*.cpp"))]
         else:
             manifest = '[package]\nname = "example"\nversion = "0.1.0"'
             files = [{"name": path, "lang": "c" if path.endswith(".c") else "cpp", "text": text.rstrip()}]
-        manifest = {"name": "mud.toml", "lang": "toml", "text": f"{manifest}\n\n[dependencies]\n{dependencies}"}
-        return {"files": [manifest, *files], "dependencies": list(lib["program_deps"]), "systems": [s for s in SYSTEMS if lib["systems"][s]["state"] == "pass"]}
+        dependencies = "\n".join(f'{lib_site.toml_key(n)} = "{v}"' for n, v in versions.items())
+        return [{"name": "mud.toml", "lang": "toml", "text": f"{manifest}\n\n[dependencies]\n{dependencies}"}, *files]
+
+    def example(self, lib: dict[str, Any]) -> dict[str, Any] | None:
+        if lib["program"] is None:
+            return None
+        return {
+            "files": self.example_files(lib["example"], lib["program_deps"]), "dependencies": list(lib["program_deps"]),
+            "systems": [s for s in SYSTEMS if lib["systems"][s]["state"] == "pass"],
+        }
 
     def library(self, name: str) -> dict[str, Any]:
         lib = self.libraries[name]
-        entry, notes = lib["entry"], self.notes.get(name, {})
+        entry, notes, about = lib["entry"], self.notes[name], lib["about"]
         upstream = self.upstream["libraries"].get(name, {})
         links = [{"name": "Source", "url": re.sub(r"\.git$", "", lib["source_url"])}]
         if upstream.get("repository") and upstream["repository"].lower() not in lib["source_url"].lower():
             links.append({"name": "Repository", "url": f"https://github.com/{upstream['repository']}"})
-        homepage = notes.get("homepage") or upstream.get("homepage", "")
+        homepage = about.get("homepage") or upstream.get("homepage", "")
         if homepage and re.match(r"https?://", homepage):
             links.append({"name": "Website", "url": homepage})
-        if notes.get("documentation"):
-            links.append({"name": "Documentation", "url": notes["documentation"]})
-        licence = notes.get("licence", "")
+        if about.get("documentation"):
+            links.append({"name": "Documentation", "url": about["documentation"]})
+        licence = about.get("licence", "")
         platforms = self.platforms(lib)
         settings_target = lib["target"]
         cmake = [f"find_package({lib['find_name']} REQUIRED)"]
@@ -397,10 +431,12 @@ class Registry:
         git = "git" in entry
         return {
             "name": name,
+            "title": lib["title"],
+            "folder": lib["folder"].name,
             "version": lib["version"],
-            "description": notes.get("description", ""),
+            "description": about.get("description", ""),
             "licence": licence,
-            "categories": notes.get("categories", []),
+            "categories": about.get("categories", []),
             "links": links,
             "source": {
                 "url": lib["source_url"], "tag": entry.get("tag", ""), "commit": entry.get("rev", ""), "sha256": entry.get("sha256", ""),
@@ -409,7 +445,7 @@ class Registry:
                 "manifest": f'[dependencies]\n{lib_site.toml_key(name)} = "{lib["version"]}"',
                 "cmake": "\n".join(cmake),
                 "example": self.example(lib),
-                "notes": rewrite_links(notes.get("use", ""), "registry"),
+                "notes": notes.get("use", ""),
             },
             "names": {
                 "find": list(dict.fromkeys([lib["find_name"], *entry.get("find", []), name])),
@@ -426,33 +462,33 @@ class Registry:
                 "trimmed": lib["build"] == "cmake" and entry.get("trim") is not False,
                 "options": self.options(lib),
                 "optional": self.optional(name),
-                "notes": rewrite_links(notes.get("defaults", ""), "registry"),
+                "notes": notes.get("defaults", ""),
             },
             "needs": self.needs(name),
-            "needsText": rewrite_links(notes.get("needsText", ""), "registry"),
+            "needsText": notes.get("needsText", ""),
             "platforms": platforms,
-            "platformsText": rewrite_links(notes.get("platforms", ""), "registry"),
+            "platformsText": notes.get("platforms", ""),
             "systems": entry.get("systems", list(SYSTEMS)),
             "systemsWhy": lib["comments"].get("systems", ""),
             "machine": {
-                "install": notes.get("install", {}),
+                "install": about.get("install-first", {}),
                 "programs": self.programs(lib),
                 # What the corpus saw it use, which includes what it could have done without.
                 "ran": self.seen(name, "tools"),
                 "libraries": self.seen(name, "system"),
             },
-            "versions": self.versions(lib, notes),
+            "versions": self.versions(lib),
             "otherVersion": f'[dependencies]\n{lib_site.toml_key(name)} = {{ git = "{entry["git"]}", tag = "{entry.get("tag") or "v1.2.3"}" }}' if git else "",
             "dependsOn": {s: sorted(self.direct(name, s)) for s in SYSTEMS if s in entry.get("systems", SYSTEMS)},
             "usedBy": sorted(self.used_by[name]),
             "warnings": self.warnings(lib, licence, upstream.get("archived", False), platforms),
-            "warningsText": rewrite_links(notes.get("warnings", ""), "registry"),
+            "warningsText": notes.get("warnings", ""),
             "recipe": {
-                "text": lib["raw"],
-                "lines": sum(1 for line in lib["raw"].splitlines() if line.strip() and not line.lstrip().startswith("#")),
-                "url": f"{RECIPE_URL}/{name}.toml",
+                # library.toml, and the source.toml of the version above.
+                "files": [{"name": path.split("/", 2)[2], "text": text, "url": f"{INDEX_URL}/blob/main/{path}"} for path, text in lib["recipe"]],
+                "lines": sum(recipe_lines(text) for _, text in lib["recipe"]),
             },
-            "improve": f"{NOTES_URL}/{name}.md",
+            "improve": index_address(lib["folder"] / ("notes.md" if (lib["folder"] / "notes.md").is_file() else "library.toml"), "edit"),
         }
 
     def search_record(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -465,7 +501,7 @@ class Registry:
         headers = [h for h in included if any(h == own or h.startswith(own + "/") for own in lib["headers"])]
         topics = self.upstream["libraries"].get(data["name"], {}).get("topics", [])
         short = {
-            "n": data["name"], "v": data["version"], "d": data["description"], "c": data["categories"],
+            "n": data["name"], "a": data["title"] if data["title"] != data["name"] else "", "v": data["version"], "d": data["description"], "c": data["categories"],
             "f": [f for f in record["find"] if f.lower() != data["name"]], "t": record["targets"], "p": record["pkgconfig"],
             "h": list(dict.fromkeys([*headers, *lib["headers"]])), "l": record["libraries"],
             "k": [*topics, *(need["for"] for need in data["needs"])],
@@ -535,7 +571,7 @@ def sources() -> dict[str, Any]:
     def head(folder: Path) -> list[str]:
         return subprocess.run(["git", "log", "-1", "--format=%H %ct"], cwd=folder, check=True, capture_output=True, text=True).stdout.split()
 
-    found = {name: (url, *head(folder)) for name, url, folder in (("site", SITE_URL, SITE), ("tool", TOOL_URL, TOOL), ("index", INDEX_URL, REGISTRY))}
+    found = {name: (url, *head(folder)) for name, url, folder in (("site", SITE_URL, SITE), ("tool", TOOL_URL, TOOL), ("index", INDEX_URL, INDEX))}
     time = int(os.environ.get("SOURCE_DATE_EPOCH") or max(int(seconds) for _, _, seconds in found.values()))
     return {
         "built": datetime.fromtimestamp(time, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -572,6 +608,8 @@ def landing(libraries: list[dict[str, Any]]) -> dict[str, Any]:
         "libraries": len(libraries),
         "sizes": sizes,
         "lines": round(median(d["recipe"]["lines"] for d in libraries)),
+        # What each version takes besides what all versions share.
+        "versionLines": round(median(recipe_lines(d["recipe"]["files"][1]["text"]) for d in libraries)),
         "kinds": kinds,
         "systems": systems,
         "everywhere": sum(all(p["state"] == "pass" for p in d["platforms"]) for d in libraries),
@@ -628,7 +666,7 @@ def main() -> int:
     write_json(OUT / "build.json", sources())
     write_json(OUT / "landing.json", landing(libraries))
     (OUT / "llms.txt").write_text(llms_text(libraries), encoding="utf-8")
-    print(f"{len(libraries)} libraries, {len(registry.notes)} with notes")
+    print(f"{len(libraries)} libraries, {sum(len(data['versions']) for data in libraries)} versions")
     return 0
 
 

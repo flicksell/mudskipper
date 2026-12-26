@@ -21,7 +21,7 @@
 		return records.map((r) => ({
 			record: r,
 			name: r.n.toLowerCase(),
-			ids: [...(r.f ?? []), ...(r.t ?? []), ...(r.p ?? []), ...(r.l ?? [])].map((s) => s.toLowerCase()),
+			ids: [...(r.a ? [r.a] : []), ...(r.f ?? []), ...(r.t ?? []), ...(r.p ?? []), ...(r.l ?? [])].map((s) => s.toLowerCase()),
 			headers: (r.h ?? []).map((s) => s.toLowerCase()),
 			subjects: [...(r.c ?? []), ...(r.k ?? [])].map((s) => s.toLowerCase()),
 			about: ` ${(r.d ?? '').toLowerCase()}`,
@@ -191,7 +191,7 @@
 		if (found.length) {
 			const rows = found.slice(0, 6).map((r) => ({
 				href: new URL(`lib/${r.n}/`, root),
-				title: r.n,
+				title: r.a ? `${r.a} (${r.n})` : r.n,
 				detail: because(r, query),
 				text: r.d ?? '',
 			}));

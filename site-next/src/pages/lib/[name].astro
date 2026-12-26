@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import { Code } from '@astrojs/starlight/components';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import Changed from '../../components/Changed.astro';
 import Command from '../../components/Command.astro';
 import Systems from '../../components/Systems.astro';
 import { library as page, to } from '../../links';
@@ -79,8 +80,8 @@ const contents = [
 
 <StarlightPage
 	frontmatter={{
-		title: lib.name,
-		description: `${lib.name} ${lib.version} for C and C++ with mud: ${lib.description}`,
+		title: lib.title,
+		description: `${lib.title} ${lib.version} for C and C++ with mud: ${lib.description}`,
 		template: 'splash',
 		hero: {},
 		pagefind: false,
@@ -89,7 +90,8 @@ const contents = [
 	<article class="library not-content">
 		<header class="library-head">
 			<p class="crumb"><a href={to('lib/')}>Libraries</a></p>
-			<h1 id="_top">{lib.name} <span class="version">{lib.version}</span></h1>
+			<h1 id="_top">{lib.title} <span class="version">{lib.version}</span></h1>
+			{lib.title !== lib.name && <p>Added by the name <code>{lib.name}</code></p>}
 			<p class="lead">{lib.description}</p>
 			<Command command={`mud add ${lib.name}`} />
 			{fails.length > 0 && (
@@ -464,27 +466,27 @@ const contents = [
 							<tr>
 								<th scope="col">Version</th>
 								<th scope="col">Added</th>
-								<th scope="col">State</th>
 								<th scope="col">Works on</th>
+								<th scope="col">Add it with</th>
 							</tr>
 						</thead>
 						<tbody>
 							{
 								lib.versions.map((v: any) => (
 									<tr>
-										<th scope="row">{v.version}</th>
+										<th scope="row">
+											<a href={v.url}>{v.version}</a>
+											{v.withdrawn && <small class="state-fail">Withdrawn: {v.withdrawn}</small>}
+										</th>
 										<td>{v.added ?? 'unknown'}</td>
 										<td>
-											{v.current ? 'Current' : v.withdrawn ? <span class="state-fail">Do not use</span> : 'Replaced'}
-											{v.withdrawn && <small>{v.withdrawn}</small>}
-										</td>
-										<td>
-											{v.current ? (
-												<Systems platforms={lib.platforms} />
+											{v.platforms.some((p: any) => p.state === 'pass' || p.state === 'fail') ? (
+												<Systems platforms={v.platforms} />
 											) : (
-												'no longer tested'
+												<span class="state-unknown">Not tested yet</span>
 											)}
 										</td>
+										<td>{v.withdrawn ? <span class="none">not available</span> : <code>{v.command}</code>}</td>
 									</tr>
 								))
 							}
@@ -492,12 +494,36 @@ const contents = [
 					</table>
 				</div>
 				{
+					lib.versions.some((v: any) => v.withdrawn) && (
+						<p>
+							A withdrawn version cannot be added. A project that already has it in its <code>mud.lock</code> still builds, with a warning.
+						</p>
+					)
+				}
+				{
+					lib.versions
+						.filter((v: any) => !v.current && (v.notes || v.example.length || v.patches.length || v.files.length))
+						.map((v: any) => (
+							<>
+								<h3>Version {v.version}</h3>
+								<Changed version={v} />
+								{v.notes && <Fragment set:html={html[v.notes]} />}
+								{v.example.length > 0 && (
+									<details>
+										<summary>A program that uses this version</summary>
+										{v.example.map((file: any) => <Code code={file.text} lang={file.lang} title={file.name} frame="code" />)}
+									</details>
+								)}
+							</>
+						))
+				}
+				{
 					lib.otherVersion && (
 						<details>
-							<summary>Use another version</summary>
+							<summary>Use a version that is not here</summary>
 							<p>
-								Name the library's repository and one of its tags. <code>mud</code> builds it with the same recipe, which is tested with the
-								current version only.
+								Name the library's repository and one of its tags. <code>mud</code> builds it with the recipe of the newest version, which has not
+								been tested with it.
 							</p>
 							<Code code={lib.otherVersion} lang="toml" />
 						</details>
@@ -562,10 +588,14 @@ const contents = [
 			<section aria-labelledby="recipe">
 				<h2 id="recipe">The recipe</h2>
 				<p>
-					This file tells <code>mud</code> how to build {lib.name}: <a href={lib.recipe.url}>{lib.name}.toml</a>, {lib.recipe.lines}{' '}
-					{lib.recipe.lines === 1 ? 'line' : 'lines'} not counting blank ones and comments.
+					These two files tell <code>mud</code> how to build {lib.name}: one for the library, one for the version. Together they have {lib.recipe.lines}{' '}
+					lines, not counting blank ones and comments.
 				</p>
-				<Code code={lib.recipe.text} lang="toml" />
+				{lib.recipe.files.map((file: any) => <Code code={file.text} lang="toml" title={file.name} frame="code" />)}
+				<p class="links-line">
+					On GitHub: <Fragment set:html={joined(lib.recipe.files.map((file: any) => `<a href="${file.url}">${file.name}</a>`))} />
+				</p>
+				<Changed version={lib.versions.find((v: any) => v.current)} />
 			</section>
 		</div>
 	</article>

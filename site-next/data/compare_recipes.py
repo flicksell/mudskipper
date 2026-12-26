@@ -14,7 +14,7 @@ Without folders it counts the recipes of mud again and keeps the other two colum
 What is counted, for each library that all three have: the lines that are neither blank nor only a
 comment, of
 
-  mud          registry/<name>.toml
+  mud          library.toml, and the source.toml of the newest version
   vcpkg        portfile.cmake and vcpkg.json of the port
   Conan        conanfile.py and conandata.yml of the folder with the newest version
 
@@ -43,7 +43,8 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from settings import INDEX_URL, REGISTRY, TOOL  # noqa: E402
+from settings import INDEX, INDEX_URL, TOOL  # noqa: E402
+import library  # noqa: E402  (the mud index's own reader)
 
 VCPKG, CONAN = "https://github.com/microsoft/vcpkg", "https://github.com/conan-io/conan-center-index"
 # Same library, another name, and the repositories alone do not say so.
@@ -160,17 +161,21 @@ def write(head: dict[str, Any], rows: list[dict[str, Any]]) -> None:
     print(f"{len(rows)} libraries in all three")
 
 
+def ours(found: library.Library) -> list[str]:
+    files = (found.folder / "library.toml", found.newest.folder / "source.toml")
+    return [line for file in files for line in written(file.read_text(encoding="utf-8"))]
+
+
 def count_ours_again() -> int:
     head = json.loads((HERE / "recipe-sizes.json").read_text(encoding="utf-8"))
+    index = library.load_index(INDEX)
     rows = []
     for row in head.pop("libraries"):
-        path = REGISTRY / f"{row['name']}.toml"
-        if path.is_file():
-            text = path.read_text(encoding="utf-8")
-            entry = tomllib.loads(text)
-            rows.append({**row, "kind": kind(entry), "version": str(entry["version"]), "mud": size(written(text))})
-    head["mud"] = {"repository": INDEX_URL, **commit(REGISTRY)}
-    head["shown"]["mud"] = outline(written((REGISTRY / f"{SHOWN}.toml").read_text(encoding="utf-8")))
+        if found := index.get(row["name"]):
+            entry = found.newest.entry
+            rows.append({**row, "kind": kind(entry), "version": str(entry["version"]), "mud": size(ours(found))})
+    head["mud"] = {"repository": INDEX_URL, **commit(INDEX)}
+    head["shown"]["mud"] = outline(ours(index[SHOWN]))
     write(head, rows)
     return 0
 
@@ -221,10 +226,8 @@ def main(argv: list[str]) -> int:
         return next(iter(both or same or (shared if len(shared) == 1 else [])), None)
 
     rows, only = [], {"vcpkg": 0, "conan": 0}
-    for path in sorted(REGISTRY.glob("*.toml")):
-        text = path.read_text(encoding="utf-8")
-        entry: dict[str, Any] = tomllib.loads(text)
-        name = entry["name"]
+    for name, found in library.load_index(INDEX).items():
+        entry = found.newest.entry
         own = repositories(" ".join([entry.get("git", ""), entry.get("url", ""), *entry.get("repositories", [])]))
         given = SAME.get(name) or known.get(name, ("", ""))
         port, recipe = match(name, own, port_repos, given[0]), match(name, own, recipe_repos, given[1])
@@ -236,17 +239,17 @@ def main(argv: list[str]) -> int:
                 {
                     "name": name, "kind": kind(entry), "version": str(entry["version"]),
                     "port": port, "recipe": recipe, "folder": theirs["folder"], "conan_version": theirs["version"],
-                    "mud": size(written(text)), "vcpkg": size(ports[port]),
+                    "mud": size(ours(found)), "vcpkg": size(ports[port]),
                     "conan": size(theirs["one"]), "conan_all": size(theirs["all"]),
                 }
             )
     head = {
         "measured": date.today().isoformat(),
-        "mud": {"repository": INDEX_URL, **commit(REGISTRY)},
+        "mud": {"repository": INDEX_URL, **commit(INDEX)},
         "vcpkg": {"repository": VCPKG, **commit(vcpkg), "libraries": only["vcpkg"]},
         "conan": {"repository": CONAN, **commit(conan), "libraries": only["conan"]},
         "apart": APART,
-        "shown": {"name": SHOWN, "mud": outline(written((REGISTRY / f"{SHOWN}.toml").read_text(encoding="utf-8"))),
+        "shown": {"name": SHOWN, "mud": outline(ours(library.load_index(INDEX)[SHOWN])),
                   "vcpkg": outline(ports[SHOWN]), "conan": outline(recipes[SHOWN]["one"])},
     }
     write(head, rows)

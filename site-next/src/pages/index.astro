@@ -237,15 +237,15 @@ cmake --build build --target mud`;
 			<div class="section-head">
 				<h2 id="recipes">The whole recipe for {shown.name}</h2>
 				<p>
-					With this file and the library's own CMake files, <code>mud</code> can fetch {shown.name} and build it.
+					With these two files and the library's own CMake files, <code>mud</code> can fetch {shown.name} and build it.
 				</p>
 			</div>
 			<div class="recipe">
 				<div>
-					<Code code={shown.text} lang="toml" frame="code" title={`${shown.name}.toml`} wrap />
+					{shown.files.map((file: any) => <Code code={file.text} lang="toml" frame="code" title={file.name} wrap />)}
 					<p class="basis">
 						A typical recipe is {kinds.cmake.median} lines for a library that builds with CMake, and {kinds.commands.median} for one with another
-						build system. <a href={to('docs/adding-libraries/')}>Write one</a>
+						build system. A further version adds {facts.versionLines} lines. <a href={to('docs/adding-libraries/')}>Write one</a>
 					</p>
 				</div>
 				<figure>

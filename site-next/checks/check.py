@@ -6,10 +6,10 @@
 - Every link of every page, and of llms.txt, leads to a file and an anchor that exist, under the
   base path the site was built for; nothing is loaded from elsewhere.
 - Every library has its page, its JSON and its line in llms.txt, and the JSON says of each system
-  what site/status.json measured.
+  what the builds of the mud index measured, and the versions the index has.
 - Every library has a description, a category of the fixed list and a licence.
 - Every `mud` command shown is one (the check of site/build.py), and `mud add <name>` on the site's
-  own pages names a library that is in the mud index.
+  own pages names a library of the mud index, and a version that is not withdrawn.
 - The landing page's output is what the repository's documents have, and the sizes of recipes it
   and the page on them show are those of data/recipe-sizes.json.
 - The words of these pages are a visitor's, not those of how the tool was tested.
@@ -29,7 +29,8 @@ from urllib.parse import unquote, urlsplit
 
 SITE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SITE / "data"))
-from settings import BASE, NOTES, WHOLE  # noqa: E402  (first: it finds the checkouts)
+from settings import BASE, INDEX, WHOLE  # noqa: E402  (first: it finds the checkouts)
+import library as index_reader  # noqa: E402  (the mud index's own reader)
 import build  # noqa: E402
 from notes import CATEGORIES  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree  # noqa: E402
@@ -151,7 +152,7 @@ def check_links(pages: dict[Path, Page]) -> list[str]:
 
 def check_libraries() -> list[str]:
     errors = []
-    status, tree = load_status()["libraries"], load_tree(REPO_ROOT)
+    status, tree, known = load_status()["libraries"], load_tree(REPO_ROOT), index_reader.load_index(INDEX)
     llms = (DIST / "llms.txt").read_text(encoding="utf-8")
     index = json.loads((DIST / "library-index.js").read_text(encoding="utf-8").removeprefix("mudLibraries=").strip().rstrip(";"))
     if sorted(r["n"] for r in index) != sorted(tree):
@@ -166,11 +167,13 @@ def check_libraries() -> list[str]:
             errors.append(f"lib/{name}.json: {exc}")
             continue
         if not data["description"]:
-            errors.append(f"notes/{name}.md: no description")
+            errors.append(f"{name}: no description in its library.toml")
         if not data["categories"] or set(data["categories"]) - set(CATEGORIES):
-            errors.append(f"notes/{name}.md: no category of the list in data/notes.py")
+            errors.append(f"{name}: no category of the list in data/notes.py")
         if not data["licence"]:
-            errors.append(f"notes/{name}.md: no licence")
+            errors.append(f"{name}: no licence in its library.toml")
+        if {v["version"]: v["withdrawn"] for v in data["versions"]} != {v.version: v.withdrawn for v in known[name].versions}:
+            errors.append(f"lib/{name}: its versions, or why one is withdrawn, are not those of the mud index")
         for i, system in enumerate(SYSTEMS):
             found = status.get(name, {}).get(str(entry["version"]), {}).get(system)
             works = bool(
@@ -187,7 +190,7 @@ def check_libraries() -> list[str]:
 
 def check_commands(pages: dict[Path, Page]) -> list[str]:
     errors, count = build.check_mud_sessions(), 0
-    real, tree = build.parse_real_mud_commands(), load_tree(REPO_ROOT)
+    real, known = build.parse_real_mud_commands(), index_reader.load_index(INDEX)
     for page in pages.values():
         ours = not page.name.startswith("docs/")
         for code in page.code:
@@ -211,8 +214,11 @@ def check_commands(pages: dict[Path, Page]) -> list[str]:
                     error = build._validate_mud_tokens(words[1:], real)
                     if error:
                         errors.append(f"{page.name}: {error} (in `{line}`)")
-                    if ours and words[1:2] == ["add"] and len(words) == 3 and words[2] != "PLACEHOLDER" and words[2] not in tree:
-                        errors.append(f"{page.name}: `{line}`: the mud index has no such library")
+                    if ours and words[1:2] == ["add"] and len(words) == 3 and words[2] != "PLACEHOLDER":
+                        name, _, version = words[2].partition("@")
+                        found = known.get(name) and (known[name].find(version) if version else known[name].newest)
+                        if not found or found.withdrawn:
+                            errors.append(f"{page.name}: `{line}`: the mud index has no such library or version to add")
     print(f"{count} mud commands on the pages")
     return errors
 
@@ -262,12 +268,12 @@ INSIDE = re.compile(r"\b(corpus|measured|unseen|never seen|held[- ]out|trials?|s
 
 
 def check_words(pages: dict[Path, Page]) -> list[str]:
-    errors = []
+    errors, known = [], index_reader.load_index(INDEX)
     for page in pages.values():
         text = "" if page.name.startswith("docs/") else " ".join(" ".join(page.words).split())
         # The words of a note are the mud index's own.
         library = re.fullmatch(r"lib/([^/]+)/index\.html", page.name)
-        note = (NOTES / f"{library.group(1)}.md").read_text(encoding="utf-8") if library else ""
+        note = "".join(v.notes for v in known[library.group(1)].versions) if library else ""
         for found in INSIDE.finditer(text):
             if INSIDE.search(note):
                 continue

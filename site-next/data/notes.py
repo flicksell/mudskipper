@@ -1,13 +1,6 @@
-"""Reads a notes file: what a person knows of a library and nothing can measure.
+"""Reads a notes.md of the mud index: what a person knows of a library and nothing can measure.
 
-A notes file is Markdown, `notes/<name>.md` in the mud index. Every part is optional:
-
-  ---
-  description: one line
-  licence: SPDX expression
-  categories: Networking, Web
-  apt: uuid-dev
-  ---
+It is Markdown, and every section is optional:
 
   ## Use it
   ## What you get
@@ -18,14 +11,10 @@ A notes file is Markdown, `notes/<name>.md` in the mud index. Every part is opti
 
 from __future__ import annotations
 
-from pathlib import Path
-import json
 import re
 import tomllib
 from typing import Any
 
-FIELDS = {"description", "licence", "categories", "homepage", "documentation", "withdrawn"}
-INSTALLERS = ("apt", "dnf", "pacman", "brew", "winget", "pip")
 CATEGORIES = [
     "Audio", "Compression", "Concurrency", "Cryptography", "Databases", "Game development", "Graphics", "Images", "Logging",
     "Math", "Networking", "Scripting", "Serialization", "Testing", "Text and formats", "User interface", "Utilities", "Web",
@@ -98,42 +87,22 @@ def parse_needs(text: str, library: str) -> tuple[list[dict[str, Any]], str]:
     return rows, "\n".join([*lines[:first], *lines[last:]]).strip()
 
 
-def read_notes(path: Path) -> dict[str, Any]:
-    text = path.read_text(encoding="utf-8")
-    library = path.stem
-    found = re.match(r"---\n(.*?)\n?---\n?(.*)\Z", text, re.S)
-    if not found:
-        raise NotesError(f"{path.name}: does not begin with a `---` block")
-    fields: dict[str, str] = {}
-    for line in found.group(1).splitlines():
-        key, colon, value = line.partition(": ")
-        if not colon or key not in FIELDS | set(INSTALLERS) or not value.strip():
-            raise NotesError(f"{path.name}: cannot read `{line}`")
-        # Quoted where YAML, which GitHub reads the block as, needs it.
-        fields[key] = json.loads(value) if value.startswith('"') else value.strip()
-    notes: dict[str, Any] = {
-        **{k: v for k, v in fields.items() if k in FIELDS},
-        "install": {k: fields[k] for k in INSTALLERS if k in fields},
-    }
-    if "categories" in notes:
-        notes["categories"] = [c.strip() for c in notes["categories"].split(",")]
-        unknown = set(notes["categories"]) - set(CATEGORIES)
-        if unknown:
-            raise NotesError(f"{path.name}: no category {', '.join(sorted(unknown))}: {', '.join(CATEGORIES)}")
-    if len(notes.get("description", "")) > DESCRIPTION_LENGTH:
-        raise NotesError(f"{path.name}: the description is longer than {DESCRIPTION_LENGTH} characters")
-    parts = re.split(r"^## (.+)$", found.group(2), flags=re.M)
+def read_notes(text: str, library: str) -> dict[str, Any]:
+    notes: dict[str, Any] = {}
+    parts = re.split(r"^## (.+)$", text, flags=re.M)
     if parts[0].strip():
-        raise NotesError(f"{path.name}: text before the first `##` heading")
+        raise NotesError("text before the first `##` heading")
     for heading, body in zip(parts[1::2], parts[2::2]):
         if heading.strip() not in SECTIONS:
-            raise NotesError(f"{path.name}: unknown section `{heading.strip()}`: {', '.join(SECTIONS)}")
+            raise NotesError(f"unknown section `{heading.strip()}`: {', '.join(SECTIONS)}")
         key = SECTIONS[heading.strip()]
+        # A section may come twice: the note of a version follows that of the library.
         try:
             if key == "needs":
-                notes["needs"], notes["needsText"] = parse_needs(body, library)
-            else:
-                notes[key] = body.strip()
-        except (NotesError, ValueError) as exc:
-            raise NotesError(f"{path.name}: {exc}") from exc
+                rows, around = parse_needs(body, library)
+                notes["needs"] = [*notes.get("needs", []), *rows]
+                key, body = "needsText", around
+        except ValueError as exc:
+            raise NotesError(str(exc)) from exc
+        notes[key] = "\n\n".join(part for part in (notes.get(key, ""), body.strip()) if part)
     return notes

@@ -87,7 +87,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 					recipe, so it is not counted here.
 				</li>
 				<li>
-					<strong>Only the recipe is counted.</strong> Patches, build files that come with it, test programs, usage notes and lists of versions are not,
+					<strong>All of the recipe is counted, and only that.</strong> The description, the licence and the like are in each of the three. Patches, build files that come with it, test programs, usage notes and lists of versions are not,
 					for any of the three.
 				</li>
 				<li>
@@ -118,7 +118,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 					<tbody>
 						{
 							[
-								['mud', '<name>.toml', data.mud],
+								['mud', 'library.toml, and source.toml of the newest version', data.mud],
 								['vcpkg', 'portfile.cmake and vcpkg.json of the port', data.vcpkg],
 								['Conan Center', 'conanfile.py and conandata.yml of the folder with the newest version', data.conan],
 							].map(([name, files, source]: any) => (

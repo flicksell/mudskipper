@@ -16,6 +16,16 @@ interface Document {
 	description: string;
 }
 
+/** The library that each folder of the mud index holds, by the name it gives itself. */
+let named: Map<string, string> | undefined;
+const folders = () =>
+	(named ??= new Map(
+		readdirSync(path.join(process.cwd(), '.data/libraries')).map((file) => {
+			const { folder, name } = JSON.parse(read(`.data/libraries/${file}`));
+			return [folder, name];
+		})
+	));
+
 /** A link of a file in docs/, as the site has it: to a page of the site when there is one, and to
  * the repository when not. */
 function documentLink(target: string, base: string, documents: Set<string>): string {
@@ -25,9 +35,9 @@ function documentLink(target: string, base: string, documents: Set<string>): str
 	if (found && documents.has(found[1]!)) {
 		return `${base}/docs/${found[1] === 'index' ? '' : `${found[1]}/`}${url.hash}`;
 	}
-	const library = /^\/(?:docs\/libraries\/([^/]+)\.md|registry\/([^/]+)\.toml)$/.exec(url.pathname);
-	if (library) return `${base}/lib/${library[1] ?? library[2]}/`;
-	if (['/docs/libraries.md', '/registry/'].includes(url.pathname)) return `${base}/lib/`;
+	const library = /^\/index\/libraries\/([^/]+)(?:\/|\/library\.toml)?$/.exec(url.pathname);
+	if (library && folders().has(library[1]!)) return `${base}/lib/${folders().get(library[1]!)}/`;
+	if (['/docs/libraries.md', '/index/libraries/'].includes(url.pathname)) return `${base}/lib/`;
 	return `${REPOSITORY}/${url.pathname.endsWith('/') ? 'tree' : 'blob'}/main${url.pathname}${url.hash}`;
 }
 
@@ -88,6 +98,7 @@ const libraries = {
 				library.needsText,
 				library.platformsText,
 				library.warningsText,
+				...library.versions.map((v: any) => v.notes),
 			];
 			const inSentences = [
 				library.defaults.build,

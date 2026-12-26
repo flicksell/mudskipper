@@ -5,9 +5,9 @@ The site of [mudskipper](https://github.com/flicksell/mudskipper) (`mud`), a bui
 This repository holds the site. What it says comes from two others, read while it is built:
 
 - [mudskipper](https://github.com/flicksell/mudskipper): the documents, and the scripts that read an entry and its measurements;
-- [mudskipper-index](https://github.com/flicksell/mudskipper-index), the mud index: the recipes, a note on each library, the example programs and the measurements.
+- [mudskipper-index](https://github.com/flicksell/mudskipper-index), the mud index: in `libraries/` each library with its versions, notes and example program, in `measured/` what its builds measured, and in `tools/library.py` the code that reads them.
 
-Nothing on a library's page is written here. To change one, change its note or its recipe there; "Improve this page" leads to the note.
+Nothing on a library's page is written here. To change one, change its files there; "Improve this page" leads to its `notes.md`, or to its `library.toml` when it has none.
 
 ## Build
 
@@ -59,7 +59,7 @@ The foot of every page says the same commits and the time. The repository's Page
 
 ## Notes on a library
 
-They are in the mud index, whose [CONTRIBUTING.md](https://github.com/flicksell/mudskipper-index/blob/main/CONTRIBUTING.md#the-note) says what a note holds. [data/notes.py](data/notes.py) reads them, and a mistake in one stops the build and names it. The site writes the lines for `mud.toml` from the table of `## If you need more`, and works out from the measurements whether a combination has been built.
+They are the `notes.md` files of the mud index, whose [CONTRIBUTING.md](https://github.com/flicksell/mudskipper-index/blob/main/CONTRIBUTING.md) says what they hold. [data/notes.py](data/notes.py) reads them, and a mistake in one stops the build and names it. The site writes the lines for `mud.toml` from the table of `## If you need more`, and works out from the measurements whether a combination has been built.
 
 ## Where the rest of a page comes from
 

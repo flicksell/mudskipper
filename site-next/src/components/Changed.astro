@@ -1,0 +1,12 @@
+---
+/** What the mud index changes in the source of a version: its patches, and files laid over it. */
+interface Change {
+	name: string;
+	url: string;
+}
+const { patches, files } = (Astro.props as { version: { patches: Change[]; files: Change[] } }).version;
+const linked = (list: Change[]) => new Intl.ListFormat('en-GB').format(list.map(({ name, url }) => `<a href="${url}"><code>${name}</code></a>`));
+---
+
+{patches.length > 0 && <p><Fragment set:html={`<code>mud</code> applies ${patches.length === 1 ? 'a patch' : 'patches'} to its source before building it: ${linked(patches)}.`} /></p>}
+{files.length > 0 && <p><Fragment set:html={`<code>mud</code> adds ${files.length === 1 ? 'a file' : 'files'} to its source before building it: ${linked(files)}.`} /></p>}

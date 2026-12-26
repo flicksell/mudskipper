@@ -17,12 +17,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tomllib
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from settings import REGISTRY  # noqa: E402
+from settings import INDEX  # noqa: E402
+import library  # noqa: E402  (the mud index's own reader)
 
 FIELDS = "nameWithOwner homepageUrl isArchived repositoryTopics(first: 12) { nodes { topic { name } } }"
 BATCH = 40
@@ -51,11 +51,10 @@ def ask(batch: list[tuple[str, tuple[str, str]]]) -> dict[str, Any]:
 
 def main() -> int:
     wanted = []
-    for path in sorted(REGISTRY.glob("*.toml")):
-        entry = tomllib.loads(path.read_text(encoding="utf-8"))
-        repository = github_repository(entry)
+    for name, found in library.load_index(INDEX).items():
+        repository = github_repository(found.newest.entry)
         if repository:
-            wanted.append((entry["name"], repository))
+            wanted.append((name, repository))
     answers: dict[str, Any] = {}
     with ThreadPoolExecutor(4) as pool:
         for part in pool.map(ask, [wanted[i:i + BATCH] for i in range(0, len(wanted), BATCH)]):

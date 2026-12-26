@@ -57,7 +57,7 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 				libraries.map((lib) => (
 					<li data-name={lib.name}>
 						<h2>
-							<a href={library(lib.name)}>{lib.name}</a> <span class="version">{lib.version}</span>
+							<a href={library(lib.name)}>{lib.title}</a>{lib.title !== lib.name && <Fragment> <code>{lib.name}</code></Fragment>} <span class="version">{lib.version}</span>
 						</h2>
 						<p>{lib.description}</p>
 						<Systems platforms={lib.platforms} />
