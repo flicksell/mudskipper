@@ -84,6 +84,7 @@ flac 1.5.0 pc=flac,flac++ include=FLAC,FLAC++
 flatbuffers 26.12.11 pc=flatbuffers include=flatbuffers
 flecs 4.2.0 include=flecs,flecs.h
 fluidsynth 2.6.4 pc=fluidsynth include=fluidsynth,fluidsynth.h
+fmt 11.2.0 pc=fmt include=fmt
 fmt 12.2.1 pc=fmt include=fmt
 folly 2026.12.14.0 pc=libfolly include=folly
 fontconfig 2.18.4 pc=fontconfig include=fontconfig
@@ -215,6 +216,7 @@ nanovg 2026.2.19 include=nanovg.h,nanovg_gl.h,nanovg_gl_utils.h
 nativefiledialog-extended 1.4.1 include=nfd.h,nfd.hpp,nfd_glfw3.h,nfd_sdl2.h,nfd_sdl3.h
 ncurses 6.6 pc=formw,menuw,ncursesw,panelw include=ncursesw
 nghttp2 1.71.0 pc=libnghttp2 include=nghttp2
+nlohmann-json 3.11.3 pc=nlohmann_json include=nlohmann
 nlohmann-json 3.12.0 pc=nlohmann_json include=nlohmann
 nlopt 2.11.0 pc=nlopt include=nlopt.h,nlopt.hpp
 nng 1.12.5 include=nng
@@ -311,12 +313,14 @@ soil2 1.31 include=soil2
 sokol 2026.12.23 include=sokol_app.h,sokol_app_imgui.h,sokol_args.h,sokol_audio.h,sokol_cmdbuf.h,sokol_color.h,sokol_debugtext.h,sokol_fetch.h,sokol_filedialog.h,sokol_fontstash.h,sokol_framebuffer.h,sokol_gfx.h,sokol_gfx_imgui.h,sokol_gl.h,sokol_glue.h,sokol_imgui.h,sokol_letterbox.h,sokol_log.h,sokol_memtrack.h,sokol_nuklear.h,sokol_shape.h,sokol_spine.h,sokol_time.h
 sol2 3.5.0 include=sol
 soloud 2020.2.7 include=soloud.h,soloud_audiosource.h,soloud_bassboostfilter.h,soloud_biquadresonantfilter.h,soloud_bus.h,soloud_c.h,soloud_dcremovalfilter.h,soloud_echofilter.h,soloud_error.h,soloud_fader.h,soloud_fft.h,soloud_fftfilter.h,soloud_file.h,soloud_file_hack_off.h,soloud_file_hack_on.h,soloud_filter.h,soloud_flangerfilter.h,soloud_freeverbfilter.h,soloud_internal.h,soloud_lofifilter.h,soloud_misc.h,soloud_monotone.h,soloud_noise.h,soloud_openmpt.h,soloud_queue.h,soloud_robotizefilter.h,soloud_sfxr.h,soloud_speech.h,soloud_tedsid.h,soloud_thread.h,soloud_vic.h,soloud_vizsn.h,soloud_wav.h,soloud_waveshaperfilter.h,soloud_wavstream.h
+spdlog 1.16.0 pc=spdlog include=spdlog
 spdlog 1.17.0 pc=spdlog include=spdlog
 spirv-cross 1.4.370.0 pc=spirv-cross-c include=spirv_cross
 spirv-headers 1.4.370.0 pc=SPIRV-Headers include=spirv
 spirv-reflect 1.4.370.0 include=spirv_reflect.h
 spirv-tools 2026.5 pc=SPIRV-Tools include=spirv-tools
 sqlite-orm 1.10 include=sqlite_orm
+sqlite3 3.50.4 include=sqlite3.h,sqlite3ext.h
 sqlite3 3.55.0 include=sqlite3.h,sqlite3ext.h
 sqlitecpp 3.4.0 include=SQLiteCpp
 squirrel 3.2 include=sqconfig.h,sqstdaux.h,sqstdblob.h,sqstdio.h,sqstdmath.h,sqstdstring.h,sqstdsystem.h,squirrel.h
@@ -372,6 +376,7 @@ yaml-cpp 0.9.0 pc=yaml-cpp include=yaml-cpp
 yojimbo 1.16.1 include=netcode.h,reliable.h,serialize.h,sodium.h,tlsf.h,yojimbo.h,yojimbo_adapter.h,yojimbo_address.h,yojimbo_allocator.h,yojimbo_base_client.h,yojimbo_base_server.h,yojimbo_bit_array.h,yojimbo_channel.h,yojimbo_client.h,yojimbo_client_interface.h,yojimbo_config.h,yojimbo_connection.h,yojimbo_constants.h,yojimbo_message.h,yojimbo_network_info.h,yojimbo_network_simulator.h,yojimbo_platform.h,yojimbo_queue.h,yojimbo_reliable_ordered_channel.h,yojimbo_sequence_buffer.h,yojimbo_serialize.h,yojimbo_server.h,yojimbo_server_interface.h,yojimbo_unreliable_unordered_channel.h,yojimbo_utils.h
 yyjson 0.13.0 pc=yyjson include=yyjson.h
 zeromq 4.3.5 pc=libzmq include=zmq.h,zmq_utils.h
+zlib 1.3.1 pc=zlib include=zconf.h,zlib.h
 zlib 1.4 pc=zlib include=zconf.h,zlib.h
 zlib-ng 2.3.3 pc=zlib-ng include=zconf-ng.h,zlib-ng.h,zlib_name_mangling-ng.h
 zpp-bits 4.7.7 include=zpp_bits.h

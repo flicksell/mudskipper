@@ -23,6 +23,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1517,6 +1518,21 @@ def attribute_settings(
     return done("fails", [])
 
 
+def remove_tree(root: Path) -> None:
+    """Removes a workspace. mud's sources in it are read-only, folders included, and what is in a
+    read-only folder cannot be removed."""
+    for folder, _, files in os.walk(root):
+        os.chmod(folder, stat.S_IRWXU)
+        if IS_WINDOWS:  # where a read-only file itself cannot be removed
+            for file in files:
+                if not os.path.islink(path := os.path.join(folder, file)):
+                    os.chmod(path, stat.S_IWRITE)
+    try:
+        shutil.rmtree(root)
+    except OSError as exc:
+        sys.stderr.write(f"warning: cannot remove all of {root}: {exc}\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
@@ -1813,7 +1829,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.keep_tmp:
             sys.stderr.write(f"kept temporary workspace: {tmp_root}\n")
         else:
-            shutil.rmtree(tmp_root, ignore_errors=True)
+            remove_tree(tmp_root)
 
 
 if __name__ == "__main__":

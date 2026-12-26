@@ -24,16 +24,21 @@
     "51824117874": {"date": "2026-12-25T17:46:07Z", "commit": "3f96e36c11202536bdd4b9aef64e8c5737b41f24", "linux": {"compiler": "GNU 13.3.0", "image": "ubuntu-24.04 20261129.29.1"}},
     "51825153866": {"date": "2026-12-25T17:54:46Z", "commit": "917d176861c9336d5e473cad4671006bffdfc339", "linux": {"compiler": "GNU 13.3.0", "image": "ubuntu-24.04 20261129.29.1"}},
     "51825167465": {"date": "2026-12-25T17:54:53Z", "commit": "917d176861c9336d5e473cad4671006bffdfc339", "windows": {"compiler": "MSVC 19.52.37032.0", "image": "windows-2025-vs2026 20261213.340.1"}},
+    "51831957687": {"date": "2026-12-25T18:50:33Z", "commit": "19f0c9813cb02de446cc4d8a2311dccfbf816b2e", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261207.648, macos-15-arm64 20261215.0602.1"}},
     "51832970326": {"date": "2026-12-25T18:59:17Z", "commit": "917d176861c9336d5e473cad4671006bffdfc339", "windows": {"compiler": "MSVC 19.52.37032.0", "image": "windows-2025-vs2026 20261213.340.1"}},
     "51833144355": {"date": "2026-12-25T19:00:39Z", "commit": "4800bfa5c6d4f296612f267a393c1d5977dd43cd", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
     "51839711266": {"date": "2026-12-25T19:55:41Z", "commit": "4800bfa5c6d4f296612f267a393c1d5977dd43cd", "macos": {"compiler": "AppleClang 17.0.0.17000013", "image": "macos-15-arm64 20261215.0602.1"}},
     "51842629058": {"date": "2026-12-25T20:20:16Z", "commit": "efd485fcd4a79da12c673583937899891a129089", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "51842633146": {"date": "2026-12-25T20:20:18Z", "commit": "efd485fcd4a79da12c673583937899891a129089", "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}},
     "51850888348": {"date": "2026-12-25T21:30:55Z", "commit": "1f4bf101120bcabc87bd85df03dd80949939ebe6", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "51850903371": {"date": "2026-12-25T21:31:02Z", "commit": "1f4bf101120bcabc87bd85df03dd80949939ebe6", "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}},
     "51934616796": {"date": "2026-12-26T10:27:21Z", "commit": "cbc0f410b5fbc88b492b63de64c21c82d460f98f", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "51934640286": {"date": "2026-12-26T10:27:34Z", "commit": "cbc0f410b5fbc88b492b63de64c21c82d460f98f", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "51936453690": {"date": "2026-12-26T10:44:29Z", "commit": "cbc0f410b5fbc88b492b63de64c21c82d460f98f", "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}},
-    "51947361398": {"date": "2026-12-26T12:25:02Z", "repository": "flicksell/mudskipper-index", "commit": "2f8366f41bae6df29cf260cb3f2fdeb6c2146e74", "mud": "29ce1c2e7e803de8bb846d4d2d96ddb7f0a8c566", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "51947361398": {"date": "2026-12-26T12:25:02Z", "repository": "flicksell/mudskipper-index", "commit": "2f8366f41bae6df29cf260cb3f2fdeb6c2146e74", "mud": "29ce1c2e7e803de8bb846d4d2d96ddb7f0a8c566", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "51959108022": {"date": "2026-12-26T14:10:01Z", "repository": "flicksell/mudskipper-index", "commit": "1d2a475a597d0e73c9714348feec9abe9174209e", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "51967884333": {"date": "2026-12-26T15:47:31Z", "repository": "flicksell/mudskipper-index", "commit": "ead279afc320554a46666134c499bae83a02a78f", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "51970614053": {"date": "2026-12-26T16:09:20Z", "repository": "flicksell/mudskipper-index", "commit": "cd97850c672262b44bbf478b3cdf43fce3158b57", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -340,7 +345,7 @@
     "cpr": {
       "1.15.1": {
         "linux": {"result": "pass", "run": "51650424187", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 148.7, "built": ["cpr", "curl", "openssl"], "disk_gib": [0.5, 0.3], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 71.4, "built": ["cpr", "curl"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 115.4, "built": ["cpr", "curl", "openssl"], "disk_gib": [0.3, 0.2]},
         "windows": {"result": "pass", "run": "51650424187", "of": "ed076f47dc0c", "deps": ["curl"], "seconds": 44.0, "built": ["cpr", "curl"], "disk_gib": [0.1, 0.1]}
       }
     },
@@ -435,7 +440,7 @@
     "double-conversion": {
       "3.4.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "2e14df32eaf1", "seconds": 4.6, "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "2e14df32eaf1", "seconds": 6.7, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "2e14df32eaf1", "seconds": 5.4, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "2e14df32eaf1", "seconds": 6.4, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -608,10 +613,15 @@
       }
     },
     "fmt": {
+      "11.2.0": {
+        "linux": {"result": "pass", "run": "51970614053", "of": "73962a0c75c2", "seconds": 7.6, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "73962a0c75c2", "seconds": 16.0, "targets": ["fmt::fmt"], "disk_gib": [0.3, 0.3]},
+        "windows": {"result": "pass", "run": "51970614053", "of": "73962a0c75c2", "seconds": 37.8, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
+      },
       "12.2.1": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "c2de04849f8a", "seconds": 6.1, "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "51967884333", "of": "c2de04849f8a", "seconds": 8.0, "targets": ["fmt::fmt"], "disk_gib": [0.3, 0.2]},
         "macos": {"result": "pass", "run": "51650531970", "of": "c2de04849f8a", "seconds": 6.8, "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "51650424187", "of": "c2de04849f8a", "seconds": 9.8, "disk_gib": [0.2, 0.1]}
+        "windows": {"result": "pass", "run": "51967884333", "of": "c2de04849f8a", "seconds": 31.6, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
       }
     },
     "folly": {
@@ -700,9 +710,9 @@
     },
     "glib": {
       "2.90.3": {
-        "linux": {"result": "pass", "run": "51803361633", "of": "c5b19ebf8284", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"], "seconds": 74.9, "built": ["glib", "libffi", "pcre2", "proxy-libintl"], "disk_gib": [0.4, 0.3], "tools": ["meson", "ninja", "python3", "sh"]},
-        "macos": {"result": "pass", "run": "51803399342", "of": "c5b19ebf8284", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"], "seconds": 91.5, "built": ["glib", "libffi", "pcre2", "proxy-libintl", "zlib"], "disk_gib": [0.3, 0.2], "tools": ["meson", "ninja", "python3", "sh"]},
-        "windows": {"result": "pass", "run": "51803361633", "of": "de5652bc1e39", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"], "seconds": 151.5, "built": ["glib", "libffi", "pcre2", "proxy-libintl"], "disk_gib": [0.2, 0.0], "tools": ["cmd", "meson", "ninja", "python"]}
+        "linux": {"result": "pass", "run": "51959108022", "of": "c5b19ebf8284", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"], "seconds": 62.8, "built": ["glib", "libffi", "pcre2", "proxy-libintl", "zlib"], "disk_gib": [0.4, 0.3], "tools": ["meson", "ninja", "python3", "sh"]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "c5b19ebf8284", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"], "seconds": 104.1, "built": ["glib", "libffi", "pcre2", "proxy-libintl", "zlib"], "disk_gib": [0.3, 0.2], "tools": ["meson", "ninja", "python3", "sh"]},
+        "windows": {"result": "pass", "run": "51959108022", "of": "de5652bc1e39", "deps": ["libffi", "pcre2", "proxy-libintl", "zlib"], "seconds": 164.8, "built": ["glib", "libffi", "pcre2", "proxy-libintl", "zlib"], "disk_gib": [0.3, 0.2], "tools": ["cmd", "meson", "ninja", "python"]}
       }
     },
     "glm": {
@@ -869,7 +879,7 @@
     "ixwebsocket": {
       "13.0.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "fed2d4eb41c9", "deps": ["openssl", "zlib"], "seconds": 25.7, "disk_gib": [0.1, 0.1], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "fed2d4eb41c9", "deps": ["zlib"], "seconds": 18.8, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "fed2d4eb41c9", "deps": ["zlib"], "seconds": 17.3, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "fed2d4eb41c9", "deps": ["mbedtls", "zlib"], "seconds": 46.5, "built": ["ixwebsocket", "mbedtls"], "disk_gib": [0.2, 0.1]}
       }
     },
@@ -967,7 +977,7 @@
     "libarchive": {
       "3.8.12": {
         "linux": {"result": "pass", "run": "51650424187", "of": "717092dad963", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 59.4, "built": ["bzip2", "libarchive", "lz4", "xz"], "disk_gib": [0.1, 0.1], "not_found": ["EXPAT", "LibXml2", "OpenSSL"], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "f8c47155d20c", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 49.2, "built": ["bzip2", "libarchive"], "disk_gib": [0.0, 0.0], "not_found": ["EXPAT"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "f8c47155d20c", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 83.1, "built": ["bzip2", "libarchive", "lz4", "xz", "zstd"], "disk_gib": [0.1, 0.1], "not_found": ["EXPAT"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "9ab8b81dbede", "deps": ["bzip2", "lz4", "xz", "zlib", "zstd"], "seconds": 94.5, "built": ["bzip2", "libarchive", "lz4", "xz", "zstd"], "disk_gib": [0.1, 0.1], "not_found": ["EXPAT", "LIBGCC", "OpenSSL", "PCRE2POSIX", "PCREPOSIX"]}
       }
     },
@@ -1062,7 +1072,7 @@
     "libgit2": {
       "2.0.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "57be5385a391", "deps": ["openssl"], "seconds": 42.3, "disk_gib": [0.2, 0.1], "not_found": ["GSSAPI", "PCRE", "ZLIB", "mbedTLS"], "tools": ["pkg-config"], "system": ["libc.so"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "c25c392996ec", "seconds": 27.3, "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"], "tools": ["krb5-config"], "system": ["CoreFoundation.framework", "GSS.framework", "Security.framework", "libiconv.tbd", "libpcre.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "c25c392996ec", "seconds": 28.9, "disk_gib": [0.2, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"], "tools": ["krb5-config"], "system": ["CoreFoundation.framework", "GSS.framework", "Security.framework", "libiconv.tbd", "libpcre.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "fac03a34765e", "seconds": 36.6, "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"]}
       }
     },
@@ -1124,13 +1134,13 @@
     "libpqxx": {
       "8.0.2": {
         "linux": {"result": "pass", "run": "51842629058", "of": "b027726fbdd0", "deps": ["libpq"], "seconds": 36.7, "disk_gib": [0.1, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "b027726fbdd0", "deps": ["libpq"], "seconds": 30.7, "disk_gib": [0.1, 0.0]}
+        "macos": {"result": "pass", "run": "51842633146", "of": "b027726fbdd0", "deps": ["libpq"], "seconds": 37.9, "disk_gib": [0.1, 0.0]}
       }
     },
     "librdkafka": {
       "2.16.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 29.6, "disk_gib": [0.1, 0.1], "not_found": ["CURL", "LZ4", "ZSTD"], "tools": ["pkg-config"], "system": ["librt.a"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 23.1, "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 29.2, "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 199.7, "built": ["librdkafka", "openssl"], "disk_gib": [0.4, 0.3], "not_found": ["CURL", "LZ4", "ZSTD"]}
       }
     },
@@ -1172,7 +1182,7 @@
     "libssh": {
       "0.12.2": {
         "linux": {"result": "pass", "run": "51650424187", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 16.4, "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Doxygen", "GSSAPI", "NaCl"], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 28.7, "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Argp", "Doxygen", "NaCl"], "tools": ["krb5-config"], "system": ["libcom_err.tbd", "libgssapi_krb5.tbd", "libk5crypto.tbd", "libkrb5.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 34.6, "built": ["libssh", "zlib"], "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Argp", "Doxygen", "NaCl"], "tools": ["krb5-config"], "system": ["libcom_err.tbd", "libgssapi_krb5.tbd", "libk5crypto.tbd", "libkrb5.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 270.5, "built": ["libssh", "openssl"], "disk_gib": [0.4, 0.3], "not_found": ["Argp", "Doxygen", "GSSAPI", "NSIS", "NaCl"]}
       }
     },
@@ -1186,14 +1196,14 @@
     "libtcod": {
       "2.3.4": {
         "linux": {"result": "pass", "run": "51650424187", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 87.1, "built": ["libtcod", "sdl3", "utf8proc"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 87.4, "built": ["libtcod", "sdl3", "utf8proc"], "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 97.6, "built": ["libtcod", "sdl3", "utf8proc"], "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "685ba63bb6dd", "deps": ["sdl3", "utf8proc", "zlib"], "seconds": 54.5, "built": ["libtcod", "sdl3", "utf8proc", "zlib"], "disk_gib": [0.1, 0.1]}
       }
     },
     "libtermkey": {
       "0.22": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "a1bbeea36f2f", "deps": ["unibilium"], "seconds": 4.9, "built": ["libtermkey", "unibilium"], "disk_gib": [0.0, 0.0], "tools": ["sh"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "a1bbeea36f2f", "deps": ["unibilium"], "seconds": 6.4, "built": ["libtermkey", "unibilium"], "disk_gib": [0.0, 0.0], "tools": ["sh"]},
+        "linux": {"result": "pass", "run": "51970614053", "of": "e4134ea5519b", "deps": ["unibilium"], "seconds": 3.9, "targets": ["libtermkey::termkey"], "built": ["libtermkey", "unibilium"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "e4134ea5519b", "deps": ["unibilium"], "seconds": 8.6, "targets": ["libtermkey::termkey"], "built": ["libtermkey", "unibilium"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "fail", "run": "50779358931", "of": "a1bbeea36f2f", "reason": "`libtermkey` needs `sh`, which is not installed; its recipe is not one for Windows", "seconds": 1.2, "built": []}
       }
     },
@@ -1546,6 +1556,11 @@
       }
     },
     "nlohmann-json": {
+      "3.11.3": {
+        "linux": {"result": "pass", "run": "51970614053", "of": "a720f97065f1", "seconds": 3.4, "targets": ["nlohmann_json::nlohmann_json"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "a720f97065f1", "seconds": 6.3, "targets": ["nlohmann_json::nlohmann_json"], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "51970614053", "of": "a720f97065f1", "seconds": 11.3, "targets": ["nlohmann_json::nlohmann_json"], "disk_gib": [0.0, 0.0]}
+      },
       "3.12.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "ca15f78646bb", "seconds": 3.6, "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "51650531970", "of": "ca15f78646bb", "seconds": 4.3, "disk_gib": [0.0, 0.0]},
@@ -1772,7 +1787,7 @@
     "prometheus-cpp": {
       "1.3.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 44.0, "built": ["curl", "prometheus-cpp"], "disk_gib": [0.2, 0.1], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 15.8, "disk_gib": [0.1, 0.1]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 13.8, "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "51650424187", "of": "7bc117425136", "deps": ["curl", "zlib"], "seconds": 33.0, "built": ["curl", "prometheus-cpp"], "disk_gib": [0.2, 0.1]}
       }
     },
@@ -1785,9 +1800,9 @@
     },
     "proxy-libintl": {
       "0.5": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "d23a63868744", "seconds": 2.1, "disk_gib": [0.0, 0.0], "tools": ["ar", "ranlib", "sh"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "d23a63868744", "seconds": 2.7, "disk_gib": [0.0, 0.0], "tools": ["ar", "ranlib", "sh"]},
-        "windows": {"result": "pass", "run": "51650424187", "of": "acb5184674b9", "seconds": 6.5, "disk_gib": [0.0, 0.0], "tools": ["cmd"]}
+        "linux": {"result": "pass", "run": "51970614053", "of": "adb5d21227eb", "seconds": 1.1, "targets": ["proxy-libintl::proxy-libintl"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "adb5d21227eb", "seconds": 1.0, "targets": ["proxy-libintl::proxy-libintl"], "built": [], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "51970614053", "of": "adb5d21227eb", "seconds": 5.2, "targets": ["proxy-libintl::proxy-libintl"], "disk_gib": [0.0, 0.0]}
       }
     },
     "pthreads4w": {
@@ -1805,7 +1820,7 @@
     "pybind11": {
       "3.1.0": {
         "linux": {"result": "fail", "run": "51650424187", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine (Could NOT find Python (missing: Python_INCLUDE_DIRS Development.Module) (found suitable version \"3.12.3\", minimum required is \"3.9\"))", "seconds": 1.6, "built": [], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "fail", "run": "51650531970", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine", "seconds": 4.0, "built": [], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "fail", "run": "51831957687", "of": "0632411f08c0", "reason": "`pybind11` picked up python3.9 from the machine (pybind11_INCLUDE_DIRS)", "seconds": 4.4, "built": [], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "fail", "run": "51650424187", "of": "0632411f08c0", "reason": "`pybind11` installs no usable CMake package: pybind11 looks up Python's development files, which mud does not provide: it builds no Python and takes none from the machine", "seconds": 4.9, "built": [], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -1987,7 +2002,7 @@
     "re2": {
       "2026.12.8": {
         "linux": {"result": "pass", "run": "51650424187", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 96.5, "built": ["abseil", "re2"], "disk_gib": [0.2, 0.1]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 19.6, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 200.2, "built": ["abseil", "re2"], "disk_gib": [1.1, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "277a06ac319b", "deps": ["abseil"], "seconds": 124.0, "built": ["abseil", "re2"], "disk_gib": [0.2, 0.1]}
       }
     },
@@ -2042,7 +2057,7 @@
     "restinio": {
       "0.7.10": {
         "linux": {"result": "pass", "run": "51650424187", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 18.8, "built": ["asio", "expected-lite", "fmt", "llhttp", "restinio"], "disk_gib": [0.1, 0.1], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 12.8, "built": ["expected-lite", "llhttp", "restinio"], "disk_gib": [0.0, 0.0], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"], "system": ["libpcre.tbd"]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 19.3, "built": ["asio", "expected-lite", "fmt", "llhttp", "restinio"], "disk_gib": [0.0, 0.0], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"], "system": ["libpcre.tbd"]},
         "windows": {"result": "pass", "run": "51650424187", "of": "7a7033e84773", "deps": ["asio", "expected-lite", "fmt", "llhttp"], "seconds": 28.3, "built": ["asio", "expected-lite", "llhttp", "restinio"], "disk_gib": [0.1, 0.1], "not_found": ["OpenSSL", "PCRE", "PCRE2", "ZLIB"]}
       }
     },
@@ -2056,7 +2071,7 @@
     "rmlui": {
       "6.3": {
         "linux": {"result": "pass", "run": "51650424187", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 76.7, "disk_gib": [0.6, 0.3]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 37.8, "disk_gib": [0.4, 0.2]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 46.8, "disk_gib": [0.5, 0.2]},
         "windows": {"result": "pass", "run": "51650424187", "of": "b44f436be0b5", "deps": ["freetype"], "seconds": 23.3, "disk_gib": [0.3, 0.2]}
       }
     },
@@ -2228,6 +2243,11 @@
       }
     },
     "spdlog": {
+      "1.16.0": {
+        "linux": {"result": "pass", "run": "51970614053", "of": "c9d54357c435", "deps": ["fmt"], "seconds": 18.4, "targets": ["spdlog::spdlog"], "built": ["fmt", "spdlog"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "c9d54357c435", "deps": ["fmt"], "seconds": 16.8, "targets": ["spdlog::spdlog"], "built": ["fmt", "spdlog"], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "51970614053", "of": "c9d54357c435", "deps": ["fmt"], "seconds": 22.1, "targets": ["spdlog::spdlog"], "built": ["fmt", "spdlog"], "disk_gib": [0.0, 0.0]}
+      },
       "1.17.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "8a4787ba8fd0", "deps": ["fmt"], "seconds": 18.5, "built": ["fmt", "spdlog"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "51650531970", "of": "8a4787ba8fd0", "deps": ["fmt"], "seconds": 22.9, "built": ["fmt", "spdlog"], "disk_gib": [0.1, 0.0]},
@@ -2251,7 +2271,7 @@
     "spirv-reflect": {
       "1.4.370.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 4.2, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 5.7, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 6.6, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "08ceb7eac214", "deps": ["spirv-headers"], "seconds": 7.2, "built": ["spirv-headers", "spirv-reflect"], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -2265,11 +2285,16 @@
     "sqlite-orm": {
       "1.10": {
         "linux": {"result": "pass", "run": "51650424187", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 29.7, "built": ["sqlite-orm", "sqlite3"], "disk_gib": [0.1, 0.0], "tools": ["pkg-config"]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 5.7, "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 7.0, "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "4d25ce08fcdb", "deps": ["sqlite3"], "seconds": 12.9, "disk_gib": [0.0, 0.0]}
       }
     },
     "sqlite3": {
+      "3.50.4": {
+        "linux": {"result": "pass", "run": "51970614053", "of": "b91e39bd2b5b", "seconds": 27.9, "targets": ["sqlite3::sqlite3"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "b91e39bd2b5b", "seconds": 22.7, "targets": ["sqlite3::sqlite3"], "disk_gib": [0.1, 0.1]},
+        "windows": {"result": "pass", "run": "51970614053", "of": "b91e39bd2b5b", "seconds": 7.0, "targets": ["sqlite3::sqlite3"], "disk_gib": [0.0, 0.0]}
+      },
       "3.55.0": {
         "linux": {"result": "pass", "run": "51682572404", "of": "9ed5fc448c78", "seconds": 25.6, "disk_gib": [0.3, 0.2]},
         "macos": {"result": "pass", "run": "51803399342", "of": "9ed5fc448c78", "seconds": 43.1, "disk_gib": [0.3, 0.2]},
@@ -2292,9 +2317,9 @@
     },
     "stb": {
       "2026.12.11": {
-        "linux": {"result": "pass", "run": "51682572404", "of": "9094756c3e6d", "seconds": 1.4, "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "51967884333", "of": "9094756c3e6d", "seconds": 2.0, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "51803399342", "of": "9094756c3e6d", "seconds": 3.6, "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "51682572404", "of": "9094756c3e6d", "seconds": 4.7, "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "51967884333", "of": "9094756c3e6d", "seconds": 4.2, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]}
       }
     },
     "stduuid": {
@@ -2481,9 +2506,9 @@
     },
     "unibilium": {
       "2.1.4": {
-        "linux": {"result": "pass", "run": "51650424187", "of": "2d44ed35644f", "seconds": 2.6, "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "2d44ed35644f", "seconds": 3.3, "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "51650424187", "of": "2d44ed35644f", "seconds": 7.6, "disk_gib": [0.0, 0.0]}
+        "linux": {"result": "pass", "run": "51959108022", "of": "2d44ed35644f", "seconds": 0.5, "targets": ["unibilium::unibilium"], "built": [], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "2d44ed35644f", "seconds": 0.9, "targets": ["unibilium::unibilium"], "built": [], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "51959108022", "of": "2d44ed35644f", "seconds": 7.0, "targets": ["unibilium::unibilium"], "disk_gib": [0.0, 0.0]}
       }
     },
     "unordered-dense": {
@@ -2531,7 +2556,7 @@
     "uwebsockets": {
       "20.81.0": {
         "linux": {"result": "pass", "run": "51650424187", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 3.9, "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "51650531970", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 7.7, "built": ["usockets", "uwebsockets"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51831957687", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 6.5, "built": ["usockets", "uwebsockets"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "51650424187", "of": "6411cf086c06", "deps": ["usockets", "zlib"], "seconds": 6.3, "disk_gib": [0.0, 0.0]}
       }
     },
@@ -2655,6 +2680,11 @@
       }
     },
     "zlib": {
+      "1.3.1": {
+        "linux": {"result": "pass", "run": "51970614053", "of": "6ad38f504429", "seconds": 3.2, "targets": ["ZLIB::ZLIB"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "51959108022", "of": "6ad38f504429", "seconds": 7.2, "targets": ["ZLIB::ZLIB"], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "51970614053", "of": "6ad38f504429", "seconds": 8.2, "targets": ["ZLIB::ZLIB"], "disk_gib": [0.0, 0.0]}
+      },
       "1.4": {
         "linux": {"result": "pass", "run": "51803361633", "of": "383ad435be50", "seconds": 3.0, "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "51823838287", "of": "383ad435be50", "seconds": 4.8, "disk_gib": [0.0, 0.0]},
