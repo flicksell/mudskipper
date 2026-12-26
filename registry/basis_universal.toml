@@ -1,3 +1,4 @@
+# Long because: it names every source file of the encoder and the transcoder that is not for WebAssembly.
 name = "basis_universal"
 version = "2.50"
 

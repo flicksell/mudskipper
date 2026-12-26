@@ -1,6 +1,8 @@
 # Contributing an entry to the index
 
-The library index is the `registry/` folder in the repository — one TOML file per library (`registry/<name>.toml`). `mud` fetches `registry/` from GitHub, so a merged pull request becomes available via `mud index update` or `mud add` without a new `mud` release. CMake also compiles `registry/` into the binary as the offline fallback.
+Entries are added and changed in the index's own repository, [flicksell/mudskipper-index](https://github.com/flicksell/mudskipper-index): its [CONTRIBUTING.md](https://github.com/flicksell/mudskipper-index/blob/main/CONTRIBUTING.md) says how. Do not change them here: `registry/` in this repository is a copy of the index at the commit in `INDEX_REF`, which `python3 tools/refresh-index.py` brings up to date.
+
+The index holds one TOML file per library (`registry/<name>.toml`). `mud` fetches it from GitHub, so a merged pull request becomes available via `mud index update` or `mud add` without a new `mud` release. CMake also compiles the copy into the binary as the offline fallback.
 
 An index entry maps CMake `find_package` names and repository URLs to a `mud` package name, lets users run `mud add <name>` without a URL, and holds the minimum settings the library needs to build statically without leaks.
 

@@ -1,3 +1,4 @@
+# Long because: it names every source file but Lua's two programs.
 name = "lua"
 version = "5.4.9"
 

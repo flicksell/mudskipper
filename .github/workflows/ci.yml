@@ -22,7 +22,7 @@ jobs:
   # Which Linux and macOS machines this run uses (.github/ci-matrix.json); Windows, below, is in
   # every run. GitHub runs 20 jobs at a time and few macOS ones, so `main` uses every machine,
   # `integration` leaves the Intel Macs out, and any other branch or pull request uses one Linux
-  # job and Windows: 8 jobs, 6 of them at once.
+  # job and Windows: 9 jobs, 6 of them at once.
   plan:
     name: Plan
     runs-on: ubuntu-24.04
@@ -41,6 +41,17 @@ jobs:
           rows = [row for row in json.load(open(".github/ci-matrix.json")) if row.pop("scope", wanted[0]) in wanted]
           print("matrix=" + json.dumps({"include": rows}))
           EOF
+
+  # registry/ is a copy: entries are changed in the index's own repository.
+  index:
+    name: Copy of the index
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: python3 tools/refresh-index.py --check
 
   build:
     needs: plan
