@@ -154,7 +154,7 @@ Valid with any source form. When a package is also in the index, tables (`option
 
 | Key | Type | Meaning | Example |
 |---|---|---|---|
-| `options` | table (string, boolean, integer, or `{ unset = true }`) | CMake cache variables for configuring this dependency. `{ unset = true }` removes a default/index/top-level option. Reserved `mud` variables are rejected. | `options = { ZLIB_BUILD_SHARED = false }` |
+| `options` | table (string, boolean, integer, or `{ unset = true }`) | CMake cache variables for configuring this dependency. `{ unset = true }` removes a default/index/top-level option. Reserved `mud` variables are rejected. | `options = { PNG_FRAMEWORK = false }` |
 | `targets` | array of strings | Exported CMake targets to link instead of the default target rule. Changing `targets` rebuilds nothing. | `targets = ["absl::strings", "absl::flat_hash_map"]` |
 | `cpp` | integer | Build this dependency with a different C++ standard (`11`–`26`) than `package.cpp`. | `cpp = 17` |
 | `subdir` | string | Subfolder holding `CMakeLists.txt` (or recipe root), relative to source root. | `subdir = "build/cmake"` |
@@ -166,10 +166,10 @@ Valid with any source form. When a package is also in the index, tables (`option
 | `find-variables` | table (string, boolean, or integer) | CMake variables set before looking up this package. | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
 | `vendor` | table of tables | Pinned sources for un-installable `FetchContent` helpers (`{ git, rev }` or `{ url, sha256 }`). | `vendor = { imgui = { git = "https://github.com/ocornut/imgui", rev = "4f1c2ab3..." } }` |
 | `submodules` | `true` or array of strings | Git submodules fetched with a `git` source: listed paths or `true` (all recursively). Default: none. | `submodules = ["third_party/grpc-proto"]` |
-| `trim` | boolean | Default `true`: switches off a CMake dependency's own tests, examples, benchmarks, docs, fuzzers, and CLI tools. Set `false` to keep them. | `trim = false` |
-| `build` | string | Build backend: `"cmake"` (default), `"sources"`, or `"commands"`. | `build = "sources"` |
+| `trim` | boolean | Default `true`: switches off a CMake dependency's shared build, `-Werror`, and its own tests, examples, benchmarks, docs, fuzzers, and CLI tools. Set `false` to keep them. | `trim = false` |
+| `build` | string | Build backend: `"cmake"` (default), `"sources"`, `"autotools"`, `"meson"`, or `"commands"`. | `build = "sources"` |
 | `sources` | table | Recipe required when `build = "sources"`. Replaces the index's table whole. | See below |
-| `commands` | table | Recipe required when `build = "commands"`. Replaces the index's table whole. | See below |
+| `commands` | table | Recipe required when `build = "commands"`; optional with `"autotools"` and `"meson"`. Replaces the index's table whole. | See below |
 | `linux`, `macos`, `windows` | table | Per-OS settings layered over the entry on that OS only. Accepts all settings above except source keys and `find`. Setting `build` replaces the top-level backend on that OS. | `[dependencies.mylib.windows]` |
 
 ### `[dependencies.<name>.sources]`
@@ -179,10 +179,10 @@ Required when `build = "sources"` (an error otherwise). Builds a static (or head
 | Key | Type | Required | Default | Meaning | Example |
 |---|---|---|---|---|---|
 | `files` | array of strings | yes | — | Globs of C/C++ files to compile (`[]` for header-only). Every glob must match at least one file. | `files = ["sqlite3.c"]` |
-| `include` | array of strings | yes | — | Public include folders (at least one). | `include = ["."]` |
+| `include` | array of strings | no | `["include"]`, or `["."]` without that folder | Public include folders. | `include = ["."]` |
 | `headers` | array of strings | no | all headers under `include` | Globs of headers (`.h`, `.hh`, `.hpp`, `.hxx`, `.inl`, `.ipp`, or extensionless headers starting with `#` after comments). Each must lie under an `include` folder. | `headers = ["sqlite3.h", "sqlite3ext.h"]` |
 | `defines` | array of strings | no | `[]` | Public compile definitions (`NAME` or `NAME=VALUE`). | `defines = ["SQLITE_ENABLE_FTS5"]` |
-| `links` | array of strings | no | `[]` | System libraries users link. | `links = ["m", "dl", "pthread"]` |
+| `links` | array of strings | no | `[]` | System libraries users link. On Linux `m`, `pthread`, and `dl` are always linked. | `links = ["ws2_32"]` |
 | `deps` | array of strings | no | `[]` | Other packages (by `mud` name) built first and linked publicly. | `deps = ["imgui"]` |
 
 - Platform subtables `[dependencies.<name>.sources.linux]`, `.macos`, and `.windows` append to `files`, `defines`, and `links` on that OS.
@@ -190,15 +190,16 @@ Required when `build = "sources"` (an error otherwise). Builds a static (or head
 
 ### `[dependencies.<name>.commands]`
 
-Required when `build = "commands"` (an error otherwise). Cannot combine with `options`, `vendor`, or top-level `deps`. On Windows, commands run in Visual Studio's environment with no shell and install directly into `{prefix}` (`{destdir}` is empty).
+Required when `build = "commands"`; with `build = "autotools"` or `"meson"` it is optional and holds what differs from their standard commands (an error with any other `build`). Cannot combine with `options`, `vendor`, or top-level `deps`. On Windows, commands run in Visual Studio's environment with no shell and install directly into `{prefix}` (`{destdir}` is empty).
 
 | Key | Type | Required | Default | Meaning | Example |
 |---|---|---|---|---|---|
 | `tools` | array of strings | no | `[]` | Programs looked up by name and allowed as command executables. | `tools = ["perl", "make"]` |
 | `deps` | array of strings | no | `[]` | Other packages (by `mud` name) built first and exposed via `PKG_CONFIG_LIBDIR` and `{deps.<name>}`. | `deps = ["zlib"]` |
+| `args` | array of strings | no | `[]` | `autotools` and `meson` only: arguments added to the configure command. | `args = ["--disable-curl"]` |
 | `configure` | array of string arrays | no | `[]` | Commands run in `{build}` to configure (no shell). | `configure = [["perl", "{source}/Configure", "--prefix={prefix}", "no-shared"]]` |
-| `build` | array of string arrays | yes | — | Commands run in `{build}` to compile (no shell). | `build = [["make", "-j{jobs}"]]` |
-| `install` | array of string arrays | yes | — | Commands run in `{build}` to install (staged via `DESTDIR` on macOS/Linux; into `{prefix}` on Windows). | `install = [["make", "install_sw", "DESTDIR={destdir}"]]` |
+| `build` | array of string arrays | with `commands` | — | Commands run in `{build}` to compile (no shell). | `build = [["make", "-j{jobs}"]]` |
+| `install` | array of string arrays | with `commands` | — | Commands run in `{build}` to install (staged via `DESTDIR` on macOS/Linux; into `{prefix}` on Windows). | `install = [["make", "install_sw", "DESTDIR={destdir}"]]` |
 
 Each command's first argument must appear in `tools` or start with `{source}/` or `{build}/`. Placeholders: `{prefix}`, `{destdir}`, `{source}`, `{build}`, `{jobs}`, `{cc}`, `{cxx}`, `{cflags}`, `{cxxflags}`, `{ldflags}`, `{deps.<name>}`, and `{{` / `}}`.
 

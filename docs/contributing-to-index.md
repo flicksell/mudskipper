@@ -24,7 +24,7 @@ repositories = [
 ]
 
 find = ["PNG"]
-options = { PNG_SHARED = false, PNG_FRAMEWORK = false }
+options = { PNG_FRAMEWORK = false }
 aliases = { png = "PNG::PNG" }
 ```
 
@@ -46,19 +46,19 @@ aliases = { png = "PNG::PNG" }
 
 Settings match [`mud.toml`](manifest.md) (except `cpp`, which belongs only in a project's `mud.toml`):
 
-- `find`: CMake `find_package` names besides `name`. When a `find` name differs from `name` only in case, the `find` spelling wins on case-sensitive filesystems.
+- `find`: CMake `find_package` names besides `name`. Leave out a name that differs from `name` only in case, unless CMake's own Find module answers for the library (`ZLIB`, `OpenSSL`).
 - `module-only`: names answered by CMake's Find module instead of a config file (must match `name` or an entry in `find`).
 - `components`: component names when a package defines no targets without `COMPONENTS` and its files do not list them.
-- `options`: minimal CMake cache variables to turn off shared libraries or unindexed features. Do not disable tests, examples, benchmarks, docs, fuzzers, or tools unless automatic trimming misses them (for example advanced or non-standard option names).
+- `options`: minimal CMake cache variables to turn off unindexed features. Do not disable shared builds, `-Werror`, tests, examples, benchmarks, docs, fuzzers, or tools unless automatic trimming misses them (for example advanced or non-standard option names).
 - `trim`: set `trim = false` only if automatic trimming breaks the library.
-- `targets`: exported targets to link when the default-target rule cannot pick one.
+- `targets`: exported targets to link when the default-target rule cannot pick one. Leave it out first: a target named after the library (`zstd::libzstd_static`, `Qt6::Svg`) is found.
 - `subdir`: relative subfolder holding `CMakeLists.txt` or recipe root.
 - `aliases`: extra target names defined whenever the package is answered by `find_package` or `FetchContent`.
 - `find-variables`: CMake variables set before looking up the package.
 - `vendor`: pinned sources for un-installable `FetchContent` helpers (`{ git, rev }` or `{ url, sha256 }`).
 - `submodules`: `true` or an array of submodule paths (git sources only).
 - `deps`: packages a CMake entry needs that cannot be discovered from `find_package` (`deps = ["openblas"]`).
-- `build`, `sources`, `commands`: build recipes for libraries without CMake (see [Adding a library not in the index](adding-libraries.md)).
+- `build`, `sources`, `commands`: build recipes (`build = "autotools"` or `"meson"` may be all of one) for libraries without CMake (see [Adding a library not in the index](adding-libraries.md)).
 - `[linux]`, `[macos]`, `[windows]`: OS-specific overrides (`options` merge with `{ unset = true }` supported; setting `build` and a recipe replaces the top-level backend on that OS).
 
 Do not add `targets` or `find-variables` solely for old Find-module variables (`<Name>_INCLUDE_DIRS`, `<Name>_LIBRARIES`): `mud` fills those from the library's targets automatically.

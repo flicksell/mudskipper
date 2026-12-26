@@ -62,7 +62,7 @@ repositories = [                # optional. Other URLs that mean this library
 find = ["PNG"]
 module-only = []
 components = []
-options = { PNG_SHARED = false, PNG_FRAMEWORK = false }
+options = { PNG_FRAMEWORK = false }
 targets = []
 subdir = ""
 aliases = { png = "PNG::PNG" }
@@ -94,19 +94,19 @@ Each one exists because the spike met a library that does not work without it. T
 
 | Key | Type | Meaning | Needed by |
 |---|---|---|---|
-| `find` | array of strings | CMake package names that mean this library, besides its own name. When a `find` name differs from the package name only in case, the `find` spelling takes precedence (file names are case-sensitive on Linux) | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
+| `find` | array of strings | CMake package names that mean this library, besides its own name. Not needed for a difference in case only, but where CMake's own Find module answers for the library: its file name has that case, and file names are case-sensitive on Linux (`ZLIB`, `OpenSSL`) | `PNG` → libpng, `absl` → abseil, `glfw3` → glfw |
 | `module-only` | array of strings | Those of its names that are answered by CMake's own Find module and never by the library's config file. Each must be the library's name or in `find` | `ZLIB`: zlib built static-only installs a config file that stops with an error |
 | `components` | array of strings | The components its CMake packages are looked up with when one defines no target without components and its installed files do not name them ([interception.md](interception.md), "Target discovery") | none in the index yet: SFML's files name its components |
-| `options` | table: string, boolean or integer values | CMake cache variables for the library's configure | `ZLIB_BUILD_SHARED = false`, `CURL_ENABLE_SSL = false`, `BENCHMARK_ENABLE_TESTING = false` |
-| `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, protobuf, zstd, boost |
+| `options` | table: string, boolean or integer values | CMake cache variables for the library's configure. Not for its shared build, tests, tools or `-Werror`, which `mud` switches off by itself ([interception.md](interception.md), "Trimming") | `CURL_USE_LIBPSL = false`, `ENTT_INSTALL = true` |
+| `targets` | array of strings | The exported targets to link, when the default-target rule cannot choose or chooses badly | abseil, boost, pcre2 |
 | `subdir` | string | The folder that holds `CMakeLists.txt`, relative to the source root: the rule of [manifest.md](manifest.md) (no empty, `.` or `..` part, `/` only, no `$<`; empty means not set), and inside the fetched source with symbolic links followed | expat (`expat`), lz4 (`build/cmake`) |
 | `aliases` | table: string values | Further target names, given whenever the library's package is answered, by `find_package` or `FetchContent`: alias → exported target. A `find_package` answer defines only those with `::`; a link of one without `::` reaches its target unless the project has a target of that name ([interception.md](interception.md), "From the store", step 8) | `zlibstatic = "ZLIB::ZLIB"`, `"PThreads4W::PThreads4W" = "pthreads4w::pthreads4w"` |
 | `find-variables` | table: string, boolean or integer values | Variables set before the library's package is looked up | cpp-lazy's config reads `CPP_LAZY_USE_INSTALLED_FMT` |
 | `vendor` | table of tables | `FetchContent` requests the library builds itself, from a source pinned here: lower-case request name → `{ git, rev }` or `{ url, sha256 }` | box2d's samples fetch imgui, which has no CMake build to install |
 | `deps` | array of strings | Packages its CMake build needs and does not look up by a name `mud` knows, by `mud` name: [backends.md](backends.md), "`deps`" | armadillo (`openblas`), qtdeclarative (`qtshadertools`) |
-| `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md) | sqlite3, stb, imgui (`sources`); OpenSSL, libsodium (`commands`) |
+| `build`, `sources`, `commands` | string, table, table | How the library is built when it has no CMake build: [backends.md](backends.md). `build = "autotools"` or `"meson"` alone is a whole recipe, and `args` in the `commands` table adds to its configure command | sqlite3, stb, imgui (`sources`); libsodium (`autotools`); pixman (`meson`); OpenSSL (`commands`) |
 | `submodules` | `true` or array of strings | The git submodules fetched with the source: these paths, or `true` for all, recursively ([store.md](store.md), "Submodules"). Needs a `git` source | gRPC (`third_party/grpc-proto`) |
-| `trim` | boolean | `false` stops `mud` from switching off the library's own tests, examples, benchmarks, docs and tools ([interception.md](interception.md), "Trimming"). Default: `true`. An option in `options` wins over trimming without it | none yet |
+| `trim` | boolean | `false` stops `mud` from switching off the library's shared build and its own tests, examples, benchmarks, docs and tools ([interception.md](interception.md), "Trimming"). Default: `true`. An option in `options` wins over trimming without it | none yet |
 
 `cpp` is not an index key. It belongs to a manifest entry.
 

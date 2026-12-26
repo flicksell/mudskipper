@@ -12,8 +12,4 @@ build = "sources"
 
 [sources]
 files = ["src/info.c", "src/internal.c", "src/opusfile.c", "src/stream.c"]
-include = ["include"]
 deps = ["opus", "libogg"]
-
-[sources.linux]
-links = ["m"]

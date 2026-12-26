@@ -8,5 +8,4 @@ rev = "c66fdd87f01f0b2d1ba704192f27355b77746a5b"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["mustache.hpp"]

@@ -32,6 +32,20 @@ bool is_library_type(std::string_view type) {
          type == "UNKNOWN_LIBRARY" || type == "MODULE_LIBRARY" || type == "OBJECT_LIBRARY";
 }
 
+// A name as libraries vary it: without regard to case, separators and a `lib` in front, and with
+// `drop_static` a `static` behind: `c-ares` and `cares` are the same, `libzstd_static` and `zstd`.
+std::string plain_name(std::string_view text, bool drop_static) {
+  std::string out = ascii_lower(text);
+  std::erase_if(out, [](char c) { return c == '-' || c == '_' || c == '.' || c == ':'; });
+  if (drop_static && out.ends_with("static")) {
+    out.resize(out.size() - std::string_view("static").size());
+  }
+  if (out.starts_with("lib")) {
+    out.erase(0, 3);
+  }
+  return out;
+}
+
 } // namespace
 
 DefaultTargets default_targets(std::string_view name, const std::vector<std::string>& find,
@@ -103,7 +117,35 @@ DefaultTargets default_targets(std::string_view name, const std::vector<std::str
     }
   }
 
-  // Clause 4: otherwise none.
+  // Clause 4: the one library target whose last part is such a name but for how it is spelled
+  // (`zstd::libzstd_static`, `CURL::libcurl_static`), or whose whole name is (`Qt6::Svg` for
+  // `Qt6Svg`). Several are no choice, and aliases of one target are not counted. One that does not
+  // say `static` comes first: where a library has both, it is the name it gives its users.
+  for (const bool drop_static : {false, true}) {
+    for (const std::string_view candidate : candidates) {
+      const std::string wanted = plain_name(candidate, drop_static);
+      const auto named = [&](std::string_view text) {
+        return plain_name(text, drop_static) == wanted;
+      };
+      const ExportedTarget* hit = nullptr;
+      int hits = 0;
+      for (const ExportedTarget* target : library_targets) {
+        const std::string_view whole = target->name;
+        const std::size_t colons = whole.rfind("::");
+        const std::string_view last =
+            colons == std::string_view::npos ? whole : whole.substr(colons + 2);
+        if (target->alias_of.empty() && !wanted.empty() && (named(last) || named(whole))) {
+          hit = target;
+          ++hits;
+        }
+      }
+      if (hits == 1) {
+        return DefaultTargets{{hit->name}, DefaultRule::spelled};
+      }
+    }
+  }
+
+  // Clause 5: otherwise none.
   return DefaultTargets{{}, DefaultRule::none};
 }
 

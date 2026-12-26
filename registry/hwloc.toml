@@ -4,20 +4,13 @@ version = "2.16.0"
 url = "https://github.com/open-mpi/hwloc/releases/download/hwloc-2.16.0/hwloc-2.16.0.tar.gz"
 sha256 = "8afabbec61f25ec0e36a4905803b94aa8e893337bf01195878bdc661729bc928"
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--enable-pic",
-  "--disable-dependency-tracking", "--disable-doxygen", "--disable-readme",
-  "--disable-cairo", "--disable-libxml2", "--disable-io", "--disable-pci",
-  "--disable-opencl", "--disable-cuda", "--disable-nvml", "--disable-rsmi",
-  "--disable-levelzero", "--disable-gl", "--disable-libudev",
-  "--disable-plugin-dlopen", "--disable-plugin-ltdl", "--without-x",
-]]
-build = [["make", "-j{jobs}"]]
+args = [
+  "--disable-readme", "--disable-cairo", "--disable-libxml2", "--disable-io", "--disable-libudev",
+  "--without-x",
+]
 install = [
   ["make", "install", "DESTDIR={destdir}"],
   [

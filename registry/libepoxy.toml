@@ -7,22 +7,17 @@ rev = "c84bc9459357a40e46e2fec0408d04fbdde2c973"
 
 find = ["epoxy"]
 
-build = "commands"
+build = "meson"
 
 [commands]
-tools = ["meson", "ninja", "python3"]
-configure = [
-  [
-    "meson", "setup", ".", "{source}",
-    "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-    "--default-library=static", "--wrap-mode=nodownload",
-    "-Dtests=false", "-Ddocs=false",
-  ],
+tools = ["python3"]
+args = ["-Dtests=false"]
+build = [
   # Its headers import every function from a DLL with Visual C++ unless this is defined.
   ["python3", "-c", "open('src/config.h', 'a').write('#define EPOXY_PUBLIC extern\\n')"],
+  ["meson", "compile", "-j", "{jobs}"],
 ]
-build = [["meson", "compile", "-j", "{jobs}"]]
 install = [
-  ["meson", "install", "--destdir={destdir}"],
+  ["meson", "install"],
   ["python3", "-c", "import sys; f = open(sys.argv[1], 'r+'); t = f.read(); f.seek(0); f.write('#define EPOXY_PUBLIC extern\\n' + t)", "{destdir}{prefix}/include/epoxy/common.h"],
 ]

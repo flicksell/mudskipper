@@ -8,18 +8,10 @@ repositories = ["https://git.gnunet.org/libmicrohttpd.git"]
 
 find = ["MicroHTTPD"]
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-doc", "--disable-examples",
-  "--disable-tools", "--disable-curl", "--enable-https=no",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+args = ["--disable-examples", "--disable-tools", "--disable-curl", "--enable-https=no"]
 
 # The files and hand-written MHD_config.h of libmicrohttpd's own Visual Studio project.
 [windows]

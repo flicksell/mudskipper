@@ -84,6 +84,10 @@ def read_comments(raw: str) -> dict[str, str]:
     return comments
 
 
+# The builds whose usual commands mud knows, with the programs these run (docs/contracts/backends.md).
+BUILD_SYSTEMS = {"autotools": ["sh", "make"], "meson": ["meson", "ninja"]}
+
+
 def on_system(entry: dict[str, Any], system: str) -> dict[str, Any]:
     """The entry's settings on one system (docs/contracts/index.md, "Settings by system")."""
     settings = {k: v for k, v in entry.items() if k not in SYSTEMS}
@@ -91,6 +95,8 @@ def on_system(entry: dict[str, Any], system: str) -> dict[str, Any]:
     if table.get("build", settings.get("build")) != settings.get("build"):
         settings.pop("sources", None)
         settings.pop("commands", None)
+    elif "commands" in table and settings.get("build") in BUILD_SYSTEMS:
+        settings["build"] = "commands"  # a recipe of its own in place of the build system's
     for key, value in table.items():
         if key in ("options", "aliases", "find-variables", "vendor"):
             merged = {**settings.get(key, {}), **value}
@@ -354,6 +360,10 @@ def build_sentence(settings: dict[str, Any]) -> str:
         text = f"`mud` compiles the library itself{where}, from {which}."
         extra = list(settings["sources"].get("libraries", {}))
         return text + (f" The same source also gives {codes(extra)}." if extra else "")
+    if kind == "autotools":
+        return f"`mud` runs the library's own configure script{where} and `make`."
+    if kind == "meson":
+        return f"`mud` runs the library's own Meson build{where}."
     return f"`mud` runs the library's own build{where}, which is not CMake, with the commands in the entry."
 
 
@@ -403,9 +413,9 @@ def programs_needed(entry: dict[str, Any]) -> str:
     groups: dict[str, list[str]] = {}
     for system in entry.get("systems", SYSTEMS):
         settings = on_system(entry, system)
-        if settings.get("build") != "commands":
+        if settings.get("build") != "commands" and settings.get("build") not in BUILD_SYSTEMS:
             continue
-        tools = settings["commands"].get("tools", [])
+        tools = BUILD_SYSTEMS.get(settings["build"], []) + settings.get("commands", {}).get("tools", [])
         if system == "windows" and "sh" in tools:
             text = "The recipe needs `sh`, a Unix shell, so it does not build on Windows"
         else:
@@ -502,7 +512,7 @@ def search_record(lib: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": lib["name"],
         "version": lib["version"],
-        "build": lib["build"],
+        "build": "commands" if lib["build"] in BUILD_SYSTEMS else lib["build"],
         "page": f"libraries/{lib['name']}.html",
         "about": lib["comments"].get("name", ""),
         "find": entry.get("find", []),

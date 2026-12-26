@@ -561,7 +561,7 @@ class InterceptPackagesAndTargets(MudTestCase):
             '[package]\nname = "shared-reject-proj"\nversion = "0.1.0"\n\n'
             "[dependencies]\n"
             f'ix-forced-shared = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)}, '
-            "options = { IX_BUILD_SHARED = false } }\n",
+            "options = { IX_DYNAMIC = false } }\n",
             encoding="utf-8",
         )
         run = self.mud("run", cwd=proj)

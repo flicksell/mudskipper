@@ -9,43 +9,13 @@ rev = "9bebe16726b3a61c8c213eeee3b7cffb462ef34e"
 build = "sources"
 
 [sources]
+# Every file of the encoder but its basisu_wasm_*.cpp.
 files = [
-  "encoder/basisu_astc_hdr_6x6_enc.cpp",
-  "encoder/basisu_astc_hdr_common.cpp",
-  "encoder/basisu_astc_ldr_common.cpp",
-  "encoder/basisu_astc_ldr_encode.cpp",
-  "encoder/basisu_astc_ldr_fencode.cpp",
-  "encoder/basisu_backend.cpp",
-  "encoder/basisu_basis_file.cpp",
-  "encoder/basisu_bc15_spmd.cpp",
-  "encoder/basisu_bc15_spmd_sse.cpp",
-  "encoder/basisu_bc7e_scalar.cpp",
-  "encoder/basisu_bc7enc.cpp",
-  "encoder/basisu_comp.cpp",
-  "encoder/basisu_dds_export.cpp",
-  "encoder/basisu_enc.cpp",
-  "encoder/basisu_etc.cpp",
-  "encoder/basisu_frontend.cpp",
-  "encoder/basisu_gpu_texture.cpp",
-  "encoder/basisu_kernels_sse.cpp",
-  "encoder/basisu_opencl.cpp",
-  "encoder/basisu_pvrtc1_4.cpp",
-  "encoder/basisu_resample_filters.cpp",
-  "encoder/basisu_resampler.cpp",
-  "encoder/basisu_ssim.cpp",
-  "encoder/basisu_tinyexr.cpp",
-  "encoder/basisu_uastc_enc.cpp",
-  "encoder/basisu_uastc_hdr_4x4_enc.cpp",
-  "encoder/basisu_xbc7_encode.cpp",
-  "encoder/jpgd.cpp",
-  "encoder/pvpngreader.cpp",
-  "encoder/3rdparty/android_astc_decomp.cpp",
-  "transcoder/basisu_transcoder.cpp",
-  "zstd/zstd.c",
+  "encoder/3rdparty/*.cpp", "encoder/basisu_a*.cpp", "encoder/basisu_b*.cpp", "encoder/basisu_c*.cpp",
+  "encoder/basisu_d*.cpp", "encoder/basisu_e*.cpp", "encoder/basisu_f*.cpp", "encoder/basisu_g*.cpp",
+  "encoder/basisu_k*.cpp", "encoder/basisu_o*.cpp", "encoder/basisu_p*.cpp", "encoder/basisu_r*.cpp",
+  "encoder/basisu_s*.cpp", "encoder/basisu_t*.cpp", "encoder/basisu_u*.cpp", "encoder/basisu_x*.cpp",
+  "encoder/jpgd.cpp", "encoder/pvpngreader.cpp", "transcoder/*.cpp", "zstd/zstd.c",
 ]
-include = ["."]
 headers = ["encoder/*.h", "encoder/3rdparty/*.h", "transcoder/*.h", "zstd/*.h"]
 defines = ["BASISU_SUPPORT_ASTCENC=0", "BASISU_SUPPORT_OPENCL=0", "BASISU_SUPPORT_SSE=0"]
-
-[sources.linux]
-links = ["m", "pthread"]

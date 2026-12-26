@@ -109,6 +109,7 @@ Result<Discovery> discover_targets(const ProbeRequest& request);
 enum class DefaultRule {
   only_library, // the entry exports exactly one library target
   named,        // a target is named after the package
+  spelled,      // one target is, but for `lib`, `static`, separators and its namespace
   none,         // the rule cannot choose
 };
 
@@ -117,12 +118,12 @@ struct DefaultTargets {
   DefaultRule rule = DefaultRule::none;
 };
 
-// The default-target rule (rules 2 to 4). Pure. `name` is the mud package name, `find` its `find`
+// The default-target rule (rules 2 to 5). Pure. `name` is the mud package name, `find` its `find`
 // names in the order the settings list them.
 DefaultTargets default_targets(std::string_view name, const std::vector<std::string>& find,
                                const std::vector<ExportedPackage>& packages);
 
-// All four rules of "Default targets": returns `configured` when non-empty (an error listing the
+// All the rules of "Default targets": returns `configured` when non-empty (an error listing the
 // exported targets if any named target does not exist), otherwise falls back to `default_targets`.
 // Pure.
 Result<std::vector<std::string>> select_targets(std::string_view name,

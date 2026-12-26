@@ -11,6 +11,5 @@ find = [
   "Qt6Tools", "Qt6ToolsTools", "Qt6Linguist", "Qt6LinguistTools",
   "Qt6UiTools", "Qt6UiPlugin", "Qt6Designer", "Qt6DesignerComponents", "Qt6Help",
 ]
-targets = ["Qt6::Tools"]
 # The program that shows documentation, whose browser is a submodule.
 options = { FEATURE_assistant = false }

@@ -10,5 +10,4 @@ build = "sources"
 
 [sources]
 files = ["imgui*.cpp"]
-include = ["."]
 headers = ["*.h"]

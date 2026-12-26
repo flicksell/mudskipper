@@ -7,9 +7,6 @@ rev = "bbdb35e85b68284cb20ad8876c56e9b80175babb"
 
 subdir = "expat"
 
-[options]
-EXPAT_BUILD_TOOLS = false
-
 [windows]
 # Off with Visual C++ by default; Meson builds (fontconfig) find expat by its .pc file.
 options = { EXPAT_BUILD_PKGCONFIG = true }

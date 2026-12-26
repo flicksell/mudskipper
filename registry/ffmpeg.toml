@@ -10,7 +10,6 @@ repositories = ["https://git.ffmpeg.org/ffmpeg.git"]
 # Not on Windows: Visual C++ builds it only through its configure script under an MSYS shell.
 systems = ["linux", "macos"]
 
-find = ["FFmpeg"]
 targets = [
   "ffmpeg::libavformat",
   "ffmpeg::libavcodec",

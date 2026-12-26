@@ -9,11 +9,7 @@ targets = ["opencv_core"]
 
 [options]
 BUILD_JAVA = false
-BUILD_PACKAGE = false
-BUILD_opencv_java_bindings_generator = false
 BUILD_opencv_python3 = false
-BUILD_opencv_python_bindings_generator = false
-BUILD_opencv_ts = false
 
 # On Windows its config file chooses among the builds of a binary package by Visual Studio
 # version and knows none newer than 2022: the build's own config file instead, in the folder

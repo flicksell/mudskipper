@@ -9,4 +9,3 @@ build = "sources"
 
 [sources]
 include = ["include"]
-headers = ["include/**/*.hpp"]

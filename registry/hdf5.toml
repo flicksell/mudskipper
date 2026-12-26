@@ -5,7 +5,5 @@ git = "https://github.com/HDFGroup/hdf5"
 tag = "hdf5_2.1.0"
 rev = "24176582e5e4093f02399d726d04f25db1772fe3"
 
-targets = ["hdf5-static"]
-
-[options]
-HDF5_NO_PACKAGES = true
+# Its packaging installs Visual C++'s runtime DLLs.
+options = { HDF5_NO_PACKAGES = true }

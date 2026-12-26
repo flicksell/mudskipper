@@ -14,12 +14,12 @@ configure = [[
   "cp -R \"{source}/.\" . && printf '%s\\n' 1795877850 > .relver",
 ]]
 build = [[
-  "sh", "-ec",
-  "dt=''; for w in $CFLAGS; do case \"$w\" in -mmacosx-version-min=*) dt=\"${{w#-mmacosx-version-min=}}\" ;; esac; done; if [ -n \"$dt\" ]; then export MACOSX_DEPLOYMENT_TARGET=\"$dt\"; fi; make -j{jobs} BUILDMODE=static PREFIX=\"{prefix}\" DEFAULT_CC=\"{cc}\" HOST_CC=\"{cc}\" TARGET_CFLAGS=\"{cflags}\" TARGET_LDFLAGS=\"{ldflags}\" HOST_CFLAGS=\"{cflags}\" HOST_LDFLAGS=\"{ldflags}\"",
+  "make", "-j{jobs}", "BUILDMODE=static", "PREFIX={prefix}", "DEFAULT_CC={cc}", "HOST_CC={cc}",
+  "TARGET_CFLAGS={cflags}", "TARGET_LDFLAGS={ldflags}", "HOST_CFLAGS={cflags}", "HOST_LDFLAGS={ldflags}",
 ]]
 install = [[
-  "sh", "-ec",
-  "dt=''; for w in $CFLAGS; do case \"$w\" in -mmacosx-version-min=*) dt=\"${{w#-mmacosx-version-min=}}\" ;; esac; done; if [ -n \"$dt\" ]; then export MACOSX_DEPLOYMENT_TARGET=\"$dt\"; fi; make install BUILDMODE=static PREFIX=\"{prefix}\" DESTDIR=\"{destdir}\" DEFAULT_CC=\"{cc}\" HOST_CC=\"{cc}\"",
+  "make", "install", "BUILDMODE=static", "PREFIX={prefix}", "DESTDIR={destdir}", "DEFAULT_CC={cc}",
+  "HOST_CC={cc}",
 ]]
 
 # LuaJIT's own build for Visual C++, src\msvcbuild.bat, run on a copy of the source. Its static

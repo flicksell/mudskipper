@@ -10,5 +10,4 @@ build = "sources"
 
 [sources]
 include = ["src"]
-headers = ["src/raygui.h"]
 deps = ["raylib"]

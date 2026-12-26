@@ -7,7 +7,4 @@ rev = "80dcb8140af050fac91a7e6af4fc6dd013404bd1"
 
 find = ["libnghttp2"]
 
-[options]
-BUILD_STATIC_LIBS = true
-ENABLE_FAILMALLOC = false
-ENABLE_LIB_ONLY = true
+options = { ENABLE_LIB_ONLY = true }

@@ -4,5 +4,3 @@ version = "4.7.4"
 git = "https://github.com/libxmp/libxmp"
 tag = "libxmp-4.7.4"
 rev = "5d4f6aa2c7dcdf8e9cd8129fe579d45b36a302da"
-
-options = { BUILD_SHARED = false }

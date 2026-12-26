@@ -8,5 +8,4 @@ rev = "4ccf2a773d6107a1d6e2b48011b140ef1dd4c66f"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["zpp_bits.h"]

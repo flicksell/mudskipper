@@ -11,15 +11,9 @@ systems = ["linux", "macos"]
 
 find = ["Magic"]
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-zlib", "--disable-bzlib",
-  "--disable-xzlib", "--disable-zstdlib", "--disable-lzlib",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+args = [
+  "--disable-zlib", "--disable-bzlib", "--disable-xzlib", "--disable-zstdlib", "--disable-lzlib",
+]

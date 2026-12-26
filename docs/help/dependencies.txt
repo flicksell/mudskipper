@@ -40,7 +40,8 @@ Settings, valid on any entry (tables merge over index/mud-package.toml):
   vendor          pinned sources for un-installable FetchContent helpers
   submodules      git submodules to fetch: ["third_party/x"], or true
   trim            false keeps its own tests, examples, docs and tools
-  build           "cmake", "sources", or "commands": mud help recipes
+  build           "cmake", "sources", "autotools", "meson", "commands": mud
+                  help recipes
   linux, macos, windows   per-OS subtables (all settings except source, find)
 
 [overrides] steers a transitive dependency without linking it directly:

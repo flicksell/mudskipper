@@ -8,5 +8,4 @@ rev = "a3621a19c6504885cd9583e6e26c35bc954fc8ec"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["tsf.h", "tml.h"]

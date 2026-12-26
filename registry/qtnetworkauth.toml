@@ -8,4 +8,3 @@ rev = "d915ebf035e735dab51752ca77f099a556185413"
 repositories = ["https://code.qt.io/qt/qtnetworkauth.git"]
 
 find = ["Qt6NetworkAuth"]
-targets = ["Qt6::NetworkAuth"]

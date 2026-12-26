@@ -77,11 +77,43 @@ const std::vector<Case> cases = {
     {"hiredis", "DISABLE_TESTS", "If tests should be compiled or not", on},
     {"shaderc", "SHADERC_SKIP_TESTS", "Skip building tests", on},
     {"(any)", "NO_BUILD_EXAMPLES", "", on},
+    // The static build and not the shared one, however the library spells them.
+    {"libpng", "PNG_SHARED", "Build libpng as a shared library", off},
+    {"libjpeg-turbo", "ENABLE_SHARED", "Build shared libraries", off},
+    {"libdeflate", "LIBDEFLATE_BUILD_SHARED_LIB", "Build the shared library", off},
+    {"llhttp", "LLHTTP_BUILD_SHARED_LIBS", "Build shared libraries (.dll/.so)", off},
+    {"opus", "OPUS_BUILD_SHARED_LIBRARY", "build shared library.", off},
+    {"c-ares", "CARES_STATIC", "Build as a static library", on},
+    {"llhttp", "LLHTTP_BUILD_STATIC_LIBS", "Build static libraries (.lib/.a)", on},
+    {"squirrel", "DISABLE_STATIC", "Avoid building/installing static libraries.", off},
+    {"(any)", "FOO_DISABLE_SHARED", "", on},
+    // How its developers build and pack it.
+    {"base64", "BASE64_WERROR", "Treat warnings as error", off},
+    {"json-c", "DISABLE_WERROR", "Avoid treating compiler warnings as fatal errors.", on},
+    {"assimp", "ASSIMP_WARNINGS_AS_ERRORS", "Treat all warnings as errors.", off},
+    {"jsoncpp", "JSONCPP_WITH_WARNING_AS_ERROR",
+     "Force compilation to fail if a warning occurs", off},
+    {"tesseract", "ENABLE_CCACHE", "Enable ccache for faster incremental builds", off},
+    {"arrow", "ARROW_USE_SCCACHE", "Use sccache when compiling (if available)", off},
+    {"sdl3", "SDL_INSTALL_CPACK", "Create binary SDL3 archive using CPack", off},
+    // Libraries loaded while a program runs, not linked.
+    {"sdl3", "SDL_DEPS_SHARED", "Load dependencies dynamically", left},
+    {"sdl3", "SDL_X11_SHARED", "Dynamically load X11 support", left},
+    {"sdl2_mixer", "SDL2MIXER_DEPS_SHARED", "Default value for loading dependencies dynamically",
+     left},
+    // The C runtime, one library among several, and a name that says both.
+    {"abseil", "ABSL_MSVC_STATIC_RUNTIME", "Link static runtime libraries", left},
+    {"libgit2", "STATIC_CRT", "Link the static CRT libraries", left},
+    {"joltphysics", "USE_STATIC_MSVC_RUNTIME_LIBRARY", "Use the static MSVC runtime library", left},
+    {"yaml-cpp", "YAML_MSVC_SHARED_RT", "MSVC: Build yaml-cpp with shared runtime libs (/MD)", left},
+    {"luv", "WITH_SHARED_LIBUV", "Link to a shared libuv library instead of static linking", left},
+    {"cjson", "BUILD_SHARED_AND_STATIC_LIBS", "Build both shared and static libraries", left},
+    {"flac", "FLAC_AS_ERRORS", "", left},
+    {"lexy", "LEXY_BUILD_PACKAGE", "whether or not the package should be built", left},
     // What a consumer uses: the library, its install rules, its package, its code generators.
     {"fmt", "FMT_INSTALL", "Generate the install target.", left},
     {"glfw", "GLFW_INSTALL", "Generate installation target", left},
     {"nlohmann-json", "JSON_Install", "Install CMake targets during install step.", left},
-    {"libpng", "PNG_SHARED", "Build libpng as a shared library", left},
     {"googletest", "INSTALL_GTEST", "Enable installation of googletest.", left},
     {"googletest", "BUILD_GMOCK", "Builds the googlemock subproject", left},
     {"sdl3", "SDL_TEST_LIBRARY", "Build the SDL3_test library", left},
@@ -239,6 +271,27 @@ TEST_CASE("trim: what a CMakeCache.txt asks to switch") {
   // (GLFW_INSTALL), advanced (FOO_BUILD_FUZZERS), only on the command line (BAR_), without a
   // helpstring (BAZ_), not BOOL (FOO_DOCS, FOO_TOOLS, INT_), and what the user set: an option
   // in `options` wins, whatever its value (FOO_BUILD_EXAMPLES).
+}
+
+TEST_CASE("trim: a static build is asked for only beside the option for the shared one") {
+  const std::string text = "//Shared build\nCARES_SHARED:BOOL=ON\n"
+                           "//Static build\nCARES_STATIC:BOOL=OFF\n"
+                           "//Static libraries\nBUILD_STATIC_LIBS:BOOL=OFF\n"
+                           "//Link libsodium statically\nWITH_LIBSODIUM_STATIC:BOOL=OFF\n";
+  CHECK(mud::deps::trim_options(text, {{"BUILD_SHARED_LIBS", "OFF"}}) ==
+        std::map<std::string, std::string>{
+            {"BUILD_STATIC_LIBS", "ON"}, {"CARES_SHARED", "OFF"}, {"CARES_STATIC", "ON"}});
+  CHECK(mud::deps::trim_options(text, {{"CARES_SHARED", "OFF"}}) ==
+        std::map<std::string, std::string>{{"CARES_STATIC", "ON"}});
+
+  test::TempDir temp;
+  test::put(temp.path / "CMakeLists.txt", "option(Foo_Static \"Static build\" OFF)\n"
+                                          "option(BAR_STATIC \"Fully static program\" OFF)\n"
+                                          "option(Foo_Shared \"Shared build\" ON)\n");
+  CHECK(mud::deps::trim_guess(temp.path, {}) ==
+        std::map<std::string, std::string>{{"Foo_Shared", "OFF"}, {"Foo_Static", "ON"}});
+  CHECK(mud::deps::trim_guess(temp.path, {{"Foo_Shared", "ON"}}) ==
+        std::map<std::string, std::string>{{"Foo_Static", "ON"}});
 }
 
 TEST_CASE("trim: CRLF line endings, an empty cache, and the rule's own options given back") {

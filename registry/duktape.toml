@@ -11,6 +11,3 @@ build = "sources"
 [sources]
 files = ["src/duktape.c"]
 include = ["src"]
-
-[sources.linux]
-links = ["m"]
