@@ -5,8 +5,12 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "util/credentials.hpp"
 #include "util/hash.hpp"
@@ -508,6 +512,19 @@ std::string source_identity(const Pin& pin) {
   if (pin.kind == Pin::Kind::path) {
     return std::string(path_prefix).append(pin.dir).append("#").append(pin.fingerprint);
   }
+  if (!pin.changes.empty()) {
+    // Their names and hashes, each on a line of its own, so that no two lists read the same.
+    std::string list;
+    for (const auto& [kind, changes] :
+         {std::pair{"patch ", &pin.changes.patches}, std::pair{"file ", &pin.changes.files}}) {
+      for (const SourceChange& change : *changes) {
+        list.append(kind).append(change.sha256).append(" ").append(change.path).append("\n");
+      }
+    }
+    Pin plain = pin;
+    plain.changes = {};
+    return source_identity(plain).append("&changes=").append(sha256_hex(list));
+  }
   if (pin.kind == Pin::Kind::url) {
     return std::string(url_prefix).append(pin.url).append("#").append(sha256_prefix).append(
         pin.sha256);
@@ -692,9 +709,89 @@ bool is_package_name(std::string_view name) {
 
 bool is_version(std::string_view text) { return !version_numbers(text).empty(); }
 
+namespace {
+
+struct LibraryVersion {
+  std::vector<std::string_view> numbers; // empty: not a version
+  char letter = 0;
+  std::optional<std::string_view> prerelease;
+};
+
+bool is_letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+
+LibraryVersion read_library_version(std::string_view text) {
+  LibraryVersion version;
+  if (const std::size_t dash = text.find('-'); dash != std::string_view::npos) {
+    version.prerelease = text.substr(dash + 1);
+    text = text.substr(0, dash);
+    // Letters and digits, with one `.` or `-` between two groups of them.
+    char before = '-';
+    for (const char c : *version.prerelease) {
+      const bool separator = c == '.' || c == '-';
+      if (!(is_digit(c) || is_letter(c) || (separator && before != '.' && before != '-'))) {
+        return {};
+      }
+      before = c;
+    }
+    if (before == '.' || before == '-') {
+      return {};
+    }
+  }
+  if (text.size() > 1 && text.back() >= 'a' && text.back() <= 'z') {
+    version.letter = text.back();
+    text.remove_suffix(1);
+  }
+  version.numbers = version_numbers(text);
+  return version;
+}
+
+// The next run of digits or of letters of a pre-release; empty at its end.
+std::string_view next_run(std::string_view& text) {
+  while (!text.empty() && !is_digit(text.front()) && !is_letter(text.front())) {
+    text.remove_prefix(1);
+  }
+  std::size_t size = 0;
+  while (size < text.size() && (is_digit(text.front()) ? is_digit(text[size]) : is_letter(text[size]))) {
+    ++size;
+  }
+  const std::string_view run = text.substr(0, size);
+  text.remove_prefix(size);
+  return run;
+}
+
+int compare_prereleases(std::string_view a, std::string_view b) {
+  for (;;) {
+    const std::string_view left = next_run(a);
+    const std::string_view right = next_run(b);
+    if (left.empty() || right.empty()) {
+      return static_cast<int>(!left.empty()) - static_cast<int>(!right.empty());
+    }
+    const bool numbers = is_digit(left.front());
+    if (numbers != is_digit(right.front())) {
+      return numbers ? -1 : 1;
+    }
+    const int order = numbers ? compare_numbers(left, right) : left.compare(right);
+    if (order != 0) {
+      return order < 0 ? -1 : 1;
+    }
+  }
+}
+
+} // namespace
+
+bool is_library_version(std::string_view text) {
+  return !read_library_version(text).numbers.empty();
+}
+
+bool is_prerelease(std::string_view version) {
+  return read_library_version(version).prerelease.has_value();
+}
+
 int compare_versions(std::string_view a, std::string_view b) {
-  const std::vector<std::string_view> left = version_numbers(a);
-  const std::vector<std::string_view> right = version_numbers(b);
+  const LibraryVersion first = read_library_version(a);
+  const LibraryVersion second = read_library_version(b);
+  const std::vector<std::string_view>& left = first.numbers;
+  const std::vector<std::string_view>& right = second.numbers;
   for (std::size_t index = 0; index < std::max(left.size(), right.size()); ++index) {
     const int order = compare_numbers(index < left.size() ? left[index] : "0",
                                       index < right.size() ? right[index] : "0");
@@ -702,7 +799,14 @@ int compare_versions(std::string_view a, std::string_view b) {
       return order;
     }
   }
-  return 0;
+  if (first.letter != second.letter) {
+    return first.letter < second.letter ? -1 : 1;
+  }
+  if (first.prerelease && second.prerelease) {
+    return compare_prereleases(*first.prerelease, *second.prerelease);
+  }
+  return static_cast<int>(second.prerelease.has_value()) -
+         static_cast<int>(first.prerelease.has_value());
 }
 
 } // namespace mud

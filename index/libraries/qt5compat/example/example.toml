@@ -1,0 +1,2 @@
+target = "Qt6::Core5Compat"
+timeout = 7200

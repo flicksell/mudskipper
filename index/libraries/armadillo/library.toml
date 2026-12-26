@@ -1,0 +1,16 @@
+name = "armadillo"
+description = "Linear algebra in C++ with a syntax close to MATLAB's"
+licence = "Apache-2.0"
+categories = ["Math"]
+
+repositories = ["https://gitlab.com/conradsnicta/armadillo-code"]
+
+options = { STATIC_LIB = true, OPENBLAS_PROVIDES_LAPACK = true }
+aliases = { "armadillo::armadillo" = "armadillo" }
+
+# Its CMake build looks for a BLAS by library name; on macOS it takes Accelerate.
+[linux]
+deps = ["openblas"]
+
+[windows]
+deps = ["openblas"]

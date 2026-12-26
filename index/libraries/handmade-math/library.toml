@@ -1,0 +1,12 @@
+name = "handmade-math"
+description = "Vectors, matrices and quaternions for games, in one C header"
+licence = "CC0-1.0"
+categories = ["Math", "Game development"]
+git = "https://github.com/HandmadeMath/HandmadeMath"
+
+repositories = ["https://github.com/HandmadeMath/Handmade-Math"]
+
+build = "sources"
+
+[sources]
+headers = ["HandmadeMath.h"]

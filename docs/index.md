@@ -32,10 +32,10 @@ Each guide does one job from start to end.
 
 - [Manifest (`mud.toml`)](manifest.md): every table and key.
 - [Commands](commands.md): every command and flag, output and exit codes.
-- [Library index](../registry/): the libraries `mud add` knows by name, and the systems each one works on.
+- [Library index](../index/libraries/): the libraries `mud add` knows by name, and the systems each one works on.
 - [Environment variables](environment.md)
 - [Lockfile (`mud.lock`)](lockfile.md)
-- [Index entries](contributing-to-index.md): write a recipe for the index.
+- [Adding libraries to the index](contributing-to-index.md): write a recipe for the index.
 - [Supported systems](platforms.md): what `mud` needs and does on each system.
 - [Supported compilers](compilers.md)
 - [Limits](limits.md)

@@ -1,6 +1,0 @@
-# After 7.0.3, whose threaded solver includes a header Linux no longer has.
-name = "chipmunk2d"
-version = "7.0.3"
-
-git = "https://github.com/slembcke/Chipmunk2D"
-rev = "f2f3d66220b8bb1568b8402c6d194d73d4e477d1"

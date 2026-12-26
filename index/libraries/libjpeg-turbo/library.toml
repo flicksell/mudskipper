@@ -1,0 +1,7 @@
+name = "libjpeg-turbo"
+description = "JPEG encoder and decoder with SIMD"
+licence = "IJG AND BSD-3-Clause"
+categories = ["Images"]
+git = "https://github.com/libjpeg-turbo/libjpeg-turbo"
+
+find = ["JPEG"]

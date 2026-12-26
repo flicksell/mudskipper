@@ -1,0 +1,12 @@
+name = "robin-hood-hashing"
+description = "Hash map and set in one C++ header"
+licence = "MIT"
+categories = ["Utilities"]
+git = "https://github.com/martinus/robin-hood-hashing"
+
+find = ["robin_hood"]
+
+build = "sources"
+
+[sources]
+include = ["src/include"]

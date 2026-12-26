@@ -1,0 +1,8 @@
+name = "prometheus-cpp"
+description = "Publishes a C++ program's metrics to Prometheus"
+licence = "MIT"
+categories = ["Logging", "Web"]
+git = "https://github.com/jupp0r/prometheus-cpp"
+
+submodules = ["3rdparty/civetweb"]
+targets = ["prometheus-cpp::pull", "prometheus-cpp::push"]

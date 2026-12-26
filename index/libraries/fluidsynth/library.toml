@@ -1,0 +1,14 @@
+name = "fluidsynth"
+description = "MIDI synthesizer that plays SoundFont 2 instruments"
+licence = "LGPL-2.1-or-later"
+categories = ["Audio"]
+git = "https://github.com/FluidSynth/fluidsynth"
+
+submodules = ["gcem"]
+
+# Reads SF2 SoundFonts; the compressed ones (SF3) need libsndfile, which is left off.
+[options]
+CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP = true # or it installs MSVC's DLLs
+enable-framework = false
+enable-libsndfile = false
+enable-openmp = false

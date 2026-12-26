@@ -48,9 +48,7 @@ const ManifestDep* find_dep(const std::vector<ManifestDep>& manifest, std::strin
 }
 
 const IndexEntry* find_entry(const Index& index, std::string_view name) {
-  const auto it = std::find_if(index.entries.begin(), index.entries.end(),
-                               [&](const IndexEntry& entry) { return entry.name == name; });
-  return it == index.entries.end() ? nullptr : &*it;
+  return index.find(name);
 }
 
 // The help for `mud add <name>` with no source when the index has no such package.

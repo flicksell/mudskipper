@@ -1,0 +1,5 @@
+name = "tinycbor"
+description = "CBOR encoder and decoder in C, from Intel"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/intel/tinycbor"

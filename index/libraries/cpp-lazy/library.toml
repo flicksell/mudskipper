@@ -1,0 +1,8 @@
+name = "cpp-lazy"
+description = "Lazy views and generators for C++11 and later"
+licence = "MIT"
+categories = ["Utilities"]
+git = "https://github.com/Kaaserne/cpp-lazy"
+
+options = { CPP_LAZY_INSTALL = true, CPP_LAZY_USE_INSTALLED_FMT = true }
+find-variables = { CPP_LAZY_USE_INSTALLED_FMT = true }

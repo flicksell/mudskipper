@@ -1,0 +1,12 @@
+name = "fmt"
+description = "Text formatting with the syntax of std::format, checked at compile time"
+licence = "MIT"
+categories = ["Text and formats"]
+documentation = "https://fmt.dev"
+git = "https://github.com/fmtlib/fmt"
+
+repositories = ["https://github.com/cppformat/cppformat"]
+
+# fmt's C++20 module of itself does not compile with every standard library, and needs
+# clang-scan-deps, which some Clang packages leave out.
+options = { FMT_MODULE = false }

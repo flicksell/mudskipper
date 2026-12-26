@@ -1,8 +1,0 @@
-name = "recastnavigation"
-version = "1.6.0"
-
-git = "https://github.com/recastnavigation/recastnavigation"
-tag = "v1.6.0"
-rev = "6dc1667f580357e8a2154c28b7867bea7e8ad3a7"
-
-targets = ["RecastNavigation::Recast", "RecastNavigation::Detour", "RecastNavigation::DetourCrowd", "RecastNavigation::DetourTileCache", "RecastNavigation::DebugUtils"]

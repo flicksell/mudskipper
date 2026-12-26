@@ -1,9 +1,8 @@
 """What the site says about each library of the index: a page, a row of the index, a search record.
 
-Everything here is read from the repository: the entry (registry/<name>.toml), what it installs
-(registry/installs.txt), its example program (tests/corpus/), the upstream spelling of its CMake
-names (corpus/libraries.toml), what the Library Corpus measured (site/status.json, written by
-site/status.py) and an optional hand-written note (docs/libraries/<name>.md). A page is Markdown,
+Everything here is read from the repository: the library at its newest version, with its example and
+what the index's builds measured of it (index/, a copy of the index), the upstream spelling of its
+CMake names (corpus/libraries.toml), and an optional hand-written note (docs/libraries/<name>.md). A page is Markdown,
 written as if it were docs/libraries/<name>.md, so that links in a note and in the generated text
 are relative to one place; site/build.py renders it.
 """
@@ -15,7 +14,9 @@ import re
 import tomllib
 from typing import Any
 
-from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree
+from status import INDEX, REPO_ROOT, SYSTEMS, digest, load_status, load_tree
+
+import library  # noqa: E402  (the index's own reader, which status.py finds)
 
 NOTES_DIR = REPO_ROOT / "docs" / "libraries"
 GITHUB_REPO = "https://github.com/flicksell/mudskipper"
@@ -45,13 +46,14 @@ LONG_LIST = 12
 # Reading
 # ---------------------------------------------------------------------------
 
-def read_installs() -> dict[str, dict[str, list[str]]]:
+def read_installs() -> dict[tuple[str, str], dict[str, list[str]]]:
+    """(library, version) -> its pkg-config modules (`pc`) and headers (`include`)."""
     rows = {}
-    for line in (REPO_ROOT / "registry" / "installs.txt").read_text(encoding="utf-8").splitlines():
+    for line in (INDEX / "measured" / "installs.txt").read_text(encoding="utf-8").splitlines():
         words = line.split()
         if words and not line.startswith("#"):
             parts = dict(word.split("=", 1) for word in words[2:])
-            rows[words[0]] = {k: v.split(",") for k, v in parts.items()}
+            rows[words[0], words[1]] = {k: v.split(",") for k, v in parts.items()}
     return rows
 
 
@@ -129,40 +131,46 @@ def load_libraries() -> list[dict[str, Any]]:
     installs = read_installs()
     ranked = tomllib.loads((REPO_ROOT / "corpus" / "libraries.toml").read_text(encoding="utf-8"))
     corpus = {lib["name"]: lib for lib in ranked["library"]}
-    consumers = tomllib.loads(
-        (REPO_ROOT / "tests" / "corpus" / "consumers.toml").read_text(encoding="utf-8")
-    )["consumers"]
 
     libraries = []
     tree = load_tree(REPO_ROOT)
+    index = library.load_index(INDEX)
     for name, (entry, program) in tree.items():
-        raw = (REPO_ROOT / "registry" / f"{name}.toml").read_text(encoding="utf-8").rstrip("\n")
+        newest = index[name].newest
+        files = [index[name].folder / "library.toml", newest.folder / "source.toml"]
+        recipe = [(path.relative_to(INDEX).as_posix(), path.read_text(encoding="utf-8").rstrip("\n")) for path in files]
+        installed = installs.get((name, newest.version), {})
         note = NOTES_DIR / f"{name}.md"
         measured = status["libraries"].get(name, {}).get(str(entry["version"]), {})
         systems = {s: support(entry, program, status, s) for s in SYSTEMS}
-        consumer = consumers.get(name, {})
+        settings = library.example_settings(newest.example)
         # mud builds everything static, so an upstream's shared targets are not there.
         upstream = [t for t in corpus.get(name, {}).get("main_targets", []) if "shared" not in t.lower()]
         own = f"{name}::{name}" if entry.get("build") == "sources" else ""
         named = [t for t in entry.get("aliases", {}) if "::" in t]
-        candidates = [consumer.get("target"), *entry.get("targets", []), *named, own, *upstream]
+        found = [t for s in SYSTEMS for t in measured.get(s, {}).get("targets", [])]
+        candidates = [settings.get("target"), *entry.get("targets", []), *named, *found, own, *upstream]
         target = next((t for t in candidates if t), "")
         libraries.append(
             {
                 "name": name,
-                "version": str(entry["version"]),
+                "title": index[name].title,
+                "about": newest.about,
+                "version": newest.version,
+                "versions": index[name].versions,  # oldest first, each with why it is withdrawn, if it is
                 "entry": entry,
-                "raw": raw,
-                "comments": read_comments(raw),
+                "recipe": recipe,  # (path in the index, text) of library.toml and source.toml
+                "example": newest.example,
+                "comments": {k: v for _, text in recipe for k, v in read_comments(text).items()},
                 "build": entry.get("build", "cmake"),
                 "source_url": entry.get("git") or entry["url"],
-                "pkgconfig": installs.get(name, {}).get("pc", []),
-                "headers": installs.get(name, {}).get("include", []),
+                "pkgconfig": installed.get("pc", []),
+                "headers": installed.get("include", []),
                 "target": target,
                 "upstream_targets": upstream,
                 "find_name": find_name(entry, target, corpus.get(name, {}).get("find_package_names", [])),
                 "program": program,
-                "program_deps": {n: str(tree[n][0]["version"]) for n in [name, *consumer.get("deps", [])]},
+                "program_deps": {n: str(tree[n][0]["version"]) for n in [name, *settings.get("deps", [])]},
                 "systems": systems,
                 # A build can also use a library its own project fetches, which has no page here.
                 "deps": {
@@ -324,8 +332,8 @@ def example(lib: dict[str, Any]) -> str:
     path, text = lib["program"]
     dependencies = "\n".join(f'{toml_key(n)} = "{v}"' for n, v in lib["program_deps"].items())
     parts = ["## A minimal program that uses it"]
-    folder = REPO_ROOT / "tests" / "corpus" / "consumers" / lib["name"]
-    if folder.is_dir():
+    folder = lib["example"]
+    if path == "CMakeLists.txt":
         manifest = (folder / "mud.toml").read_text(encoding="utf-8").strip()
         rel = folder.relative_to(REPO_ROOT).as_posix()
         parts += [
@@ -488,10 +496,10 @@ def library_page(lib: dict[str, Any]) -> tuple[str, list[tuple[str, str]]]:
     lib = {**lib, "comments": {k: v.replace("<", "\\<") for k, v in lib["comments"].items()}}
     note = f"## Notes\n\n{lib['note']}" if lib["note"] else ""
     sections = [
-        f"# {lib['name']}", facts(lib), what_to_type(lib), where_it_works(lib), note, example(lib), how_it_is_built(lib),
+        f"# {lib['title']}", facts(lib), what_to_type(lib), where_it_works(lib), note, example(lib), how_it_is_built(lib),
         "[All libraries](../libraries.md)",
     ]
-    folded = [(f"The entry, `registry/{lib['name']}.toml`", fenced("toml", lib["raw"]))]
+    folded = [(f"`{path}`", fenced("toml", text)) for path, text in lib["recipe"]]
     for label, key in (("All `pkg-config` modules", "pkgconfig"), ("All headers and header folders", "headers")):
         if len(lib[key]) > LONG_LIST:
             folded.append((label, codes(lib[key])))

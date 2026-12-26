@@ -1,8 +1,0 @@
-name = "leptonica"
-version = "1.87.0"
-
-git = "https://github.com/DanBloomberg/leptonica"
-tag = "1.87.0"
-rev = "13275a278eb55b5746e33f95fbf5a2c8f604b3ab"
-
-options = { SW_BUILD = false }

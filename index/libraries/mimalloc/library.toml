@@ -1,0 +1,5 @@
+name = "mimalloc"
+description = "Memory allocator that takes the place of malloc, from Microsoft"
+licence = "MIT"
+categories = ["Utilities"]
+git = "https://github.com/microsoft/mimalloc"

@@ -1,8 +1,0 @@
-name = "quickjs-ng"
-version = "0.18.0"
-
-git = "https://github.com/quickjs-ng/quickjs"
-tag = "v0.18.0"
-rev = "d7215b0ad3fc2c562e8317fd9bca058fd4863804"
-
-find = ["qjs"]

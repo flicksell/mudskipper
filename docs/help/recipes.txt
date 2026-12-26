@@ -76,5 +76,5 @@ MUD_NO_PACKAGE_COMMANDS=1 to refuse commands recipes from mud-package.toml.
 
 After install, mud uses the library's CMake config, or synthesises one from
 .pc files, headers alone, or headers plus one static library. Dependencies
-must be static. Index entries (registry/<name>.toml) take the same keys plus
+must be static. The files of the index (library.toml and source.toml) take the same keys plus
 name, version, pinned source, and optional systems = ["linux", "macos"].

@@ -1,0 +1,7 @@
+name = "sqlitecpp"
+description = "C++ interface to SQLite"
+licence = "MIT"
+categories = ["Databases"]
+git = "https://github.com/SRombauts/SQLiteCpp"
+
+options = { SQLITECPP_INTERNAL_SQLITE = false, SQLITE_ENABLE_COLUMN_METADATA = false }

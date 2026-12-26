@@ -350,10 +350,10 @@ class IndexPackages(LockEntryTestCase):
         self.assertExit(self.mud("run", cwd=victim), 2)
         # With that index it stays good, also when its entry has moved on and nothing can ask.
         index = self.tmp / "index-repo"
-        (index / "registry" / "basic-leaf.toml").write_text(
-            self.registry_text("basic-leaf").replace(forked, self.rev)
-            .replace("1.1.0", "1.0.0").replace("v1.0.0", "v1"), encoding="utf-8")
-        self._git(index, "commit", "--quiet", "--all", "--message", "moved")
+        shutil.rmtree(index / "registry")
+        shutil.copytree(self.registry({"basic-leaf": good}), index / "registry")
+        self._git(index, "add", "--all")
+        self._git(index, "commit", "--quiet", "--message", "moved")
         shutil.rmtree(tried / ".mud")
         res = self.mud("run", cwd=tried, env=env)
         self.assertOk(res)

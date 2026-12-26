@@ -1,0 +1,1 @@
+target = "SDL2_image::SDL2_image-static"

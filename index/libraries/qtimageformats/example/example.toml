@@ -1,0 +1,2 @@
+target = "Qt6::QTgaPlugin"
+timeout = 7200

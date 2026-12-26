@@ -1,0 +1,14 @@
+name = "libgpg-error"
+description = "Error codes and helpers shared by the GnuPG libraries"
+licence = "LGPL-2.1-or-later"
+categories = ["Cryptography"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+find = ["gpg-error"]
+
+build = "autotools"
+
+[commands]
+args = ["--disable-tests", "--disable-languages"]

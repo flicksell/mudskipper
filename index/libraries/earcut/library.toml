@@ -1,0 +1,10 @@
+name = "earcut"
+description = "Triangulation of polygons with holes, header-only"
+licence = "ISC"
+categories = ["Math", "Graphics"]
+git = "https://github.com/mapbox/earcut.hpp"
+
+build = "sources"
+
+[sources]
+include = ["include"]

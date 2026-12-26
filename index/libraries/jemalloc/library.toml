@@ -1,0 +1,16 @@
+# Checked on Linux, where userver links it. On macOS its build does not find the SDK's math.h yet.
+name = "jemalloc"
+description = "Memory allocator that takes the place of malloc"
+licence = "BSD-2-Clause"
+categories = ["Utilities"]
+
+repositories = ["https://github.com/jemalloc/jemalloc"]
+
+# Not on Windows: its Visual Studio projects need headers its configure script writes, under a Unix
+# shell.
+systems = ["linux", "macos"]
+
+build = "autotools"
+
+[commands]
+install = [["make", "install_include", "install_lib_static", "install_lib_pc", "DESTDIR={destdir}"]]

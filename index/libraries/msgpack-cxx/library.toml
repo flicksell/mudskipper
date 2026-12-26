@@ -1,0 +1,8 @@
+name = "msgpack-cxx"
+description = "MessagePack encoder and decoder for C++, header-only"
+licence = "BSL-1.0"
+categories = ["Serialization"]
+git = "https://github.com/msgpack/msgpack-c"
+
+[options]
+MSGPACK_USE_BOOST = false

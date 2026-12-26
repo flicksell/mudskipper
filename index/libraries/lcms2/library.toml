@@ -1,0 +1,7 @@
+name = "lcms2"
+description = "Color management with ICC profiles (Little CMS)"
+licence = "MIT"
+categories = ["Images"]
+git = "https://github.com/mm2/Little-CMS"
+
+options = { LCMS2_WITH_THREADS = false }

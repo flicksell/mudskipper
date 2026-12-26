@@ -1,0 +1,13 @@
+# Built with a project that declares it with FetchContent, not from the store: its CMake package is
+# made for one Python, whose development files it takes from the machine, and mud has none to give.
+# From the store there are its headers alone, for a project that finds Python itself, makes its
+# module with python_add_library and links pybind11::headers, when mud.toml says so:
+#   pybind11 = { version = "3.1.0", find-variables = { PYBIND11_NOPYTHON = true } }
+# That is no default: pybind11_add_module, which most projects call, does not exist then.
+name = "pybind11"
+description = "Python bindings for C++ code, header-only"
+licence = "BSD-3-Clause"
+categories = ["Scripting"]
+git = "https://github.com/pybind/pybind11"
+
+options = { PYBIND11_NOPYTHON = true }

@@ -1,0 +1,20 @@
+name = "check"
+description = "Unit tests for C, each in a process of its own"
+licence = "LGPL-2.1-or-later"
+categories = ["Testing"]
+
+build = "autotools"
+
+[commands]
+args = ["--disable-build-docs", "--disable-subunit", "--disable-timeout-tests"]
+
+# Its CMake build makes a DLL as well: only the static library is built and copied. The archive lacks
+# lib/pthread_mutex.c, the locks for tests that check from several threads: they get none.
+[windows.commands]
+tools = ["cmake", "ninja", "cmd"]
+configure = [
+  ["cmd", "/d", "/c", 'echo #define pthread_cleanup_push(f, a) {{>pthread.h&& echo #define pthread_cleanup_pop(e) }}>>pthread.h'],
+  ["cmake", "-G", "Ninja", "-DCMAKE_MSVC_RUNTIME_LIBRARY=", "-DHAVE_PTHREAD=1", "{source}"],
+]
+build = [["cmake", "--build", ".", "--target", "check"]]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include" && copy src\check.lib "{prefix}\lib" && copy src\check.h "{prefix}\include" && copy check_stdint.h "{prefix}\include"']]

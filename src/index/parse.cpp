@@ -1,4 +1,5 @@
-// Parses and validates one built-in library index file. Rules: docs/contracts/index.md.
+// Reads and checks the files of one library of the index, and a library's own file. Rules:
+// docs/contracts/index.md.
 #include "index/index.hpp"
 
 #include <algorithm>
@@ -69,11 +70,6 @@ std::string one_line(std::string_view text) {
     }
   }
   return out;
-}
-
-std::string_view file_basename(std::string_view path) {
-  const std::size_t sep = path.find_last_of("/\\");
-  return sep == std::string_view::npos ? path : path.substr(sep + 1);
 }
 
 // ^[A-Za-z_][A-Za-z0-9_.-]*$
@@ -174,7 +170,7 @@ bool is_unset(const toml::node& value) {
 }
 
 struct Context {
-  std::string_view file;
+  std::string_view file; // of a node that does not say which file it was read from
   std::optional<Error> error;
 
   void fail(const Region& at, std::string message, std::string help = {},
@@ -182,7 +178,7 @@ struct Context {
     if (error) {
       return;
     }
-    std::string where(file);
+    std::string where = at.path ? *at.path : std::string(file);
     if (at.begin.line > 0) {
       where += ":" + std::to_string(at.begin.line);
     }
@@ -761,8 +757,27 @@ void narrow_own_settings(const Section& in, const Settings& settings) {
   }
 }
 
-IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view file_name,
-                      std::string_view system, FileKind kind) {
+// The `[patches]` or `[files]` table of an entry in one piece: path -> SHA-256.
+std::vector<SourceChange> read_change_hashes(const Section& top, std::string_view key) {
+  std::vector<SourceChange> out;
+  const auto changes = top.child(key);
+  if (!changes) {
+    return out;
+  }
+  for (auto&& [path, value] : changes->table) {
+    const auto* hash = value.as_string();
+    if (hash == nullptr || !is_hex_string(hash->get(), 64)) {
+      top.ctx.fail(value.source(),
+                   changes->name_of(path.str()) + " must be 64 hexadecimal characters");
+      return out;
+    }
+    out.push_back({std::string(path.str()), ascii_lower(hash->get()), {}});
+  }
+  return out;
+}
+
+IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view system,
+                      FileKind kind) {
   const Section top{ctx, root, ""};
   const bool own = kind == FileKind::own;
   if (own) {
@@ -778,7 +793,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
                    /*top_level=*/true);
   } else {
     top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories",
-                    "systems", "find", "module-only", "components", "options", "targets",
+                    "systems", "patches", "files", "find", "module-only", "components", "options", "targets",
                     "subdir", "aliases", "find-variables", "vendor", "build", "deps", "sources",
                     "commands", "submodules", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
@@ -797,13 +812,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
                "a package name starts with a lower-case letter or digit and continues with "
                "lower-case letters, digits, `_`, `.`, `+` or `-`");
     } else {
-      const std::string_view base = file_basename(file_name);
-      if (!own && base != *name + ".toml") {
-        ctx.fail(top.at("name"),
-                 "`name` " + ticked(*name) + " does not match file name " + ticked(base));
-      } else {
-        entry.name = std::move(*name);
-      }
+      entry.name = std::move(*name);
     }
   }
 
@@ -811,9 +820,9 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
     top.require("version");
   }
   if (auto version = top.string("version")) {
-    if (!is_version(*version)) {
+    if (!is_library_version(*version)) {
       ctx.fail(top.at("version"), "`version` is not a valid version: " + ticked(one_line(*version)),
-               "write one to four numbers separated by dots, such as 1.6.59");
+               "write one to four numbers separated by dots, such as 1.6.59, 1.1.1w or 2.0.0-rc1");
     } else {
       entry.version = std::move(*version);
     }
@@ -822,6 +831,8 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
   if (!own) {
     // Source: `git` (+ `rev`, optional `tag`) or `url` (+ `sha256`).
     entry.source = top.read_pin(/*allow_tag=*/true);
+    entry.changes.patches = read_change_hashes(top, "patches");
+    entry.changes.files = read_change_hashes(top, "files");
 
     // Additional repository or archive URLs.
     entry.repositories =
@@ -912,33 +923,317 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view fi
 
 namespace {
 
+// The error of a text that is not TOML.
+Error parse_failure(const std::exception& error, std::string_view file_name) {
+  Context ctx{file_name, std::nullopt};
+  if (const auto* wrong = dynamic_cast<const toml::parse_error*>(&error)) {
+    std::string what(wrong->description());
+    std::replace(what.begin(), what.end(), '\n', ' ');
+    if (!what.empty() && what[0] == 'E') {
+      what[0] = 'e';
+    }
+    ctx.fail(wrong->source(), "invalid TOML: " + what);
+  } else {
+    ctx.fail(Region{}, std::string("invalid TOML: ") + one_line(error.what()));
+  }
+  return *ctx.error;
+}
+
 Result<IndexEntry> parse_file(std::string_view toml_text, std::string_view file_name,
                               std::string_view system, FileKind kind) {
   try {
     const toml::table root = toml::parse(toml_text);
     Context ctx{file_name, std::nullopt};
-    IndexEntry entry = read_entry(ctx, root, file_name, system, kind);
+    IndexEntry entry = read_entry(ctx, root, system, kind);
     if (ctx.error) {
       return std::unexpected(*ctx.error);
     }
     return entry;
-  } catch (const toml::parse_error& error) {
-    std::string what(error.description());
-    std::replace(what.begin(), what.end(), '\n', ' ');
-    if (!what.empty() && what[0] == 'E') {
-      what[0] = 'e';
-    }
-    Context ctx{file_name, std::nullopt};
-    ctx.fail(error.source(), "invalid TOML: " + what);
-    return std::unexpected(*ctx.error);
   } catch (const std::exception& error) {
-    Context ctx{file_name, std::nullopt};
-    ctx.fail(Region{}, std::string("invalid TOML: ") + one_line(error.what()));
-    return std::unexpected(*ctx.error);
+    return std::unexpected(parse_failure(error, file_name));
+  }
+}
+
+// ---------------------------------------------------------------------------- a library's files
+
+constexpr std::string_view of_version[] = {"version", "tag", "rev", "url", "sha256", "withdrawn"};
+constexpr std::string_view changes_keys[] = {"patches", "files"};
+
+template <class List>
+bool holds(const List& list, std::string_view key) {
+  return std::find(std::begin(list), std::end(list), key) != std::end(list);
+}
+
+std::string dotted(const std::vector<std::string>& path, std::string_view key) {
+  std::string out;
+  for (const std::string& part : path) {
+    out += part + ".";
+  }
+  return ticked(out + one_line(key));
+}
+
+// Whether `path` is the `options` of a system's table, whose `{ unset = true }` has a meaning of
+// its own (index.md, "Settings by system").
+bool is_system_options(const std::vector<std::string>& path) {
+  return path.size() == 2 && path[1] == "options" && holds(system_names, path[0]);
+}
+
+void nothing_to_unset(Context& ctx, const toml::node& value, const std::vector<std::string>& path,
+                      std::string_view key) {
+  ctx.fail(value.source(), dotted(path, key) + " is not set in " + std::string(library_file) +
+                               ", so there is nothing to unset");
+}
+
+void refuse_unsets(Context& ctx, const toml::table& own, std::vector<std::string>& path) {
+  if (is_system_options(path)) {
+    return;
+  }
+  for (auto&& [key, value] : own) {
+    if (is_unset(value)) {
+      nothing_to_unset(ctx, value, path, key.str());
+    } else if (const toml::table* table = value.as_table()) {
+      path.emplace_back(key.str());
+      refuse_unsets(ctx, *table, path);
+      path.pop_back();
+    }
+  }
+}
+
+// Lays `own`, a version's source.toml, over `common`, its library.toml (index.md, "How a version
+// is put together"). The values are moved, so that each still says which file and line it is from.
+void lay_over(Context& ctx, toml::table& common, toml::table& own, std::vector<std::string>& path) {
+  // A source is one thing: another kind takes the whole place of the one that was there.
+  if (path.empty() || (path.size() == 2 && path[0] == "vendor")) {
+    if (own.contains("url")) {
+      for (const std::string_view key : {"git", "tag", "rev"}) common.erase(key);
+    } else if (own.contains("git")) {
+      for (const std::string_view key : {"url", "sha256"}) common.erase(key);
+    }
+  }
+  for (auto&& [key, value] : own) {
+    if (is_unset(value) && !is_system_options(path)) {
+      if (common.erase(key) == 0) {
+        nothing_to_unset(ctx, value, path, key.str());
+      }
+      continue;
+    }
+    toml::table* below = common[key].as_table();
+    toml::table* table = value.as_table();
+    if (table != nullptr && !is_unset(value)) {
+      if (below == nullptr || is_unset(*below)) {
+        // Laid over nothing: moved whole, once it is known to unset nothing.
+        path.emplace_back(key.str());
+        refuse_unsets(ctx, *table, path);
+        path.pop_back();
+      } else {
+        path.emplace_back(key.str());
+        lay_over(ctx, *below, *table, path);
+        path.pop_back();
+        continue;
+      }
+    }
+    value.visit([&](auto& typed) { common.insert_or_assign(key, std::move(typed)); });
+  }
+}
+
+// The text a reader is shown, taken out of the entry.
+About take_about(Context& ctx, toml::table& root) {
+  About about;
+  const Section top{ctx, root, ""};
+  for (const auto& [key, into] : {std::pair{"title", &about.title},
+                                  std::pair{"description", &about.description},
+                                  std::pair{"licence", &about.licence},
+                                  std::pair{"homepage", &about.homepage},
+                                  std::pair{"documentation", &about.documentation}}) {
+    if (auto text = top.text(key)) {
+      if (text->find_first_of("\r\n") != std::string::npos) {
+        ctx.fail(top.at(key), top.name_of(key) + " must be one line");
+      }
+      *into = std::move(*text);
+    }
+    root.erase(key);
+  }
+  about.categories = top.strings("categories", [](const Region&, std::string&) {});
+  root.erase("categories");
+  if (const auto packages = top.child("install-first")) {
+    packages->check_keys({"apt", "dnf", "pacman", "brew", "winget", "pip"});
+    for (auto&& [manager, names] : packages->table) {
+      (void)names;
+      if (auto text = packages->text(manager.str())) {
+        about.install_first.emplace(manager.str(), std::move(*text));
+      }
+    }
+  }
+  root.erase("install-first");
+  return about;
+}
+
+// ---------------------------------------------------------------------------- an entry in one piece
+
+std::string toml_string(std::string_view text) {
+  constexpr std::string_view digits = "0123456789ABCDEF";
+  std::string out = "\"";
+  for (const char c : text) {
+    const auto byte = static_cast<unsigned char>(c);
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else if (byte < 0x20 || byte == 0x7f) {
+      out += "\\u00";
+      out += digits[byte >> 4];
+      out += digits[byte & 15];
+    } else {
+      out += c;
+    }
+  }
+  return out + '"';
+}
+
+std::string toml_key(std::string_view key) {
+  const bool bare = !key.empty() && all_of(key, [](char c) {
+    return is_alnum(c) || c == '_' || c == '-';
+  });
+  return bare ? std::string(key) : toml_string(key);
+}
+
+std::string toml_value(const toml::node& node) {
+  if (const auto* text = node.as_string()) {
+    return toml_string(text->get());
+  }
+  if (const auto* flag = node.as_boolean()) {
+    return flag->get() ? "true" : "false";
+  }
+  if (const auto* number = node.as_integer()) {
+    return std::to_string(number->get());
+  }
+  std::string items;
+  if (const toml::array* array = node.as_array()) {
+    for (const toml::node& item : *array) {
+      items += (items.empty() ? "" : ", ") + toml_value(item);
+    }
+    return "[" + items + "]";
+  }
+  if (const toml::table* table = node.as_table()) {
+    for (auto&& [key, value] : *table) {
+      items += (items.empty() ? "" : ", ") + toml_key(key.str()) + " = " + toml_value(value);
+    }
+    return "{ " + items + " }";
+  }
+  return "\"\""; // a date or a float, which no key of an entry takes
+}
+
+void write_table(std::string& out, const toml::table& table, const std::string& path) {
+  constexpr std::string_view first[] = {"name", "version", "git", "url", "tag", "rev", "sha256"};
+  const auto is_table = [](const toml::node& node) { return node.is_table() && !is_unset(node); };
+  if (path.empty()) {
+    for (const std::string_view key : first) {
+      if (const toml::node* value = table.get(key)) {
+        out += toml_key(key) + " = " + toml_value(*value) + "\n";
+      }
+    }
+  }
+  for (auto&& [key, value] : table) {
+    if (!is_table(value) && !(path.empty() && holds(first, key.str()))) {
+      out += toml_key(key.str()) + " = " + toml_value(value) + "\n";
+    }
+  }
+  for (auto&& [key, value] : table) {
+    if (is_table(value)) {
+      const std::string name = path + toml_key(key.str());
+      const toml::table& inner = *value.as_table();
+      const bool only_tables = !inner.empty() && std::all_of(inner.begin(), inner.end(),
+                                                             [&](auto&& item) { return is_table(item.second); });
+      if (!only_tables) {
+        out += "\n[" + name + "]\n";
+      }
+      write_table(out, inner, name + ".");
+    }
   }
 }
 
 } // namespace
+
+Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::string_view system) {
+  std::vector<IndexEntry> versions;
+  const IndexFile* reading = &files.library;
+  try {
+    if (files.versions.empty()) {
+      return fail(files.library.name + ": the library has no version",
+                  "add versions/<version>/" + std::string(source_file));
+    }
+    for (const LibraryFiles::Version& version : files.versions) {
+      // Read for each version, which takes the values out of it.
+      reading = &files.library;
+      toml::table entry = toml::parse(files.library.text, files.library.name);
+      reading = &version.source;
+      toml::table own = toml::parse(version.source.text, version.source.name);
+      Context ctx{version.source.name, std::nullopt};
+      for (auto&& [key, value] : entry) {
+        (void)value;
+        if (holds(of_version, key.str())) {
+          ctx.fail(key.source(), ticked(key.str()) + " is true of one version",
+                   "set it in the version's " + std::string(source_file));
+        }
+      }
+      for (toml::table* table : {&entry, &own}) {
+        for (auto&& [key, value] : *table) {
+          (void)value;
+          if (holds(changes_keys, key.str())) {
+            ctx.fail(key.source(), "unknown key " + ticked(key.str()),
+                     "the patches and files of a version are the files in its folders `patches/` "
+                     "and `files/`");
+          }
+        }
+      }
+      for (const std::string_view key : {"name", "title"}) {
+        if (own.contains(key)) {
+          ctx.fail(own.get(key)->source(), ticked(key) + " is the same for every version",
+                   "set it in " + std::string(library_file));
+        }
+      }
+      if (!own.contains("version")) {
+        ctx.fail(Region{}, "missing required key `version`");
+      }
+      std::vector<std::string> path;
+      lay_over(ctx, entry, own, path);
+      About about = take_about(ctx, entry);
+      std::string withdrawn;
+      if (auto why = Section{ctx, entry, ""}.text("withdrawn")) {
+        withdrawn = one_line(*why);
+      }
+      entry.erase("withdrawn");
+      for (const auto& [key, changes] : {std::pair{"patches", &version.changes.patches},
+                                         std::pair{"files", &version.changes.files}}) {
+        if (!changes->empty()) {
+          toml::table hashes;
+          for (const SourceChange& change : *changes) {
+            hashes.insert_or_assign(change.path, change.sha256);
+          }
+          entry.insert_or_assign(key, std::move(hashes));
+        }
+      }
+      if (ctx.error) {
+        return std::unexpected(*ctx.error);
+      }
+      IndexEntry read = read_entry(ctx, entry, system, FileKind::index);
+      if (ctx.error) {
+        return std::unexpected(*ctx.error);
+      }
+      read.about = std::move(about);
+      read.withdrawn = std::move(withdrawn);
+      read.changes = version.changes;
+      write_table(read.text, entry, "");
+      versions.push_back(std::move(read));
+    }
+  } catch (const std::exception& error) {
+    return std::unexpected(parse_failure(error, reading->name));
+  }
+  return versions;
+}
 
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
                                      std::string_view system) {

@@ -1,0 +1,12 @@
+name = "imgui-node-editor"
+description = "Node graph editor for Dear ImGui"
+licence = "MIT"
+categories = ["User interface"]
+git = "https://github.com/thedmd/imgui-node-editor"
+
+build = "sources"
+
+[sources]
+files = ["*.cpp"]
+headers = ["*.h", "*.inl"]
+deps = ["imgui"]

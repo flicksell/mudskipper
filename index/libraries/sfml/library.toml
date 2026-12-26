@@ -1,0 +1,18 @@
+name = "sfml"
+description = "Windows, 2D graphics, sound and networking in C++"
+licence = "Zlib"
+categories = ["Game development", "Graphics"]
+git = "https://github.com/SFML/SFML"
+
+# SFMLConfig.cmake looks for the shared libraries unless told otherwise.
+find-variables = { SFML_STATIC_LIBRARIES = true }
+# SFML::Audio is built too; a project that wants it names it in its own `targets`.
+targets = ["SFML::Graphics", "SFML::Window", "SFML::System"]
+
+[options]
+# Network looks up MbedTLS and Libssh2 (required): the index's Mbed TLS is 4.x where SFML pins 3.6.
+SFML_BUILD_NETWORK = false
+SFML_CONFIGURE_EXTRAS = false
+# The .pc files (installed on Linux) name -lsfml-audio where the static library is sfml-audio-s.
+SFML_INSTALL_PKGCONFIG_FILES = false
+SFML_USE_SYSTEM_DEPS = true

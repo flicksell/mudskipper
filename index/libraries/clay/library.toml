@@ -1,0 +1,11 @@
+# A single-file header; a program defines CLAY_IMPLEMENTATION in one of its files. In C++ it needs C++20.
+name = "clay"
+description = "Layout of user interfaces, computed in C and drawn by your renderer"
+licence = "Zlib"
+categories = ["User interface"]
+git = "https://github.com/nicbarker/clay"
+
+build = "sources"
+
+[sources]
+headers = ["clay.h"]

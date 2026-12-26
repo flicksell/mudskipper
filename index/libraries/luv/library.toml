@@ -1,0 +1,13 @@
+name = "luv"
+description = "libuv's event loop and I/O for Lua"
+licence = "Apache-2.0"
+categories = ["Scripting"]
+git = "https://github.com/luvit/luv"
+
+submodules = ["deps/lua-compat-5.3"]
+
+[options]
+BUILD_MODULE = false
+LUA_BUILD_TYPE = "System"
+WITH_LUA_ENGINE = "Lua"
+WITH_SHARED_LIBUV = true

@@ -1,0 +1,19 @@
+# Its configure and Makefiles build in the source folder, so the commands build a copy.
+name = "liburing"
+description = "Interface to Linux's io_uring for asynchronous I/O"
+licence = "MIT"
+categories = ["Concurrency", "Utilities"]
+
+repositories = ["https://github.com/axboe/liburing"]
+systems = ["linux"]
+
+build = "commands"
+
+[commands]
+tools = ["sh", "make"]
+configure = [[
+  "sh", "-ec",
+  "cp -R \"{source}/.\" . && chmod -R u+w . && ./configure --prefix=\"{prefix}\" --libdir=\"{prefix}/lib\" --libdevdir=\"{prefix}/lib\" --use-libc",
+]]
+build = [["make", "-j{jobs}", "-C", "src", "ENABLE_SHARED=0"]]
+install = [["make", "install", "ENABLE_SHARED=0", "DESTDIR={destdir}"]]

@@ -1,0 +1,13 @@
+# POSIX systems provide pthreads through the system Threads package.
+name = "pthreads4w"
+description = "POSIX threads on Windows"
+licence = "Apache-2.0"
+categories = ["Concurrency"]
+git = "https://git.code.sf.net/p/pthreads4w/code"
+
+systems = ["windows"]
+find = ["PThreads4W", "pthreads"]
+aliases = { "PThreads4W::PThreads4W" = "pthreads4w::pthreads4w" }
+options = { CMAKE_C_FLAGS = "/DWIN32 /D_WINDOWS /DHAVE_CONFIG_H /D__PTW32_BUILD_INLINED" }
+build = "sources"
+sources = { files = ["pthread.c"], include = ["."], headers = ["_ptw32.h", "pthread.h", "sched.h", "semaphore.h"], defines = ["__PTW32_STATIC_LIB", "__PTW32_CLEANUP_C"] }

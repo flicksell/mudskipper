@@ -33,6 +33,27 @@ struct Submodules {
 // `/` separators, no empty, `.` or `..` segment, and only letters, digits and `_ . + - @`.
 std::string check_submodule_path(std::string_view path);
 
+// One file that the index lays over a source, or a patch it applies (index.md, "Patches and
+// files"). Known by its path and its hash: a lockfile records these and not the text.
+struct SourceChange {
+  std::string path; // below `patches/` or `files/`, with `/`
+  std::string sha256;
+  std::string text;
+
+  bool operator==(const SourceChange& other) const {
+    return path == other.path && sha256 == other.sha256;
+  }
+};
+
+// What the index changes in one version's source once it is fetched, each list by path.
+struct SourceChanges {
+  std::vector<SourceChange> patches; // applied first, in this order
+  std::vector<SourceChange> files;   // then placed over the source
+
+  bool empty() const { return patches.empty() && files.empty(); }
+  bool operator==(const SourceChanges&) const = default;
+};
+
 // A source resolved to exact content: a git commit, or an archive with a known hash. Or a
 // folder on disk (manifest.md, "path"), which nothing pins: its content is what is there.
 struct Pin {
@@ -59,6 +80,10 @@ struct Pin {
   // string; part of the source identity, because it changes what the source folder holds.
   Submodules submodules;
 
+  // What the index changes in it, from the version's entry. Not in the lockfile's source string,
+  // which says where the source comes from; part of the source identity.
+  SourceChanges changes = {};
+
   bool operator==(const Pin&) const = default;
 };
 
@@ -71,6 +96,7 @@ Result<Pin> parse_source_string(std::string_view text);
 // What the content is, without what was asked for: "git+<url>#<commit>" or
 // "url+<url>#sha256=<hash>", and for a git pin with submodules "&submodules=*" (all) or
 // "&submodules=<path>,<path>" (sorted) after the commit; "path+<dir>#<fingerprint>" for a folder.
+// "&changes=<SHA-256>" ends that of a source with patches or files of the index.
 // Two pins with the same identity are the same source.
 std::string source_identity(const Pin& pin);
 
@@ -221,9 +247,14 @@ bool is_package_name(std::string_view name);
 
 // One to four numbers separated by dots: "3", "1.3.2", "20260817.0".
 bool is_version(std::string_view text);
-// Compares number by number; a missing number counts as 0, so "1.3" equals "1.3.0".
+// A version of a library (index.md, "Versions"): is_version, then optionally one lower-case
+// letter, then optionally `-` and a pre-release: "1.1.1w", "12.0.0-rc1".
+bool is_library_version(std::string_view text);
+bool is_prerelease(std::string_view version);
+// Compares the numbers one by one, a missing one as 0, so "1.3" equals "1.3.0"; then the letter,
+// none before any; then the pre-release, any before none.
 // Negative, zero or positive, as `a` is lower than, equal to or higher than `b`.
-// Both must satisfy is_version.
+// Both must satisfy is_library_version.
 int compare_versions(std::string_view a, std::string_view b);
 
 } // namespace mud

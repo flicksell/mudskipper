@@ -1,0 +1,13 @@
+# The last release with tinyexr.h: 3.x is another library, in C, whose header is exr.h.
+name = "tinyexr"
+description = "Reads and writes EXR images in one header"
+licence = "BSD-3-Clause"
+categories = ["Images"]
+git = "https://github.com/syoyo/tinyexr"
+
+build = "sources"
+
+[sources]
+files = ["tinyexr.cc", "deps/miniz/miniz.c"]
+include = [".", "deps/miniz"]
+headers = ["tinyexr.h"]

@@ -1,6 +1,0 @@
-name = "imath"
-version = "3.2.3"
-
-git = "https://github.com/AcademySoftwareFoundation/Imath"
-tag = "v3.2.3"
-rev = "5f27ba266d3ea1565e912570c30b5eafc89959f1"

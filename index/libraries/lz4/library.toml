@@ -1,0 +1,8 @@
+name = "lz4"
+description = "The LZ4 compression format, built for speed over ratio"
+licence = "BSD-2-Clause"
+categories = ["Compression"]
+git = "https://github.com/lz4/lz4"
+
+find = ["LibLZ4"]
+subdir = "build/cmake"

@@ -1,8 +1,0 @@
-name = "libcbor"
-version = "0.15.2"
-
-git = "https://github.com/PJK/libcbor"
-tag = "v0.15.2"
-rev = "159421e6d116eec67e0eb7150940c27767298f37"
-
-options = { SANITIZE = false }

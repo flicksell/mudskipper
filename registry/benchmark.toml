@@ -1,6 +1,0 @@
-name = "benchmark"
-version = "1.10.0"
-
-git = "https://github.com/google/benchmark"
-tag = "v1.10.0"
-rev = "a6b4a9f00b36c19af9997d68a1cf6e0b5b3d032c"

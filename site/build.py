@@ -2,7 +2,7 @@
 """Static documentation site generator for mudskipper (mud).
 
 Uses only the Python 3.11+ standard library. Builds plain HTML and CSS from
-docs/ and registry/: the documentation, a page per library and the library
+docs/ and index/: the documentation, a page per library and the library
 index (site/libraries.py), the search indexes, llms.txt, llms-full.txt, and
 sibling Markdown sources. Checks the library pages against what was measured,
 internal links and `mud` session code blocks.
@@ -60,7 +60,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("commands", "Commands", "Every command and flag, output and exit codes", "Reference"),
     ("environment", "Environment variables", "The variables mud reads, and what an isolated build sees of yours", "Reference"),
     ("lockfile", "Lockfile (mud.lock)", "What mud.lock holds, when it changes and what is checked", "Reference"),
-    ("contributing-to-index", "Index entries", "Write and test a library entry in registry/, and every key of one", "Reference"),
+    ("contributing-to-index", "Adding to the index", "Write and test a library of the index, and every key of one", "Reference"),
     ("platforms", "Supported systems", "What mud needs and does on macOS, Linux and Windows", "Reference"),
     ("compilers", "Supported compilers", "Which compilers, in which versions, build projects with mud, and how to choose one", "Reference"),
     ("limits", "Limits", "What mud does not do", "Reference"),
@@ -152,7 +152,7 @@ class LinkRewriter:
         while norm.startswith("./"):
             norm = norm[2:]
         norm = norm.lstrip("/")
-        if norm in ("registry", "registry/"):
+        if norm in ("index", "index/", "index/libraries"):
             return self.base.href("libraries.html") + frag_suffix
         if norm.startswith("docs/"):
             inner = norm[len("docs/"):]
@@ -178,7 +178,7 @@ class LinkRewriter:
         while norm.startswith("./"):
             norm = norm[2:]
         norm = norm.lstrip("/")
-        if norm in ("registry", "registry/"):
+        if norm in ("index", "index/", "index/libraries"):
             # Compute relative path from current doc inside docs/ to libraries.md
             depth = len(self.source_dir.parts) - 1  # docs/ is depth 0
             prefix = "../" * max(depth, 0)
@@ -1983,7 +1983,7 @@ EXAMPLE_SEARCHES = {"ZLIB::ZLIB": "zlib", "zlib.h": "zlib", "libz": "zlib", "Ope
 
 def check_libraries(out_dir: Path) -> list[str]:
     """Every library has a page and a search record, and what the pages say of a system is what
-    site/status.json has for the entry as it is now."""
+    index/measured/results.json has for the entry as it is now."""
     errors: list[str] = []
     status = load_status()["libraries"]
     tree = load_tree(REPO_ROOT)
@@ -2032,7 +2032,7 @@ def check_libraries(out_dir: Path) -> list[str]:
                 errors.append(f"{where}: says {name} works on {sorted(claimed)}, measured: {sorted(works)}")
         if f"/libraries/{name}.md)" not in llms:
             errors.append(f"llms.txt: does not name libraries/{name}.md")
-    print(f"Checked {len(tree)} library pages against site/status.json")
+    print(f"Checked {len(tree)} library pages against index/measured/results.json")
     return errors
 
 

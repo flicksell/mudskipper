@@ -1,8 +1,0 @@
-name = "cpr"
-version = "1.15.1"
-
-git = "https://github.com/libcpr/cpr"
-tag = "1.15.1"
-rev = "3139b2682f0b1d6af8c7ae48cf400f9d9988deec"
-
-options = { CPR_ENABLE_SSL = false, CPR_USE_SYSTEM_CURL = true }

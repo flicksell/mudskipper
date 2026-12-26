@@ -1,0 +1,7 @@
+name = "taskflow"
+description = "Graphs of parallel tasks for C++, header-only"
+licence = "MIT"
+categories = ["Concurrency"]
+git = "https://github.com/taskflow/taskflow"
+
+repositories = ["https://github.com/cpp-taskflow/cpp-taskflow"]

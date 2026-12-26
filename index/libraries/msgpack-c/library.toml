@@ -1,0 +1,7 @@
+name = "msgpack-c"
+description = "MessagePack encoder and decoder for C"
+licence = "BSL-1.0"
+categories = ["Serialization"]
+
+# The repository of msgpack-cxx too: its C tags start `c-`, the C++ ones `cpp-`.
+git = "https://github.com/msgpack/msgpack-c"

@@ -44,7 +44,7 @@ ZLIB     this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/u
 
 ```mud
 $ mud add zlib
-    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
     Creating mud.toml for `viewer`
       Adding zlib 1.4 to dependencies
 $ mud build

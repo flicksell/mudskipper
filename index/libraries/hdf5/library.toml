@@ -1,0 +1,8 @@
+name = "hdf5"
+description = "File format and library for large scientific datasets"
+licence = "BSD-3-Clause"
+categories = ["Serialization", "Databases"]
+git = "https://github.com/HDFGroup/hdf5"
+
+# Its packaging installs Visual C++'s runtime DLLs.
+options = { HDF5_NO_PACKAGES = true }

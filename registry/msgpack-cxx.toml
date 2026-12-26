@@ -1,9 +1,0 @@
-name = "msgpack-cxx"
-version = "9.0.0"
-
-git = "https://github.com/msgpack/msgpack-c"
-tag = "cpp-9.0.0"
-rev = "e1b8bc889d0c16714fc9236af4b954cbfa182be4"
-
-[options]
-MSGPACK_USE_BOOST = false

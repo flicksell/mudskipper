@@ -8,8 +8,8 @@ The variables that change what `mud` does. A variable set to an empty string cou
 | `MUD_HOME` | `~/.mud`; on Windows `%LOCALAPPDATA%\mud` | The per-user folder with the [store](how-it-works.md#the-store). Choose a path without spaces: the build scripts of some libraries cannot handle them |
 | `MUD_CMAKE` | downloaded | A `cmake` to use, 3.28 or newer, with `ctest` beside it |
 | `MUD_NINJA` | downloaded | A `ninja` to use |
-| `MUD_INDEX` | `https://github.com/flicksell/mudskipper-index#main:registry` | Where the library index is fetched from: `<git repository>#<branch>:<folder>`. `builtin` uses the copy inside `mud` and fetches nothing |
-| `MUD_REGISTRY` | | A folder of [index entries](contributing-to-index.md) to use in place of the index |
+| `MUD_INDEX` | `https://github.com/flicksell/mudskipper-index#main` | Where the library index is fetched from: `<git repository>#<branch>`, with `:<folder>` when `libraries/` is not at its top. `builtin` uses the copy inside `mud` and fetches nothing |
+| `MUD_REGISTRY` | | A folder that holds an index, such as a [clone of it](contributing-to-index.md), to use in its place |
 | `MUD_NO_PACKAGE_COMMANDS` | | Set to anything: refuse `commands` recipes that a library brings itself, in its `mud-package.toml` or `mud.toml` |
 | `MUD_UNPACK_LIMITS` | | `off`: unpack an archive however large it becomes |
 | `MUD_NO_AGENTS` | | Set to anything: `mud new` and `mud init` write no `AGENTS.md` |

@@ -1,0 +1,5 @@
+name = "nanobench"
+description = "Microbenchmarks for C++ in one header"
+licence = "MIT"
+categories = ["Testing"]
+git = "https://github.com/martinus/nanobench"

@@ -1,0 +1,5 @@
+name = "trompeloeil"
+description = "Mock objects for C++14, header-only"
+licence = "BSL-1.0"
+categories = ["Testing"]
+git = "https://github.com/rollbear/trompeloeil"

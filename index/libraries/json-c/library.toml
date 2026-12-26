@@ -1,0 +1,5 @@
+name = "json-c"
+description = "JSON parser and writer in C, with reference-counted objects"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/json-c/json-c"

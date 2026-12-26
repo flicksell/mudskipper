@@ -1,0 +1,12 @@
+name = "imguizmo"
+description = "Handles to move, rotate and scale objects, for Dear ImGui"
+licence = "MIT"
+categories = ["User interface", "Graphics"]
+git = "https://github.com/CedricGuillemet/ImGuizmo"
+
+build = "sources"
+
+[sources]
+files = ["src/*.cpp"]
+include = ["src"]
+deps = ["imgui"]

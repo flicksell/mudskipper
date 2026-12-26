@@ -1,0 +1,11 @@
+name = "miniaudio"
+description = "Audio playback, capture, mixing and decoding in one C file"
+licence = "Unlicense OR MIT-0"
+categories = ["Audio"]
+git = "https://github.com/mackron/miniaudio"
+
+build = "sources"
+
+[sources]
+files = ["miniaudio.c"]
+headers = ["miniaudio.h"]

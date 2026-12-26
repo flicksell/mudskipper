@@ -1,0 +1,5 @@
+name = "md4c"
+description = "Markdown parser in C that follows CommonMark"
+licence = "MIT"
+categories = ["Text and formats"]
+git = "https://github.com/mity/md4c"

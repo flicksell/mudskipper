@@ -1,0 +1,8 @@
+# Both a little past 8.9.0: Crypto++ at the commit that stops using `stdext`, which MSVC's
+# library no longer has, and cryptopp-cmake at one that builds the assembly file it added.
+version = "8.9.0"
+rev = "0046886cc646e3dd225988054b16051d1f2f2d3e"
+
+[vendor.cryptopp]
+git = "https://github.com/weidai11/cryptopp"
+rev = "b5242667a24e3db8e4600e77b2e502ef204e5280"

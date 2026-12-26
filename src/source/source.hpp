@@ -77,11 +77,13 @@ bool in_path_fingerprint(const std::filesystem::path& dir, const std::filesystem
 
 // Puts `folder` of the newest commit of `branch` of the repository at `url` into `dest`, which
 // must not exist yet, without a `.git` folder; the whole tree when `folder` is empty, the
-// remote's default branch when `branch` is. A shallow clone that downloads the files of that
-// folder only, where the remote allows it. Returns the commit. Errors: git is not installed
+// remote's default branch when `branch` is. Of the folder, only the files that match one of
+// `patterns`, which start with `/` at the folder and are otherwise those of a .gitignore. A
+// shallow clone that downloads those files only, where the remote allows it. Returns the commit. Errors: git is not installed
 // (the help names the install command); the clone fails; the commit has no such folder.
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
                                      const std::string& folder,
+                                     const std::vector<std::string>& patterns,
                                      const std::filesystem::path& dest);
 
 // A file of the source at `dir` that is only the pointer Git LFS commits in place of the file

@@ -63,6 +63,14 @@ void source_lines(std::string& out, const Pin& pin) {
   line(out, "commit", pin.commit);
 }
 
+// Whether a package manager that `install-first` names is one of this system's.
+bool installs_here(std::string_view manager) {
+  const std::string_view system = manager == "brew"     ? "macos"
+                                  : manager == "winget" ? "windows"
+                                                        : "linux";
+  return manager == "pip" || system == host_system();
+}
+
 void settings_lines(std::string& out, const Settings& settings) {
   line(out, "build", build_kind(settings));
   if (!settings.subdir.empty()) {
@@ -189,7 +197,32 @@ Result<int> info_command(std::string_view name, const std::filesystem::path& cwd
     line(out, "from", "not in the index");
   } else {
     const IndexOrigin origin = index_origin(*index);
-    out = entry->name + " " + entry->version + "\n";
+    const About& about = entry->about;
+    out = entry->name + " " + entry->version +
+          (about.title.empty() || about.title == entry->name ? "" : " (" + about.title + ")") + "\n";
+    for (const auto& [label, text] : {std::pair{"about", &about.description},
+                                      std::pair{"licence", &about.licence},
+                                      std::pair{"homepage", &about.homepage},
+                                      std::pair{"docs", &about.documentation}}) {
+      if (!text->empty()) {
+        line(out, label, *text);
+      }
+    }
+    for (const auto& [manager, packages] : about.install_first) {
+      if (installs_here(manager)) {
+        line(out, "needs", packages + " (" + manager + ")");
+      }
+    }
+    if (const auto versions = index->versions(name); versions.size() > 1) {
+      std::vector<std::string> numbers;
+      for (auto it = versions.rbegin(); it != versions.rend(); ++it) {
+        numbers.push_back((*it)->version + ((*it)->withdrawn.empty() ? "" : " (withdrawn)"));
+      }
+      line(out, "versions", joined(numbers));
+    }
+    if (!entry->withdrawn.empty()) {
+      line(out, "withdrawn", entry->withdrawn);
+    }
     line(out, "from",
          origin.kind == IndexOrigin::Kind::registry
              ? "the index in " + origin.where + " (" + std::string(names::env_registry) + ")"

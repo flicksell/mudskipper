@@ -1,0 +1,9 @@
+name = "extra-cmake-modules"
+description = "KDE's additional modules for CMake"
+licence = "BSD-3-Clause"
+categories = ["Utilities"]
+git = "https://github.com/KDE/extra-cmake-modules"
+
+repositories = ["https://invent.kde.org/frameworks/extra-cmake-modules"]
+
+find = ["ECM"]

@@ -1,0 +1,15 @@
+# Upstream has no root CMakeLists.txt; contrib/CMakeLists.txt omits INTERFACE_INCLUDE_DIRECTORIES.
+name = "soloud"
+description = "Audio engine for games: mixing, 3D sound, filters"
+licence = "Zlib"
+categories = ["Audio", "Game development"]
+git = "https://github.com/jarikomppa/soloud"
+
+build = "sources"
+
+[sources]
+files = [
+  "src/core/*.cpp", "src/audiosource/**/*.c*", "src/filter/*.cpp", "src/backend/miniaudio/*.cpp",
+  "src/backend/null/*.cpp",
+]
+defines = ["WITH_MINIAUDIO", "WITH_NULL"]

@@ -1,0 +1,5 @@
+name = "yaml-cpp"
+description = "YAML parser and writer for C++"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/jbeder/yaml-cpp"

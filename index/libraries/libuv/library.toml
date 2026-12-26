@@ -1,0 +1,9 @@
+name = "libuv"
+description = "Event loop with asynchronous files, sockets and processes, from Node.js"
+licence = "MIT"
+categories = ["Networking", "Concurrency"]
+git = "https://github.com/libuv/libuv"
+
+find = ["UV"]
+aliases = { uv = "libuv::uv_a", "libuv::libuv" = "libuv::uv_a" }
+options = { ENABLE_CLANG_TIDY = false }

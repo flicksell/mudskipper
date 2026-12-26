@@ -1,0 +1,8 @@
+name = "gamenetworkingsockets"
+description = "Valve's encrypted reliable and unreliable messages over UDP"
+licence = "BSD-3-Clause"
+categories = ["Networking", "Game development"]
+git = "https://github.com/ValveSoftware/GameNetworkingSockets"
+
+[windows]
+options = { OPENSSL_USE_STATIC_LIBS = true, Protobuf_USE_STATIC_LIBS = true }

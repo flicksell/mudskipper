@@ -1,0 +1,26 @@
+name = "hwloc"
+description = "Describes a machine's processors, caches, memory and devices"
+licence = "BSD-3-Clause"
+categories = ["Utilities"]
+
+build = "autotools"
+
+[commands]
+args = [
+  "--disable-readme", "--disable-cairo", "--disable-libxml2", "--disable-io", "--disable-libudev",
+  "--without-x",
+]
+# hwloc's own CMake build for Windows, which builds a static library and its headers.
+install = [
+  ["make", "install", "DESTDIR={destdir}"],
+  [
+    "sh", "-ec",
+    "flags=$(sed -n \"s/^inherited_linker_flags='\\(.*\\)'$/\\1/p\" \"{destdir}{prefix}/lib/libhwloc.la\"); if [ -n \"$flags\" ]; then sed \"s|^Libs\\.private:.*|& $flags|\" \"{destdir}{prefix}/lib/pkgconfig/hwloc.pc\" > hwloc.pc.tmp && mv hwloc.pc.tmp \"{destdir}{prefix}/lib/pkgconfig/hwloc.pc\"; fi",
+  ],
+]
+
+# hwloc's own CMake build for Windows, which builds a static library and its headers.
+[windows]
+build = "cmake"
+subdir = "contrib/windows-cmake"
+options = { HWLOC_ENABLE_TESTING = false, HWLOC_SKIP_LSTOPO = true, HWLOC_SKIP_TOOLS = true }

@@ -1,0 +1,8 @@
+name = "crow"
+description = "HTTP and WebSocket server framework for C++ with typed routes"
+licence = "BSD-3-Clause"
+categories = ["Web"]
+git = "https://github.com/CrowCpp/Crow"
+
+[options]
+CROW_USE_BOOST = true

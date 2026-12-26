@@ -1,0 +1,11 @@
+name = "enet"
+description = "Reliable and ordered packets over UDP, for games"
+licence = "MIT"
+categories = ["Networking", "Game development"]
+git = "https://github.com/lsalzman/enet"
+
+# enet installs a static library and no CMake package, so the package mud writes links nothing
+# else. On Windows the library needs ws2_32 and winmm, which only a recipe can say.
+[windows]
+build = "sources"
+sources = { files = ["*.c"], include = ["include"], links = ["ws2_32", "winmm"] }

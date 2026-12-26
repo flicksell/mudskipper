@@ -506,7 +506,9 @@ class MissingLookupsTest(MudTestCase):
 
     def installs(self, text):
         """The table of what this test's index entries install, beside them."""
-        (self.tmp / "registry" / "installs.txt").write_text(text, encoding="utf-8")
+        table = self.tmp / "registry" / "measured" / "installs.txt"
+        table.parent.mkdir()
+        table.write_text(text, encoding="utf-8")
 
     @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
     def test_a_pkg_config_module_is_named_by_what_entries_install(self):

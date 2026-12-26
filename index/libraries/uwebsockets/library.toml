@@ -1,0 +1,11 @@
+name = "uwebsockets"
+description = "WebSocket and HTTP server for C++, header-only"
+licence = "Apache-2.0"
+categories = ["Web", "Networking"]
+git = "https://github.com/uNetworking/uWebSockets"
+
+build = "sources"
+
+[sources]
+include = ["src"]
+deps = ["usockets", "zlib"]

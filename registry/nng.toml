@@ -1,6 +1,0 @@
-name = "nng"
-version = "1.12.5"
-
-git = "https://github.com/nanomsg/nng"
-tag = "v1.12.5"
-rev = "437a5f746722dee04020dc8869894c1f1f02b177"

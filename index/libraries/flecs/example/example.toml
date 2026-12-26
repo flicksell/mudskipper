@@ -1,0 +1,1 @@
+target = "flecs::flecs_static"

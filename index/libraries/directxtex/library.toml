@@ -1,0 +1,11 @@
+name = "directxtex"
+description = "Microsoft's library to load, convert and compress textures"
+licence = "MIT"
+categories = ["Images", "Graphics"]
+git = "https://github.com/microsoft/DirectXTex"
+
+systems = ["windows"]
+
+[options]
+BC_USE_OPENMP = false
+BUILD_SAMPLE = false

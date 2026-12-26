@@ -1,0 +1,1 @@
+target = "tree-sitter::tree-sitter"

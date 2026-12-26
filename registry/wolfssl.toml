@@ -1,8 +1,0 @@
-name = "wolfssl"
-version = "5.9.6"
-
-git = "https://github.com/wolfSSL/wolfssl"
-tag = "v5.9.6-stable"
-rev = "e45c9bb894c69176b7c1b8c45aa04fbe258a3370"
-
-options = { WOLFSSL_CRYPT_TESTS = "no", WOLFSSL_EXAMPLES = "no" }

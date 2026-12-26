@@ -1,0 +1,5 @@
+name = "tsl-robin-map"
+description = "Hash map and set with robin hood hashing, header-only"
+licence = "MIT"
+categories = ["Utilities"]
+git = "https://github.com/Tessil/robin-map"

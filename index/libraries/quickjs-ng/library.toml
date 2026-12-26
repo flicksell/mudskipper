@@ -1,0 +1,7 @@
+name = "quickjs-ng"
+description = "JavaScript engine in C for embedding"
+licence = "MIT"
+categories = ["Scripting"]
+git = "https://github.com/quickjs-ng/quickjs"
+
+find = ["qjs"]

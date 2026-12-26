@@ -1,0 +1,14 @@
+name = "tmxlite"
+description = "Loader of maps made with the Tiled editor"
+licence = "Zlib"
+categories = ["Game development"]
+git = "https://github.com/fallahn/tmxlite"
+
+subdir = "tmxlite"
+
+build = "sources"
+
+[sources]
+files = ["src/*.cpp"]
+defines = ["TMXLITE_STATIC", "USE_EXTLIBS"]
+deps = ["pugixml", "zlib", "zstd"]

@@ -1,0 +1,8 @@
+name = "rtaudio"
+description = "Realtime audio input and output on Linux, macOS and Windows"
+licence = "MIT"
+categories = ["Audio"]
+git = "https://github.com/thestk/rtaudio"
+
+# Its static library takes the static C runtime with MSVC unless told otherwise.
+options = { RTAUDIO_STATIC_MSVCRT = false }

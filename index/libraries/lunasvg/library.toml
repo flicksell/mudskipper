@@ -1,0 +1,8 @@
+name = "lunasvg"
+description = "Parses and renders SVG images"
+licence = "MIT"
+categories = ["Images", "Graphics"]
+git = "https://github.com/sammycage/lunasvg"
+
+deps = ["plutovg"]
+options = { USE_SYSTEM_PLUTOVG = true }

@@ -1,0 +1,7 @@
+version = "3.1.0"
+tag = "3.1.0"
+rev = "8835b6b955c96fa1ad1278a8dae6f05c4143effc"
+
+[vendor.sheenbidi]
+git = "https://github.com/Tehreer/SheenBidi"
+rev = "cfe430e7375a7845b679adae9d51dac6deaa8858"

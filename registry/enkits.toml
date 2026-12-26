@@ -1,8 +1,0 @@
-name = "enkits"
-version = "1.12"
-
-git = "https://github.com/dougbinks/enkiTS"
-tag = "v1.12"
-rev = "0289cf6ffce86697e1f46cb4eeca1c946bffec71"
-
-options = { ENKITS_INSTALL = true }

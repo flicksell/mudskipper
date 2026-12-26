@@ -1,0 +1,5 @@
+name = "ldtkloader"
+description = "Loader of levels made with the LDtk editor"
+licence = "Zlib"
+categories = ["Game development"]
+git = "https://github.com/Madour/LDtkLoader"

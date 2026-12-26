@@ -1,0 +1,18 @@
+name = "inih"
+description = "INI file parser in C"
+licence = "BSD-3-Clause"
+categories = ["Text and formats"]
+git = "https://github.com/benhoyt/inih"
+
+build = "sources"
+
+# Two libraries, as its own build installs them: libinih (C) and libINIReader (C++), which
+# uses it. exiv2's Findinih.cmake looks for both.
+[sources]
+files = ["ini.c"]
+headers = ["ini.h"]
+
+[sources.libraries.INIReader]
+files = ["cpp/INIReader.cpp"]
+include = ["cpp"]
+headers = ["cpp/INIReader.h"]

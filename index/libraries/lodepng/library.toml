@@ -1,0 +1,11 @@
+name = "lodepng"
+description = "PNG encoder and decoder in one source file"
+licence = "Zlib"
+categories = ["Images"]
+git = "https://github.com/lvandeve/lodepng"
+
+build = "sources"
+
+[sources]
+files = ["lodepng.cpp"]
+headers = ["lodepng.h"]

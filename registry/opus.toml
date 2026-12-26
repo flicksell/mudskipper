@@ -1,8 +1,0 @@
-name = "opus"
-version = "1.6.1"
-
-git = "https://github.com/xiph/opus"
-tag = "v1.6.1"
-rev = "22244de5a79bd1d6d623c32e72bf1954b56235be"
-
-repositories = ["https://gitlab.xiph.org/xiph/opus"]

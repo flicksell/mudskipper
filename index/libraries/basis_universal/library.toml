@@ -1,0 +1,18 @@
+name = "basis_universal"
+description = "Texture codec whose files are transcoded to each GPU's own format"
+licence = "Apache-2.0"
+categories = ["Images", "Graphics"]
+git = "https://github.com/BinomialLLC/basis_universal"
+
+build = "sources"
+
+[sources]
+files = [
+  "encoder/3rdparty/*.cpp", "encoder/basisu_a*.cpp", "encoder/basisu_b*.cpp", "encoder/basisu_c*.cpp",
+  "encoder/basisu_d*.cpp", "encoder/basisu_e*.cpp", "encoder/basisu_f*.cpp", "encoder/basisu_g*.cpp",
+  "encoder/basisu_k*.cpp", "encoder/basisu_o*.cpp", "encoder/basisu_p*.cpp", "encoder/basisu_r*.cpp",
+  "encoder/basisu_s*.cpp", "encoder/basisu_t*.cpp", "encoder/basisu_u*.cpp", "encoder/basisu_x*.cpp",
+  "encoder/jpgd.cpp", "encoder/pvpngreader.cpp", "transcoder/*.cpp", "zstd/zstd.c",
+]
+headers = ["encoder/*.h", "encoder/3rdparty/*.h", "transcoder/*.h", "zstd/*.h"]
+defines = ["BASISU_SUPPORT_ASTCENC=0", "BASISU_SUPPORT_OPENCL=0", "BASISU_SUPPORT_SSE=0"]

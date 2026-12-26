@@ -29,6 +29,30 @@ std::string git_toml(std::string_view name, std::string_view url = "https://gith
   return text;
 }
 
+// The folder of one library in the index at `root`: its library.toml, and versions/<folder>/source.toml
+// for each of `versions`, which are folder and text.
+void put_library(const std::filesystem::path& root, std::string_view folder, const std::string& common,
+                 const std::vector<std::pair<std::string, std::string>>& versions) {
+  const std::filesystem::path library = root / "libraries" / folder;
+  test::put(library / "library.toml", common);
+  for (const auto& [version, text] : versions) {
+    test::put(library / "versions" / version / "source.toml", text);
+  }
+}
+
+std::string version_toml(std::string_view version, std::string_view extra = {}) {
+  return "version = \"" + std::string(version) + "\"\nrev = \"" + rev_a + "\"\n" + std::string(extra);
+}
+
+std::string library_toml(std::string_view name, std::string_view url, std::string_view extra = {}) {
+  return "name = \"" + std::string(name) + "\"\ngit = \"" + std::string(url) + "\"\n" + std::string(extra);
+}
+
+mud::Result<mud::Index> read(const std::vector<mud::IndexFile>& files,
+                             std::string_view system = mud::host_system()) {
+  return mud::read_index(files, "", system);
+}
+
 mud::IndexEntry parse_ok(std::string_view toml, std::string_view file_name) {
   const auto result = mud::parse_index_entry(toml, file_name);
   if (!result) {
@@ -189,7 +213,7 @@ TEST_CASE("index: rejects unknown keys including cpp") {
   CHECK(cpp.help.find("manifest") != std::string::npos);
 }
 
-TEST_CASE("index: validates name and file name match") {
+TEST_CASE("index: validates name") {
   check_err_names(
       parse_err("version = \"1.0\"\ngit = \"u\"\nrev = \"" + rev_a + "\"\n", "fmt.toml"),
       "fmt.toml", "name");
@@ -197,8 +221,8 @@ TEST_CASE("index: validates name and file name match") {
       parse_err("name = 42\nversion = \"1.0\"\ngit = \"u\"\nrev = \"" + rev_a + "\"\n", "fmt.toml"),
       "fmt.toml", "name");
   check_err_names(parse_err(git_toml("BadName"), "BadName.toml"), "BadName.toml", "name");
-  check_err_names(parse_err(git_toml("fmt"), "other.toml"), "other.toml", "name");
-  check_err_names(parse_err(git_toml("fmt"), "fmt.txt"), "fmt.txt", "name");
+  // The file it is read from has a name of its own.
+  CHECK(parse_ok(git_toml("fmt"), "other.toml").name == "fmt");
 }
 
 TEST_CASE("index: validates version") {
@@ -657,18 +681,24 @@ TEST_CASE("index: load_index loads the built-in embedded index") {
   CHECK(builtin_empty_env->entries.size() == builtin->entries.size());
 }
 
-TEST_CASE("index: load_index reads only direct *.toml files from MUD_REGISTRY") {
+TEST_CASE("index: load_index reads the libraries of MUD_REGISTRY and nothing else") {
   test::TempDir dir;
-  test::put(dir.path / "fmt.toml", git_toml("fmt", "https://github.com/fmtlib/fmt"));
-  test::put(dir.path / "README.md", "not toml at all {{{");
-  test::put(dir.path / "sub" / "nested.toml", "broken = [");
-  std::filesystem::create_directory(dir.path / "folder.toml");
+  // Folders are addresses: what the files say counts.
+  put_library(dir.path, "a folder", library_toml("fmt", "https://github.com/fmtlib/fmt"),
+              {{"first", version_toml("11.2.0")}, {"second", version_toml("12.2.1")}});
+  test::put(dir.path / "libraries" / "a folder" / "notes.md", "not toml at all {{{");
+  test::put(dir.path / "libraries" / "a folder" / "example" / "example.toml", "broken = [");
+  test::put(dir.path / "libraries" / "README.md", "not toml at all {{{");
+  test::put(dir.path / "libraries" / "empty" / "other.toml", "broken = [");
+  test::put(dir.path / "registry" / "zlib.toml", "broken = [");
 
   test::ScopedEnv reg(std::string(mud::names::env_registry), dir.path.string());
   const auto loaded = mud::load_index();
-  REQUIRE(loaded.has_value());
-  REQUIRE(loaded->entries.size() == 1);
-  CHECK(loaded->entries[0].name == "fmt");
+  REQUIRE_MESSAGE(loaded, (loaded ? std::string() : loaded.error().message));
+  REQUIRE(loaded->entries.size() == 2);
+  CHECK(loaded->find("fmt")->version == "12.2.1");
+  CHECK(loaded->libraries().size() == 1);
+  CHECK(loaded->find("a folder") == nullptr);
 
   // Empty folder yields an empty index.
   test::TempDir empty_dir;
@@ -680,30 +710,38 @@ TEST_CASE("index: load_index reads only direct *.toml files from MUD_REGISTRY") 
 
 TEST_CASE("index: the digest changes with the index's files and nothing else") {
   test::TempDir dir;
-  test::put(dir.path / "fmt.toml", git_toml("fmt", "https://github.com/fmtlib/fmt"));
+  const std::string fmt = library_toml("fmt", "https://github.com/fmtlib/fmt");
+  put_library(dir.path, "fmt", fmt, {{"1.0", version_toml("1.0")}});
   test::ScopedEnv reg(std::string(mud::names::env_registry), dir.path.string());
   const auto first = mud::load_index_digest();
   REQUIRE(first.has_value());
   CHECK(first->size() == 64);
   CHECK(mud::load_index_digest().value_or("") == *first);
 
-  // Files that are not the index's leave it alone.
+  // Files that change no build leave it alone.
   test::put(dir.path / "README.md", "notes");
-  test::put(dir.path / "sub" / "nested.toml", "broken = [");
+  test::put(dir.path / "libraries" / "fmt" / "notes.md", "notes");
+  test::put(dir.path / "measured" / "installs.txt", "fmt 1.0 include=fmt\n");
   CHECK(mud::load_index_digest().value_or("") == *first);
 
-  // A changed setting, an added entry and a renamed file each change it, without parsing.
-  test::put(dir.path / "fmt.toml",
-            git_toml("fmt", "https://github.com/fmtlib/fmt", "targets = [\"fmt::fmt\"]\n"));
-  const auto changed = mud::load_index_digest();
-  REQUIRE(changed.has_value());
-  CHECK(*changed != *first);
-  test::put(dir.path / "zlib.toml", "not parsed = [");
-  const auto added = mud::load_index_digest();
-  REQUIRE(added.has_value());
-  CHECK(*added != *changed);
-  std::filesystem::rename(dir.path / "zlib.toml", dir.path / "zlib2.toml");
-  CHECK(mud::load_index_digest().value_or("") != *added);
+  // A changed setting, an added version, a patch and a renamed file each change it, without parsing.
+  std::string last = *first;
+  const auto changed = [&] {
+    const std::string now = mud::load_index_digest().value_or("");
+    const bool differs = !now.empty() && now != last;
+    last = now;
+    return differs;
+  };
+  test::put(dir.path / "libraries" / "fmt" / "library.toml", fmt + "targets = [\"fmt::fmt\"]\n");
+  CHECK(changed());
+  const std::filesystem::path versions = dir.path / "libraries" / "fmt" / "versions";
+  test::put(versions / "2.0" / "source.toml", "not parsed = [");
+  CHECK(changed());
+  test::put(versions / "1.0" / "patches" / "a.patch", "--- a\n");
+  CHECK(changed());
+  std::filesystem::rename(versions / "1.0" / "patches" / "a.patch",
+                          versions / "1.0" / "patches" / "b.patch");
+  CHECK(changed());
 
   test::ScopedEnv missing(std::string(mud::names::env_registry), (dir.path / "nope").string());
   CHECK_FALSE(mud::load_index_digest().has_value());
@@ -734,21 +772,26 @@ TEST_CASE("index: load_index fails on bad MUD_REGISTRY path or invalid entry") {
     CHECK(err.error().message.find(mud::names::env_registry) != std::string::npos);
   }
 
-  // Never skips a bad *.toml entry.
+  // Never skips a bad entry.
   test::TempDir bad_dir;
-  test::put(bad_dir.path / "good.toml", git_toml("good", "https://github.com/org/good"));
-  test::put(bad_dir.path / "broken.toml", "name = \"broken\"\nversion = \"not-a-version\"\n");
+  put_library(bad_dir.path, "good", library_toml("good", "https://github.com/org/good"),
+              {{"1.0", version_toml("1.0")}});
+  put_library(bad_dir.path, "broken", library_toml("broken", "https://github.com/org/broken"),
+              {{"1.0", version_toml("not-a-version")}});
   {
     test::ScopedEnv reg(std::string(mud::names::env_registry), bad_dir.path.string());
     const auto err = mud::load_index();
     REQUIRE_FALSE(err.has_value());
-    CHECK(err.error().message.find("broken.toml") != std::string::npos);
+    CHECK(err.error().message.find("libraries/broken/versions/1.0/source.toml:1: ") !=
+          std::string::npos);
   }
 
   // Rejects cross-file conflicts in MUD_REGISTRY.
   test::TempDir conflict_dir;
-  test::put(conflict_dir.path / "a.toml", git_toml("a", "https://github.com/org/same"));
-  test::put(conflict_dir.path / "b.toml", git_toml("b", "git@github.com:org/same.git"));
+  put_library(conflict_dir.path, "a", library_toml("a", "https://github.com/org/same"),
+              {{"1.0", version_toml("1.0")}});
+  put_library(conflict_dir.path, "b", library_toml("b", "git@github.com:org/same.git"),
+              {{"1.0", version_toml("1.0")}});
   {
     test::ScopedEnv reg(std::string(mud::names::env_registry), conflict_dir.path.string());
     const auto err = mud::load_index();
@@ -930,7 +973,7 @@ TEST_CASE("index: an index source is a repository, a branch and a folder") {
     return *parsed;
   };
   CHECK(source(mud::names::default_index) ==
-        mud::IndexSource{"https://github.com/flicksell/mudskipper-index", "main", "registry"});
+        mud::IndexSource{"https://github.com/flicksell/mudskipper-index", "main", ""});
   CHECK(source("https://example.com/index.git") ==
         mud::IndexSource{"https://example.com/index.git", "", ""});
   CHECK(source("git@example.com:team/index#stable") ==
@@ -1481,8 +1524,9 @@ TEST_CASE("index: the table of what entries install") {
       "lonely\n"
       "broken 1.0 pc=a other=b\n"
       "glew 2.2.0 include=GL\n"
-      "glad 2.0.8 include=GL,KHR,glad\n");
-  REQUIRE(rows.size() == 6);
+      "glad 2.0.8 include=GL,KHR,glad\n"
+      "glew 2.3.0 include=GL\n"); // another version of it
+  REQUIRE(rows.size() == 7);
   CHECK(rows[0].package == "ncurses");
   CHECK(rows[0].version == "6.6");
   CHECK(rows[0].modules == std::vector<std::string>{"formw", "ncursesw"});
@@ -1501,10 +1545,9 @@ TEST_CASE("index: the table of what entries install") {
 
 TEST_CASE("index: the table of what entries install is the one beside the index in use") {
   test::TempDir dir;
-  test::put(dir.path / "fmt.toml", git_toml("fmt", "https://github.com/fmtlib/fmt"));
   test::ScopedEnv reg(std::string(mud::names::env_registry), dir.path.string());
   CHECK(mud::load_installs().empty());
-  test::put(dir.path / "installs.txt", "fmt 1.0.0 include=fmt\n");
+  test::put(dir.path / "measured" / "installs.txt", "fmt 1.0.0 include=fmt\n");
   const std::vector<mud::Installs> rows = mud::load_installs();
   REQUIRE(rows.size() == 1);
   CHECK(rows[0].includes == std::vector<std::string>{"fmt"});
@@ -1527,4 +1570,215 @@ TEST_CASE("index: a URL with a user name or a password is refused") {
     CHECK_FALSE(parsed.error().help.empty());
   }
   CHECK(mud::read_index_entry(head + good, "x.toml"));
+}
+
+// ------------------------------------------------------------------------- libraries and versions
+
+TEST_CASE("index: a version is its source.toml laid over library.toml, key by key") {
+  const std::string common =
+      "name = \"foo\"\n"
+      "title = \"Foo #69\"\n"
+      "description = \"Does foo\"\n"
+      "licence = \"MIT\"\n"
+      "categories = [\"Math\", \"Web\"]\n"
+      "install-first = { apt = \"foo-dev\" }\n"
+      "git = \"https://github.com/org/foo\"\n"
+      "find = [\"Foo\"]\n"
+      "targets = [\"foo::a\", \"foo::b\"]\n"
+      "options = { TLS = false, IDN = false }\n"
+      "[windows]\n"
+      "options = { FLAG = 1, TLS = true }\n";
+  const std::string own =
+      "version = \"1.9.0\"\n"
+      "tag = \"v1.9.0\"\n"
+      "rev = \"" + rev_a + "\"\n"
+      "licence = \"Zlib\"\n"
+      "targets = [\"foo::a\"]\n"
+      "options = { IDN = { unset = true }, OLD = true }\n"
+      "[windows]\n"
+      "options = { FLAG = { unset = true }, OLD = { unset = true } }\n";
+  const std::vector<mud::IndexFile> files = {
+      {"libraries/foo/library.toml", common},
+      {"libraries/foo/versions/1.9.0/source.toml", own},
+      {"libraries/foo/versions/2.0/source.toml", version_toml("2.0")},
+  };
+  const auto linux = read(files, "linux");
+  REQUIRE_MESSAGE(linux, (linux ? std::string() : linux.error().message));
+  REQUIRE(linux->entries.size() == 2);
+  const mud::IndexEntry* old = linux->find("foo", "1.9");
+  REQUIRE(old != nullptr);
+  CHECK(old->version == "1.9.0");
+  CHECK(old->source.ref == "v1.9.0");
+  CHECK(old->about.title == "Foo #69");
+  CHECK(old->about.licence == "Zlib");
+  CHECK(old->about.categories == std::vector<std::string>{"Math", "Web"});
+  CHECK(old->about.install_first == std::map<std::string, std::string>{{"apt", "foo-dev"}});
+  CHECK(old->settings.targets == std::vector<std::string>{"foo::a"});
+  CHECK(old->settings.options ==
+        std::map<std::string, std::string>{{"OLD", "ON"}, {"TLS", "OFF"}});
+  CHECK(linux->find("foo")->version == "2.0");
+  CHECK(linux->find("foo")->about.licence == "MIT");
+  CHECK(linux->find("foo")->settings.options ==
+        std::map<std::string, std::string>{{"IDN", "OFF"}, {"TLS", "OFF"}});
+
+  // In a system's options `{ unset = true }` keeps its meaning there: not passed on that system.
+  const auto windows = read(files, "windows");
+  REQUIRE(windows);
+  CHECK(windows->find("foo", "1.9")->settings.options ==
+        std::map<std::string, std::string>{{"TLS", "ON"}});
+
+  // The entry in one piece reads as the two files do, on every system, without what is for readers.
+  for (const std::string_view system : {"linux", "macos", "windows"}) {
+    const auto index = read(files, system);
+    REQUIRE(index);
+    for (const mud::IndexEntry& entry : index->entries) {
+      const auto again = mud::parse_index_entry(entry.text, "mud.lock", system);
+      REQUIRE_MESSAGE(again, (again ? std::string() : again.error().message));
+      CHECK(again->settings == entry.settings);
+      CHECK(again->source == entry.source);
+      CHECK(entry.text.find("Does foo") == std::string::npos);
+    }
+  }
+  CHECK(linux->find("foo", "2")->text ==
+        "name = \"foo\"\nversion = \"2.0\"\ngit = \"https://github.com/org/foo\"\nrev = \"" + rev_a +
+            "\"\nfind = [\"Foo\"]\ntargets = [\"foo::a\", \"foo::b\"]\n\n[options]\nIDN = false\n"
+            "TLS = false\n\n[windows.options]\nFLAG = 1\nTLS = true\n");
+}
+
+TEST_CASE("index: a source is one thing, of the library or of a version") {
+  const auto index = read({
+      {"libraries/foo/library.toml",
+       library_toml("foo", "https://github.com/org/foo",
+                    "[vendor.bar]\ngit = \"https://github.com/org/bar\"\nrev = \"" + rev_a + "\"\n")},
+      {"libraries/foo/versions/1.0/source.toml",
+       "version = \"1.0\"\nurl = \"https://example.org/foo-1.0.zip\"\nsha256 = \"" + hash_a +
+           "\"\n[vendor.bar]\nurl = \"https://example.org/bar.zip\"\nsha256 = \"" + hash_a + "\"\n"},
+      {"libraries/foo/versions/2.0/source.toml",
+       version_toml("2.0", "git = \"https://github.com/new/foo\"\n")},
+  });
+  REQUIRE_MESSAGE(index, (index ? std::string() : index.error().message));
+  CHECK(index->find("foo", "1.0")->source.kind == mud::Pin::Kind::url);
+  CHECK(index->find("foo", "1.0")->settings.vendor.at("bar").url == "https://example.org/bar.zip");
+  CHECK(index->find("foo", "2.0")->source.url == "https://github.com/new/foo");
+}
+
+TEST_CASE("index: what a library's files may not say") {
+  struct Case {
+    std::string common;
+    std::string own;
+    std::string_view expect; // in the message, which names the file and line
+  };
+  const std::string common = library_toml("foo", "https://github.com/org/foo", "targets = [\"foo::a\"]\n");
+  for (const Case& c : std::vector<Case>{
+           {common + "tag = \"v1\"\n", version_toml("1.0"), "library.toml:4: `tag` is true of one version"},
+           {common + "version = \"1\"\n", version_toml("1.0"), "`version` is true of one version"},
+           {common, "rev = \"" + rev_a + "\"\n", "source.toml: missing required key `version`"},
+           {common, version_toml("1.0", "name = \"foo\"\n"), "source.toml:3: `name` is the same for every"},
+           {common, version_toml("1.0", "title = \"Foo\"\n"), "`title` is the same for every version"},
+           {common, version_toml("1.0", "find = { unset = true }\n"),
+            "source.toml:3: `find` is not set in library.toml"},
+           {common, version_toml("1.0", "options = { A = { unset = true } }\n"),
+            "`options.A` is not set in library.toml"},
+           {common, version_toml("1.0", "patches = [\"a\"]\n"), "unknown key `patches`"},
+           {common, version_toml("1.0", "targets = [1]\n"), "source.toml:3: `targets` must be an array"},
+           {common, version_toml("1.0", "withdrawn = \"\"\n"), "`withdrawn` must not be empty"},
+           {common + "description = 1\n", version_toml("1.0"), "`description` must be a string"},
+           {common + "subdir = \"../x\"\n", version_toml("1.0"), "library.toml:4: `subdir`"},
+           {common + "nonsense = 1\n", version_toml("1.0"), "library.toml:4: unknown key `nonsense`"},
+           {"git = \"https://github.com/org/foo\"\n", version_toml("1.0"), "missing required key `name`"},
+           {common, "version = [", "source.toml:1: invalid TOML"},
+       }) {
+    CAPTURE(c.expect);
+    const auto index = read({{"libraries/foo/library.toml", c.common},
+                             {"libraries/foo/versions/1.0/source.toml", c.own}});
+    REQUIRE_FALSE(index.has_value());
+    CAPTURE(index.error().message);
+    CHECK(index.error().message.find(c.expect) != std::string::npos);
+  }
+  const auto none = read({{"libraries/foo/library.toml", common}});
+  REQUIRE_FALSE(none.has_value());
+  CHECK(none.error().message.find("has no version") != std::string::npos);
+  const auto twice = read({{"libraries/foo/library.toml", common},
+                           {"libraries/foo/versions/a/source.toml", version_toml("1.0")},
+                           {"libraries/foo/versions/b/source.toml", version_toml("1")}});
+  REQUIRE_FALSE(twice.has_value());
+  CHECK(twice.error().message.find("of `foo` twice") != std::string::npos);
+  const auto two = read({{"libraries/a/library.toml", common},
+                         {"libraries/a/versions/1/source.toml", version_toml("1")},
+                         {"libraries/b/library.toml", common},
+                         {"libraries/b/versions/2/source.toml", version_toml("2")}});
+  REQUIRE_FALSE(two.has_value());
+  CHECK(two.error().message.find("another library is named `foo`") != std::string::npos);
+}
+
+TEST_CASE("index: the newest version is neither withdrawn nor a pre-release") {
+  std::vector<mud::IndexFile> files = {
+      {"libraries/foo/library.toml", library_toml("foo", "https://github.com/org/foo")},
+      {"libraries/foo/versions/1/source.toml", version_toml("1.10")},
+      {"libraries/foo/versions/2/source.toml", version_toml("1.9")},
+      {"libraries/foo/versions/3/source.toml", version_toml("2.0", "withdrawn = \"broken\"\n")},
+      {"libraries/foo/versions/4/source.toml", version_toml("2.1-rc1")},
+  };
+  const auto index = read(files);
+  REQUIRE_MESSAGE(index, (index ? std::string() : index.error().message));
+  CHECK(index->find("foo")->version == "1.10");
+  std::vector<std::string> order;
+  for (const mud::IndexEntry* entry : index->versions("foo")) {
+    order.push_back(entry->version);
+  }
+  CHECK(order == std::vector<std::string>{"1.9", "1.10", "2.0", "2.1-rc1"});
+  CHECK(index->find("foo", "2.0")->withdrawn == "broken");
+  CHECK(index->find("foo", "2.0")->text.find("broken") == std::string::npos);
+  CHECK(index->find("foo", "3.0") == nullptr);
+  CHECK(index->versions("bar").empty());
+  // One with no other version is still known.
+  files.erase(files.begin() + 1, files.begin() + 3);
+  files.pop_back();
+  const auto withdrawn = read(files);
+  REQUIRE(withdrawn);
+  CHECK(withdrawn->find("foo")->version == "2.0");
+}
+
+TEST_CASE("index: patches and files are read with a version, by path") {
+  const std::vector<mud::IndexFile> files = {
+      {"libraries/foo/library.toml", library_toml("foo", "https://github.com/org/foo")},
+      {"libraries/foo/versions/1/source.toml", version_toml("1")},
+      {"libraries/foo/versions/1/patches/0002-b.patch", "b"},
+      {"libraries/foo/versions/1/patches/0001-a.patch", "a"},
+      {"libraries/foo/versions/1/files/src/config.h", "#define A\n"},
+      {"libraries/foo/versions/1/notes.md", "a note"},
+      {"libraries/foo/versions/2/source.toml", version_toml("2")},
+  };
+  const auto index = read(files);
+  REQUIRE_MESSAGE(index, (index ? std::string() : index.error().message));
+  const mud::SourceChanges& changes = index->find("foo", "1")->changes;
+  REQUIRE(changes.patches.size() == 2);
+  CHECK(changes.patches[0].path == "0001-a.patch");
+  CHECK(changes.patches[0].text == "a");
+  REQUIRE(changes.files.size() == 1);
+  CHECK(changes.files[0].path == "src/config.h");
+  CHECK(index->find("foo", "2")->changes.empty());
+
+  // A lockfile records their hashes, by which a recorded entry's are compared with the index's.
+  const auto recorded = mud::parse_index_entry(index->find("foo", "1")->text, "mud.lock");
+  REQUIRE_MESSAGE(recorded, (recorded ? std::string() : recorded.error().message));
+  CHECK(recorded->changes == changes);
+  CHECK(recorded->changes.patches[0].text.empty());
+
+  // They are part of what the source is.
+  mud::Pin pin = index->find("foo", "1")->source;
+  const std::string plain = mud::source_identity(pin);
+  pin.changes = changes;
+  const std::string changed = mud::source_identity(pin);
+  CHECK(changed.starts_with(plain + "&changes="));
+  pin.changes.patches[0].sha256 = hash_a;
+  CHECK(mud::source_identity(pin) != changed);
+
+  for (const std::string bad : {"patches/readme.txt", "patches/deep/a.patch"}) {
+    auto wrong = files;
+    wrong.push_back({"libraries/foo/versions/1/" + bad, "x"});
+    const auto refused = read(wrong);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().message.find(bad) != std::string::npos);
+  }
 }

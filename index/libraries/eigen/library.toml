@@ -1,0 +1,14 @@
+name = "eigen"
+description = "Linear algebra: matrices, vectors, solvers and decompositions, header-only"
+licence = "MPL-2.0"
+categories = ["Math"]
+git = "https://gitlab.com/libeigen/eigen"
+
+repositories = [
+  "https://github.com/eigenteam/eigen-git-mirror",
+  "https://github.com/libeigen/eigen",
+]
+
+find = ["Eigen3"]
+
+options = { EIGEN_BUILD_BLAS = false, EIGEN_BUILD_LAPACK = false }

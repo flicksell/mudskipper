@@ -1,0 +1,7 @@
+name = "tidy-html5"
+description = "Checks and repairs HTML"
+licence = "HTMLTIDY"
+categories = ["Web", "Text and formats"]
+git = "https://github.com/htacg/tidy-html5"
+
+find = ["Tidy", "libtidy"]

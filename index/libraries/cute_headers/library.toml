@@ -1,0 +1,11 @@
+# Single-file headers; a program defines CUTE_<NAME>_IMPLEMENTATION in one of its files.
+name = "cute_headers"
+description = "Single-file C libraries for games: collision, sound, sprites, networking"
+licence = "Zlib OR Unlicense"
+categories = ["Game development"]
+git = "https://github.com/RandyGaul/cute_headers"
+
+build = "sources"
+
+[sources]
+headers = ["cute_*.h"]

@@ -1,0 +1,10 @@
+name = "brotli"
+description = "The Brotli compression format, used for web content"
+licence = "MIT"
+categories = ["Compression"]
+git = "https://github.com/google/brotli"
+
+find = ["BrotliDec", "unofficial-brotli"]
+
+# brotli installs no CMake package: mud makes one from its .pc files, a target per file.
+targets = ["brotli::libbrotlidec", "brotli::libbrotlienc"]

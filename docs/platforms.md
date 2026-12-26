@@ -82,4 +82,4 @@ Some libraries of the index are built by programs you install yourself:
 
 ## Which libraries work where
 
-CI builds the libraries of the index on Linux, macOS and Windows, each with a small program that uses it. The [library index](../registry/) shows the result for each library and system.
+CI builds the libraries of the index on Linux, macOS and Windows, each with a small program that uses it. The [library index](../index/libraries/) shows the result for each library and system.

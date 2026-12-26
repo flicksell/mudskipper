@@ -1,0 +1,13 @@
+name = "openal-soft"
+description = "The OpenAL 3D audio interface, implemented in software"
+licence = "LGPL-2.0-or-later"
+categories = ["Audio", "Game development"]
+git = "https://github.com/kcat/openal-soft"
+
+find = ["OpenAL"]
+
+[options]
+# OSS is probed through a header path outside the build's roots on Linux; the other backends remain.
+ALSOFT_BACKEND_OSS = false
+HAVE_WFUNCTION_EFFECTS = false
+LIBTYPE = "STATIC"

@@ -1,9 +1,0 @@
-name = "vulkan-headers"
-version = "1.4.370.0"
-
-git = "https://github.com/KhronosGroup/Vulkan-Headers"
-tag = "vulkan-sdk-1.4.370.0"
-rev = "ca4ece43971296ea761ab4d80425b2bdc142db71"
-
-find = ["VulkanHeaders"]
-options = { VULKAN_HEADERS_ENABLE_MODULE = false }

@@ -1,0 +1,11 @@
+name = "microui"
+description = "Immediate-mode interface in one C file, drawn by your renderer"
+licence = "MIT"
+categories = ["User interface"]
+git = "https://github.com/rxi/microui"
+
+build = "sources"
+
+[sources]
+files = ["src/microui.c"]
+include = ["src"]

@@ -182,6 +182,76 @@ def needs_command(command):
     return decorate
 
 
+# What is true of one version of a library: the keys of its source.toml.
+OF_VERSION = ("version", "tag", "rev", "url", "sha256", "withdrawn")
+
+
+def write_index(root, entries):
+    """Writes `entries` ({name: keys, or a list of keys for several versions}) as the folders of an
+    index below `root`: the source keys, and what a version has apart from the others, in its
+    source.toml, the rest in library.toml. `patches` and `files` are {path: text}."""
+    for name, versions in entries.items():
+        versions = versions if isinstance(versions, list) else [versions]
+        folder = root / "libraries" / name
+        common = {key: value for key, value in {"name": name, **versions[0]}.items()
+                  if key not in OF_VERSION + ("patches", "files")
+                  and all(other.get(key, value if key == "name" else None) == value for other in versions)}
+        write_toml(folder / "library.toml", common)
+        for keys in versions:
+            own = folder / "versions" / str(keys.get("version", "none"))
+            write_toml(own / "source.toml", {key: value for key, value in keys.items()
+                                             if key not in common and key not in ("patches", "files")})
+            for kind in ("patches", "files"):
+                for path, text in keys.get(kind, {}).items():
+                    (own / kind / path).parent.mkdir(parents=True, exist_ok=True)
+                    (own / kind / path).write_bytes(text.encode())
+
+
+def write_toml(path, keys):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"{_toml_key(key)} = {_toml_value(value)}\n" for key, value in keys.items()),
+                    encoding="utf-8")
+
+
+def read_entries(root):
+    """The entries of an index folder, by name: each version's, oldest first."""
+    sys.path.insert(0, str(REPO / "index" / "tools"))
+    import library  # the index's own reader
+
+    return {name: [version.entry for version in found.versions] for name, found in library.load_index(root).items()}
+
+
+def entry_text(entry):
+    """An entry in one piece, as mud writes it into mud.lock (lockfile.md, "Index entries")."""
+    first = ("name", "version", "git", "url", "tag", "rev", "sha256")
+
+    def is_table(value):
+        return isinstance(value, dict) and value != {"unset": True}
+
+    def value_text(value):
+        if isinstance(value, dict):
+            return "{ " + ", ".join(f"{key_text(k)} = {value_text(v)}" for k, v in sorted(value.items())) + " }"
+        if isinstance(value, list):
+            return "[" + ", ".join(map(value_text, value)) + "]"
+        return json.dumps(value, ensure_ascii=False)
+
+    def key_text(key):
+        return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key, ensure_ascii=False)
+
+    def table_text(table, path):
+        keys = [key for key in first if key in table] if not path else []
+        keys += [key for key in sorted(table) if key not in keys]
+        lines = [f"{key_text(key)} = {value_text(table[key])}\n" for key in keys if not is_table(table[key])]
+        for key in keys:
+            if is_table(table[key]):
+                if not table[key] or not all(map(is_table, table[key].values())):
+                    lines.append(f"\n[{path}{key_text(key)}]\n")
+                lines.append(table_text(table[key], f"{path}{key_text(key)}."))
+        return "".join(lines)
+
+    return table_text(entry, "")
+
+
 class MudTestCase(unittest.TestCase):
     """Each test gets its own temporary folder and its own MUD_HOME inside it."""
 
@@ -314,25 +384,21 @@ class MudTestCase(unittest.TestCase):
 
     def registry(self, entries):
         """Makes <tmp>/registry the index of this test: self.env() sets MUD_REGISTRY to it.
-        `entries` maps each package name to the keys of its index file (docs/contracts/index.md)
-        as a dictionary; `name` is filled in. A later call replaces the whole index.
-        Returns the folder."""
+        `entries` maps each package name to the keys of its entry (docs/contracts/index.md) as a
+        dictionary, or to a list of them, one for each version; `name` is filled in. A later call
+        replaces the whole index. Returns the folder."""
         folder = self.tmp / "registry"
         if folder.exists():
             shutil.rmtree(folder)
         folder.mkdir()
-        for name, entry in entries.items():
-            lines = [
-                f"{_toml_key(key)} = {_toml_value(value)}\n"
-                for key, value in {"name": name, **entry}.items()
-            ]
-            (folder / f"{name}.toml").write_text("".join(lines), encoding="utf-8")
+        write_index(folder, entries)
         self._registry = folder
         return folder
 
     def registry_text(self, name):
-        """The text of <name>.toml in the index registry() wrote: what mud.lock records of it."""
-        return (self._registry / f"{name}.toml").read_text(encoding="utf-8")
+        """What mud.lock records of the entry of `name` in the index registry() wrote: of its
+        newest version."""
+        return entry_text(read_entries(self._registry)[name][-1])
 
     def entries(self, name):
         """The store entries of package `name` in this test's MUD_HOME, sorted by folder name:

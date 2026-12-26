@@ -1,0 +1,8 @@
+name = "sdl3_image"
+description = "Loads PNG, JPEG and other images for SDL3"
+licence = "Zlib"
+categories = ["Images", "Game development"]
+git = "https://github.com/libsdl-org/SDL_image"
+
+# With MSVC it builds its own copies of the image libraries by default.
+options = { SDLIMAGE_VENDORED = false }

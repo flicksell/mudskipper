@@ -1,0 +1,8 @@
+version = "1.178.9699"
+tag = "v1.178.9699-627"
+rev = "bde764cb5c705241fb9cb1bab22cc9e7327e61cb"
+
+[vendor]
+bx = { git = "https://github.com/bkaradzic/bx", rev = "48c6256c69b6e365357ff5d7c05dbafe91ad7b9a" }
+bimg = { git = "https://github.com/bkaradzic/bimg", rev = "8ac8ecf85671fb4923bf8e4ca53c1af38563298a" }
+bgfx = { git = "https://github.com/bkaradzic/bgfx", rev = "991098b5e9bd56d09c09c8d97ed144b098557d86" }

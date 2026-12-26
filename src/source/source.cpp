@@ -1079,7 +1079,9 @@ void remember_pin(const Layout& layout, const std::string& claim) {
 }
 
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
-                                     const std::string& folder, const fs::path& dest) {
+                                     const std::string& folder,
+                                     const std::vector<std::string>& patterns,
+                                     const fs::path& dest) {
   if (auto git = need_git(url, "fetch"); !git) {
     return std::unexpected(git.error());
   }
@@ -1092,14 +1094,11 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
     return fail("cannot fetch " + url + ": " + reason);
   };
 
-  // Without blobs and with only the root's files checked out, then the folder's: the download
-  // is the commit's trees and that folder's files.
+  // Without blobs, then only the files asked for are checked out: the download is the commit's
+  // trees and those files.
   std::vector<std::string> args = {
       "-c",      "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "clone", "--quiet",
       "--depth", "1",                       "--no-tags", "--filter=blob:none", "--no-checkout"};
-  if (!folder.empty()) {
-    args.push_back("--sparse");
-  }
   if (!branch.empty()) {
     args.insert(args.end(), {"--branch", branch});
   }
@@ -1114,13 +1113,23 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   if (auto kept = fix_attributes(clone); !kept) {
     return failed(kept.error().message);
   }
-  if (!folder.empty()) {
-    auto sparse = write_files({"sparse-checkout", "set", "--", folder}, clone, "HEAD");
-    if (!sparse) {
-      return failed(sparse.error().message);
+  // The file that `git sparse-checkout set --no-cone` writes, whose options differ between
+  // versions of git.
+  std::string sparse;
+  for (const std::string& pattern : patterns) {
+    sparse += (folder.empty() ? "" : "/" + folder) + pattern + "\n";
+  }
+  if (auto written = write_file(clone / ".git" / "info" / "sparse-checkout", sparse); !written) {
+    return failed(written.error().message);
+  }
+  for (const auto& [key, value] :
+       {std::pair{"core.sparseCheckout", "true"}, std::pair{"core.sparseCheckoutCone", "false"}}) {
+    auto set = run_git({"config", key, value}, clone);
+    if (!set) {
+      return failed(set.error().message);
     }
-    if (sparse->exit_code != 0) {
-      return failed(git_error_reason(sparse->err, sparse->exit_code));
+    if (set->exit_code != 0) {
+      return failed(git_error_reason(set->err, set->exit_code));
     }
   }
   auto checked_out = write_files({"checkout", "--quiet", "--force"}, clone, "HEAD");

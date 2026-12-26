@@ -31,7 +31,7 @@ std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"
 // <home>/index/<key16>: the copies fetched from one source.
 //   current      the name of the folder in use, a commit
 //   attempted    written whenever a refresh is tried; its time says when
-//   <commit>/    the `*.toml` files of the source's folder at that commit, and its installs.txt
+//   <commit>/    what mud reads of the source's folder at that commit, at its paths
 fs::path source_folder(const fs::path& home, const IndexSource& source) {
   const std::string key = sha256_hex(source.url + "#" + source.branch + ":" + source.dir);
   return home / "index" / key.substr(0, 16);
@@ -90,55 +90,16 @@ std::optional<std::string> current_commit(const fs::path& folder) {
   return commit;
 }
 
-std::size_t count_entries(const fs::path& dir) {
+// The number of libraries of the copy in `dir`, which loaded when it was fetched.
+std::size_t count_libraries(const fs::path& dir) {
   std::size_t count = 0;
   std::error_code error;
-  for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
-    if (it->path().filename().string().ends_with(".toml")) {
-      ++count;
-    }
+  for (fs::directory_iterator it(dir / "libraries", error), end; !error && it != end;
+       it.increment(error)) {
+    std::error_code entry_error;
+    count += fs::is_regular_file(it->path() / library_file, entry_error) ? 1 : 0;
   }
   return count;
-}
-
-// Every `*.toml` file directly in `dir`, by file name, after checking that together they load
-// as an index.
-Result<std::vector<std::pair<std::string, std::string>>> checked_files(const fs::path& dir) {
-  std::vector<std::pair<std::string, std::string>> files;
-  std::vector<IndexEntry> entries;
-  std::error_code error;
-  std::vector<fs::path> paths;
-  for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
-    std::error_code entry_error;
-    if (it->is_regular_file(entry_error) && !entry_error &&
-        it->path().filename().string().ends_with(".toml")) {
-      paths.push_back(it->path());
-    }
-  }
-  if (error) {
-    return fail("cannot read " + dir.string() + ": " + os_message(error));
-  }
-  std::sort(paths.begin(), paths.end());
-  for (const fs::path& path : paths) {
-    auto text = read_file(path);
-    if (!text) {
-      return std::unexpected(text.error());
-    }
-    const std::string name = path.filename().string();
-    auto entry = read_index_entry(*text, name);
-    if (!entry) {
-      return std::unexpected(entry.error());
-    }
-    entries.push_back(std::move(*entry));
-    files.emplace_back(name, std::move(*text));
-  }
-  if (files.empty()) {
-    return fail("it holds no index files");
-  }
-  if (auto index = make_index(std::move(entries)); !index) {
-    return std::unexpected(index.error());
-  }
-  return files;
 }
 
 std::string random_suffix() {
@@ -306,7 +267,7 @@ Result<FetchedIndex> update_index() {
   // that failed wrote `attempted` only.
   if (const auto fetched = modified(folder / "current"); fetched && *fetched >= asked) {
     if (const auto commit = current_commit(folder)) {
-      return FetchedIndex{*commit, count_entries(folder / *commit)};
+      return FetchedIndex{*commit, count_libraries(folder / *commit)};
     }
   }
   if (auto stamped = write_file(folder / "attempted", ""); !stamped) {
@@ -320,35 +281,39 @@ Result<FetchedIndex> update_index() {
     fs::remove_all(fetched, ignored);
     return std::unexpected(error);
   };
-  auto commit = fetch_git_folder((*source)->url, (*source)->branch, (*source)->dir, fetched);
+  auto commit = fetch_git_folder((*source)->url, (*source)->branch, (*source)->dir,
+                                 index_read_patterns(), fetched);
   if (!commit) {
     return std::unexpected(commit.error());
   }
-  auto files = checked_files(fetched);
-  if (!files) {
+  const auto unusable = [&](const Error& error) {
     return fetch_failed(Error{"cannot use the index fetched from " + (*source)->url + " at " +
-                                  commit->substr(0, 10) + ": " + files.error().message,
+                                  commit->substr(0, 10) + ": " + error.message,
                               "the index may need a newer " + std::string(names::tool) +
                                   "; the copy in use stays",
                               exit_failure});
+  };
+  auto files = read_index_dir(fetched, "the fetched index");
+  if (!files) {
+    return unusable(files.error());
   }
-  std::optional<std::string> installs;
-  std::error_code error;
-  if (fs::is_regular_file(fetched / installs_file, error)) {
-    auto text = read_file(fetched / installs_file);
-    if (!text) {
-      return fetch_failed(text.error());
-    }
-    installs = std::move(*text);
+  const auto index = read_index(*files);
+  if (!index) {
+    return unusable(index.error());
+  }
+  const std::size_t libraries = index->libraries().size();
+  if (libraries == 0) {
+    return unusable(Error{"it holds no libraries/<name>/" + std::string(library_file), {}, exit_failure});
   }
 
   // The new copy is written beside the others and then named in `current`, so that a process
   // reading the index meanwhile reads one copy or the other, whole.
+  std::error_code error;
   const fs::path target = folder / *commit;
   if (!fs::is_directory(target, error)) {
     const fs::path staging = folder / (*commit + ".tmp-" + random_suffix());
-    for (const auto& [name, text] : *files) {
-      if (auto written = write_file(staging / name, text); !written) {
+    for (const IndexFile& file : *files) {
+      if (auto written = write_file(staging / file.name, file.text); !written) {
         fs::remove_all(staging, error);
         return fetch_failed(written.error());
       }
@@ -360,12 +325,6 @@ Result<FetchedIndex> update_index() {
         return fetch_failed(Error{"cannot write the index to " + target.string(), {},
                                   exit_failure});
       }
-    }
-  }
-  if (installs) {
-    // A copy of this commit that an older mud fetched has none.
-    if (auto written = write_file_if_changed(target / installs_file, *installs); !written) {
-      return fetch_failed(written.error());
     }
   }
   const std::optional<std::string> previous = current_commit(folder);
@@ -381,7 +340,7 @@ Result<FetchedIndex> update_index() {
       fs::remove_all(it->path(), ignored);
     }
   }
-  return FetchedIndex{*commit, files->size()};
+  return FetchedIndex{*commit, libraries};
 }
 
 bool refresh_index(IndexRefresh when) {

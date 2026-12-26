@@ -1,0 +1,11 @@
+# Single-file headers; a program defines CGLTF_IMPLEMENTATION in one of its files.
+name = "cgltf"
+description = "glTF 2.0 loader and writer in one C file"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/jkuhlmann/cgltf"
+
+build = "sources"
+
+[sources]
+headers = ["cgltf.h", "cgltf_write.h"]

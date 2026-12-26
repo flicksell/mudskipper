@@ -4,20 +4,28 @@ This guide shows how to find a library, add it, change how it is built, update i
 
 ## Find a library
 
-`mud search` looks for a text in the names, CMake package names and repository URLs of the index:
+`mud search` looks for a text in the names, descriptions, CMake package names and repository URLs of the index:
 
 ```mud
 $ mud search json
-cjson          1.7.19  cmake     https://github.com/DaveGamble/cJSON
-json-c         0.19    cmake     https://github.com/json-c/json-c
-jsoncons       1.10.0  cmake     https://github.com/danielaparker/jsoncons
-jsoncpp        1.9.8   cmake     https://github.com/open-source-parsers/jsoncpp
-nlohmann-json  3.12.0  cmake     https://github.com/nlohmann/json
-rapidjson      1.1.0   cmake     https://github.com/Tencent/rapidjson
-simdjson       5.4.1   cmake     https://github.com/simdjson/simdjson
-yyjson         0.13.0  cmake     https://github.com/ibireme/yyjson
+cereal         1.3.2   cmake     C++11 serialization to binary, JSON and XML, header-only
+cjson          1.7.19  cmake     JSON parser and writer in C
+glaze          9.1.0   cmake     JSON and binary serialization for C++23 through reflection, header-only
+json-c         0.19    cmake     JSON parser and writer in C, with reference-counted objects
+jsoncons       1.10.0  cmake     JSON, CBOR, MessagePack and CSV for C++, with JSONPath and JSON Schema
+jsoncpp        1.9.8   cmake     JSON parser and writer for C++ that can keep comments
+jwt-cpp        0.7.3   cmake     Creates and verifies JSON Web Tokens, header-only
+nlohmann-json  3.12.0  cmake     JSON for C++ with the feel of a standard container, header-only
+rapidjson      1.1.0   cmake     JSON parser and writer for C++, header-only
+reflect-cpp    0.27.1  cmake     Reads and writes C++20 structs as JSON, YAML, TOML and more
+simdjson       5.4.1   cmake     JSON parser for C++ that uses SIMD instructions
+yyjson         0.13.0  cmake     JSON parser and writer in C
 $ mud info sdl2
 sdl2 2.32.10
+  about     Windows, input, audio and 2D rendering for games and multimedia programs
+  licence   Zlib
+  homepage  https://www.libsdl.org
+  docs      https://wiki.libsdl.org/SDL2/FrontPage
   from      ...
   source    url https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
   sha256    5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
@@ -27,13 +35,13 @@ sdl2 2.32.10
   options   CMAKE_C_FLAGS=-fmodules, SDL_LIBSAMPLERATE=OFF
 ```
 
-`find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../registry/) has a page for each library with the systems it works on.
+`find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../index/libraries/) has a page for each library with the systems it works on.
 
 ## Add a library from the index
 
 ```mud
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
       Adding fmt 12.2.1 to dependencies
 ```
 
