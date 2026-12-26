@@ -1,0 +1,180 @@
+# A new project
+
+This guide shows how a project built from `mud.toml` is laid out, and how to give it more programs, tests, compiler settings and CMake code of your own. [Getting started](getting-started.md) creates a first one step by step.
+
+## Create it
+
+| To make | Run |
+|---|---|
+| An application in a new folder | `mud new hello` |
+| A library with a test in a new folder | `mud new calc --lib` |
+| Either one in the current folder | `mud init`, `mud init --lib` |
+
+`mud init` takes the package name from the folder and leaves files that exist alone. A name starts with a lower-case letter and goes on with lower-case letters, digits, `_` and `-`; when the folder has another kind of name, give one with `mud init --name my-app`.
+
+You can run `mud` anywhere inside the project. It uses the nearest `mud.toml` above the current folder.
+
+## Where files go
+
+With no more than `[package]` in `mud.toml`, the files on disk decide what is built:
+
+| On disk | What it makes |
+|---|---|
+| `src/main.cpp` | A program named after the package |
+| `src/bin/<name>.cpp` | A program called `<name>` |
+| Every other source file under `src/` | The library, named after the package |
+| `include/` | The library's public headers |
+| `tests/<name>.cpp` | A test called `<name>` |
+
+- Source files end in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C), in lower case. Files and folders whose names start with `.` are skipped.
+- Only direct children of `src/bin/` and `tests/` are programs and tests. `src/tools/main.cpp` is a library source.
+- `include/` without any library source makes a header-only library.
+- The library links everything in `[dependencies]`. Programs and tests link the library and `[dependencies]`; tests also link `[dev-dependencies]`.
+- You can include headers from `include/` and `src/` everywhere in the package. Projects that use your library see `include/` only.
+- Two programs, or two tests, need names that differ in more than upper and lower case.
+
+Add or delete a file and run `mud build`; nothing has to be listed.
+
+## Several programs
+
+Put each program in `src/bin/`, and pick one with `--bin`:
+
+```mud
+$ mud run
+error: package `calc` has several executables
+  help: choose one with `--bin <name>`: one, two
+$ mud run --bin one
+```
+
+`mud build` builds all of them, into `.mud/build/dev/bin/`.
+
+## Tests
+
+A test is a program that returns 0 when it passes. Run all of them with `mud test`, or some by name with `mud test add parse`. Each one runs with the project's root as its current folder, so it can open its data files by relative path.
+
+A test library belongs in `[dev-dependencies]`, which only tests link:
+
+```mud
+$ mud add doctest --dev
+    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+      Adding doctest 2.5.3 to dev-dependencies
+```
+
+A failing test prints its output, and `mud test` exits with 1.
+
+## Language standard and warnings
+
+```toml
+[package]
+name = "game"
+version = "0.1.0"
+cpp = 23
+c = 17
+
+[build]
+warnings = "all"
+warnings-as-errors = true
+defines = ["GAME_TRACE=1"]
+```
+
+`cpp` is 20 unless you set it. `[build]` applies to the code of this package only, not to the libraries it uses and not to projects that use it. To give a definition to the users of your library, use `[lib] defines`. The flags behind each `warnings` value are in the [manifest reference](manifest.md#build).
+
+## Your own folder names
+
+When your folders are called something else, describe the targets in `mud.toml`:
+
+```toml
+[package]
+name = "calc"
+version = "0.1.0"
+cpp = 20
+
+[lib]
+sources = ["core/**/*.cpp"]
+include = ["headers"]
+
+[[bin]]
+name = "calc-cli"
+main = "apps/cli.cpp"
+
+[[test]]
+name = "arith"
+main = "checks/arith.cpp"
+```
+
+Each kind of table replaces the automatic search for its own kind: with one `[[bin]]`, only the programs you list are built, while tests are still found in `tests/` until there is a `[[test]]`. The file of a `[[bin]]` or `[[test]]` never becomes part of the library, even when a pattern in `[lib] sources` matches it.
+
+## Dev and release
+
+| | `mud build` | `mud build --release` |
+|---|---|---|
+| Your code | No optimisation, debug information | Optimised |
+| Libraries, macOS and Linux | Optimised, with debug information | Optimised |
+| Libraries, Windows with MSVC | Debug | Optimised |
+| Folder | `.mud/build/dev/` | `.mud/build/release/` |
+
+MSVC cannot link debug and release code together, so there a library is always built like your own code.
+
+## Custom CMake: `build.cmake`
+
+For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist:
+
+```cmake
+configure_file("${MUD_PROJECT_DIR}/src/version.cpp.in" "${CMAKE_BINARY_DIR}/version.cpp" @ONLY)
+target_sources(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/version.cpp")
+
+if(MUD_PROFILE STREQUAL "dev" AND NOT MSVC)
+  foreach(target IN LISTS MUD_BINS MUD_TESTS)
+    target_compile_options(${target} PRIVATE -fsanitize=undefined)
+    target_link_options(${target} PRIVATE -fsanitize=undefined)
+  endforeach()
+endif()
+```
+
+The targets have fixed names:
+
+| Kind | CMake target | File |
+|---|---|---|
+| Library | `<package>`, also `<package>::<package>` | `lib<package>.a`, or `<package>.lib` on Windows |
+| Program | `bin_<name>` | `<name>` |
+| Test | `test_<name>` | `test_<name>` |
+
+and these variables are set:
+
+| Variable | Value |
+|---|---|
+| `MUD_PROJECT_DIR` | The folder of `mud.toml` |
+| `MUD_PACKAGE_NAME`, `MUD_PACKAGE_VERSION` | From `[package]` |
+| `MUD_PROFILE` | `dev` or `release` |
+| `MUD_LIB` | The library target, or empty |
+| `MUD_BINS`, `MUD_TESTS` | Lists of the program and test targets |
+| `MUD_TARGETS` | All of the above |
+| `MUD_DEP_TARGETS` | What every target links from `[dependencies]`. Set only when there are dependencies |
+| `MUD_DEV_DEP_TARGETS` | What tests link besides. Set only when there are dependencies |
+| `MUD_AS_DEPENDENCY` | `TRUE` when another project builds this package as its dependency. There are no programs or tests then |
+
+A header-only library is an `INTERFACE` target, which takes no `PRIVATE` settings: use `MUD_BINS` and `MUD_TESTS` as above rather than `MUD_TARGETS`. The [generated-source](../examples/generated-source/) example runs a script during the build.
+
+To give `build.cmake` a setting from `mud.toml`, use `[cmake] options`:
+
+```toml
+[cmake]
+options = { LARGE_PLANET_KM = 25000 }
+```
+
+## Version control
+
+Commit `mud.toml`, `mud.lock` and your sources. Do not commit `.mud/`: `mud` refuses to use one that git tracks. `mud clean` deletes it, with `compile_commands.json`; the libraries in the store stay.
+
+## Editor setup
+
+Every build writes `compile_commands.json` at the project's root. clangd reads it from there, and so do the editors that use clangd (VS Code with the clangd extension, Neovim, Helix, Zed, Emacs). In CLion, open the file as a project. Run `mud build` once after cloning, so that the file and the libraries' headers exist.
+
+## Shell completion
+
+| Shell | Add to its start-up file |
+|---|---|
+| bash | `eval "$(mud completions bash)"` |
+| zsh | `source <(mud completions zsh)`, after `compinit` |
+| fish | `mud completions fish \| source` |
+| PowerShell | `mud completions powershell \| Out-String \| Invoke-Expression` |

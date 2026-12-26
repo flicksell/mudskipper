@@ -17,6 +17,6 @@ Add a line to `data/planets.csv` and run it again: the file is generated anew, a
 
 Look at:
 
-- `build.cmake`: `mud` includes it at the end of the CMake project it generates, where the program is the target `bin_generated-source`. [The build.cmake escape hatch](../../docs/getting-started.md#the-buildcmake-escape-hatch) lists the names it can use.
+- `build.cmake`: `mud` includes it at the end of the CMake project it generates, where the program is the target `bin_generated-source`. [Custom CMake](../../docs/new-project.md#custom-cmake-buildcmake) lists the names it can use.
 - `[cmake] options` in `mud.toml`: `LARGE_PLANET_KM` is a CMake cache variable, and `build.cmake` turns it into a definition.
 - `cmake/planets.cmake` is the generator. CMake runs it, so the build needs no Python or shell.
