@@ -157,7 +157,7 @@ const contents = [
 						<>
 							<h3>{program ? 'A program that uses it' : 'A project that uses it'}</h3>
 							{(program && alone ? [program] : example.files).map((file: any) => (
-								<Code code={file.text} lang={file.lang} title={file.name} />
+								<Code code={file.text} lang={file.lang} title={file.name} frame="code" />
 							))}
 							<p class="basis">
 								{example.systems.length > 0
@@ -272,8 +272,8 @@ const contents = [
 					)
 				}
 				<p class="basis">
-					{defaults.notes ? 'The first list is from the notes. ' : ''}The rest is read from the recipe and from what the
-					corpus recorded.
+					{defaults.notes ? 'The first list is from the notes. The rest' : 'This'} is read from the recipe and from what the corpus
+					recorded.
 				</p>
 			</section>
 

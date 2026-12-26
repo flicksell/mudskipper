@@ -50,6 +50,7 @@ export default defineConfig({
 			})),
 			expressiveCode: {
 				shiki: { langs: [session] },
+				defaultProps: { frame: 'none' },
 				frames: { showCopyToClipboardButton: true },
 				styleOverrides: {
 					borderRadius: '6px',

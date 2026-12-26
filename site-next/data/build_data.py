@@ -42,7 +42,13 @@ MACHINES = {"linux": "Ubuntu 24.04, x86-64", "macos": "macOS 15, arm64", "window
 LONG_BUILD_SECONDS = 600
 LARGE_BUILD_GIB = 5
 
-COPYLEFT = re.compile(r"\b(A?GPL|LGPL)-")
+
+
+def copyleft(licence: str) -> bool:
+    """Whether every licence one can choose without paying asks something of the whole program."""
+    choices = [c for c in licence.split(" OR ") if "commercial" not in c.lower()]
+    return bool(licence) and all(re.search(r"\b[AL]?GPL-", c) and " WITH " not in c for c in choices)
+
 
 
 def rewrite_links(text: str, folder: str) -> str:
@@ -303,7 +309,7 @@ class Registry:
             said.append(f"**Fails on {lib_site.joined(fails)}.** The reason is under Platforms.")
         if archived:
             said.append("**No longer maintained.** Its repository is archived: it gets no fixes.")
-        if COPYLEFT.search(licence) and "warnings" not in self.notes.get(lib["name"], {}):
+        if copyleft(licence) and "warnings" not in self.notes.get(lib["name"], {}):
             said.append(f"**{licence} and static linking.** `mud` links every library into your program. Read what this licence asks of a program that contains the library before you distribute one.")
         slow = [r for r in platforms if r.get("seconds", 0) >= LONG_BUILD_SECONDS or r.get("diskGib", 0) >= LARGE_BUILD_GIB]
         if slow:
