@@ -1,0 +1,26 @@
+name: Tell the site
+
+# The site is made from docs/ and README.md, in mudbuild/mudbuild.github.io. No pull request starts
+# this workflow, so that none can reach the secret.
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "README.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: Tell the site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # Without the secret nothing is sent: the site looks for changes every hour by itself.
+      - name: Send sources-changed
+        env:
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "${GH_TOKEN}" ]; then echo "No SITE_DISPATCH_TOKEN: nothing sent."; exit 0; fi
+          gh api --method POST repos/mudbuild/mudbuild.github.io/dispatches -f event_type=sources-changed
