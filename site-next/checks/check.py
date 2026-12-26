@@ -26,7 +26,7 @@ from urllib.parse import unquote, urlsplit
 
 SITE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SITE / "data"))
-from settings import BASE, WHOLE  # noqa: E402  (first: it finds the checkout of mudskipper)
+from settings import BASE, WHOLE  # noqa: E402  (first: it finds the checkouts)
 import build  # noqa: E402
 from notes import CATEGORIES  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree  # noqa: E402

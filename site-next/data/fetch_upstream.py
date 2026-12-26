@@ -22,7 +22,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from settings import MUDSKIPPER  # noqa: E402
+from settings import REGISTRY  # noqa: E402
 
 FIELDS = "nameWithOwner homepageUrl isArchived repositoryTopics(first: 12) { nodes { topic { name } } }"
 BATCH = 40
@@ -51,7 +51,7 @@ def ask(batch: list[tuple[str, tuple[str, str]]]) -> dict[str, Any]:
 
 def main() -> int:
     wanted = []
-    for path in sorted((MUDSKIPPER / "registry").glob("*.toml")):
+    for path in sorted(REGISTRY.glob("*.toml")):
         entry = tomllib.loads(path.read_text(encoding="utf-8"))
         repository = github_repository(entry)
         if repository:

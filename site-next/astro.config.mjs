@@ -3,7 +3,7 @@ import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import relativeLinks from './integrations/relative-links.mjs';
-import { base, mudskipper, origin } from './settings.mjs';
+import { base, origin, tool, toolUrl } from './settings.mjs';
 
 const documents = JSON.parse(readFileSync(new URL('./.data/docs.json', import.meta.url), 'utf8')); // written by `npm run data`
 
@@ -23,14 +23,14 @@ export default defineConfig({
 		starlight({
 			title: 'mudskipper',
 			description: 'mud builds C and C++ projects and their libraries with CMake and Ninja underneath.',
-			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/flicksell/mudskipper' }],
+			social: [{ icon: 'github', label: 'GitHub', href: toolUrl }],
 			disable404Route: true, // src/pages/404.astro
 			customCss: ['./src/styles/site.css'],
 			components: {
 				Header: './src/components/Header.astro',
 				Hero: './src/components/Hero.astro',
 			},
-			markdown: { processedDirs: [`${mudskipper}/docs`] },
+			markdown: { processedDirs: [`${tool}/docs`] },
 			sidebar: groups.map((group) => ({
 				label: group,
 				items: documents

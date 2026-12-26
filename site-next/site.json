@@ -1,6 +1,19 @@
 {
   "origin": "https://mudbuild.github.io",
   "base": "/",
-  "mudskipper": "..",
-  "notes": "https://github.com/mudbuild/mudbuild.github.io/edit/main/notes"
+  "tool": {
+    "path": "..",
+    "url": "https://github.com/flicksell/mudskipper"
+  },
+  "index": {
+    "path": "..",
+    "url": "https://github.com/flicksell/mudskipper",
+    "registry": "registry",
+    "consumers": "tests/corpus",
+    "status": "site/status.json"
+  },
+  "notes": {
+    "path": "notes",
+    "url": "https://github.com/mudbuild/mudbuild.github.io/edit/main/notes"
+  }
 }

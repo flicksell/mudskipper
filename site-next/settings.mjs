@@ -8,4 +8,5 @@ const file = JSON.parse(readFileSync(path.join(root, 'site.json'), 'utf8'));
 
 export const origin = file.origin;
 export const base = process.env.SITE_BASE ?? file.base;
-export const mudskipper = path.resolve(root, process.env.MUDSKIPPER ?? file.mudskipper);
+export const tool = path.resolve(root, process.env.MUDSKIPPER ?? file.tool.path);
+export const toolUrl = file.tool.url;

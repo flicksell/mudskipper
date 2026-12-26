@@ -29,16 +29,16 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from settings import NOTES_URL, SITE, WHOLE  # noqa: E402  (first: it finds the checkout)
+from settings import (  # noqa: E402  (first: it finds the checkouts)
+    INDEX, NOTES, NOTES_URL, ORIGIN, RECIPE_URL, REGISTRY, SITE, TOOL, TOOL_URL, WHOLE, INDEX_URL,
+)
 import build  # noqa: E402  (site/build.py: the list of user documents)
 import libraries as lib_site  # noqa: E402
-from libraries import GITHUB_REPO, SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
+from libraries import SYSTEM_NAMES, TOOL_SOURCES  # noqa: E402
 from notes import NotesError, read_notes  # noqa: E402
 from status import REPO_ROOT, SYSTEMS, load_status  # noqa: E402
 
 OUT = SITE / ".data"
-NOTES = SITE / "notes"
-BLOB = f"{GITHUB_REPO}/blob/main"
 # What the machines of the corpus are; the compiler and the image are in status.json, by run.
 MACHINES = {"linux": "Ubuntu 24.04, x86-64", "macos": "macOS 15, arm64", "windows": "Windows Server 2025, x86-64"}
 LONG_BUILD_SECONDS = 600
@@ -71,7 +71,7 @@ def rewrite_links(text: str, folder: str) -> str:
         if not (REPO_ROOT / path).exists():
             raise SystemExit(f"error: {folder}: broken link `{match.group(1)}`")
         kind = "tree" if (REPO_ROOT / path).is_dir() else "blob"
-        return f"]({GITHUB_REPO}/{kind}/main/{path}{hash_}{anchor})"
+        return f"]({TOOL_URL}/{kind}/main/{path}{hash_}{anchor})"
 
     return re.sub(r"\]\(([^)\s]+)\)", rewrite, text)
 
@@ -80,16 +80,16 @@ def version_history() -> dict[str, list[dict[str, str]]]:
     """Each version an entry has had and the day it came, oldest first, from the history of
     registry/. Empty in a checkout without its history, where the pages leave the days out."""
     def git(*args: str) -> str:
-        return subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True, text=True).stdout
+        return subprocess.run(["git", *args], cwd=REGISTRY, check=True, capture_output=True, text=True).stdout
 
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
         return {}
     versions: dict[str, list[dict[str, str]]] = defaultdict(list)
     day = name = ""
-    for line in git("log", "-p", "--reverse", "--format=@@@ %cs", "--", "registry/*.toml").splitlines():
+    for line in git("log", "-p", "--reverse", "--format=@@@ %cs", "--relative", "--", "*.toml").splitlines():
         if line.startswith("@@@ "):
             day = line[4:]
-        elif line.startswith("+++ b/registry/"):
+        elif line.startswith("+++ b/"):
             name = Path(line[6:]).stem
         elif (found := re.fullmatch(r'\+version = "([^"]+)".*', line)) and name:
             if found.group(1) not in [v["version"] for v in versions[name]]:
@@ -272,7 +272,7 @@ class Registry:
             if "run" in said:
                 machine = self.runs[said["run"]].get(system, {})
                 row |= {
-                    "date": said["date"], "run": f"{GITHUB_REPO}/actions/runs/{said['run']}",
+                    "date": said["date"], "run": f"{INDEX_URL}/actions/runs/{said['run']}",
                     "compiler": compiler_name(machine.get("compiler", "")), "image": machine.get("image", ""),
                 }
             found = self.measured(lib["name"], system)
@@ -412,8 +412,8 @@ class Registry:
             "warningsText": rewrite_links(notes.get("warnings", ""), "registry"),
             "recipe": {
                 "text": lib["raw"],
-                "lines": sum(1 for line in lib["raw"].splitlines() if line.strip() and not line.startswith("#")),
-                "url": f"{BLOB}/registry/{name}.toml",
+                "lines": sum(1 for line in lib["raw"].splitlines() if line.strip() and not line.lstrip().startswith("#")),
+                "url": f"{RECIPE_URL}/{name}.toml",
             },
             "improve": f"{NOTES_URL}/{name}.md",
         }
@@ -535,8 +535,8 @@ def write_json(path: Path, value: Any, indent: int | None = 1) -> None:
 
 
 def main() -> int:
-    if OUT.exists():
-        shutil.rmtree(OUT)
+    if (OUT / "libraries").exists():
+        shutil.rmtree(OUT / "libraries")
     (OUT / "libraries").mkdir(parents=True)
     registry = Registry()
     libraries = [registry.library(name) for name in registry.libraries]

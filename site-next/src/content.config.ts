@@ -5,9 +5,9 @@ import { docsSchema } from '@astrojs/starlight/schema';
 import { defineCollection } from 'astro:content';
 import { z } from 'astro/zod';
 import type { LoaderContext } from 'astro/loaders';
-import { mudskipper } from '../settings.mjs';
+import { tool, toolUrl } from '../settings.mjs';
 
-const REPOSITORY = 'https://github.com/flicksell/mudskipper';
+const REPOSITORY = toolUrl;
 const read = (file: string) => readFileSync(path.join(process.cwd(), file), 'utf8');
 
 interface Document {
@@ -58,7 +58,7 @@ const documents = {
 		const slugs = new Set(list.map((d) => d.slug));
 		const base = config.base.replace(/\/$/, '');
 		for (const { slug, description } of list) {
-			const file = path.join(mudskipper, 'docs', `${slug}.md`);
+			const file = path.join(tool, 'docs', `${slug}.md`);
 			const text = readFileSync(file, 'utf8');
 			const title = /^# (.+)$/m.exec(text)![1]!;
 			const body = rewriteLinks(text.replace(/^# .+\n/m, ''), (t) => documentLink(t, base, slugs));
