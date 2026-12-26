@@ -9,6 +9,5 @@ build = "sources"
 
 [sources]
 files = ["rlImGui.cpp"]
-include = ["."]
 headers = ["rlImGui*.h", "imgui_impl_raylib.h", "extras/*.h"]
 deps = ["imgui", "raylib"]

@@ -15,5 +15,4 @@ NO_METAL = true
 NO_OMP = true
 NO_OPENCL = true
 NO_OPENGL = true
-NO_REGRESSION = true
 NO_TUTORIALS = true

@@ -343,7 +343,7 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         (proj / "mud.toml").write_text(
             manifest(
                 "app",
-                f'\n[dependencies]\nbasic-shared = {{ git = "{url}", tag = "v1", options = {{ BASIC_SHARED = false }} }}\n',
+                f'\n[dependencies]\nbasic-shared = {{ git = "{url}", tag = "v1", options = {{ BASIC_DYNAMIC = false }} }}\n',
             ),
             encoding="utf-8",
         )

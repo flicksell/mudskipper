@@ -10,4 +10,3 @@ build = "sources"
 
 [sources]
 include = ["include/Common"]
-headers = ["include/Common/**/*.h"]

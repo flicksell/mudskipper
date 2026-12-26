@@ -24,6 +24,33 @@ std::string_view describe(const toml::node& node) {
   }
 }
 
+// The recipe of a build system whose libraries are all built with the same commands (backends.md,
+// "`autotools` and `meson`"): `build = "autotools"` or "meson"; nullopt for any other `build`.
+std::optional<CommandsRecipe> recipe_of(std::string_view build) {
+  CommandsRecipe recipe;
+  if (build == "autotools") {
+    recipe.tools = {"sh", "make"};
+    // A configure script made by autoconf passes over an option it does not have.
+    recipe.configure = {{"sh", "{source}/configure", "--prefix={prefix}", "--libdir={prefix}/lib",
+                         "--disable-shared", "--enable-static", "--with-pic",
+                         "--disable-dependency-tracking", "--disable-doc", "--disable-docs",
+                         "--disable-nls"}};
+    recipe.build = {{"make", "-j{jobs}"}};
+    recipe.install = {{"make", "install", "DESTDIR={destdir}"}};
+    return recipe;
+  }
+  if (build == "meson") {
+    recipe.tools = {"meson", "ninja"};
+    recipe.configure = {{"meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib",
+                         "--buildtype=plain", "--default-library=static", "--wrap-mode=nodownload",
+                         "--auto-features=disabled"}};
+    recipe.build = {{"meson", "compile", "-j", "{jobs}"}};
+    recipe.install = {{"meson", "install"}}; // which reads DESTDIR from the environment
+    return recipe;
+  }
+  return std::nullopt;
+}
+
 struct Reader {
   std::optional<TomlProblem> problem;
   std::string prefix; // "windows." in a system table, else empty
@@ -185,14 +212,40 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
     }
     settings.sources = std::move(recipe);
   }
+  // What the table gives is laid over the build system's recipe: `args` and `tools` are added,
+  // and a step it gives replaces the recipe's.
+  const std::optional<CommandsRecipe> known = recipe_of(settings.build);
+  if (known) {
+    settings.build = "commands";
+    settings.commands = known;
+  }
   if (const toml::table* commands = reader.table_at(table, "commands", "commands")) {
-    reader.check_keys(*commands, "commands", {"tools", "deps", "configure", "build", "install"});
-    CommandsRecipe recipe;
-    recipe.tools = reader.strings(*commands, "tools", "commands");
+    reader.check_keys(*commands, "commands",
+                      {"tools", "deps", "args", "configure", "build", "install"});
+    CommandsRecipe recipe = known.value_or(CommandsRecipe{});
+    for (std::string& tool : reader.strings(*commands, "tools", "commands")) {
+      recipe.tools.push_back(std::move(tool));
+    }
     recipe.deps = reader.strings(*commands, "deps", "commands");
-    recipe.configure = reader.commands(*commands, "configure");
-    recipe.build = reader.commands(*commands, "build");
-    recipe.install = reader.commands(*commands, "install");
+    for (const auto& [key, step] : {std::pair{"configure", &recipe.configure},
+                                    std::pair{"build", &recipe.build},
+                                    std::pair{"install", &recipe.install}}) {
+      if (commands->contains(key)) {
+        *step = reader.commands(*commands, key);
+      }
+    }
+    if (const toml::node* args = commands->get("args")) {
+      if (!known || commands->contains("configure")) {
+        reader.fail(*args, ticked(reader.prefix + "commands.args") +
+                               " is added to the `configure` command of `build = \"autotools\"` or "
+                               "`build = \"meson\"`",
+                    "a recipe with a `configure` of its own gives the arguments there");
+      } else {
+        for (std::string& arg : reader.strings(*commands, "args", "commands")) {
+          recipe.configure.front().push_back(std::move(arg));
+        }
+      }
+    }
     settings.commands = std::move(recipe);
   }
   return reader.problem;

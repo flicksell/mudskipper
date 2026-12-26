@@ -7,7 +7,7 @@ rev = "99623ef7097352da7993ba614161fd6a311e046e"
 
 find = ["ZLIB"]
 module-only = ["ZLIB"]
-options = { ZLIB_BUILD_SHARED = false }
+
 # CMake's FindZLIB looks for MSVC's static name (libzs.lib, libzsd.lib) only with this.
 find-variables = { ZLIB_USE_STATIC_LIBS = true }
 aliases = { zlib = "ZLIB::ZLIB", zlibstatic = "ZLIB::ZLIB" }

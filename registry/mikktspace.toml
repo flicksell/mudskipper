@@ -8,4 +8,3 @@ build = "sources"
 
 [sources]
 files = ["mikktspace.c"]
-include = ["."]

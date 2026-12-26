@@ -12,9 +12,4 @@ repositories = [
 
 find = ["Eigen3"]
 
-[options]
-CMAKE_EXPORT_PACKAGE_REGISTRY = false
-EIGEN_BUILD_BLAS = false
-EIGEN_BUILD_BTL = false
-EIGEN_BUILD_LAPACK = false
-EIGEN_BUILD_SPBENCH = false
+options = { EIGEN_BUILD_BLAS = false, EIGEN_BUILD_LAPACK = false }

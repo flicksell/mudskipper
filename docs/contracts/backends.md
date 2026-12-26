@@ -8,9 +8,9 @@ A dependency is built by its own CMake build ([store.md](store.md), "Building an
 
 | Key | Type | Meaning |
 |---|---|---|
-| `build` | string | `"cmake"` (the default), `"sources"` or `"commands"` |
+| `build` | string | `"cmake"` (the default), `"sources"`, `"autotools"`, `"meson"` or `"commands"` |
 | `sources` | table | The recipe for `build = "sources"`. Required with it, an error without it |
-| `commands` | table | The recipe for `build = "commands"`. Required with it, an error without it |
+| `commands` | table | The recipe for `build = "commands"`. Required with it, an error without it. With `"autotools"` and `"meson"`, optional: what differs from their recipe |
 
 They are settings like the others ([index.md](index.md), [manifest.md](manifest.md)): an index file, a manifest entry and a library's own `mud-package.toml` take the same keys, and a higher layer that sets one of them replaces the lower one's whole (the tables are not merged key by key). The same holds for an entry's system tables ([index.md](index.md), "Settings by system"): `[windows]` may set `build` and its recipe, which replace the top level's on Windows, so a library can be built with CMake on two systems and from a recipe on the third; a `build` set there also drops the top level's recipe for another way of building, so the reverse (a recipe on two systems, CMake on the third) can be said too ([index.md](index.md), "Settings by system"). A recipe in a library's own file is how its author makes a library without a CMake build usable with `mud add <name> --git <url>` alone; a `commands` recipe from there follows the rules below unchanged, its build is announced as coming from that file, and `MUD_NO_PACKAGE_COMMANDS` refuses it ([index.md](index.md), "The library's own file", "Trust"). `subdir`, when set, is the folder the recipe works in: globs are relative to it and `{source}` names it.
 
@@ -33,7 +33,7 @@ build = "sources"
 
 [sources]
 files = ["sqlite3.c"]                  # globs of the files to compile. Empty: a header-only library
-include = ["."]                        # public include folders. At least one
+include = ["."]                        # public include folders. Default: `include`, or "." without one
 headers = ["sqlite3.h", "sqlite3ext.h"] # globs of the headers to install. Default: every header under `include`
 defines = ["SQLITE_ENABLE_FTS5"]       # public compile definitions, NAME or NAME=VALUE
 links = []                             # system libraries its users link: `m`, `dl`, `pthread`
@@ -50,6 +50,8 @@ headers = ["cpp/INIReader.h"]
 
 - `[sources.linux]` adds to the recipe's lists on Linux; a `sources` table in the entry's `[linux]` table replaces the recipe whole there, `libraries` included, and has no parts of its own for a system. Both are applied when the entry is read: on Linux the recipe a build sees, and its key, are its lists with the Linux part added, and hold nothing of the macOS or Windows parts.
 
+- **`include`** left out is the folder `include`, or the source folder (with `subdir`) when it has none.
+- **On Linux** every `sources` recipe links `m`, `pthread` and `dl`, without saying so: they are parts of the C library that other systems have in one piece, so a recipe that lacks one fails on Linux only, and one that is not needed costs nothing.
 - A glob is a path relative to the source folder with `/`; `*` and `?` stay within one folder and `**` stands for any number of folders. Hidden files are skipped. A glob that matches no file is an error that names it, so a typo cannot quietly drop a file. Paths with `..`, absolute paths and `$<` are errors.
 - A header is one of `.h .hh .hpp .hxx .inl .ipp`, or a file without an extension that begins, after its comments, with a preprocessor directive (`armadillo`, `Eigen/Dense`), which a licence, a script or a makefile does not. Each installed header keeps its path relative to the deepest `include` folder that holds it; a header under no `include` folder is an error.
 - **What `mud` writes**: `build/<name>-<key16>.src/CMakeLists.txt`. It lists every file the globs matched, sorted, by absolute path into `mud`'s source folder; it defines a `STATIC` library `<name>` (`INTERFACE` with no files) with the include folders, definitions and links `PUBLIC`, written and refused by the rules of [generated-cmake.md](generated-cmake.md); it installs the library to `lib`, the headers under `include` (what a symbolic link leads to, not the link), and an exported package `<name>` with the target `<name>::<name>` (`lib/cmake/<name>/<name>-config.cmake`, plus a version file when the entry has a version).
@@ -69,6 +71,34 @@ configure = [["perl", "{source}/Configure", "--prefix={prefix}", "--libdir=lib",
 build = [["make", "-j{jobs}"]]
 install = [["make", "install_sw", "DESTDIR={destdir}"]]
 ```
+
+### `autotools` and `meson`
+
+Libraries with a configure script or a Meson build are all built with the same commands, so an entry says only what differs:
+
+```toml
+build = "autotools"
+
+[commands]
+args = ["--disable-curl", "--enable-https=no"]
+```
+
+`build = "autotools"` alone is a whole recipe (`libev`). It is read as `build = "commands"` with this recipe, and is the same build, with the same key, as an entry that writes it out:
+
+| | `autotools` | `meson` |
+|---|---|---|
+| `tools` | `sh` `make` | `meson` `ninja` |
+| `configure` | `sh {source}/configure --prefix={prefix} --libdir={prefix}/lib --disable-shared --enable-static --with-pic --disable-dependency-tracking --disable-doc --disable-docs --disable-nls` | `meson setup . {source} --prefix={prefix} --libdir=lib --buildtype=plain --default-library=static --wrap-mode=nodownload --auto-features=disabled` |
+| `build` | `make -j{jobs}` | `meson compile -j {jobs}` |
+| `install` | `make install DESTDIR={destdir}` | `meson install` |
+
+- `args` is added to the end of the `configure` command. It needs one of the two builds and no `configure` beside it: an error otherwise.
+- `tools` is added to the recipe's; `deps` is the entry's; `configure`, `build` or `install`, when given, replaces that step whole.
+- A configure script that autoconf made passes over an option it does not have, with a warning, so the options above are given to every one.
+- With Meson, a feature the library would look for by itself is off unless an argument turns it on (`-Dpng=enabled`): what is found does not depend on the machine.
+- `[windows]` may set either as at the top level. `autotools` needs a Unix shell: on Windows such a library needs another recipe, or `systems`.
+
+### The commands
 
 `configure`, `build` and `install` are lists of commands, each a list of arguments: no shell is involved, and an argument that a placeholder expands to spaces stays one argument. `build` and `install` are required; `configure` may be empty. Each command's first word must be one of `tools`, or a path that starts with `{source}/` or `{build}/` (the library's own script). What follows `{source}/` or `{build}/` is a relative path with `/` and no `..`, `\`, placeholder or leading `/`; checked with the other settings. When the command runs, the expanded path is resolved, symbolic links followed, and must be inside the library's source folder (the whole fetched source, not only `subdir`) or its build folder: a link in the source to another program is an error that names the program, and nothing runs.
 
@@ -99,7 +129,7 @@ install = [["make", "install_sw", "DESTDIR={destdir}"]]
 
    On Windows the build environment's `PATH` is Visual Studio's ([toolchain.md](toolchain.md), "Build environment"), which holds `nmake`, `cl` and `lib`; a name is found as `<name>.exe` (or `.com`), and a program of MSYS2 or Cygwin is passed over (its folder, or the `usr\bin` beside it, holds `msys-2.0.dll` or `cygwin1.dll`: Git for Windows' `usr\bin` and its `bin\sh.exe`), because it reads paths its own way, which a Visual C++ build does not expect (OpenSSL's Windows notes ask for a native Perl such as Strawberry Perl, and Git's MSYS Perl is often first on `PATH`); when only such a program is found, the error's help names it. The folder holds no links there: Windows makes links only with a privilege, and a program loads its DLLs from its own folder, which a link is not in. For each tool that Visual Studio's `PATH` does not hold it has a `<tool>.bat` instead, which starts the tool at the path found here (kept in the environment variable `MUD_TOOL_<tool>`, so that a path in any alphabet survives `cmd`), so a build that runs a tool by bare name finds it: Meson looks for `gperf`, `flex` and Python scripts' interpreters that way. A command that starts with a tool runs it at the path found here, without the `.bat`. As elsewhere nothing else of the user's `PATH` is let in. `python3` is the chosen Python ([toolchain.md](toolchain.md), "Build environment"), because Python's installer makes no `python3.exe`, and `cmake` and `ninja` are the ones `mud` runs when `PATH` has neither. The help for `perl` is `winget install StrawberryPerl.StrawberryPerl`, for `nasm` `winget install NASM.NASM` (or `choco install nasm`), for `flex` and `bison` WinFlexBison, for `nmake` Visual Studio's C++ tools, and for `sh`, `make` and the autotools that the recipe is not one for Windows and needs a `windows` table of its own; on macOS `brew install <formula>`, with the Xcode command line tools as well for the programs they ship ([interception.md](interception.md), "Allowlists"). `mud doctor` reports Perl on Windows ([cli.md](cli.md), `mud doctor`).
 2. Each package in `deps` is built first (`deps` is the dependency set: there is no discovery loop). The build key is taken with it.
-3. The commands run in order in the build folder, in the build environment of [interception.md](interception.md) (offline variables, `PKG_CONFIG_LIBDIR` over the closure; `PKG_CONFIG`, which names `mud`'s own pkg-config, also `pkg-config` by its bare name but on Windows), plus `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` set to the values above. The `install` commands also get `DESTDIR=<staging folder>`, so the library is configured for its final prefix and staged as in [store.md](store.md), steps 7 and 8. Output goes to the log. An install that wrote into the final prefix instead of the staging folder is an error whose help names `{destdir}`; what it wrote is removed. A command that exits non-zero is the error (`` building `openssl` failed: `make -j8` exited with 2 ``), with the log in its help.
+3. The commands run in order in the build folder, in the build environment of [interception.md](interception.md) (offline variables, `PKG_CONFIG_LIBDIR` over the closure; `PKG_CONFIG`, which names `mud`'s own pkg-config, also `pkg-config` by its bare name but on Windows), plus `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` set to the values above. On macOS and Linux `CPPFLAGS` holds `-I<prefix>/include` of each package in `deps`, and on macOS `SDKROOT` and `MACOSX_DEPLOYMENT_TARGET` name the profile's, for what a script compiles without `CFLAGS`: its preprocessor, and the programs its build runs. The `install` commands also get `DESTDIR=<staging folder>`, so the library is configured for its final prefix and staged as in [store.md](store.md), steps 7 and 8. Output goes to the log. An install that wrote into the final prefix instead of the staging folder is an error whose help names `{destdir}`; what it wrote is removed. A command that exits non-zero is the error (`` building `openssl` failed: `make -j8` exited with 2 ``), with the log in its help.
 
    On Windows, as for a CMake build there, the install goes straight into the final prefix: `DESTDIR` is not set and `{destdir}` is empty, so a recipe that passes `DESTDIR={destdir}` passes it empty. An install that put nothing there is an error (`` `<name>` installs nothing ``); what a failed command left in the prefix is removed. A file the install writes outside the prefix is not noticed: there is no install manifest to read. Each argument is passed as it is, quoted for the program's own command line as `CommandLineToArgvW` reads it, so a path with spaces stays one argument; the paths placeholders give start with a drive. No shell is started: a recipe that needs `cmd` names it in `tools`.
 4. From the installed-files check on, as for any entry: the shared-library check, target discovery, and, when the install holds no CMake package with targets, the package `mud` writes from `.pc` files, headers and one static library ([interception.md](interception.md), "Target discovery").
@@ -124,7 +154,7 @@ Nothing is downloaded during a build: the commands run with the offline environm
 
 ## Known limits
 
-- On Windows a `commands` recipe runs only the programs it names, without `sh`: a recipe written for Unix (`sh {source}/configure`, `make`) needs a `windows` table with one for Windows. In the index, `openssl` has one (Perl and `nmake`), `luajit` runs its own `msvcbuild.bat` through `cmd`, and `libsodium` compiles the files of its Visual Studio project with `cl` through `cmd`; `libpq`, `glib`, `cairo` and `fontconfig` run Meson, `libffi`, `tre` and `proxy-libintl` run `cl` through `cmd`, `check` builds one target of its CMake build; `lpeg`, `luafilesystem` and `libusb` use a `sources` recipe there, and `hwloc` its CMake build. Entries with no build for Visual C++ say `systems = ["linux", "macos"]`.
+- On Windows a `commands` recipe runs only the programs it names, without `sh`: a recipe written for Unix (`sh {source}/configure`, `make`) needs a `windows` table with one for Windows. In the index, `openssl` has one (Perl and `nmake`), `luajit` runs its own `msvcbuild.bat` through `cmd`, and `libsodium` compiles the files of its Visual Studio project with `cl` through `cmd`; `libpq`, `glib`, `cairo` and `fontconfig` run Meson, `libffi`, `tre` and `proxy-libintl` run `cl` through `cmd`, `check` builds one target of its CMake build; `libusb` and `libmicrohttpd` use a `sources` recipe there, and `hwloc` its CMake build. Entries with no build for Visual C++ say `systems = ["linux", "macos"]`.
 - `{cflags}` is one argument, as every placeholder is. A recipe that calls `cl` itself passes the flags through `cmd`, which reads its command line itself (libsodium). `cmd` leaves `%NAME%` as it is written when the variable is empty, as `LDFLAGS` is there: set such a variable, do not add to it.
 - `nmake` builds one file at a time. OpenSSL's makefile compiles each object with its own `cl` call, so `/MP` (or `CL=/MP`) does not help either; only `jom`, which `mud` does not provide, would build it in parallel.
 - The programs a script calls from the base system (`sed`, `awk`, `sh` through a `#!`) are neither listed nor in the key, like the tools a CMake build finds ([store.md](store.md), "Known gaps").

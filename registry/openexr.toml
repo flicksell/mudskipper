@@ -6,8 +6,3 @@ tag = "v3.5.5"
 rev = "486e238dd28ba6fed22528005b05f9f15bef0cc0"
 
 repositories = ["https://github.com/openexr/openexr"]
-
-[options]
-BUILD_WEBSITE = false
-OPENEXR_TEST_LIBRARIES = false
-OPENEXR_TEST_PYTHON = false

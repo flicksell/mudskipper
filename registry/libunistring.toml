@@ -7,14 +7,4 @@ sha256 = "fe89007a8a414ae4790b816b86859e877d3ab135db3c37f06541ff7e85ac344b"
 # Not on Windows: MSVC builds require a Cygwin or MSYS shell with automake wrappers.
 systems = ["linux", "macos"]
 
-build = "commands"
-
-[commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+build = "autotools"

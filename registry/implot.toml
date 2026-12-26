@@ -9,6 +9,5 @@ build = "sources"
 
 [sources]
 files = ["implot*.cpp"]
-include = ["."]
 headers = ["implot*.h"]
 deps = ["imgui"]

@@ -1,8 +1,8 @@
 platforms: macOS, Linux and Windows
 
-mud runs on macOS, Linux and Windows (x86-64 and arm64). On first use it
-downloads pinned CMake and Ninja into the per-user folder; set MUD_CMAKE and
-MUD_NINJA to use local copies. Store locations:
+mud runs on macOS and Linux (x86-64, arm64) and Windows (x86-64). On first
+use it downloads pinned CMake and Ninja into the per-user folder; set MUD_CMAKE
+and MUD_NINJA to use local copies. Store locations:
 
   macOS, Linux    ~/.mud
   Windows         %LOCALAPPDATA%\mud
@@ -20,8 +20,8 @@ macOS
 
 Linux
   Compiler: c++ and cc on PATH (build-essential / gcc-c++ / base-devel), or
-  CC and CXX. Isolated builds use PATH=/usr/bin:/bin:/usr/sbin:/sbin (NixOS is
-  not supported yet). System allowlist adds X11, Wayland, ALSA, PulseAudio,
+  CC and CXX. Isolated builds use PATH=/usr/bin:/bin:/usr/sbin:/sbin (so not
+  on NixOS). System allowlist adds X11, Wayland, ALSA, PulseAudio,
   PipeWire, EGL, GLX, udev, DBus1, xkbcommon, and UUID; missing packages print
   apt, dnf, or pacman commands.
 

@@ -10,15 +10,7 @@ build = "sources"
 
 [sources]
 files = [
-  "src/core/*.cpp",
-  "src/audiosource/**/*.cpp",
-  "src/audiosource/**/*.c",
-  "src/filter/*.cpp",
-  "src/backend/miniaudio/*.cpp",
+  "src/core/*.cpp", "src/audiosource/**/*.c*", "src/filter/*.cpp", "src/backend/miniaudio/*.cpp",
   "src/backend/null/*.cpp",
 ]
-include = ["include"]
 defines = ["WITH_MINIAUDIO", "WITH_NULL"]
-
-[sources.linux]
-links = ["dl", "m", "pthread"]

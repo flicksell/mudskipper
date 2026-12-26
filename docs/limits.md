@@ -1,0 +1,45 @@
+# Limits
+
+What `mud` does not do. Where another page says more, it is linked.
+
+## Libraries
+
+- **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
+- **Static libraries only.** A dependency that installs a shared library is refused. Your own `[lib]` can be `type = "shared"`.
+- **One version of a library in a build.** All parts of a project use the same one.
+- **One version of a library in the index.** To use another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
+- **No upper version limits.** `"12"` means 12 or higher; ranges such as `<13` do not exist.
+- **No optional features of a library as such.** Use its CMake [`options`](dependencies.md#change-how-a-library-is-built).
+- **No dependency for one system only.** Settings can differ by system; the list of dependencies cannot. The index leaves out [libraries that a system cannot build](cross-platform.md#libraries-that-exist-on-some-systems).
+- **Git LFS files are not fetched.** The build gets the short pointer files. Use an archive that holds the real ones.
+- **No Python development files.** Libraries that need them, such as `pybind11`, cannot come from the store.
+
+## Compilers and systems
+
+- **No cross-compilation.** `mud` builds for the machine it runs on.
+- **C and C++ only.** Other sources, such as Objective-C or assembly, are added in `build.cmake`.
+- **No C++20 modules in a `mud.toml` project.** Module files are not picked up, and scanning for modules is off.
+- **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist.
+- **Flags reach your code, not your libraries.** A sanitizer set in `build.cmake` does not apply to them.
+- **MinGW, Alpine and NixOS** work in part or not at all: see [Supported compilers](compilers.md#known-limits) and [Supported systems](platforms.md#linux).
+
+## Projects
+
+- **Ninja only.** `mud` generates no Visual Studio solution, Xcode project or makefile, and does not build CMake projects that need one.
+- **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there.
+- **Libraries written with `mud` are for `mud`.** A `mud.toml` library installs nothing that a plain CMake project could use.
+- **No CMake presets.** `mud` does not apply the configure presets of a CMake project.
+- **No `PATCH_COMMAND`.** `mud` does not run it for a [`FetchContent` library](adopting.md#fetchcontent-and-cpm) that it builds.
+- **Workspaces take `mud.toml` packages only.** A project with its own `CMakeLists.txt` cannot be a member.
+
+## Isolation
+
+- **Not a sandbox.** Building a library runs its build scripts as your user.
+- **On Linux, packages in `/usr` can be found** by a library that searches there without `find_package`.
+- **The store is not for sharing.** It belongs to the machine that built it.
+
+[How it works](how-it-works.md#what-isolation-does-not-cover) explains these.
+
+## Disk space
+
+- **The store only grows.** `mud` does not delete old builds. You can [delete them](how-it-works.md#free-space) at any time.

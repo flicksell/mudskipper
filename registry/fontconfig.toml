@@ -8,18 +8,12 @@ repositories = ["https://gitlab.freedesktop.org/fontconfig/fontconfig"]
 
 find = ["Fontconfig"]
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make", "gperf", "python3"]
+tools = ["gperf", "python3"]
 deps = ["freetype", "expat"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-docs", "--disable-cache-build",
-  "--disable-nls", "--disable-rpath", "--disable-iconv",
-  "--without-libiconv-prefix", "--without-libintl-prefix",
-]]
+args = ["--disable-cache-build", "--disable-iconv"]
 build = [["make", "-j{jobs}", "SUBDIRS=fontconfig fc-case fc-lang fc-const fc-genericfamily src"]]
 install = [
   ["make", "install-pkgconfigDATA", "DESTDIR={destdir}"],
@@ -27,12 +21,9 @@ install = [
   ["make", "-C", "src", "install", "DESTDIR={destdir}"],
 ]
 
+[windows]
+build = "meson"
+
 [windows.commands]
-tools = ["meson", "ninja", "gperf"]
+tools = ["gperf"]
 deps = ["freetype", "expat"]
-configure = [[
-  "meson", "setup", ".", "{source}", "--prefix={prefix}", "--libdir=lib", "--buildtype=plain",
-  "--default-library=static", "--wrap-mode=nodownload", "--auto-features=disabled",
-]]
-build = [["meson", "compile", "-j", "{jobs}"]]
-install = [["meson", "install"]]

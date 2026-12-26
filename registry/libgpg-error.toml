@@ -9,13 +9,7 @@ systems = ["linux", "macos"]
 
 find = ["gpg-error"]
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "-ec",
-  "sr=''; prev=''; for w in $CFLAGS; do if [ \"$prev\" = -isysroot ]; then sr=\"-isysroot $w\"; prev=''; continue; fi; case \"$w\" in -isysroot) prev=-isysroot ;; esac; done; if [ -n \"$sr\" ]; then export CPPFLAGS=\"$sr\" CC_FOR_BUILD=\"{cc} $sr\" CPP=\"{cc} -E $sr\"; fi; exec sh \"{source}/configure\" --prefix=\"{prefix}\" --disable-shared --enable-static --with-pic --disable-dependency-tracking --disable-doc --disable-tests --disable-nls --disable-languages --disable-rpath --without-libiconv-prefix --without-libintl-prefix",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+args = ["--disable-tests", "--disable-languages"]

@@ -7,9 +7,3 @@ git = "https://github.com/htacg/tidy-html5"
 rev = "1da5d8ddded861c8b8a88f7aa2215111fc1640be"
 
 find = ["Tidy", "libtidy"]
-
-[options]
-BUILD_SAMPLE_CODE = false
-BUILD_SHARED_LIB = false
-BUILD_TAB2SPACE = false
-SUPPORT_CONSOLE_APP = false

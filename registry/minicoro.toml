@@ -9,5 +9,4 @@ rev = "8673ca62ed938c0b436bc2a548f172865f65bf1d"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["minicoro.h"]

@@ -4,5 +4,3 @@ version = "3.11.0"
 git = "https://github.com/hanickadot/compile-time-regular-expressions"
 tag = "v3.11.0"
 rev = "4ab18abfd88ccfc867734bf5d31b13285854577e"
-
-options = { CTRE_BUILD_PACKAGE = false }

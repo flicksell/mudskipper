@@ -13,8 +13,4 @@ build = "sources"
 
 [sources]
 files = ["mdb.c", "midl.c", "module.c"]
-include = ["."]
 headers = ["lmdb.h"]
-
-[sources.linux]
-links = ["pthread", "dl"]

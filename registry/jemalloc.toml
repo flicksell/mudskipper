@@ -11,13 +11,7 @@ repositories = ["https://github.com/jemalloc/jemalloc"]
 # shell.
 systems = ["linux", "macos"]
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}", "--libdir={prefix}/lib",
-  "--disable-shared", "--enable-static",
-]]
-build = [["make", "-j{jobs}", "build_lib_static"]]
 install = [["make", "install_include", "install_lib_static", "install_lib_pc", "DESTDIR={destdir}"]]

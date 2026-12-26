@@ -9,7 +9,6 @@ find = ["Bullet"]
 
 [options]
 BUILD_EXTRAS = false
-BUILD_PYBULLET = false
 INSTALL_LIBS = true
 
 # With MSVC, Bullet installs static libraries with no CMake targets and skips bullet.pc

@@ -7,4 +7,4 @@ rev = "3d4c01fa50d96e62f13e8a3634105d90379e79a5"
 
 find = ["eclipse-paho-mqtt-c"]
 targets = ["eclipse-paho-mqtt-c::paho-mqtt3as-static"]
-options = { PAHO_BUILD_SHARED = false, PAHO_BUILD_STATIC = true, PAHO_WITH_SSL = true }
+options = { PAHO_WITH_SSL = true }

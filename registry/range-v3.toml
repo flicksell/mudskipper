@@ -4,7 +4,3 @@ version = "0.12.0"
 git = "https://github.com/ericniebler/range-v3"
 tag = "0.12.0"
 rev = "a81477931a8aa2ad025c6bda0609f38e09e4d7ec"
-
-[options]
-RANGE_V3_HEADER_CHECKS = false
-RANGE_V3_PERF = false

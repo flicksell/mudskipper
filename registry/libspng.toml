@@ -16,6 +16,3 @@ files = ["spng/spng.c"]
 include = ["spng"]
 defines = ["SPNG_STATIC"]
 deps = ["zlib"]
-
-[sources.linux]
-links = ["m"]

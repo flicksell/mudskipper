@@ -9,15 +9,16 @@ find = ["Jolt"]
 subdir = "Build"
 
 [options]
+# These three put definitions on its target by build type: a Debug program would not agree with the
+# library, which is built once for every program.
 DEBUG_RENDERER_IN_DEBUG_AND_RELEASE = false
-ENABLE_ALL_WARNINGS = false
 FLOATING_POINT_EXCEPTIONS_ENABLED = false
+PROFILER_IN_DEBUG_AND_RELEASE = false
+ENABLE_ALL_WARNINGS = false
 INTERPROCEDURAL_OPTIMIZATION = false
 JPH_USE_DX12 = false
 JPH_USE_MTL = false
 JPH_USE_VK = false
 OVERRIDE_CXX_FLAGS = false
-PROFILER_IN_DEBUG_AND_RELEASE = false
-TARGET_HELLO_WORLD = false
 TARGET_VIEWER = false
 USE_STATIC_MSVC_RUNTIME_LIBRARY = false
