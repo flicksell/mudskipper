@@ -4,9 +4,9 @@ The compilers that build projects with `mud`, how to choose one, and what to kno
 
 ## Versions
 
-The oldest and newest versions that pass `mud`'s compiler tests. Other versions may work and are not tested.
+CI builds projects with these compilers every week. The table has the oldest and the newest version of each. Older versions may work.
 
-| Compiler | Tested from | Tested up to | `cpp = 23` from | `cpp = 26` from |
+| Compiler | Oldest | Newest | `cpp = 23` from | `cpp = 26` from |
 |---|---|---|---|---|
 | GCC on Linux | 9 | 16.2 | 11 | 14 |
 | Clang on Linux, with libstdc++ | 14 | 23.1 | 14 | 17 |
@@ -19,7 +19,7 @@ The oldest and newest versions that pass `mud`'s compiler tests. Other versions 
 | Clang on Windows, `clang++` for MSVC | 23.1 | 23.1 | yes | yes |
 | MinGW-w64 GCC | 14.2 | 16.2 | yes | yes |
 
-"Yes" means every tested version has it. When a compiler lacks the standard you ask for, the build stops and says so. Lower `cpp`, or choose a newer compiler.
+"Yes" means that every version in the table has it. When a compiler lacks the standard you ask for, the build stops and says so. Lower `cpp`, or choose a newer compiler.
 
 ## Choose a compiler
 
@@ -41,14 +41,14 @@ An older MSVC toolset is chosen by the path of its `cl.exe`, for example `...\VC
 - **libc++ on Linux:** an isolated build does not see `CXXFLAGS`, so `-stdlib=libc++` has to be part of the compiler. Set `CXX` to a script with `exec clang++ -stdlib=libc++ "$@"`.
 - **Clang on Windows** must be new enough for the installed Visual Studio, whose standard library refuses an old one with `error STL1000: Unexpected compiler version`.
 - **The C++20 module of `fmt`** does not compile with libc++ 23 or with some MinGW-w64 compilers. The index leaves it out (`FMT_MODULE = false`), and `fmt` works with them. Setting the option to `true` brings the failure back, and also needs `clang-scan-deps` with Clang.
-- **MinGW-w64:** programs find `libstdc++-6.dll` and the like only when MinGW's `bin` folder is on your `PATH`. Do not share one `MUD_HOME` between a UCRT and an MSVCRT build of the same GCC version, because `mud` does not tell them apart. Libraries installed with MSYS2's `pacman` are not kept out of a build. The libraries of the index are not tested with MinGW.
+- **MinGW-w64:** programs find `libstdc++-6.dll` and the like only when MinGW's `bin` folder is on your `PATH`. Do not share one `MUD_HOME` between a UCRT and an MSVCRT build of the same GCC version, because `mud` does not tell them apart. Libraries installed with MSYS2's `pacman` are not kept out of a build. CI does not build the index with MinGW.
 - **musl:** `mud` does not record which C library a store was built with. Do not share a `MUD_HOME` between a musl and a glibc system.
 
-## Test results
+## What CI builds
 
-The tests build an application, a library and a C project in both profiles, a library from a recipe, and `fmt` and `spdlog` from the index. "Works" means that all of them passed. How they run is described in [a note for contributors](notes/compilers.md).
+With each compiler, CI builds and runs an application, a library with a test and a C project, in both profiles, with `fmt` and `spdlog` from the index. "Works" means that all of it did.
 
-Apple Clang 21 on macOS 26 is missing from this run, because its job was cancelled. It passed the run before, [50665170406](https://github.com/flicksell/mudskipper/actions/runs/50665170406), on 2026-12-20.
+Apple Clang 21 on macOS 26 is not in this run, whose job for it was cancelled. It worked in [the run before](https://github.com/flicksell/mudskipper/actions/runs/50665170406), of 2026-12-20.
 
 <!-- results:begin -->
 

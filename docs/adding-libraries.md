@@ -2,7 +2,7 @@
 
 When `mud search` does not find a library, give `mud add` its source. This guide goes from the case that needs one command to a library with no CMake build at all, and ends with how a library's author can save users the work.
 
-About half of the CMake libraries outside the index build with no settings (51% to 56% of those tried in December 2026, [measured here](notes/recipe-size.md)). For the others, the error names what is missing.
+Many CMake libraries need no settings at all. For the others, the error names what is missing.
 
 ## From a git repository
 

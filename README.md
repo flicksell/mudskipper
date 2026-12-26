@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml/badge.svg)](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml)
 
-`mud` builds C and C++ projects and the libraries they use, on macOS, Linux and Windows. You describe a project in a short `mud.toml`, or point `mud` at a CMake project you already have, and it drives CMake and Ninja for you. Libraries are built from source, pinned in `mud.lock`, and kept in one store that all your projects share.
+`mud` builds C and C++ projects and the libraries they use, on macOS, Linux and Windows. Libraries are built from source, pinned in `mud.lock`, and kept in one store that all your projects share.
+
+**`mud` does not replace CMake: it runs it.** An existing project keeps its `CMakeLists.txt` as its build, and `mud` supplies the libraries. A new project needs only a short `mud.toml`.
 
 ## A first session
 
@@ -39,7 +41,11 @@ $ mud run
 hello from fmt 120201
 ```
 
-In a folder that has a `CMakeLists.txt`, run `mud build`: it builds the project as CMake does on your machine and changes none of its files. [Existing CMake projects](docs/adopting.md) goes on from there.
+## In an existing CMake project
+
+Run `mud build` in the folder of the `CMakeLists.txt`. It builds the project as CMake does on your machine and changes none of its files. z3 and llama.cpp build this way on Linux, macOS and Windows; so do OpenCV and LLVM with Clang, with their CMake options set in a `mud.toml`.
+
+`mud add zlib` then takes zlib from `mud` instead of the machine, and `mud remove zlib` goes back. [Existing CMake projects](docs/adopting.md) shows each step.
 
 ## Building it from source
 

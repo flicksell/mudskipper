@@ -1,6 +1,8 @@
 # Existing CMake projects
 
-This guide builds a CMake project with `mud` without changing its files, moves its libraries into `mud`'s store one at a time, and shows how to go back. You can stop after any step: each one leaves a project that builds.
+`mud` does not replace CMake: it runs it. Your `CMakeLists.txt` stays the build, and `mud` supplies the libraries, so there is nothing to port.
+
+This guide builds a CMake project without changing its files, moves its libraries into `mud`'s store one at a time, and shows how to go back. You can stop after any step: each one leaves a project that builds.
 
 The example, `viewer`, uses the zlib that is installed on the machine. The output is from a Mac, whose SDK has one:
 
@@ -230,6 +232,12 @@ All keys are in the [manifest reference](manifest.md#cmake). In short:
 - `environment` lets variables of your shell through to an isolated build. Variables that would change which compiler or libraries are found are refused.
 - `[lib]`, `[[bin]]` and `[[test]]` tables add targets of `mud`'s beside the project's own. `conventions = true` finds them by [folder](new-project.md#where-files-go).
 
+## When a project does not build
+
+`mud` is made to take a CMake project as it is. z3 and llama.cpp build with `mud build` alone on Linux, macOS and Windows; so do OpenCV and LLVM with Clang, with their CMake options set in a `mud.toml`. If yours builds with `cmake -G Ninja` and not with `mud build`, that is a bug: please [report it](https://github.com/flicksell/mudskipper/issues) with the output of `mud build -v`.
+
+The section below lists the differences that are intended, and [Troubleshooting](troubleshooting.md#existing-cmake-projects) explains the errors.
+
 ## What stays different from plain CMake
 
 - The generator is Ninja. A project that only builds with Make or a Visual Studio solution does not build with `mud`.
@@ -237,5 +245,3 @@ All keys are in the [manifest reference](manifest.md#cmake). In short:
 - The build type is `Debug`, or `Release` with `--release`.
 - Configure presets are not applied. Put their cache variables under `[cmake] options`.
 - After you install a library that the project looks for optionally, run `mud clean` before the next build. A changed `PATH`, `CMAKE_PREFIX_PATH`, `PKG_CONFIG_PATH` or `CFLAGS` is noticed by itself.
-
-Errors are explained in [Troubleshooting](troubleshooting.md#existing-cmake-projects).

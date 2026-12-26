@@ -1,6 +1,10 @@
 # mud documentation
 
-`mud` builds C and C++ projects and the libraries they use. It drives CMake and Ninja, builds every library from source, pins it in `mud.lock`, and keeps the result in a store that all your projects share. This page lists every page of the documentation.
+`mud` builds C and C++ projects and the libraries they use. It builds every library from source, pins it in `mud.lock`, and keeps the result in a store that all your projects share.
+
+`mud` does not replace CMake: it runs it. An existing CMake project keeps its `CMakeLists.txt` as its build, and `mud` supplies the libraries.
+
+This page lists every page of the documentation.
 
 ## Where to start
 

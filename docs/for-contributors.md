@@ -63,22 +63,6 @@ A run may hold any part of the index: the newest measurement of each library and
 
 ## Notes
 
-`docs/notes/` holds measurements and design notes. Each one describes the state on its date; the contracts say what holds.
-
-| Note | About |
-|---|---|
-| [The index and known projects, 2026-12-25](notes/measured-2026-12-25.md) | Every library of the index on three systems, and known CMake projects |
-| [Like CMake](notes/like-cmake.md) | `mud build` beside plain CMake |
-| [Held-out projects](notes/held-out-projects.md), [second](notes/held-out-2.md) and [third draw](notes/held-out-3.md) | CMake projects that were not looked at before |
-| [Moving one library over](notes/moving-over.md) | Trials of `mud add` in CMake projects |
-| [Projects with their own CMake](notes/wrapped-projects.md) | 75 open-source projects, isolated |
-| [Recipe size](notes/recipe-size.md) | How many libraries build without settings |
-| [Compiler tests and MinGW](notes/compilers.md) | How compilers are tested, and a design for MinGW |
-| [Windows](notes/m2-windows.md) | What the Windows port learned |
-| [Libraries on Linux and macOS](notes/corpus-linux-macos.md) | The fifty most used libraries |
-| [Workspaces](notes/workspaces.md) | Why a workspace is one build |
-| [Releases](notes/release.md) | How release archives and install scripts are made |
-| [Acceptance checks](notes/acceptance.md) | Checks by hand |
-| First corpus runs: [A](notes/m1-corpus-a.md), [B](notes/m1-corpus-b.md), [C](notes/m1-corpus-c.md), [D](notes/m1-corpus-d.md) | The first fifty libraries |
+[`docs/notes/`](notes/) holds design notes and the records of larger runs, each as of its date. The contracts say what holds.
 
 [`PLAN.md`](../PLAN.md) has the roadmap.

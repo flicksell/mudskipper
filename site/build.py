@@ -62,7 +62,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("lockfile", "Lockfile (mud.lock)", "What mud.lock holds, when it changes and what is checked", "Reference"),
     ("contributing-to-index", "Index entries", "Write and test a library entry in registry/, and every key of one", "Reference"),
     ("platforms", "Supported systems", "What mud needs and does on macOS, Linux and Windows", "Reference"),
-    ("compilers", "Supported compilers", "Which compilers, in which versions, build projects with mud, and test results", "Reference"),
+    ("compilers", "Supported compilers", "Which compilers, in which versions, build projects with mud, and how to choose one", "Reference"),
     ("limits", "Limits", "What mud does not do", "Reference"),
     ("how-it-works", "How it works", "The store and build keys, isolation, how CMake lookups are answered, what mud generates", "Internals"),
     ("for-contributors", "For contributors", "The specification, tests, site generator and notes of mud itself", "Internals"),

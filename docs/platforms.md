@@ -9,7 +9,7 @@ What `mud` needs on each system, what it takes from the system instead of buildi
 | Also needed | git, curl | git, curl | git, curl |
 | Per-user folder | `~/.mud` | `~/.mud` | `%LOCALAPPDATA%\mud` |
 
-`mud` downloads its own CMake and Ninja on first use, and unpacks archives itself. `mud doctor` checks the machine. Windows on arm64 has code for it and is not tested.
+`mud` downloads its own CMake and Ninja on first use, and unpacks archives itself. `mud doctor` checks the machine. CI does not cover Windows on arm64.
 
 ## Install what is missing
 
@@ -82,4 +82,4 @@ Some libraries of the index are built by programs you install yourself:
 
 ## Which libraries work where
 
-The [library index](../registry/) shows for each library on which systems it was built and used by a small program, and in which run.
+CI builds the libraries of the index on Linux, macOS and Windows, each with a small program that uses it. The [library index](../registry/) shows the result for each library and system.
