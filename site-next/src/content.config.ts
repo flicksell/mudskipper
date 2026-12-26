@@ -25,9 +25,9 @@ function documentLink(target: string, base: string, documents: Set<string>): str
 	if (found && documents.has(found[1]!)) {
 		return `${base}/docs/${found[1] === 'index' ? '' : `${found[1]}/`}${url.hash}`;
 	}
-	const library = /^\/docs\/libraries\/([^/]+)\.md$/.exec(url.pathname);
-	if (library) return `${base}/lib/${library[1]}/`;
-	if (url.pathname === '/docs/libraries.md') return `${base}/lib/`;
+	const library = /^\/(?:docs\/libraries\/([^/]+)\.md|registry\/([^/]+)\.toml)$/.exec(url.pathname);
+	if (library) return `${base}/lib/${library[1] ?? library[2]}/`;
+	if (['/docs/libraries.md', '/registry/'].includes(url.pathname)) return `${base}/lib/`;
 	return `${REPOSITORY}/${url.pathname.endsWith('/') ? 'tree' : 'blob'}/main${url.pathname}${url.hash}`;
 }
 
