@@ -541,9 +541,6 @@ html:has(.home) .page > header.header {
 .landing.home > section {
 	padding-block: clamp(4rem, 2.5rem + 5vw, 6.5rem);
 }
-.landing.home > .does {
-	padding-top: 0;
-}
 .landing h1 {
 	font-size: clamp(2.375rem, 1rem + 4.7vw, 3.875rem);
 	font-weight: 750;
@@ -556,7 +553,7 @@ html:has(.home) .page > header.header {
 	line-height: 1.08;
 	letter-spacing: -0.03em;
 }
-.band code:not(pre code) {
+.band :not(h2) > code:not(pre code) {
 	background: color-mix(in srgb, var(--sl-color-white) 9%, transparent) !important;
 }
 .landing h2 code:not(pre code) {
@@ -570,6 +567,7 @@ html:has(.home) .page > header.header {
 	letter-spacing: -0.01em;
 }
 .section-head p {
+	text-wrap: pretty;
 	margin-top: var(--space-4);
 	font-size: 1.1875rem;
 	line-height: 1.5;
@@ -860,6 +858,9 @@ html:has(.home) .page > header.header {
 .steps p {
 	margin-top: var(--space-2);
 }
+.steps p code {
+	white-space: nowrap;
+}
 .steps .drawing {
 	max-width: 22rem;
 	font-size: 16px;
@@ -874,10 +875,38 @@ html:has(.home) .page > header.header {
 	padding-top: var(--space-6);
 	border-top: 1px solid var(--control);
 }
-.evidence strong {
+.evidence h3 + p,
+.evidence .known,
+.evidence .session {
+	margin-top: var(--space-3);
+}
+.evidence .known + p {
+	margin-top: var(--space-3);
+	font-weight: 600;
+}
+.evidence .session pre {
+	font-size: 0.75rem;
+	white-space: pre-wrap;
+}
+.known {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.landing .known a {
 	display: block;
-	margin-bottom: var(--space-1);
-	font-size: 1.1875rem;
+	padding: var(--space-1) var(--space-3);
+	background: var(--control);
+	color: var(--sl-color-white);
+	font-size: 0.9375rem;
+	text-decoration: none;
+}
+.landing .known a:hover {
+	background: var(--sheet);
+	text-decoration: underline;
 }
 
 .pair,
@@ -923,22 +952,6 @@ html:has(.home) .page > header.header {
 	font-size: 0.9375rem;
 }
 
-.reasons {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: var(--space-5) var(--space-6);
-	margin: var(--space-6) 0 0;
-	padding: 0;
-	list-style: none;
-}
-.reasons h3 {
-	font-size: 1.0625rem;
-}
-.reasons p {
-	margin-top: var(--space-2);
-	font-size: 0.9375rem;
-}
-
 .recipe .expressive-code {
 	margin: 0;
 }
@@ -947,6 +960,10 @@ html:has(.home) .page > header.header {
 	padding: var(--space-5);
 	border-radius: var(--radius-l);
 	background: var(--raised);
+}
+.recipe figure:not(.frame),
+.recipe .frame:is(.has-title) :is(.header, pre) {
+	background: var(--sl-color-black) !important;
 }
 .outlines {
 	display: grid;
@@ -1127,9 +1144,6 @@ html:has(.home) .page > header.header {
 }
 
 @media (min-width: 40rem) {
-	.reasons {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
 	.measured-on {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
@@ -1170,10 +1184,6 @@ html:has(.home) .page > header.header {
 	.path h3 {
 		margin-top: var(--space-3);
 	}
-	.reasons {
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: var(--space-5);
-	}
 	.recipe {
 		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
 		align-items: start;
@@ -1211,7 +1221,7 @@ html:has(.home) .page > header.header {
 	}
 }
 
-/* The page on the sizes of recipes: text, with tables. */
+/* The pages on recipes and on projects: text, with tables. */
 .sizes > section {
 	margin-top: var(--space-7);
 }
@@ -1226,6 +1236,10 @@ html:has(.home) .page > header.header {
 }
 .sizes li + li {
 	margin-top: var(--space-2);
+}
+.projects td {
+	max-width: 15rem;
+	font-size: 0.875rem;
 }
 .sizes .table {
 	width: fit-content;
@@ -1578,6 +1592,9 @@ html:has(.home) .site-foot {
 .library-body .needs .settings code {
 	display: block;
 	width: fit-content;
+}
+.needs td[data-label='Tested'] {
+	white-space: nowrap;
 }
 .needs td a code {
 	white-space: nowrap;

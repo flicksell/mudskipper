@@ -1,8 +1,8 @@
 ---
-/** What a build of a library is known by: every ingredient runs into one key. */
+/** What a build of a library depends on: a change to any of these makes another. */
 const parts = [
 	'source commit', 'options', 'compiler, version', 'standard library',
-	'C++ standard', 'build type', 'runtime or SDK', 'its dependencies’ keys',
+	'C++ standard', 'build type', 'runtime or SDK', 'its dependencies',
 ];
 const row = 30;
 const height = parts.length * row;
@@ -14,5 +14,5 @@ const wires = parts.map((_, i) => `M0 ${i * row + row / 2}C50 ${i * row + row / 
 		{parts.map((part) => <li>{part}</li>)}
 	</ul>
 	<svg class="drawing" viewBox={`0 0 90 ${height}`} aria-hidden="true"><path class="wire" d={wires}></path></svg>
-	<p><span>one key,</span> one build</p>
+	<p>your build of the library</p>
 </div>

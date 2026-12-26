@@ -42,8 +42,8 @@ apt: xorg-dev libx11-xcb-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev
 ## Platforms
 
 - **Linux:** `mud` never builds X11, Wayland, OpenGL or D-Bus. Qt leaves out a window system whose headers it does not find **and the build does not fail**: without the XCB packages there is no X11 support. `mud` names what was missing in a warning.
-- **Linux, what was measured:** the machine had Wayland, EGL, OpenGL and D-Bus, but not XCB. A program with Qt Core and one with Qt Widgets ran without a display. That a window opens on X11 has not been measured.
-- **macOS:** on a Mac with only the command line tools, Qt's configure stopped with "Can't determine Xcode version". The measured machine has the whole of Xcode.
+- **Linux:** tested with Wayland, EGL, OpenGL and D-Bus installed, but not XCB. A program with Qt Core and one with Qt Widgets run, without a display. Opening a window on X11 has not been tested.
+- **macOS:** needs the whole of Xcode. With only the command line tools, Qt's configure stops with "Can't determine Xcode version".
 
 ## Warnings
 

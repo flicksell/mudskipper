@@ -56,6 +56,14 @@ def copyleft(licence: str) -> bool:
 
 
 
+def in_our_words(text: str) -> str:
+    """Sentences of the tool's own generator, for a reader who has only seen this site."""
+    text = re.sub(r"^The index builds it on (.*) only\.$", r"Available on \1 only.", text)
+    text = re.sub(r"`corpus-[\w-]+`", "The test program", text)
+    text = text.replace("Changed since the last run, in which it worked", "The recipe has changed since the last test, which passed.")
+    return text.replace("in the entry", "in the recipe").replace("the entry lists", "the recipe lists")
+
+
 def rewrite_links(text: str, folder: str) -> str:
     """Links by their whole address, for whoever reads the JSON; the build shortens the pages'. A file of `folder` links to
     `<name>.toml` or `<name>.md` for a library and to anything else of the repository by path."""
@@ -270,7 +278,7 @@ class Registry:
             said = lib["systems"][system]
             row = {
                 "system": system, "name": SYSTEM_NAMES[system], "machine": MACHINES[system],
-                "state": said["state"], "detail": said["detail"],
+                "state": said["state"], "detail": in_our_words(said["detail"]),
             }
             if "run" in said:
                 machine = self.runs[said["run"]].get(system, {})
@@ -322,7 +330,7 @@ class Registry:
                 f"{r['name']} {round(r['seconds'] / 60)} minutes" + (f" and {r['diskGib']:.0f} GiB of disk" if r.get("diskGib", 0) >= 1 else "")
                 for r in slow
             )
-            said.append(f"**The first build is large.** Measured: {each}. After that it is in the store.")
+            said.append(f"**The first build is large.** On GitHub's machines: {each}. After that, `mud` reuses it.")
         return said
 
     def example(self, lib: dict[str, Any]) -> dict[str, Any] | None:
@@ -386,7 +394,7 @@ class Registry:
                 "headers": lib["headers"],
             },
             "defaults": {
-                "build": lib_site.build_sentence(entry),
+                "build": in_our_words(lib_site.build_sentence(entry)),
                 "kind": lib["build"],
                 "headerOnly": lib["build"] == "sources" and not entry["sources"].get("files"),
                 "trimmed": lib["build"] == "cmake" and entry.get("trim") is not False,
@@ -448,31 +456,29 @@ def compiler_name(said: str) -> str:
     return ", ".join(f"{names.get(name, name)} {'.'.join(version.split('.')[:2])}" for name, version in parts)
 
 
-def unseen_projects() -> dict[str, Any]:
-    """The trial on projects nobody had looked at, as docs/notes/held-out-2.md states it. When the
-    note no longer says it like this, the build stops: the page quotes it."""
-    text = (REPO_ROOT / "docs" / "notes" / "held-out-2.md").read_text(encoding="utf-8")
+# The projects the landing page names: well known, and built by both on every system they were tried on.
+NAMED = {
+    "llama.cpp": "llama.cpp", "dolphin": "Dolphin", "pcsx2": "PCSX2", "openttd": "OpenTTD", "prismlauncher": "Prism Launcher",
+    "qgroundcontrol": "QGroundControl", "flameshot": "Flameshot", "mixxx": "Mixxx", "tdlib": "TDLib", "geant4": "Geant4", "itk": "ITK",
+    "z3": "Z3", "ninja": "Ninja", "ccache": "ccache", "cppcheck": "Cppcheck",
+}
 
-    def row(label: str) -> list[int]:
-        found = re.search(rf"^\| {re.escape(label)} \| (\d+) \| (\d+) \| (\d+) \|$", text, re.M)
-        if not found:
-            raise SystemExit(f"error: docs/notes/held-out-2.md has no row `{label}`, which the landing page quotes")
-        return [int(n) for n in found.groups()]
 
-    said = re.search(r"held in all (\d+) cases, on (\d+) different projects", text)
-    day = re.search(r"The same eight searches as before, on (\d{4}-\d\d-\d\d)", text)
-    listed = re.search(r"^# .*\? (\d+) projects nobody had looked at", text)
-    if not (said and day and listed and "up to about one in twenty" in text):
-        raise SystemExit("error: docs/notes/held-out-2.md no longer says what the landing page quotes from it")
-    ran, cmake, both = row("Run"), row("Plain CMake builds"), row("Both")
-    if sum(both) != int(said.group(1)):
-        raise SystemExit("error: docs/notes/held-out-2.md: its table and its text differ")
-    names = ("Linux", "Windows", "macOS")
-    return {
-        "date": day.group(1), "listed": int(listed.group(1)), "projects": int(said.group(2)),
-        "cmake": sum(cmake), "both": sum(both),
-        "systems": [{"name": n, "ran": r, "cmake": c, "both": b} for n, r, c, b in zip(names, ran, cmake, both)],
-    }
+def built_projects() -> dict[str, Any]:
+    """The projects of data/projects.json, which data/fetch_projects.py writes: those named, and how
+    many more there are that build on some system with no mud.toml."""
+    rows = json.loads((HERE / "projects.json").read_text(encoding="utf-8"))["projects"]
+    plain = {}
+    for row in rows:
+        states = [row[system]["state"] for system in SYSTEMS]
+        if "fails" in states:
+            raise SystemExit(f"error: data/projects.json: {row['name']} builds with CMake and not with mud, and the pages say that no project does")
+        if "builds" in states and not row["options"]:
+            plain[row["name"]] = row, set(states) - {"untried", "unsupported"} == {"builds"}
+    for name in NAMED:
+        if name not in plain or not plain[name][1]:
+            raise SystemExit(f"error: data/projects.json: {name} did not build everywhere it was tried, and the landing page names it")
+    return {"named": [{"name": label, "url": plain[name][0]["url"]} for name, label in NAMED.items()], "more": len(plain) - len(NAMED), "all": len(rows)}
 
 
 def recipe_sizes() -> dict[str, Any]:
@@ -494,15 +500,6 @@ def recipe_sizes() -> dict[str, Any]:
         "kinds": kinds, "mudNotShortest": shorter,
         "shown": {"name": measured["shown"]["name"], **{k: len(measured["shown"][k]) for k in ("mud", "vcpkg", "conan")}},
     }
-
-
-def moved_over() -> dict[str, int]:
-    """The trials of moving one library to mud, as docs/notes/moving-over.md states them."""
-    text = (REPO_ROOT / "docs" / "notes" / "moving-over.md").read_text(encoding="utf-8")
-    said = re.search(r"(\d+) trials in ten projects: (\d+) build, and all (\d+) take the store's copy\. The other \w+ stop, and say why", text)
-    if not said or said.group(2) != said.group(3) or "It is a development set, not a held-out one." not in text:
-        raise SystemExit("error: docs/notes/moving-over.md no longer says what the landing page quotes from it")
-    return {"trials": int(said.group(1)), "moved": int(said.group(2))}
 
 
 def sources() -> dict[str, Any]:
@@ -562,8 +559,7 @@ def landing(libraries: list[dict[str, Any]]) -> dict[str, Any]:
             "".join({"pass": "p", "fail": "f", "na": "n", "unknown": "u"}[d["platforms"][i]["state"]] for d in libraries)
             for i in range(len(SYSTEMS))
         ],
-        "unseen": unseen_projects(),
-        "moved": moved_over(),
+        "projects": built_projects(),
         "licence": licence,
     }
 
@@ -578,12 +574,12 @@ def llms_text(libraries: list[dict[str, Any]]) -> str:
     lines += [
         "", "## Libraries of the mud index", "",
         "Each file is JSON: the lines to type, the names the library answers to, what the default build has, "
-        "what to add for more, the systems it was measured on, its versions and its recipe. "
+        "what to add for more, the systems it was tested on, its versions and its recipe. "
         "The page for a person is at the same address with `/` in place of `.json`.", "",
     ]
     for data in libraries:
         works = [p["name"] for p in data["platforms"] if p["state"] == "pass"]
-        said = f"{data['version']}; {data['description'].rstrip('.')}; " + (f"works on {', '.join(works)}" if works else "not measured to work on any system")
+        said = f"{data['version']}; {data['description'].rstrip('.')}; " + (f"works on {', '.join(works)}" if works else "not known to work on any system")
         lines.append(f"- [{data['name']}]({WHOLE}lib/{data['name']}.json): {said}")
     return "\n".join(lines) + "\n"
 

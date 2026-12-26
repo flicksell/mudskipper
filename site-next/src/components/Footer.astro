@@ -14,6 +14,7 @@ const groups = [
 		links: [
 			['Getting started', to('docs/getting-started/')],
 			['Existing CMake projects', to('docs/adopting/')],
+			['Projects built with it', to('projects/')],
 			['Commands', to('docs/commands/')],
 			['How it works', to('docs/how-it-works/')],
 		],
@@ -21,9 +22,9 @@ const groups = [
 	{
 		title: 'Libraries',
 		links: [
-			['The mud index', to('lib/')],
-			['Add one to it', to('docs/contributing-to-index/')],
-			['Size of the recipes', to('recipe-sizes/')],
+			['All libraries', to('lib/')],
+			['Add a library', to('docs/contributing-to-index/')],
+			['Recipe sizes compared', to('recipe-sizes/')],
 		],
 	},
 	{
@@ -37,8 +38,8 @@ const groups = [
 ];
 const commits = [
 	['mudskipper', sources.tool],
-	['the mud index', sources.index],
-	['the site', sources.site],
+	['its library index', sources.index],
+	['this site', sources.site],
 ]
 	.map(([name, { repository, commit }]) => `${name} at <a href="${repository}/commit/${commit}">${commit.slice(0, 8)}</a>`)
 	.join(', ');
@@ -66,6 +67,6 @@ const when = new Date(built).toLocaleString('en-GB', { dateStyle: 'long', timeSt
 		))
 	}
 	<p class="made">
-		Built <time datetime={built}>{when} UTC</time> from <Fragment set:html={commits} />
+		This page was built on <time datetime={built}>{when} UTC</time> from <Fragment set:html={commits} />
 	</p>
 </div>

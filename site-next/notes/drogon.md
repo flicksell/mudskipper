@@ -30,7 +30,7 @@ pacman: util-linux-libs
 
 A small server to start from is the [drogon-api](../examples/drogon-api/) example.
 
-Drogon's own repository, a different build from this recipe, has been built with `mud` on all three systems with PostgreSQL, SQLite, Redis, OpenSSL, Brotli, c-ares and yaml-cpp together, without MySQL ([how](../docs/notes/wrapped-projects.md#drogon-and-userver)).
+All of these but MySQL also build together on Linux, macOS and Windows, in Drogon's own repository with `mud` ([the settings](../docs/notes/wrapped-projects.md#drogon-and-userver)).
 
 ## Platforms
 

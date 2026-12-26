@@ -13,7 +13,7 @@ export async function getStaticPaths() {
 
 const { library: lib, html } = Astro.props;
 const names: Record<string, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
-const states: Record<string, string> = { pass: 'Works', fail: 'Fails', na: 'Not built there', unknown: 'Not measured' };
+const states: Record<string, string> = { pass: 'Works', fail: 'Fails', na: 'Not available', unknown: 'Not tested yet' };
 const installers: Record<string, { label: string; line: (what: string) => string }> = {
 	apt: { label: 'Debian and Ubuntu', line: (what) => `sudo apt install ${what}` },
 	dnf: { label: 'Fedora', line: (what) => `sudo dnf install ${what}` },
@@ -94,7 +94,7 @@ const contents = [
 			<Command command={`mud add ${lib.name}`} />
 			{fails.length > 0 && (
 				<p class="notice">
-					The last measured build fails on {systems(fails)}. <a href="#platforms">Why</a>
+					The latest test fails on {systems(fails)}. <a href="#platforms">Why</a>
 				</p>
 			)}
 		</header>
@@ -161,9 +161,9 @@ const contents = [
 							))}
 							<p class="basis">
 								{example.systems.length > 0
-									? `The Library Corpus builds this ${program ? 'program' : 'project'} with ${alone ? 'the lines of' : 'this'} mud.toml${alone ? ' above' : ''} and runs it: it did on ${systems(example.systems)}.`
-									: `The Library Corpus builds this ${program ? 'program' : 'project'}. No run of it with this recipe has passed yet.`}{' '}
-								The CMake lines are made from the recipe and have not been compiled as they stand here.
+									? `CI compiles and runs this ${program ? 'program' : 'project'} on ${systems(example.systems)}.`
+									: `This ${program ? 'program' : 'project'} has not passed in CI yet.`}{' '}
+								The CMake lines above it are generated and are not compiled there.
 							</p>
 						</>
 					)
@@ -172,7 +172,7 @@ const contents = [
 				{
 					answers.length > 0 && (
 						<details>
-							<summary>Every name it answers to</summary>
+							<summary>All the names you can find it by</summary>
 							<dl class="names">
 								{answers.map(([label, list]) => (
 									<div>
@@ -189,35 +189,35 @@ const contents = [
 			<section aria-labelledby="defaults">
 				<h2 id="defaults">What you get</h2>
 				{defaults.notes && <Fragment set:html={html[defaults.notes]} />}
-				<h3>As the recipe builds it</h3>
+				<h3>How it is built</h3>
 				<ul>
 					<li>
 						<Fragment set:html={html[defaults.build]} />
-						{!defaults.headerOnly && ' What it compiles is a static library, as with everything mud builds.'}
+						{!defaults.headerOnly && ' The result is a static library.'}
 					</li>
 					{
 						defaults.trimmed && (
 							<li>
-								<code>mud</code> switches off the options for its own tests, examples, benchmarks, documentation and tools.
+								<code>mud</code> switches off the library's own tests, examples, benchmarks, documentation and tools.
 							</li>
 						)
 					}
 					{
 						allDependencies.length > 0 && (
 							<li>
-								<Fragment set:html={`Built with ${linked(allDependencies, page)}, which <code>mud</code> adds by itself.`} />
+								<Fragment set:html={`It uses ${linked(allDependencies, page)}, which <code>mud</code> builds for you.`} />
 							</li>
 						)
 					}
 				</ul>
 				{
 					defaults.options.length > 0 && (
-						<div class="table" tabindex="0" role="region" aria-label="Options the recipe sets">
+						<div class="table" tabindex="0" role="region" aria-label="Build options">
 							<table class="options">
 								<thead>
 									<tr>
-										<th scope="col">Option the recipe sets</th>
-										<th scope="col">Value</th>
+										<th scope="col">Build option</th>
+										<th scope="col">Set to</th>
 										{defaults.options.some((o: any) => o.system) && <th scope="col">On</th>}
 										{defaults.options.some((o: any) => o.why) && <th scope="col">Why</th>}
 									</tr>
@@ -243,12 +243,12 @@ const contents = [
 				{
 					defaults.optional.length > 0 && (
 						<>
-							<h3>Measured: what it looked for and did without</h3>
+							<h3>Optional libraries</h3>
 							{indexed.length > 0 && (
 								<>
 									<p>
-										A library gets an optional dependency only when your project names it. Add one of these and <code>mud</code>{' '}
-										builds {lib.name} again and offers it:
+										{lib.name} can use these and is built without them. Add one to your project, and <code>mud</code> builds {lib.name} again
+										with it available:
 									</p>
 									<ul class="chips">
 										{indexed.map((o: any) => (
@@ -263,7 +263,7 @@ const contents = [
 							{elsewhere.length > 0 && (
 								<details>
 									<summary>
-										{elsewhere.length} more {elsewhere.length === 1 ? 'name' : 'names'} the mud index has no library for
+										{elsewhere.length} more that it looks for, not available through <code>mud add</code>
 									</summary>
 									<p class="names-line">{elsewhere.map((o: any) => <code>{o.name}</code>)}</p>
 								</details>
@@ -271,10 +271,6 @@ const contents = [
 						</>
 					)
 				}
-				<p class="basis">
-					{defaults.notes ? 'The first list is from the notes. The rest' : 'This'} is read from the recipe and from what the corpus
-					recorded.
-				</p>
 			</section>
 
 			{
@@ -288,7 +284,7 @@ const contents = [
 									<th scope="col">For</th>
 									<th scope="col">Add</th>
 									<th scope="col">Set in mud.toml</th>
-									<th scope="col">Built by the mud index</th>
+									<th scope="col">Tested</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -317,15 +313,15 @@ const contents = [
 												{need.setText && <Fragment set:html={html[need.setText]} />}
 													{need.set.length === 0 && !need.setText && <span class="none">nothing</span>}
 												</td>
-												<td data-label="Built">
-													{need.built?.state === 'yes' && `Yes, on ${systems(need.built.systems)}`}
+												<td data-label="Tested">
+													{need.built?.state === 'yes' && `On ${systems(need.built.systems)}`}
 													{need.built?.state === 'example' && (
 														<>
-															Yes, in the example <a href={need.built.url}>{need.built.label}</a>
+															In the example <a href={need.built.url}>{need.built.label}</a>
 														</>
 													)}
-													{need.built?.state === 'same' && 'Same build, other target'}
-													{need.built?.state === 'fails' && 'Tried, and it fails'}
+													{need.built?.state === 'same' && 'Same library, another target'}
+													{need.built?.state === 'fails' && 'Fails'}
 													{need.built?.state === 'no' && 'Not yet'}
 												</td>
 											</>
@@ -348,8 +344,7 @@ const contents = [
 						</div>
 						{lib.needsText && <Fragment set:html={html[lib.needsText]} />}
 						<p class="basis">
-							From the notes, after the library's own build files. “Not yet” means that the mud index has not built the two
-							together: it may work, and nobody has measured it.
+							The settings come from {lib.name}'s own build files. “Not yet” means that CI has not built this combination.
 						</p>
 					</section>
 				)
@@ -364,9 +359,9 @@ const contents = [
 								<th scope="col">System</th>
 								<th scope="col">Compiler</th>
 								<th scope="col">Result</th>
-								<th scope="col">Measured</th>
-								{measuredTimes && <th scope="col">First build</th>}
-								{measuredDisk && <th scope="col">Disk</th>}
+								<th scope="col">Last tested</th>
+								{measuredTimes && <th scope="col">Build time</th>}
+								{measuredDisk && <th scope="col">Disk used</th>}
 							</tr>
 						</thead>
 						<tbody>
@@ -379,11 +374,11 @@ const contents = [
 										<td>{p.run ? <a href={p.run}>{p.date}</a> : 'never'}</td>
 										{measuredTimes && (
 											<td>
-												{p.seconds ? duration(p.seconds) : 'not recorded'}
+												{p.seconds ? duration(p.seconds) : 'unknown'}
 												{p.builtWith?.length > 0 && <small>with {joined(p.builtWith)}</small>}
 											</td>
 										)}
-										{measuredDisk && <td>{p.diskGib ? `${p.diskGib} GiB` : 'not recorded'}</td>}
+										{measuredDisk && <td>{p.diskGib ? `${p.diskGib} GiB` : 'unknown'}</td>}
 									</tr>
 								))
 							}
@@ -404,8 +399,8 @@ const contents = [
 				{
 					limited && (
 						<p>
-							{lib.systemsWhy && <Fragment set:html={html[lib.systemsWhy]} />} On another system than {systems(lib.systems)},{' '}
-							<code>mud</code> skips it when <code>mud.toml</code> names it, so one <code>mud.toml</code> serves every system.
+							{lib.systemsWhy && <Fragment set:html={html[lib.systemsWhy]} />} On other systems than {systems(lib.systems)},{' '}
+							<code>mud</code> skips it, so one <code>mud.toml</code> can serve them all.
 						</p>
 					)
 				}
@@ -443,7 +438,7 @@ const contents = [
 				{
 					seen.length > 0 && (
 						<details>
-							<summary>Measured: what its build found on the machine</summary>
+							<summary>Programs and libraries of the system that its build found</summary>
 							<dl class="names">
 								{seen.map(([label, list]) => (
 									<div>
@@ -456,8 +451,8 @@ const contents = [
 					)
 				}
 				<p class="basis">
-					“Works” means that the corpus built the library and the program above, and the program ran. The time and the disk
-					are those of a GitHub runner{lib.platforms.some((p: any) => p.builtWith?.length) && ', with the libraries named beside them'}.
+					“Works” means that CI built the library, and {example ? 'compiled and ran the example above' : 'a program that uses it ran'}. Time and disk
+					space are from GitHub's hosted machines{lib.platforms.some((p: any) => p.builtWith?.length) && ' and include the libraries named beside them'}.
 				</p>
 			</section>
 
@@ -478,7 +473,7 @@ const contents = [
 								lib.versions.map((v: any) => (
 									<tr>
 										<th scope="row">{v.version}</th>
-										<td>{v.added ?? 'not recorded'}</td>
+										<td>{v.added ?? 'unknown'}</td>
 										<td>
 											{v.current ? 'Current' : v.withdrawn ? <span class="state-fail">Do not use</span> : 'Replaced'}
 											{v.withdrawn && <small>{v.withdrawn}</small>}
@@ -487,7 +482,7 @@ const contents = [
 											{v.current ? (
 												<Systems platforms={lib.platforms} />
 											) : (
-												'no longer measured'
+												'no longer tested'
 											)}
 										</td>
 									</tr>
@@ -501,8 +496,8 @@ const contents = [
 						<details>
 							<summary>Use another version</summary>
 							<p>
-								Name the library's own repository and a tag of it. The recipe's settings still apply; the mud index has measured
-								its current version only.
+								Name the library's repository and one of its tags. <code>mud</code> builds it with the same recipe, which is tested with the
+								current version only.
 							</p>
 							<Code code={lib.otherVersion} lang="toml" />
 						</details>
@@ -516,7 +511,7 @@ const contents = [
 					<div>
 						<dt>Depends on</dt>
 						<dd>
-							{allDependencies.length === 0 && 'No other library of the mud index.'}
+							{allDependencies.length === 0 && 'No other library here.'}
 							{
 								allDependencies.length > 0 && (
 									<ul class="chips">
@@ -537,7 +532,7 @@ const contents = [
 					<div>
 						<dt>Used by</dt>
 						<dd>
-							{lib.usedBy.length === 0 && 'No other library of the mud index.'}
+							{lib.usedBy.length === 0 && 'No other library here.'}
 							{
 								lib.usedBy.length > 0 && (
 									<ul class="chips">{lib.usedBy.map((d: string) => <li><a href={page(d)}>{d}</a></li>)}</ul>
@@ -567,8 +562,8 @@ const contents = [
 			<section aria-labelledby="recipe">
 				<h2 id="recipe">The recipe</h2>
 				<p>
-					{lib.recipe.lines} {lib.recipe.lines === 1 ? 'line' : 'lines'} without blank lines and comments. This is all the
-					mud index holds to build it: <a href={lib.recipe.url}>registry/{lib.name}.toml</a>.
+					This file tells <code>mud</code> how to build {lib.name}: <a href={lib.recipe.url}>{lib.name}.toml</a>, {lib.recipe.lines}{' '}
+					{lib.recipe.lines === 1 ? 'line' : 'lines'} not counting blank ones and comments.
 				</p>
 				<Code code={lib.recipe.text} lang="toml" />
 			</section>

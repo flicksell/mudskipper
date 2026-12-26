@@ -1,0 +1,111 @@
+---
+import { readFileSync } from 'node:fs';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { to } from '../links';
+
+const data = JSON.parse(readFileSync('data/projects.json', 'utf8'));
+const systems = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
+// A project goes by the name of its repository, but for one that nobody would know by it.
+const label = (project: any) => (project.name === 'tdlib' ? 'TDLib' : project.url.split('/').at(-1));
+const projects = data.projects.toSorted((a: any, b: any) => label(a).localeCompare(label(b), 'en'));
+type System = keyof typeof systems;
+const day = (iso: string) =>
+	new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const words: Record<string, string> = {
+	builds: 'Builds',
+	empty: 'Nothing to compile',
+	only: 'Builds with mud only',
+	neither: 'Not with CMake either',
+	untried: 'Not tried yet',
+	unsupported: '–',
+};
+const count = (system: System) => data.projects.filter((p: any) => p[system].state === 'builds').length;
+const either = data.projects.filter((p: any) => Object.keys(systems).some((s) => p[s].state === 'builds')).length;
+---
+
+<StarlightPage
+	frontmatter={{
+		title: 'Open-source projects built with mud',
+		description: `${data.projects.length} open-source C and C++ projects, and whether each builds with CMake and with mud build on Linux, macOS and Windows.`,
+		template: 'splash',
+		hero: {},
+		pagefind: false,
+	}}
+>
+	<div class="landing sizes not-content">
+		<h1 id="_top">Open-source projects built with mud</h1>
+		<p class="lead">
+			We built {data.projects.length} open-source projects with CMake, and again with <code>mud build</code>. Wherever CMake succeeded, <code
+				>mud build</code
+			> did too: {either} projects, {count('linux')} of them on Linux, {count('windows')} on Windows and {count('macos')} on macOS, where most are
+			still to be tried.
+		</p>
+
+		<section aria-labelledby="read">
+			<h2 id="read">How to read the table</h2>
+			<ul>
+				<li><strong>Builds:</strong> with CMake, and with <code>mud build</code>.</li>
+				<li>
+					<strong>Not with CMake either:</strong> CMake could not build the project on that machine, and neither could <code>mud</code>. Most often a
+					library or tool it needs was not installed; some do not compile with that machine's compiler.
+				</li>
+				<li>
+					<strong>After <code>mud add</code>:</strong> a library was not installed, so CMake stopped. With the <code
+						>mud add</code
+					> shown, <code>mud</code> supplied it and built the project.
+				</li>
+				<li><strong>Builds with mud only:</strong> CMake stopped, for example because the installed CMake was too old. <code>mud</code> brings its own.</li>
+				<li><strong>–</strong> The project does not support that system.</li>
+			</ul>
+		</section>
+
+		<section aria-labelledby="list">
+			<h2 id="list">The projects</h2>
+			<div class="table" tabindex="0" role="region" aria-label="Projects and results">
+				<table class="projects">
+					<thead>
+						<tr>
+							<th scope="col">Project</th>
+							{Object.values(systems).map((name) => <th scope="col">{name}</th>)}
+						</tr>
+					</thead>
+					<tbody>
+						{
+							projects.map((project: any) => (
+								<tr>
+									<th scope="row">
+										<a href={project.url}>{label(project)}</a>
+										<small>{project.version + (project.options ? ', with CMake options' : '')}</small>
+									</th>
+									{(Object.keys(systems) as System[]).map((system) => {
+										const { state, add } = project[system];
+										return (
+											<td class:list={{ 'state-pass': state === 'builds', 'state-na': ['untried', 'unsupported'].includes(state) }}>
+												{state === 'add' ? `After mud add ${add.join(' ')}` : words[state]}
+											</td>
+										);
+									})}
+								</tr>
+							))
+						}
+					</tbody>
+				</table>
+			</div>
+		</section>
+
+		<section aria-labelledby="chosen">
+			<h2 id="chosen">How the projects were chosen and built</h2>
+			<p>
+				Some are here because many people know them. The others are among the most-starred C and C++ projects on GitHub that build with CMake, in eight subjects:
+				command-line tools, games, emulators, Qt applications, servers, scientific computing, libraries and embedded C.
+			</p>
+			<p>
+				Each was built between {day(data.from)} and {day(data.to)} on GitHub's hosted machines, at the version shown. For many, the packages that
+				their own instructions name were installed first; the rest were built on a machine as it comes. <code>mud build</code> ran in a clean copy, with no <code>mud.toml</code>. Projects marked “with CMake options” are the
+				exception: their instructions set options, which <code>mud</code> reads from a <code>mud.toml</code>.
+			</p>
+			<p>This compares builds. The projects' own tests were not compared.</p>
+			<p><a href={to('docs/adopting/')}>Use mud with an existing CMake project</a></p>
+		</section>
+	</div>
+</StarlightPage>

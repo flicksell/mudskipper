@@ -8,12 +8,13 @@ import Key from '../drawings/Key.astro';
 import Outline from '../drawings/Outline.astro';
 import Path from '../drawings/Path.astro';
 import Project from '../drawings/Project.astro';
-import { library, repository, to } from '../links';
+import site from '../../site.json';
+import { library, to } from '../links';
 
 // Every number on the page is computed by data/build_data.py from the mud index, its
 // measurements and the notes quoted. None is typed here: checks/check.py looks.
 const facts = JSON.parse(readFileSync('.data/landing.json', 'utf8'));
-const { unseen, moved, kinds, builds, sizes } = facts;
+const { projects, kinds, builds, sizes } = facts;
 const outlines = JSON.parse(readFileSync('data/recipe-sizes.json', 'utf8')).shown;
 const shown = { ...facts.recipes[sizes.shown.name], name: sizes.shown.name };
 
@@ -47,7 +48,7 @@ const steps = [
  Configuring existing-cmake (dev) as CMake does on this machine
        Using fmt 12.2.1, declared at CMakeLists.txt:10
     Finished dev in 4.79s, not isolated`,
-		about: 'No file changes. Not isolated: the machine still supplies libraries, as for CMake.',
+		about: 'No file changes. The libraries come from your machine, as with CMake: `not isolated`.',
 	},
 	{
 		state: 'moved',
@@ -57,16 +58,20 @@ const steps = [
 $ mud status
 zlib     mud store 1.4, isolated
 fmt      FetchContent, built by mud, isolated`,
-		about: 'zlib now comes from source, pinned in mud.lock. The rest stays.',
+		about: 'zlib is now built from source, at the version pinned in `mud.lock`. Everything else stays.',
 	},
 	{
 		state: 'back',
 		title: 'Or move it back',
 		text: `$ mud remove zlib
     Removing zlib from dependencies`,
-		about: 'The machine supplies zlib again. Delete the files mud added, and it is gone.',
+		about: 'zlib comes from your machine again. Delete the files `mud` added, and it is gone.',
 	},
 ] as const;
+const misfit = {
+	text: `error: configuring \`app\` failed
+  help: \`libusb\` cannot come from mud, which builds static libraries, while this project needs it as a shared one: \`mud remove libusb\` undoes the add`,
+};
 const fresh = {
 	text: `$ mud new hello
     Creating application \`hello\`
@@ -79,6 +84,9 @@ $ mud run
      Running .mud/build/dev/bin/hello
 Hello from hello!`,
 };
+
+const issues = `${site.tool.url}/issues`;
+const code = (text: string) => text.replace(/`([^`]+)`/g, '<code>$1</code>');
 
 // From docs/examples.md and docs/getting-started.md, compared as well.
 const building = `git clone https://github.com/flicksell/mudskipper
@@ -110,13 +118,13 @@ cmake --build build --target mud`;
 				</p>
 				<p class="basis">
 					Not released yet: for now, <a href="#build">build it from source</a>.<br />
-					Already have a CMake project? <a href="#existing">It builds unchanged</a>.
+					<code>mud</code> does not replace CMake. <a href="#existing">Keep your project as it is</a>.
 				</p>
 			</div>
 			<Session text={hero.text} copy="mud add fmt" />
 			<div class="proof">
 				<figure class="chart">
-					<figcaption>Lines it takes to describe a library</figcaption>
+					<figcaption>Lines in a library's package recipe</figcaption>
 					<dl>
 						{
 							bars.map(({ name, lines }, i) => (
@@ -131,16 +139,16 @@ cmake --build build --target mud`;
 						}
 					</dl>
 					<p class="basis">
-						Median of the {sizes.count} libraries all three have. <a href={to('recipe-sizes/')}>How it was counted</a>
+						Median of the {sizes.count} libraries that all three package. <a href={to('recipe-sizes/')}>How they compare</a>
 					</p>
 				</figure>
 				<dl class="figures">
 					<div>
-						<dt>libraries in the mud index, each built from source</dt>
+						<dt>libraries to add by name, each built from source</dt>
 						<dd>{facts.libraries}</dd>
 					</div>
 					<div>
-						<dt>of them work on {listed(facts.systems.map((s: any) => s.name))} alike</dt>
+						<dt>of them work on {listed(facts.systems.map((s: any) => s.name))}, checked by CI</dt>
 						<dd>{facts.everywhere}</dd>
 					</div>
 				</dl>
@@ -149,9 +157,10 @@ cmake --build build --target mud`;
 
 		<section class="existing band deep" aria-labelledby="existing">
 			<div class="section-head">
-				<h2 id="existing">You have a CMake project. Keep it.</h2>
+				<h2 id="existing"><code>mud</code> does not replace CMake. It runs it.</h2>
 				<p>
-					<code>mud</code> builds it as it stands. Libraries move over one at a time, or not at all, and plain CMake builds it at every step.
+					Your <code>CMakeLists.txt</code> stays the build, and plain CMake still works on it. <code>mud</code> supplies the libraries, as many as
+					you choose to move over.
 				</p>
 			</div>
 			<ol class="steps">
@@ -160,7 +169,7 @@ cmake --build build --target mud`;
 						<li>
 							<div>
 								<h3>{step.title}</h3>
-								<p>{step.about}</p>
+								<p set:html={code(step.about)} />
 							</div>
 							<Project state={step.state} />
 							<Session text={step.text} />
@@ -169,16 +178,25 @@ cmake --build build --target mud`;
 				}
 			</ol>
 			<div class="evidence">
-				<p>
-					<strong>Tried on {unseen.listed} projects it had never seen.</strong> Every one that plain CMake built, <code>mud</code> built too,
-					with no <code>mud.toml</code>: {unseen.both} builds of {unseen.projects} projects on {facts.systems.length} systems.
-					<a href={repository('docs/notes/held-out-2.md')}>The trial, and what it cannot show</a>
-				</p>
-				<p>
-					<strong>Then one library moved, {moved.trials} times.</strong>
-					{moved.moved} built with it; the other {moved.trials - moved.moved} stopped and said why. These projects also served to improve
-					<code>mud</code>. <a href={repository('docs/notes/moving-over.md')}>Each move</a>
-				</p>
+				<div>
+					<h3>Projects you know build with it</h3>
+					<p>
+						<code>mud</code> is made to take a CMake project as it is. Each of these builds with <code>mud build</code> just as it does with CMake: no{' '}
+						<code>mud.toml</code>, no changed file. If yours builds with CMake and not with <code>mud</code>, that is <a href={issues}>a bug to report</a>.
+					</p>
+					<ul class="known">
+						{projects.named.map((project: any) => <li><a href={project.url}>{project.name}</a></li>)}
+					</ul>
+					<p><a href={to('projects/')}>And {projects.more} more</a></p>
+				</div>
+				<div>
+					<h3>If a library does not fit, you are told</h3>
+					<p>
+						A library you move is built from source from then on. If that cannot work, the build stops, says why, and names the command that undoes it.
+						For a project that needs libusb as a shared library:
+					</p>
+					<Session text={misfit.text} />
+				</div>
 			</div>
 			<p class="onward"><a href={to('docs/adopting/')}>Guide for existing CMake projects</a></p>
 		</section>
@@ -186,7 +204,7 @@ cmake --build build --target mud`;
 		<section aria-labelledby="new">
 			<div class="section-head">
 				<h2 id="new">A new project is one short file</h2>
-				<p>This <code>mud.toml</code> is the whole build of an example with three libraries. It has no CMakeLists.txt.</p>
+				<p>This <code>mud.toml</code> is all it takes to build a program that uses three libraries. There is no CMakeLists.txt to write.</p>
 			</div>
 			<div class="pair">
 				<Session text={fresh.text} />
@@ -199,39 +217,19 @@ cmake --build build --target mud`;
 			</div>
 		</section>
 
-		<section class="band raised" aria-labelledby="hard">
-			<h2 id="hard">Why this has been hard</h2>
-			<ul class="reasons">
-				<li>
-					<h3>Each library builds its own way</h3>
-					<p>Its own options, names and idea of what gets installed.</p>
-				</li>
-				<li>
-					<h3>Somebody writes it down again</h3>
-					<p>Every package manager needs a recipe per library. So does <code>mud</code>.</p>
-				</li>
-				<li>
-					<h3>A prebuilt binary has to match</h3>
-					<p>Compiler, standard library, flags. A mismatch shows at link time, or later.</p>
-				</li>
-				<li>
-					<h3>The project already exists</h3>
-					<p>Its build works. Nobody rewrites it to try a tool.</p>
-				</li>
-			</ul>
-		</section>
-
-		<section aria-labelledby="recipes">
+		<section class="band raised" aria-labelledby="recipes">
 			<div class="section-head">
-				<h2 id="recipes">All it takes to describe {shown.name}</h2>
-				<p>The library's own build says most of what a recipe would. <code>mud</code> reads it there.</p>
+				<h2 id="recipes">The whole recipe for {shown.name}</h2>
+				<p>
+					With this file and the library's own CMake files, <code>mud</code> can fetch {shown.name} and build it.
+				</p>
 			</div>
 			<div class="recipe">
 				<div>
 					<Code code={shown.text} lang="toml" frame="code" title={`${shown.name}.toml`} wrap />
 					<p class="basis">
-						Median entry: {kinds.cmake.median} lines for {kinds.cmake.count} CMake libraries, {kinds.commands.median} for {kinds.commands.count} that
-						need commands. <a href={to('docs/adding-libraries/')}>Writing one</a>
+						A typical recipe is {kinds.cmake.median} lines for a library that builds with CMake, and {kinds.commands.median} for one with another
+						build system. <a href={to('docs/adding-libraries/')}>Write one</a>
 					</p>
 				</div>
 				<figure>
@@ -250,66 +248,70 @@ cmake --build build --target mud`;
 						</div>
 					</div>
 					<figcaption class="basis">
-						Lines for the same library, a stroke for each, at one scale. The other two also do things <code>mud</code> does not:
-						<a href={to('recipe-sizes/')}>what is compared</a>
+						Lines in each recipe for {shown.name}, drawn as bars. The other two also cover things <code>mud</code> does not, such as shared libraries.
+						<a href={to('recipe-sizes/')}>What else</a>
 					</figcaption>
 				</figure>
 			</div>
 		</section>
 
 		<section class="does" aria-labelledby="does">
-			<h2 id="does">What <code>mud</code> does about it</h2>
+			<h2 id="does">What you get</h2>
 			<div class="cards">
 				<article>
-					<h3>Nothing has to match</h3>
-					<p>Your compiler builds the library too. Another ingredient, another build.</p>
+					<h3>No binaries that do not match</h3>
+					<p>
+						A prebuilt library has to match your compiler, standard library and flags. <code>mud</code> builds it with yours, and again when one of
+						these changes:
+					</p>
 					<Key />
 					<p class="basis">
-						Static libraries only, so far. <a href={to('docs/how-it-works/#content-addressed-build-keys')}>All of the key</a>
+						Static libraries only, for now. <a href={to('docs/how-it-works/#content-addressed-build-keys')}>The full list</a>
 					</p>
 				</article>
 				<article>
-					<h3>The last line is honest</h3>
-					<p>It says where the libraries came from.</p>
+					<h3>You see where each library came from</h3>
+					<p>An isolated build takes no library from your machine, so it does not depend on what is installed there. The last line of every build says which kind it was:</p>
 					<dl class="isolation">
 						<div>
 							<dt>not isolated</dt>
-							<dd>What you added is from source. The rest is what CMake finds.</dd>
+							<dd>Some libraries came from your machine, where CMake found them.</dd>
 						</div>
 						<div>
 							<dt>isolated but for 1</dt>
-							<dd>All from source but the one you named.</dd>
+							<dd>One did, because your <code>mud.toml</code> allows it.</dd>
 						</div>
 						<div>
 							<dt>isolated</dt>
-							<dd>All from source but compiler and platform.</dd>
+							<dd>None did. All of them were built from source.</dd>
 						</div>
 					</dl>
-					<p class="basis"><a href={to('docs/how-it-works/#honest-limits-of-isolation')}>Where isolation ends</a></p>
+					<p class="basis"><a href={to('docs/how-it-works/#honest-limits-of-isolation')}>What isolated covers</a></p>
 				</article>
 				<article class="whole">
-					<h3>Every library is built, and a program that uses it is run</h3>
+					<h3>Every library is tested on every system it supports</h3>
+					<p>CI builds it from source, then compiles and runs a small program that uses it.</p>
 					<div class="measured-on">
 						{
 							facts.systems.map((system: any, i: number) => (
 								<div>
 									<Cells states={facts.states[i]} />
 									<p>
-										<strong>{system.name}</strong> {system.pass} work, <span class="state-fail">{system.fail} fail</span>,{' '}
-										{facts.libraries - system.pass - system.fail} neither
+										<strong>{system.name}</strong> {system.pass} pass, <span class="state-fail">{system.fail} {system.fail === 1 ? 'fails' : 'fail'}</span>,{' '}
+										{facts.libraries - system.entries} not available{system.unknown > 0 && `, ${system.unknown} not tested yet`}
 									</p>
 								</div>
 							))
 						}
 					</div>
-					<p class="basis">Each cell is a library; the grey ones are not built there, or not measured. <a href={to('lib/')}>Which</a></p>
+					<p class="basis">One square for each library. <a href={to('lib/')}>Look one up</a></p>
 				</article>
 			</div>
 		</section>
 
 		<section class="band" aria-labelledby="libraries">
 			<div class="section-head">
-				<h2 id="libraries">{facts.libraries} libraries, by name</h2>
+				<h2 id="libraries">All {facts.libraries} libraries</h2>
 				<p><a href={to('lib/')}>Search them</a> by header, target or subject. <a class="skip" href="#not">Skip the names</a></p>
 			</div>
 			<ul class="wall">
@@ -323,19 +325,19 @@ cmake --build build --target mud`;
 				<article>
 					<h3>A new build language</h3>
 					<p>
-						CMake and Ninja do the building. What <code>mud.toml</code> cannot say goes into <code>build.cmake</code>.
+						<code>mud.toml</code> only holds settings. For anything beyond them you write ordinary CMake, in <code>build.cmake</code>.
 					</p>
 				</article>
 				<article>
-					<h3>A source of binaries</h3>
+					<h3>A source of prebuilt binaries</h3>
 					<p>
-						The first build takes as long as compiling does: {time(builds.fmt.seconds)} for fmt, {time(builds.qt.seconds)} for Qt on GitHub's
-						Linux machines.
+						The first build of a library takes as long as compiling it: {time(builds.fmt.seconds)} for fmt, {time(builds.qt.seconds)} for Qt on
+						GitHub's Linux machines. After that it is reused.
 					</p>
 				</article>
 				<article>
 					<h3>Released</h3>
-					<p>Nothing to download yet, and no version to depend on.</p>
+					<p>There is no release to download yet. To try <code>mud</code>, build it from source.</p>
 				</article>
 			</div>
 			<div class="build">

@@ -1,7 +1,8 @@
 ---
 import { readFileSync } from 'node:fs';
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
-import { library, repository, to } from '../links';
+import site from '../../site.json';
+import { library, to } from '../links';
 
 const data = JSON.parse(readFileSync('data/recipe-sizes.json', 'utf8'));
 const { sizes } = JSON.parse(readFileSync('.data/landing.json', 'utf8'));
@@ -9,46 +10,46 @@ const number = (n: number) => n.toLocaleString('en-GB');
 const day = (iso: string) =>
 	new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const kinds: Record<string, string> = {
-	cmake: 'built with their own CMake files',
-	sources: 'built from a list of sources',
-	commands: 'built with commands',
+	cmake: 'that build with CMake',
+	sources: 'that mud compiles from a list of files',
+	commands: 'with another build system',
 };
 const places = [
-	{ key: 'mud', name: 'mud index' },
+	{ key: 'mud', name: 'mud' },
 	{ key: 'vcpkg', name: 'vcpkg' },
 	{ key: 'conan', name: 'Conan Center' },
 ];
 const medians = [
-	{ what: `Lines, all ${sizes.count}`, size: 'lines', of: sizes.lines },
+	{ what: `Lines, all ${sizes.count} libraries`, size: 'lines', of: sizes.lines },
 	...sizes.kinds.map((k: any) => ({ what: `Lines, ${k.count} ${kinds[k.kind]}`, size: k.kind, of: k })),
-	{ what: `Characters, all ${sizes.count}`, size: 'characters', of: sizes.characters },
+	{ what: `Characters, all ${sizes.count} libraries`, size: 'characters', of: sizes.characters },
 ];
 const apart = Object.entries(data.apart) as [string, string][];
 ---
 
 <StarlightPage
 	frontmatter={{
-		title: 'How much describes a library',
-		description: `The size of the recipes of ${sizes.count} C and C++ libraries in the mud index, vcpkg and Conan Center, and how it was counted.`,
+		title: 'How long is a package recipe?',
+		description: `The length of the package recipes for ${sizes.count} C and C++ libraries in mud, vcpkg and Conan Center.`,
 		template: 'splash',
 		hero: {},
 		pagefind: false,
 	}}
 >
 	<div class="landing sizes not-content">
-		<h1 id="_top">How much describes a library</h1>
+		<h1 id="_top">How long is a package recipe?</h1>
 		<p class="lead">
-			The same {sizes.count} libraries, as the mud index, vcpkg and Conan Center describe them. This counts text, and only that: it says nothing
-			of how good a recipe is, or how long it took to write.
+			A recipe tells a package manager how to fetch and build a library. These are the recipes for the same {sizes.count} libraries in mud, vcpkg and
+			Conan Center, compared by length. Length says nothing of how good a recipe is, or how long it took to write.
 		</p>
 
 		<section aria-labelledby="medians">
-			<h2 id="medians">Medians</h2>
+			<h2 id="medians">Median length</h2>
 			<div class="table">
 				<table>
 					<thead>
 						<tr>
-							<th scope="col">Counted</th>
+							<th scope="col">Recipes</th>
 							{places.map((p) => <th scope="col" class="number">{p.name}</th>)}
 						</tr>
 					</thead>
@@ -67,34 +68,34 @@ const apart = Object.entries(data.apart) as [string, string][];
 			<p>
 				{
 					sizes.mudNotShortest.length
-						? `For ${sizes.mudNotShortest.join(', ')}, the entry of the mud index is not the shortest.`
-						: 'Each of these libraries has its shortest description, in lines, in the mud index.'
+						? `For ${sizes.mudNotShortest.join(', ')}, mud's recipe is not the shortest.`
+						: 'For each of these libraries, mud has the recipe with the fewest lines.'
 				}
 			</p>
 		</section>
 
 		<section aria-labelledby="leaves-out">
-			<h2 id="leaves-out">What the count leaves out</h2>
+			<h2 id="leaves-out">Why they differ</h2>
 			<ul>
 				<li>
-					<strong>The recipes do not do the same work.</strong> Those of vcpkg and Conan Center also build shared libraries, serve more platforms
-					and compilers, offer a library's parts as features or options, and feed services of prebuilt binaries. An entry of the mud index builds
-					one static library, on three systems.
+					<strong>They do not do the same work.</strong> Recipes for vcpkg and Conan Center also build shared libraries, serve more platforms and
+					compilers, offer parts of a library as features or options, and are used to make prebuilt binaries. A recipe for mud builds one static
+					library, on up to three systems.
 				</li>
 				<li>
-					<strong>Part of the work is in <code>mud</code> itself.</strong> What it does for every library, such as switching off tests or finding
-					what a build asks for, is in no entry and is not counted.
+					<strong><code>mud</code> does some of the work itself.</strong> What it does for every library, such as switching off its tests, is in no
+					recipe, so it is not counted here.
 				</li>
 				<li>
-					<strong>Files beside the recipe.</strong> Patches, build files that a recipe brings along, test programs, usage texts and lists of versions
-					are left out, for all three.
+					<strong>Only the recipe is counted.</strong> Patches, build files that come with it, test programs, usage notes and lists of versions are not,
+					for any of the three.
 				</li>
 				<li>
-					<strong>Older versions.</strong> A <code>conandata.yml</code> holds every version its folder still offers, so only the part of the newest is
-					counted. With the whole file, the median of Conan Center is {sizes.lines.conan_all} lines.
+					<strong>Only the newest version is counted.</strong> A <code>conandata.yml</code> often covers several. Counted whole, the median for Conan
+					Center is {sizes.lines.conan_all} lines.
 				</li>
 				<li>
-					<strong>Lines differ.</strong> One line of TOML can hold more than one of CMake or Python. That is what the row of characters is for.
+					<strong>A line is not always a line.</strong> One line of TOML can say as much as several of CMake or Python, so the table has characters too.
 				</li>
 			</ul>
 		</section>
@@ -102,8 +103,8 @@ const apart = Object.entries(data.apart) as [string, string][];
 		<section aria-labelledby="method">
 			<h2 id="method">How it was counted</h2>
 			<p>
-				On {day(data.measured)}. Lines that are neither blank nor only a comment; docstrings count as comments. Characters are those of the same lines
-				without white space.
+				On {day(data.measured)}, from the files below. Blank lines, comments and Python's docstrings are not counted, and characters are counted
+				without spaces.
 			</p>
 			<div class="table">
 				<table>
@@ -117,7 +118,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 					<tbody>
 						{
 							[
-								['mud index', '<name>.toml', data.mud],
+								['mud', '<name>.toml', data.mud],
 								['vcpkg', 'portfile.cmake and vcpkg.json of the port', data.vcpkg],
 								['Conan Center', 'conanfile.py and conandata.yml of the folder with the newest version', data.conan],
 							].map(([name, files, source]: any) => (
@@ -134,8 +135,8 @@ const apart = Object.entries(data.apart) as [string, string][];
 				</table>
 			</div>
 			<p>
-				A library is the same in two of them when both fetch the same repository, or when the names agree. Of the mud index, {data.vcpkg.libraries} have a
-				port in vcpkg and {data.conan.libraries} a recipe in Conan Center. Set aside, because they are not the same thing in all three:
+				Libraries were matched by the repository they are fetched from, or by name. {data.vcpkg.libraries} of mud's libraries are also in vcpkg, and{' '}
+				{data.conan.libraries} in Conan Center. These are in both, but not as the same thing, so they are left out:
 			</p>
 			<ul>
 				{
@@ -147,8 +148,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 				}
 			</ul>
 			<p>
-				The script is <code>data/compare_recipes.py</code> in the repository of this site, and <code>data/recipe-sizes.json</code> beside it is its
-				result. An earlier note has <a href={repository('docs/notes/recipe-size.md')}>what makes an entry of the mud index long</a>.
+				The count is made by <code>data/compare_recipes.py</code> in the <a href={site.url}>repository of this site</a>.
 			</p>
 		</section>
 
@@ -177,7 +177,7 @@ const apart = Object.entries(data.apart) as [string, string][];
 					</tbody>
 				</table>
 			</div>
-			<p><a href={to('lib/')}>All libraries of the mud index</a></p>
+			<p><a href={to('lib/')}>All libraries</a></p>
 		</section>
 	</div>
 </StarlightPage>

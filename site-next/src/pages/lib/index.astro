@@ -13,7 +13,7 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 <StarlightPage
 	frontmatter={{
 		title: 'Libraries',
-		description: `The mud index: the ${libraries.length} C and C++ libraries mud add knows by name.`,
+		description: `The ${libraries.length} C and C++ libraries you can add to a project with mud add.`,
 		template: 'splash',
 		hero: {},
 		pagefind: false,
@@ -22,9 +22,8 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 	<div class="index not-content">
 		<h1 id="_top">Libraries</h1>
 		<p class="lead">
-			The mud index: {libraries.length} C and C++ libraries that <code>mud add &lt;name&gt;</code> knows. Each is built from its source on
-			the systems named beside it, and a small program that uses it is built and run. Where the last run failed there is a cross,
-			and the library's page says why.
+			{libraries.length} C and C++ libraries you can add with <code>mud add &lt;name&gt;</code>. Each is built from source. CI builds it on
+			the systems shown and runs a small program that uses it. A cross means that the latest test failed; the library's page says why.
 		</p>
 		<form data-library-search role="search" hidden>
 			<label class="library-query">
@@ -68,8 +67,9 @@ const categories = [...new Set<string>(libraries.flatMap((l) => l.categories))].
 			}
 		</ul>
 		<p data-library-none hidden>
-			No library fits. It may be here under another name, or not yet: <code>mud add &lt;name&gt; --git &lt;url&gt;</code> takes a
-			library from its repository, and <a href={to('docs/contributing-to-index/')}>an entry for it</a> is a few lines.
+			No library matches. <code>mud add &lt;name&gt; --git &lt;url&gt;</code> takes one straight from its repository, and <a
+				href={to('docs/contributing-to-index/')}>adding it here</a
+			> takes a few lines.
 		</p>
 	</div>
 </StarlightPage>

@@ -106,7 +106,8 @@ Links are written as from `registry/` in `mudskipper`: `zlib.toml` for a library
 |---|---|
 | Recipe, options and their reasons, names, example program | The mud index, through `site/libraries.py` of `mudskipper` |
 | Results, times, disk, what a build found or did without, compilers | The measurements of the mud index |
-| The numbers of the landing page | `data/build_data.py`, from the entries, their measurements, and `held-out-2.md` and `moving-over.md` in `docs/notes/`. The build stops when a note no longer says what the page quotes, and the checks refuse a number typed into the page |
+| The numbers of the landing page | `data/build_data.py`, from the entries, and their measurements. The checks refuse a number typed into the page |
+| The projects built with `mud` | `data/projects.json`: `data/fetch_projects.py` writes it, from the workflow runs it lists |
 | The sizes of the recipes | `data/recipe-sizes.json`: `data/compare_recipes.py` writes it, from clones of vcpkg and of Conan Center |
 | Website and topics | `data/upstream.json`, from GitHub: `python3 data/fetch_upstream.py` writes it |
 
@@ -115,3 +116,7 @@ Links are written as from `registry/` in `mudskipper`: `zlib.toml` for a library
 ## Drawings
 
 Everything drawn is SVG written by hand, in the colours of the theme: the diagrams in [src/drawings](src/drawings), the mark in [brand/c-letter.svg](brand/c-letter.svg). `brand/` also has the other candidates for the mark; [marks.png](brand/marks.png) shows them all, from `marks.html`, which `python3 brand/sheet.py` writes. `public/social.png` is a picture of `brand/social.html`.
+
+## Words
+
+The pages speak to a C++ developer who has never heard of this project. They say what a thing does for that reader: "CI builds and runs this example", not where our records have it. The checks refuse a few words of our own testing.

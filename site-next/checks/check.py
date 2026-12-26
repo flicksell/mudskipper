@@ -12,6 +12,7 @@
   own pages names a library that is in the mud index.
 - The landing page's output is what the repository's documents have, and the sizes of recipes it
   and the page on them show are those of data/recipe-sizes.json.
+- The words of these pages are a visitor's, not those of how the tool was tested.
 - Pages: one h1, headings in order, ids once, a name for every control; colours with contrast.
 """
 
@@ -36,6 +37,9 @@ from status import REPO_ROOT, SYSTEMS, digest, load_status, load_tree  # noqa: E
 DIST = SITE / "dist"
 
 
+APART = {"code", "pre", "script", "style"}
+
+
 class Page(HTMLParser):
     def __init__(self, path: Path) -> None:
         super().__init__()
@@ -49,10 +53,13 @@ class Page(HTMLParser):
         self.code: list[str] = []
         self.open: list[list] = []  # controls and code being read: [tag, text, named]
         self.depth_label = 0
+        self.words: list[str] = []  # the text that is not code
+        self.apart = 0
         self.feed(path.read_text(encoding="utf-8"))
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         given = {k: v or "" for k, v in attrs}
+        self.apart += tag in APART
         if given.get("id"):
             self.ids.append(given["id"])
         if tag == "a" and "href" in given:
@@ -77,6 +84,7 @@ class Page(HTMLParser):
                 item[1] += "\n"
 
     def handle_endtag(self, tag: str) -> None:
+        self.apart -= tag in APART
         if tag == "label":
             self.depth_label -= 1
         if self.open and self.open[-1][0] == tag:
@@ -87,6 +95,8 @@ class Page(HTMLParser):
                 self.code.append(text)
 
     def handle_data(self, data: str) -> None:
+        if not self.apart:
+            self.words.append(data)
         for item in self.open:
             item[1] += data
 
@@ -215,6 +225,7 @@ def check_landing() -> list[str]:
     documents = [
         REPO_ROOT / "README.md", REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md",
         REPO_ROOT / "docs" / "examples.md", REPO_ROOT / "docs" / "getting-started.md", REPO_ROOT / "docs" / "dependencies.md",
+        REPO_ROOT / "docs" / "adopting.md",
     ]
     texts = [[line.removeprefix("$ ") for line in d.read_text(encoding="utf-8").splitlines()] for d in documents]
 
@@ -231,13 +242,27 @@ def check_landing() -> list[str]:
     for each in shown:
         if not any(inside(each, lines) for lines in texts):
             errors.append(f"the landing page's `{each.splitlines()[0]}` and what follows it are not in the documents")
-    if len(sessions) != 5:
-        errors.append(f"the landing page has {len(sessions)} sessions, not the first, three of a CMake project and one of a new one")
+    if len(sessions) != 6:
+        errors.append(f"the landing page has {len(sessions)} sessions: the first, three of a CMake project, one error and one of a new project make six")
     markup = re.sub(r"\{[^{}]*\}", "", source.split("---", 2)[2])
     for text in re.findall(r">([^<>{}]+)<", markup):
         # C++23 is a name; `isolated but for 1` is what mud prints.
         if re.search(r"\d", text.replace("C++23", "").replace("isolated but for 1", "")):
             errors.append(f"the landing page has a number typed in its text: `{' '.join(text.split())}`")
+    return errors
+
+
+# Words of the tool's own testing, which say nothing to somebody who comes to use it.
+INSIDE = re.compile(r"\b(corpus|measured|unseen|never seen|held[- ]out|trials?|sweeps?|from the notes)\b", re.I)
+
+
+def check_words(pages: dict[Path, Page]) -> list[str]:
+    errors = []
+    for page in pages.values():
+        text = "" if page.name.startswith("docs/") else " ".join(" ".join(page.words).split())
+        for found in INSIDE.finditer(text):
+            near = text[max(0, found.start() - 40):found.end() + 40]
+            errors.append(f"{page.name}: `{found.group(0)}` is a word of our own testing: `{near}`")
     return errors
 
 
@@ -318,7 +343,7 @@ def main() -> int:
         print("error: no site in dist/: npm run build", file=sys.stderr)
         return 1
     pages = {path.resolve(): Page(path) for path in sorted(DIST.rglob("*.html"))}
-    errors = check_links(pages) + check_libraries() + check_commands(pages) + check_landing() + check_sizes() + check_pages(pages)
+    errors = check_links(pages) + check_libraries() + check_commands(pages) + check_landing() + check_sizes() + check_words(pages) + check_pages(pages)
     for error in errors[:60]:
         print(f"error: {error}", file=sys.stderr)
     if errors:
