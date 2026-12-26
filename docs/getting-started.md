@@ -83,12 +83,14 @@ $ mud run
     Building hello v0.1.0 (dev)
 [1/2] Building CXX object src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished dev in 18.79s
+    Finished dev in 18.79s, isolated
      Running .mud/build/dev/bin/hello
 Hello from hello!
 ```
 
-`mud` uses a CMake and a Ninja of its own, downloaded the first time it builds anything. `mud new` made these files:
+`mud` uses a CMake and a Ninja of its own, downloaded the first time it builds anything. `isolated` says that the build took nothing from your machine but the compiler and the system's own libraries, so it does not depend on what else is installed. [Projects with their own CMake files](adopting.md) can also take libraries from the machine, and their last line then says so.
+
+`mud new` made these files:
 
 | File | Purpose |
 |---|---|
@@ -101,7 +103,7 @@ Everything `mud` generates goes into `.mud/`.
 
 ## Add a library
 
-`mud search <text>` looks a library up in the index, and `mud add` adds it:
+`mud search <text>` looks a library up in the index, and `mud add` adds it, or several at once:
 
 ```mud
 $ mud add fmt
@@ -135,7 +137,7 @@ $ mud run
     Building hello v0.1.0 (dev)
 [1/2] Building CXX object src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished dev in 4.22s
+    Finished dev in 4.22s, isolated
      Running .mud/build/dev/bin/hello
 hello from fmt 120201
 ```
@@ -144,7 +146,7 @@ There are no include paths or link lines to write. `fmt` is built once: the next
 
 ```mud
 $ mud run
-    Finished dev in 0.04s
+    Finished dev in 0.04s, isolated
      Running .mud/build/dev/bin/hello
 hello from fmt 120201
 ```
@@ -207,7 +209,7 @@ $ mud test
 [4/6] Linking CXX static library lib/libhello.a
 [5/6] Linking CXX executable bin/hello
 [6/6] Linking CXX executable bin/test_greeting
-    Finished dev in 1.28s
+    Finished dev in 1.28s, isolated
      Testing 1 test
 Test project .../hello/.mud/build/dev
     Start 1: greeting
@@ -217,7 +219,7 @@ Test project .../hello/.mud/build/dev
 
 Total Test time (real) =   0.30 sec
 $ mud run -- Ada
-    Finished dev in 0.02s
+    Finished dev in 0.02s, isolated
      Running .mud/build/dev/bin/hello
 Hello, Ada!
 ```

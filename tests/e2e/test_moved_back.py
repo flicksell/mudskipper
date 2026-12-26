@@ -75,7 +75,7 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("add", "heron", cwd=project))
         ran = self.mud("run", cwd=project)
         self.assertOk(ran)
-        self.assertIn("Using nothing from this machine but its platform", ran.err)
+        self.assertIn("Using no library from this machine", ran.err)
         self.assertRunsAgain(project, "")
 
     def test_a_packages_settings_do_not_reach_the_project(self):
@@ -228,7 +228,7 @@ class MovedBack(MudTestCase):
             "own.c": "int own(void) { return 0; }\n"})
         built = self.mud("build", cwd=project)
         self.assertOk(built)
-        self.assertIn("Using nothing from this machine but its platform", built.err)
+        self.assertIn("Using no library from this machine", built.err)
         self.assertNotIn("this machine", self.mud("status", cwd=project).out)
 
 

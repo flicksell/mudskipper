@@ -14,7 +14,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | [`mud run`](#mud-run) | Build, then run a program |
 | [`mud test`](#mud-test) | Build, then run the tests |
 | [`mud clean`](#mud-clean) | Delete what `mud` generated |
-| [`mud add <name>`](#mud-add) | Add a library |
+| [`mud add <name>...`](#mud-add) | Add libraries |
 | [`mud remove <name>`](#mud-remove) | Remove a library |
 | [`mud update`](#mud-update) | Resolve libraries again and rewrite `mud.lock` |
 | [`mud status`](#mud-status) | List the libraries and where each comes from |
@@ -84,6 +84,17 @@ In a folder with a `CMakeLists.txt` it writes no source files. It configures the
 
 Builds the missing libraries, then every target of the project, and writes `compile_commands.json`. In a folder with a `CMakeLists.txt` and no `mud.toml`, builds the project as CMake does on this machine.
 
+The last line says where the libraries came from:
+
+| `Finished dev in 1.06s, ...` | Meaning |
+|---|---|
+| `isolated` | Nothing came from this machine but the compiler and the platform, and nothing else can. Every project without its own CMake files is built so |
+| `isolated but for <N>` | The same, but for the `<N>` names listed under `[cmake]` in `mud.toml` |
+| `no library from this machine` | None came from this machine this time, but a later build may take one. To rule that out, delete `from-machine = ["*"]` from `mud.toml`, or run `mud init --isolated` when there is no `mud.toml` |
+| `not isolated` | Something came from this machine, or was downloaded with no hash: `mud status` lists it |
+
+[Existing CMake projects](adopting.md) has an example of each.
+
 ### `mud run`
 
 ```text
@@ -109,13 +120,13 @@ Deletes `.mud/` and `compile_commands.json`. From the store it deletes only libr
 ### `mud add`
 
 ```text
-mud add <name>
+mud add <name>[@<version>]...
 mud add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>]
 mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
 ```
 
-Writes one entry to `mud.toml` and pins it in `mud.lock`. It leaves the rest of `mud.toml` as it was, comments included, and builds nothing.
+Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It leaves the rest of `mud.toml` as it was, comments included, and builds nothing. Of several names, all are added or, when one cannot be, none. A source (`--git`, `--url` or `--path`) goes with one name.
 
 | Flag | Meaning |
 |---|---|
@@ -124,7 +135,7 @@ Writes one entry to `mud.toml` and pins it in `mud.lock`. It leaves the rest of 
 | `--rev <commit>` | A full 40-character commit |
 | `--url <url>` | From an archive. Without `--sha256`, `mud` downloads it once to compute the hash |
 | `--path <folder>` | From a folder, relative to the current one |
-| `-p <member>` | In a workspace, the member that gets it |
+| `-p <member>` | In a workspace, the member that gets them |
 
 In a CMake project without `mud.toml` it creates one that leaves everything else to the machine. When the library is listed under `from-machine`, it is taken off that list.
 

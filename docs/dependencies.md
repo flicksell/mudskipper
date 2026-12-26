@@ -53,7 +53,7 @@ fmt = "12.2.1"
 zlib = "*"
 ```
 
-`"*"` takes the newest version. For another one than the newest, name it: `mud add fmt@11.2.0`. `mud info fmt` lists the versions there are.
+`"*"` takes the newest version. For another one than the newest, name it: `mud add fmt@11.2.0`. `mud info fmt` lists the versions there are. `mud add fmt nlohmann-json` adds several at once: all of them, or none when one is not found.
 
 ### Which version you get
 

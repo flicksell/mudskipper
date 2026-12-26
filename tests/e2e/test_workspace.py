@@ -73,7 +73,7 @@ class Builds(WorkspaceTestCase):
         for args, folder in (((), "."), (("-p", "tool"), "."), ((), "apps/app")):
             again = self.mud("build", *args, cwd=root / folder)
             self.assertOk(again)
-            self.assertRegex(again.err, r"\A +Finished dev in [0-9.]+s\n\Z")
+            self.assertRegex(again.err, r"\A +Finished dev in [0-9.]+s, isolated\n\Z")
 
         # An edit in the library: compiled again there, the application linked again, and nothing
         # configured or installed.
@@ -301,11 +301,11 @@ class Builds(WorkspaceTestCase):
         failed = self.mud("build", "-p", "tool", cwd=root)
         self.assertExit(failed, 1)
         self.assertIn("building `tool` failed", failed.err)
-        self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
+        self.assertIn("belongs to `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
         # At the root every member is built, and the help is about the one that failed.
         failed = self.mud("build", cwd=root)
         self.assertExit(failed, 1)
-        self.assertIn("is of `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
+        self.assertIn("belongs to `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
 
 
 class Dependencies(WorkspaceTestCase):

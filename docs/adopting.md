@@ -55,14 +55,14 @@ $ mud build
     Building viewer v0.1.0 (dev)
 [1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable viewer
-       Using nothing from this machine but its platform: without `from-machine = ["*"]` it stays so
-    Finished dev in 4.27s, not isolated
+       Using no library from this machine: to keep it so, delete `from-machine = ["*"]` from mud.toml
+    Finished dev in 4.27s, no library from this machine
 $ mud status
 Package  From                     To move it to mud
 zlib     mud store 1.4, isolated
 ```
 
-`CMakeLists.txt` is unchanged: `find_package(ZLIB)` finds the store's zlib. In a project with more libraries, the others still come from the machine. The first `mud add` wrote this `mud.toml`:
+`CMakeLists.txt` is unchanged: `find_package(ZLIB)` finds the store's zlib. It was the only library this project took from the machine, so the last line now says that none is left. In a project with more libraries, the others still come from the machine, and the last line stays `not isolated` until the last of them has moved. The first `mud add` wrote this `mud.toml`:
 
 ```toml
 [package]
@@ -105,7 +105,7 @@ When a library from the store does not fit the project, the build stops, names t
 
 ## 4. Isolate the build
 
-When every library comes from `mud`, delete the `from-machine` line. The build then takes nothing from the machine but the compiler and the platform:
+When the last line says `no library from this machine`, delete the `from-machine` line, as the line above it says. From then on nothing can come from the machine again but the compiler and the platform:
 
 ```mud
 $ mud build

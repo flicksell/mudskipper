@@ -892,7 +892,7 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
         "curl: (7) Failed to connect to 127.0.0.1 port 9 after 0 ms: Couldn't connect to server",
         "unable to access 'https://x/': Could not resolve host: x"}) {
     CHECK(mud::network_help(reason) ==
-          "check the network connection, or the proxy in HTTPS_PROXY");
+          "check the network connection; if you use a proxy, check HTTPS_PROXY too");
   }
   CHECK(mud::network_help("curl: (22) The requested URL returned error: 404") == "");
 }

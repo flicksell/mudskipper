@@ -4,7 +4,7 @@ Add a library with a command, or by writing its line in mud.toml:
 
   mud search [json]               search the index (empty lists all)
   mud info nlohmann-json          its source, names, settings and pin
-  mud add fmt                     from the index, the newest version
+  mud add fmt zlib                from the index, the newest versions
   mud add fmt@11.2.0              another version; mud info fmt lists them
   mud add mylib --git https://example.com/mylib.git --tag v1.2
   mud add arch --url https://example.com/arch-1.0.tar.gz

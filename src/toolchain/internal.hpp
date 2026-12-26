@@ -158,7 +158,7 @@ Result<CCompilerInfo> parse_msvc_probe(std::string_view preprocessed);
 // What `mud -v` says about the compiler it detected.
 std::string describe(const Compiler& compiler);
 
-// The command that installs a compiler. `os_release` is the text of /etc/os-release and is
+// How to install a compiler, for a help line. `os_release` is the text of /etc/os-release and is
 // looked at only for Linux.
 std::string install_help(Os os, std::string_view os_release);
 

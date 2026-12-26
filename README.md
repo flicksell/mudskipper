@@ -36,7 +36,7 @@ $ mud run
     Building hello v0.1.0 (dev)
 [1/2] Building CXX object src/main.cpp.o
 [2/2] Linking CXX executable bin/hello
-    Finished dev in 4.22s
+    Finished dev in 4.22s, isolated
      Running .mud/build/dev/bin/hello
 hello from fmt 120201
 ```

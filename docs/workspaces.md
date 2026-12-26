@@ -58,9 +58,9 @@ $ mud build
 [4/6] Linking CXX executable bin/test_add
 [5/6] Building CXX object apps/app/src/main.cpp.o
 [6/6] Linking CXX executable bin/app
-    Finished dev in 0.93s
+    Finished dev in 0.93s, isolated
 $ mud run -p app
-    Finished dev in 0.03s
+    Finished dev in 0.03s, isolated
      Running .mud/build/dev/bin/app
 5
 ```

@@ -12,7 +12,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
 | `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock`, `.mud/mud.lock` and `.mud/.gitignore` when they are files, not links) and removes the root `compile_commands.json`. |
-| `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
+| `mud add <name>... [source] [--dev]` | Adds dependencies to `mud.toml` and pins them in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
 | `mud update [<name>[@<version>]...]` | Resolves dependencies again and rewrites `mud.lock`. |
 | `mud status` | Lists every dependency and where it comes from. |
@@ -112,7 +112,7 @@ When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry 
 ### `mud add`
 
 ```
-mud add <name>[@<version>]                                 from the index
+mud add <name>[@<version>]...                              from the index
 mud add <name> --git <url> [--tag <t> | --branch <b> | --rev <commit>]
 mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
@@ -120,7 +120,8 @@ mud add <name> --path <folder>
 
 Each form takes `--dev`.
 
-- Adds one line to `[dependencies]`, or to `[dev-dependencies]` with `--dev`:
+- Of several names, in the order given, all are added or none: any error below, of any of them, leaves every file as it was. A name given twice is added once; at two different versions it is a usage error. A source goes with one name.
+- Adds one line for each to `[dependencies]`, or to `[dev-dependencies]` with `--dev`:
 
   | Form | Line written |
   |---|---|
@@ -132,7 +133,7 @@ Each form takes `--dev`.
 - Pins the dependency in `mud.lock`. An index package needs no network for that; a tag or branch is resolved with `git ls-remote`; `--url` without `--sha256` downloads the archive to hash it; a folder is pinned by its path alone, with the warning below when it is outside the project's repository.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
-- Prints `Adding <label> to dependencies` (or `to dev-dependencies`).
+- Prints `Adding <label> to dependencies` (or `to dev-dependencies`) for each.
 - Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or a `find` name of the index entry of its name, which a dependency with a source of its own takes its settings from too, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
 Usage errors (exit 2), with nothing changed:
@@ -141,10 +142,11 @@ Usage errors (exit 2), with nothing changed:
 - the name is already in either table. The help says to edit `mud.toml`;
 - the name is in `[overrides]`. The help says to move its entry to the table it was added to;
 - the name is not a valid dependency name;
-- no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise the `--git` form;
+- no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise `mud search` and the `--git` form;
 - the version after `@` is not one the index has, whose help lists those it has, or is withdrawn, whose message is the reason; or a source is given as well;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
 - `--path` names something that is not a folder;
+- `--git`, `--url` or `--path` with several names (`` `--git` says where one library comes from, and 2 are named``);
 - more than one of `--git`, `--url` and `--path` (``only one of `--git`, `--url` and `--path` may be used``); more than one ref flag among `--tag`, `--branch`, `--rev` (including repeating the same flag); one of them without `--git`; `--sha256` without `--url`; a `--rev` that is not 40 hexadecimal characters; a `--sha256` that is not 64 hexadecimal characters.
 
 ### `mud status`
@@ -285,7 +287,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
     Building fmt 12.2.1
  Configuring game v0.1.0 (dev)
     Building game v0.1.0 (dev)
-    Finished dev in 1.24s
+    Finished dev in 1.24s, isolated
      Running .mud/build/dev/bin/game
 ```
 
@@ -293,14 +295,14 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - **Interrupts.** On Ctrl-C the running program ends first (Ninja deletes what it had half made), then `mud` ends by the same signal, with no error of its own. The next run goes on from there.
 - Verbs in use: `Creating`, `Keeping`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`, `Skipping`, `Moving`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else, for a `path` dependency, its path in parentheses (`greet (../greet)`); else nothing (an archive).
-- Of a project with its own CMake, `Using ...` before `Finished` for what comes from this machine, when the project was configured since that was last said, and `, isolated`, `, isolated but for <N>` or `, not isolated` at the end of `Finished` ([wrapped.md](wrapped.md), "Open and isolated builds"). An open build's `Configuring` line ends in `as CMake does on this machine`.
+- `Finished` ends with which kind of build it was: `, isolated` for every project without its own CMake, whose builds always are, and for one with it `, isolated`, `, isolated but for <N>`, `, no library from this machine` or `, not isolated`, with a `Using ...` line before it about what comes from this machine when the project was configured since that was last said ([wrapped.md](wrapped.md), "What is said"). An open build's `Configuring` line ends in `as CMake does on this machine`.
 - `Using FetchContent for the libraries the project declares, as CMake does: mud's copies do not fit (<why>)`: once, when an open build leaves them to it.
 - `Using <label>, declared at <file>:<line>`: once per package pinned for a new or changed `FetchContent` declaration of the project's CMake ([wrapped.md](wrapped.md), "FetchContent declarations").
 - `Using <label> in the project's build (<why>)`: once, when a declared package is first built in the project's own build because the store's copy cannot stand in for it (`it installs a shared library`, ``CMakeLists.txt:12 changes its target `gtest` ``; [wrapped.md](wrapped.md), "Built with the project").
 - ``Using the `commands` recipe of `<name>`'s own mud-package.toml``: before the `Building` line of an entry whose `commands` recipe comes from the library's own file, which runs commands on this machine ([index.md](index.md), "The library's own file"). ``Using the `commands` recipe of `<library>`'s mud.toml for `<name>` `` when it comes from the `[dependencies]` of a library that is a `mud` project.
 - `Fetching <label>`: once per source that is actually fetched (`Fetching <vendored> (for <name>)` for a `vendor` source). `Resolving <label>`: once per package whose dependencies have to be worked out by configuring it. With `-v`, `Trimming <label>: <option>=<value>, ...`: after `Resolving`, when trimming switched options of that package ([interception.md](interception.md), "Trimming"). `Building <label>`: once per store entry that is actually built. A dependency that is already in the store prints nothing.
 - `Waiting for <label>, which another mud process is building` (or `is fetching`), and `Waiting for another mud process to finish with this project`.
-- `Finished <profile> in <time>`: the time includes downloading CMake and Ninja and everything done for dependencies, and not the wait for another `mud` process.
+- `Finished <profile> in <time>, <kind>`: the time includes downloading CMake and Ninja and everything done for dependencies, and not the wait for another `mud` process.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
 - `-q` hides status lines, and hides build-tool output unless the build fails.
 - Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it).
@@ -328,8 +330,8 @@ error: <message>
 The message is one line, starts lower-case and has no trailing full stop. The help line is omitted when there is nothing useful to say. A suggestion ("did you mean `warnings`?") goes on the help line: for a mistyped key, command, flag, help topic or dependency, the known name within two edits of it.
 
 - `mud.toml` is named from the current folder when it is in it or below (`mud.toml:7: ...`), else by its whole path.
-- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection, or the proxy in HTTPS_PROXY`, unless the error has another.
-- When a native package does not build because a header or a library is not found, and a library of the index has it that is no dependency yet, the help is ``` `fmt/format.h` is of `fmt`: mud add fmt ```.
+- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection; if you use a proxy, check HTTPS_PROXY too`, unless the error has another.
+- When a native package does not build because a header or a library is not found, and a library of the index has it that is no dependency yet, the help is ``` `fmt/format.h` belongs to `fmt`: mud add fmt ```.
 
 ### Warnings
 

@@ -18,7 +18,7 @@ Find the message you see, then its cause and its fix. An error starts with `erro
 
 ```text
 error: no mud.toml found in `/home/ada/work` or any folder above it
-  help: run `mud init` here, `mud new <name>` to start a project, or run mud in a folder with a CMakeLists.txt
+  help: to start a project, run `mud new <name>`, or `mud init` for this folder; to use one you have, go to the folder with its CMakeLists.txt
 ```
 
 **Cause:** the folder is not in a project. A `CMakeLists.txt` counts only in the folder you are in, not above it. A `mud.toml` above it that belongs to another user is passed over, and the error names it.
@@ -326,7 +326,7 @@ error: `CMakeLists.txt:2` calls find_package() before project(), before mud's to
 /home/ada/p1/src/main.cpp:1:10: fatal error: 'fmt/format.h' file not found
 ...
 error: building `p1` failed
-  help: `fmt/format.h` is of `fmt`: mud add fmt
+  help: `fmt/format.h` belongs to `fmt`: mud add fmt
 ```
 
 **Fix:** run the command in `help`.

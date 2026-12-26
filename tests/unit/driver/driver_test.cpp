@@ -710,7 +710,7 @@ TEST_CASE("a build that did not find a header or a library says which package ha
 #endif
   auto built = mud::build(f.options());
   REQUIRE_FALSE(built.has_value());
-  CHECK(built.error().help == "`fmt/format.h` is of `fmt`: mud add fmt");
+  CHECK(built.error().help == "`fmt/format.h` belongs to `fmt`: mud add fmt");
 }
 
 TEST_CASE("a failed build is an error with the failure exit code") {

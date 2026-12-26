@@ -110,7 +110,7 @@ class MoveOver(MudTestCase):
             self.assertOk(after)
             self.assertEqual(after.out, "66\n", msg=repr(after))
             self.assertEqual(said(after, "warning"), [], msg=repr(after))
-            self.assertIn("Using nothing from this machine but its platform", after.err,
+            self.assertIn("Using no library from this machine", after.err,
                           msg=repr(after))
             rows = self.rows(project, env)
             self.assertEqual(set(rows), {"tern"}, msg=rows)
@@ -465,7 +465,7 @@ class MoveOver(MudTestCase):
         ran = self.mud("run", cwd=project, env=env)
         self.assertOk(ran)
         self.assertEqual(ran.out, "5\n")
-        self.assertIn("Using nothing from this machine but its platform", ran.err, msg=repr(ran))
+        self.assertIn("Using no library from this machine", ran.err, msg=repr(ran))
         self.assertOk(self.mud("add", "tern", cwd=project, env=env))
         ran = self.mud("run", cwd=project, env=env)
         self.assertOk(ran)

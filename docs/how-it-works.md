@@ -113,7 +113,7 @@ A project that looks its libraries up in other ways is served too:
 - **`find_library` and `find_path`** search the store's folders first.
 - **Old variables** such as `ZLIB_LIBRARIES` and `CURL_INCLUDE_DIRS` are filled in from the library's targets.
 
-After a build that is not isolated, `mud` reads what CMake recorded and what was linked. That is where the count in `Using 2 packages from this machine` and the rows of `mud status` come from: the path of a file decides whose it is, not the command that found it. When a library from `mud.toml` was not used after all, `mud` warns.
+After a build that is not isolated, `mud` reads what CMake recorded and what was linked. That is where the count in `Using 2 packages from this machine` and the rows of `mud status` come from: the path of a file decides whose it is, not the command that found it. With none, the build ends in `no library from this machine`. It is still not called isolated: your environment and the network were open to it, and a library you install tomorrow may be found. When a library from `mud.toml` was not used after all, `mud` warns.
 
 ## What `mud` generates
 

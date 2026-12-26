@@ -178,15 +178,16 @@ TEST_CASE("compiler identification goes by the macros that are defined") {
   }
 }
 
-TEST_CASE("install help is the platform's one command") {
-  CHECK(install_help(Os::macos, "") == "xcode-select --install");
-  CHECK(install_help(Os::macos, "ID=ubuntu\n") == "xcode-select --install");
+TEST_CASE("install help gives the platform's one command") {
+  CHECK(install_help(Os::macos, "") == "install one with `xcode-select --install`");
+  CHECK(install_help(Os::macos, "ID=ubuntu\n") == "install one with `xcode-select --install`");
   CHECK(install_help(Os::windows, "") ==
-        "winget install Microsoft.VisualStudio.2022.BuildTools with the C++ workload");
+        "install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the "
+        "C++ workload");
 
-  const std::string apt = "sudo apt install build-essential";
-  const std::string dnf = "sudo dnf install gcc-c++";
-  const std::string pacman = "sudo pacman -S base-devel";
+  const std::string apt = "install one with `sudo apt install build-essential`";
+  const std::string dnf = "install one with `sudo dnf install gcc-c++`";
+  const std::string pacman = "install one with `sudo pacman -S base-devel`";
   CHECK(install_help(Os::linux_os, "PRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\nNAME=\"Ubuntu\"\n"
                                 "VERSION_ID=\"24.04\"\nID=ubuntu\nID_LIKE=debian\n") == apt);
   CHECK(install_help(Os::linux_os, "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\n"
@@ -568,7 +569,7 @@ TEST_CASE("detect_compiler with no compiler to be found gives the install comman
   CHECK(compiler.error().message == "no C++ compiler found");
   CHECK_FALSE(compiler.error().help.empty());
   if (mud::internal::host_os() == Os::macos) {
-    CHECK(compiler.error().help == "xcode-select --install");
+    CHECK(compiler.error().help == "install one with `xcode-select --install`");
   } else {
     CHECK(compiler.error().help == install_help(Os::linux_os, test::get("/etc/os-release")));
   }
@@ -826,7 +827,7 @@ TEST_CASE("detect_compiler resolves the macOS SDK and rejects a missing one") {
     const auto compiler = mud::detect_compiler();
     REQUIRE_FALSE(compiler.has_value());
     CHECK(contains(compiler.error().message, "no compiler found"));
-    CHECK(compiler.error().help == "xcode-select --install");
+    CHECK(compiler.error().help == "install one with `xcode-select --install`");
   }
   SUBCASE("missing SDK version is reported as no compiler found") {
     script(bin / "xcrun",
@@ -843,7 +844,7 @@ TEST_CASE("detect_compiler resolves the macOS SDK and rejects a missing one") {
     const auto compiler = mud::detect_compiler();
     REQUIRE_FALSE(compiler.has_value());
     CHECK(contains(compiler.error().message, "no compiler found"));
-    CHECK(compiler.error().help == "xcode-select --install");
+    CHECK(compiler.error().help == "install one with `xcode-select --install`");
   }
   SUBCASE("non-existent SDK path is reported as no compiler found") {
     script(bin / "xcrun",
@@ -861,7 +862,7 @@ TEST_CASE("detect_compiler resolves the macOS SDK and rejects a missing one") {
     const auto compiler = mud::detect_compiler();
     REQUIRE_FALSE(compiler.has_value());
     CHECK(contains(compiler.error().message, "no compiler found"));
-    CHECK(compiler.error().help == "xcode-select --install");
+    CHECK(compiler.error().help == "install one with `xcode-select --install`");
   }
   SUBCASE("a hostile SDKROOT in the user's environment does not redirect detection") {
     ScopedEnv hostile_sdk("SDKROOT", (temp.path / "bogus.sdk").string());

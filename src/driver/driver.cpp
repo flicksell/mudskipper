@@ -206,6 +206,9 @@ struct State {
   // profile -> the configure (configure_id) that was last looked at to its end: what it took from
   // this machine and which declarations it made stay as they were until the next one.
   std::map<std::string, std::string> seen;
+  // The profiles whose configure in `seen` took nothing from this machine, though it could have:
+  // open builds only.
+  std::set<std::string> machine_unused;
 };
 
 void read_lists(const nlohmann::json& json, const char* key,
@@ -293,10 +296,13 @@ State read_state(const fs::path& path) {
       }
     }
   }
-  if (const auto all = json.find("plain_fetch"); all != json.end() && all->is_array()) {
-    for (const auto& profile : *all) {
-      if (profile.is_string()) {
-        state.plain_fetch.insert(profile.get<std::string>());
+  for (const auto& [key, set] : {std::pair{"plain_fetch", &state.plain_fetch},
+                                 std::pair{"machine_unused", &state.machine_unused}}) {
+    if (const auto all = json.find(key); all != json.end() && all->is_array()) {
+      for (const auto& profile : *all) {
+        if (profile.is_string()) {
+          set->insert(profile.get<std::string>());
+        }
       }
     }
   }
@@ -344,6 +350,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.seen.empty()) {
     json["seen"] = state.seen;
+  }
+  if (!state.machine_unused.empty()) {
+    json["machine_unused"] = state.machine_unused;
   }
   if (!state.msvc_environment.empty()) {
     json["msvc_environment"] = state.msvc_environment;
@@ -1185,8 +1194,8 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
                                                             ? MissingLookup::Kind::library
                                                             : MissingLookup::Kind::include_file);
       if (package && !dependencies.contains(*package)) {
-        return ticked(file.name) + " is of " + ticked(*package) + ": " + std::string(names::tool) +
-               " add " + *package +
+        return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
+               std::string(names::tool) + " add " + *package +
                (!project.workspace     ? std::string()
                 : members.size() == 1 ? " -p " + members.front()
                                       : " -p <member>");
@@ -2793,9 +2802,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
   char seconds[32];
   std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
-  // One line, never more, while anything is left to the machine (docs/adopting.md); and for a
-  // project's own CMake, which kind of build it was.
-  std::string kind = is_wrapped(package) ? ", isolated" : "";
+  // Which kind of build it was, after one line, never more, while a project's own CMake may take
+  // anything from the machine (wrapped.md, "What is said").
+  std::string kind = ", isolated";
   const bool has_dependencies =
       !package.manifest.dependencies.empty() || !package.manifest.dev_dependencies.empty();
   std::size_t from_machine = 0;
@@ -2831,6 +2840,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   }
   if (open) {
     const std::string used = machine_use_text(from_machine, downloaded);
+    if (unseen) {
+      if (used.empty()) {
+        state.machine_unused.insert(profile_name);
+      } else {
+        state.machine_unused.erase(profile_name);
+      }
+    }
     const bool one = from_machine + downloaded == 1;
     const std::string which = one ? "it" : "them";
     const std::string tool(names::tool);
@@ -2840,12 +2856,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     } else if (!used.empty()) {
       status("Using", used + ": " + tool + " status lists " + which +
                           (manifest ? "" : ", " + tool + " init records " + which));
-    } else {
-      status("Using", "nothing from this machine but its platform: " +
-                          (manifest ? "without `from-machine = [\"*\"]` it stays so"
-                                    : tool + " init --isolated keeps it so"));
+    } else if (!state.plain_fetch.contains(profile_name)) { // else isolated it may not build
+      status("Using", "no library from this machine: to keep it so, " +
+                          (manifest ? "delete `from-machine = [\"*\"]` from " +
+                                          std::string(names::manifest)
+                                    : "run " + ticked(tool + " init --isolated")));
     }
-    kind = ", not isolated";
+    kind = state.machine_unused.contains(profile_name) ? ", no library from this machine"
+                                                       : ", not isolated";
   } else if (const std::size_t machine = package.manifest.from_machine.size() +
                                   package.manifest.pkg_config_from_machine.size() +
                                   package.manifest.variables_from_machine.size();

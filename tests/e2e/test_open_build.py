@@ -128,7 +128,12 @@ class OpenBuild(MudTestCase):
         ran = self.mud("run", cwd=proj, env=machine)
         self.assertOk(ran)
         self.assertEqual(ran.out, "value=66 other=8\n", msg=repr(ran))
-        self.assertIn("Using nothing from this machine but its platform", ran.err, msg=repr(ran))
+        self.assertEqual(_said(ran, "Using"),
+                         ['Using no library from this machine: to keep it so, delete '
+                          '`from-machine = ["*"]` from mud.toml'], msg=repr(ran))
+        for res in (ran, self.mud("build", cwd=proj, env=machine)):
+            self.assertTrue(_said(res, "Finished")[0].endswith("s, no library from this machine"),
+                            msg=repr(res))
 
         # Nothing is left to leave to the machine: the line can go, and the build is isolated.
         (proj / "mud.toml").write_text(
@@ -398,7 +403,7 @@ class OpenFetchContent(MudTestCase):
                 ran = self.mud("run", cwd=proj)
                 self.assertOk(ran)
                 self.assertEqual(ran.out, "bar=42\n", msg=repr(ran))
-                self.assertIn("nothing from this machine" if not isolated else ", isolated",
+                self.assertIn("no library from this machine" if not isolated else ", isolated",
                               ran.err, msg=repr(ran))
                 self.assertOk(self.mud("status", cwd=proj))
 

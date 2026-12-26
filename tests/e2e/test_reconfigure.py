@@ -255,7 +255,7 @@ class NinjaConfigures(ReconfigureCase):
                                   {"src/CMakeLists.txt": ""})
         built = self.mud("build", cwd=proj, env=machine)
         self.assertOk(built)
-        self.assertIn("Using nothing from this machine", built.err, msg=repr(built))
+        self.assertIn("Using no library from this machine", built.err, msg=repr(built))
         (proj / "src" / "CMakeLists.txt").write_text(
             "find_package(Gadget REQUIRED)\nfind_path(GG_INCLUDE_DIR gadget.h)\n",
             encoding="utf-8")

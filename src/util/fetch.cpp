@@ -420,7 +420,7 @@ std::string network_help(std::string_view reason) {
         "Could not connect", "Connection timed out", "Operation timed out", "Connection refused",
         "Network is unreachable", "Could not resolve proxy"}) {
     if (reason.find(sign) != std::string_view::npos) {
-      return "check the network connection, or the proxy in HTTPS_PROXY";
+      return "check the network connection; if you use a proxy, check HTTPS_PROXY too";
     }
   }
   return {};

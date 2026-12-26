@@ -20,6 +20,7 @@ class FirstRunTest(MudTestCase):
             self.assertOk(res)
             lines = [line.split()[0] for line in res.err.splitlines()]
             self.assertEqual(lines[0], "Finished", msg=repr(res))
+            self.assertRegex(res.err, r"\A +Finished dev in [0-9.]+s, isolated\n", msg=repr(res))
             for word in ("ninja:", "Building", "Configuring", "Using"):
                 self.assertNotIn(word, res.err, msg=repr(res))
 
@@ -28,17 +29,18 @@ class FirstRunTest(MudTestCase):
         proj = self.make_project("opened", {"CMakeLists.txt": cmake, "main.c": "int main(void) { return 0; }\n"})
         first = self.mud("build", cwd=proj)
         self.assertOk(first)
-        self.assertIn("Using nothing from this machine", first.err, msg=repr(first))
+        self.assertIn("Using no library from this machine: to keep it so, run `mud init --isolated`\n", first.err, msg=repr(first))
         again = self.mud("build", cwd=proj)
         self.assertOk(again)
         self.assertNotIn("Using", again.err, msg=repr(again))
-        self.assertIn("not isolated", again.err, msg=repr(again))
+        for res in (first, again):
+            self.assertRegex(res.err, r"(?m)^ +Finished dev in [0-9.]+s, no library from this machine$", msg=repr(res))
         # A configure that Ninja runs is one too.
         time.sleep(1.1)
         (proj / "CMakeLists.txt").write_text(cmake + "# changed\n", encoding="utf-8")
         changed = self.mud("build", cwd=proj)
         self.assertOk(changed)
-        self.assertIn("Using nothing from this machine", changed.err, msg=repr(changed))
+        self.assertIn("Using no library from this machine: to keep it so, run `mud init --isolated`\n", changed.err, msg=repr(changed))
 
     def test_a_compile_error_is_shown_without_the_command(self):
         proj = self.project("exe-only")
@@ -63,7 +65,7 @@ class FirstRunTest(MudTestCase):
         env["MUD_INDEX"] = "builtin"
         res = self.mud("build", cwd=proj, env=env)
         self.assertExit(res, 1)
-        self.assertIn("  help: `fmt/format.h` is of `fmt`: mud add fmt\n", res.err, msg=repr(res))
+        self.assertIn("  help: `fmt/format.h` belongs to `fmt`: mud add fmt\n", res.err, msg=repr(res))
 
     def test_a_mistyped_name_is_told_the_one_it_is_near(self):
         proj = self.project("exe-only")

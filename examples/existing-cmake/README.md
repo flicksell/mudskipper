@@ -36,15 +36,15 @@ $ mud add zlib
       Adding zlib 1.4 to dependencies
 $ mud build
 ...
-       Using nothing from this machine but its platform: without `from-machine = ["*"]` it stays so
-    Finished dev in 1.01s, not isolated
+       Using no library from this machine: to keep it so, delete `from-machine = ["*"]` from mud.toml
+    Finished dev in 1.01s, no library from this machine
 $ mud status
 Package  From                                  To move it to mud
 zlib     mud store 1.4, isolated
 fmt      FetchContent, built by mud, isolated
 ```
 
-As the build says, the `from-machine` line can go now: delete it from `mud.toml`, and the build is isolated.
+As the build says, delete the `from-machine` line from `mud.toml` now, and every build from then on is isolated.
 
 **Or isolate it at once.** Instead of step 3, start with nothing from the machine and add what the errors name:
 

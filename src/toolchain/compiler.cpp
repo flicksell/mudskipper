@@ -1005,10 +1005,11 @@ Result<Compiler> internal::parse_compiler_macros(std::string_view macros) {
 
 std::string internal::install_help(Os os, std::string_view os_release) {
   if (os == Os::macos) {
-    return "xcode-select --install";
+    return "install one with `xcode-select --install`";
   }
   if (os == Os::windows) {
-    return "winget install Microsoft.VisualStudio.2022.BuildTools with the C++ workload";
+    return "install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the "
+           "C++ workload";
   }
   // ID names the distribution and ID_LIKE the ones it derives from, e.g.
   //   ID=linuxmint
@@ -1029,13 +1030,13 @@ std::string internal::install_help(Os os, std::string_view os_release) {
       const std::string_view word = line.substr(0, line.find_first_of(" \"'\r"));
       line.remove_prefix(word.size());
       if (word == "debian" || word == "ubuntu") {
-        return "sudo apt install build-essential";
+        return "install one with `sudo apt install build-essential`";
       }
       if (word == "fedora") {
-        return "sudo dnf install gcc-c++";
+        return "install one with `sudo dnf install gcc-c++`";
       }
       if (word == "arch") {
-        return "sudo pacman -S base-devel";
+        return "install one with `sudo pacman -S base-devel`";
       }
     }
   }

@@ -41,15 +41,15 @@ Both the C++ and C compilers' identities and versions are read by running them i
 
 **The SDK on macOS.** Detection also records the SDK: its path from `xcrun --show-sdk-path`, with symbolic links resolved, and its version from `xcrun --show-sdk-version`. A compiler without an SDK is "no compiler found". The compiler that `xcrun --find clang` returns has no SDK of its own; unless it is given one it searches `/usr/local/include`, `/usr/local/lib` and `/Library/Frameworks` by itself.
 
-When no compiler is found the error's `help` is the one install command for the platform:
+When no compiler is found the error's `help` gives the one install command for the platform:
 
 | Platform | Help text |
 |---|---|
-| macOS | `xcode-select --install` |
-| Debian, Ubuntu | `sudo apt install build-essential` |
-| Fedora | `sudo dnf install gcc-c++` |
-| Arch | `sudo pacman -S base-devel` |
-| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools` with the C++ workload |
+| macOS | ``install one with `xcode-select --install` `` |
+| Debian, Ubuntu | ``install one with `sudo apt install build-essential` `` |
+| Fedora | ``install one with `sudo dnf install gcc-c++` `` |
+| Arch | ``install one with `sudo pacman -S base-devel` `` |
+| Windows | ``install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the C++ workload`` |
 
 ## Build profile
 

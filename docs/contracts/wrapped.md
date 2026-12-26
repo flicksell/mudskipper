@@ -64,17 +64,19 @@ What stays `mud`'s: its CMake and Ninja, the build type (`Debug`, or `Release` w
 
 Most edits are noticed by Ninja, which runs the configure itself. What it found is read as after a configure of `mud`'s. `mud` configures once more itself when Ninja's configure failed, to say why as after any other ("Lookups answered not found") or to give it a download it may have (what CMake says is not shown a second time when nothing in it is new), and in an open build when a file that contains the word `DOWNLOAD` was edited, for the trace.
 
-**What is said.** Of a project with its own CMake, `Finished` ends with which build it was, after a `Using` line for what is not isolated. That line, and the warnings about packages of `[dependencies]` the project did not take, come with a configure and not again until the next one, `mud`'s or one Ninja ran (`seen` in `.mud/state.json`: the time and size of `build.ninja` and of the hook's request log); `mud status` always has them:
+**What is said.** Of a project with its own CMake, `Finished` ends with which build it was, after a `Using` line for one that may take something from the machine. That line, and the warnings about packages of `[dependencies]` the project did not take, come with a configure and not again until the next one, `mud`'s or one Ninja ran (`seen` in `.mud/state.json`: the time and size of `build.ninja` and of the hook's request log); the end of `Finished` is that of the last configure every time (`machine_unused` there); `mud status` always has them:
 
 | Build | Lines |
 |---|---|
 | Open, something from the machine | ``Using <N> packages from this machine: mud status lists them, mud init records them`` (with a `mud.toml`: `mud status lists them`; `it` for one), then ``Finished <profile> in <time>, not isolated`` |
 | Open, with `file(DOWNLOAD)`s that have no hash | The same, with `and <N> files its configure downloads, with no hash` after `from this machine`; or that alone |
-| Open, nothing | ``Using nothing from this machine but its platform: mud init --isolated keeps it so`` (with a `mud.toml`: ``without `from-machine = ["*"]` it stays so``) |
+| Open, nothing | ``Using no library from this machine: to keep it so, run `mud init --isolated` `` (with a `mud.toml`: ``to keep it so, delete `from-machine = ["*"]` from mud.toml``; no such line when the declared libraries were left to `FetchContent`, which an isolated build does not do), then `Finished <profile> in <time>, no library from this machine` |
 | Isolated, with entries in `from-machine` or its kin | ``Using <N> package(s) from this machine, not isolated: see mud status``, then `Finished <profile> in <time>, isolated but for <N>` |
 | Isolated | `Finished <profile> in <time>, isolated` |
 
 `<N>` counts packages, each once: those with a file from outside the project and outside `mud`'s store ("Where a package comes from"); not the platform's packages and tools, which an isolated build finds too.
+
+Why an open build that took nothing has an ending of its own: `not isolated` reads as a failure to a user who has just moved the last library, and `isolated` would promise what does not hold. Such a build still had the user's environment and the network, and the next one takes a library that is installed meanwhile. `isolated` is said only of a build that cannot.
 
 **What is reproducible.** Of an open build: what `[dependencies]` names and what `mud` builds of the project's declarations are pinned in `mud.lock` (without a manifest `.mud/mud.lock`, which is this machine's; copied to `mud.lock` and committed, it pins a clone too, as far as [lockfile.md](lockfile.md), "What an entry may do", lets it). The rest is what this machine has today, and another machine may build something else or nothing. Of an isolated build: everything but the platform, the compiler and what the `*-from-machine` keys list.
 
