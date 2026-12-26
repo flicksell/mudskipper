@@ -216,10 +216,12 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 // ---------------------------------------------------------------------------- add, remove, update
 
-// Checks a `mud add` request and returns the entry to write. An index entry comes back with the
-// version the request names, else the newest, and no source. `url_owner` is the index package the
-// request's URL belongs to, when it belongs to one. Errors carry exit_usage.
-Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<ManifestDep>& manifest,
+// Checks what `mud add` is asked for and returns the entry to write in the mud.toml of `folder`. An
+// index entry comes back with the version `request` names, else the newest, and no source.
+// `url_owner` is the index package the request's URL belongs to, when it belongs to one. Errors
+// carry exit_usage.
+Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::path& folder,
+                             const std::vector<ManifestDep>& manifest,
                              const Index& index, const std::optional<std::string>& url_owner);
 
 // The table each name is removed from. An error (exit_usage) when any name is not a dependency.

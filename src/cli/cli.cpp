@@ -343,13 +343,14 @@ std::string usage(std::string_view command) {
            "/ and compile_commands.json from the project, or from the workspace it is in.\n";
   }
   if (command == "add") {
-    return "Usage: " + tool + " add <name>[@<version>] [--dev]\n"
+    return "Usage: " + tool + " add <name>[@<version>]... [--dev]\n"
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
            "       " + tool + " add <name> --path <folder> [--dev]\n\n"
-           "Adds a dependency to " + manifest_name + " and pins it in " + lockfile_name + ".\n"
-           "A name alone is a library of the index, at its newest version.\n"
+           "Adds dependencies to " + manifest_name + " and pins them in " + lockfile_name + ".\n"
+           "A name alone is a library of the index, at its newest version. Of several names\n"
+           "all are added, or none when one cannot be.\n"
            "Fetches and builds nothing. In a CMake project with no " + manifest_name + ", writes one that\n"
            "leaves everything else to this machine.\n\n"
            "Options:\n"
@@ -361,7 +362,7 @@ std::string usage(std::string_view command) {
            "      --url <url>        Archive source\n"
            "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n"
            "      --path <folder>    A folder on disk, relative to the current folder\n"
-           "  -p, --package <m>      In a workspace: the member <m> gets it\n";
+           "  -p, --package <m>      In a workspace: the member <m> gets them\n";
   }
   if (command == "remove") {
     return "Usage: " + tool + " remove <name>... [-p <member>]\n\n"
@@ -438,7 +439,7 @@ std::string usage(std::string_view command) {
          "  run                 Build, then run an executable\n"
          "  test                Build, then run the tests\n"
          "  clean               Delete what " + tool + " generated\n"
-         "  add <name>          Add a dependency to " + manifest_name + " and " + lockfile_name + "\n"
+         "  add <name>...       Add dependencies to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
          "  status              List the dependencies and where each comes from\n"
@@ -839,9 +840,9 @@ Result<int> execute(const Args& args) {
   }
 
   const std::size_t accepted =
-      command == "test" || command == "remove" || command == "update"
+      command == "test" || command == "add" || command == "remove" || command == "update"
           ? args.positional.max_size()
-          : command == "new" || command == "add" || command == "help" ||
+          : command == "new" || command == "help" ||
                     command == "search" || command == "info" || command == "completions" ||
                     command == "index"
                 ? 1
@@ -1009,6 +1010,16 @@ Result<int> execute(const Args& args) {
     if ((args.git ? 1 : 0) + (args.url ? 1 : 0) + (args.path ? 1 : 0) > 1) {
       return usage_error("only one of `--git`, `--url` and `--path` may be used");
     }
+    for (const auto& [flag, is_set] :
+         {std::pair{"--git", args.git.has_value()}, std::pair{"--url", args.url.has_value()},
+          std::pair{"--path", args.path.has_value()}}) {
+      if (is_set && args.positional.size() > 1) {
+        return usage_error(ticked(flag) + " says where one library comes from, and " +
+                               std::to_string(args.positional.size()) + " are named",
+                           "add that one with a command of its own: " + tool + " add <name> " +
+                               flag + (args.path ? " <folder>" : " <url>"));
+      }
+    }
     if (args.ref_flags > 1) {
       return usage_error("at most one of `--tag`, `--branch` and `--rev` may be used");
     }
@@ -1061,8 +1072,9 @@ Result<int> execute(const Args& args) {
   if (!root) {
     const std::string help =
         accepts_cmake
-            ? "run " + ticked(tool + " init") + " here, " + ticked(tool + " new <name>") +
-                  " to start a project, or run " + tool + " in a folder with a CMakeLists.txt"
+            ? "to start a project, run " + ticked(tool + " new <name>") + ", or " +
+                  ticked(tool + " init") + " for this folder; to use one you have, go to the folder "
+                  "with its CMakeLists.txt"
             : "run " + ticked(tool + " init") + " to make this folder a project, or " +
                   ticked(tool + " new <name>") + " to start one";
     return usage_error("no " + manifest_name + " found in " + ticked(cwd.string()) +
@@ -1110,8 +1122,6 @@ Result<int> execute(const Args& args) {
   if (command == "add") {
     AddRequest request;
     request.project_root = *root;
-    request.name = args.positional.front();
-    request.dev = args.dev;
     if (member != nullptr) {
       request.member = member->dir;
     }
@@ -1125,45 +1135,52 @@ Result<int> execute(const Args& args) {
       }
       request.initial_manifest = adopt::open_manifest(*root, wrapped_manifest_text(wrapped_name.name));
     }
-    if (args.git) {
-      request.git = *args.git;
-      if (args.tag) {
-        request.ref_kind = "tag";
-        request.ref = *args.tag;
-      } else if (args.branch) {
-        request.ref_kind = "branch";
-        request.ref = *args.branch;
-      } else if (args.rev) {
-        request.ref_kind = "rev";
-        request.ref = *args.rev;
+    for (const std::string& name : args.positional) {
+      AddEntry entry;
+      entry.name = name;
+      entry.dev = args.dev;
+      if (args.git) {
+        entry.git = *args.git;
+        if (args.tag) {
+          entry.ref_kind = "tag";
+          entry.ref = *args.tag;
+        } else if (args.branch) {
+          entry.ref_kind = "branch";
+          entry.ref = *args.branch;
+        } else if (args.rev) {
+          entry.ref_kind = "rev";
+          entry.ref = *args.rev;
+        }
+      } else if (args.url) {
+        entry.url = *args.url;
+        if (args.sha256) {
+          entry.sha256 = *args.sha256;
+        }
+      } else if (args.path) {
+        if (args.path->empty()) {
+          return usage_error("`--path` needs a folder");
+        }
+        entry.path = (cwd / *args.path).lexically_normal(); // as the user's shell meant it
+      } else if (workspace != nullptr) {
+        // The name of a member means that member, as in Cargo.
+        if (const Member* named = workspace->find(name); named != nullptr && named != member) {
+          entry.path = member_folder(*root, named->dir);
+        }
       }
-    } else if (args.url) {
-      request.url = *args.url;
-      if (args.sha256) {
-        request.sha256 = *args.sha256;
-      }
-    } else if (args.path) {
-      if (args.path->empty()) {
-        return usage_error("`--path` needs a folder");
-      }
-      request.path = (cwd / *args.path).lexically_normal(); // as the user's shell meant it
-    } else if (workspace != nullptr) {
-      // The name of a member means that member, as in Cargo.
-      if (const Member* named = workspace->find(request.name); named != nullptr && named != member) {
-        request.path = member_folder(*root, named->dir);
-      }
+      request.entries.push_back(std::move(entry));
     }
-    auto added = add_dependency(request);
+    auto added = add_dependencies(request);
     if (!added) {
       return std::unexpected(added.error());
     }
     if (added->created_manifest) {
       status("Creating", wrapped_manifest_label(wrapped_name));
     }
-    status("Adding", added->label + " to " + added->table);
-    for (const auto& [key, name] : added->moved_from_machine) {
-      status("Removing", name + " from [cmake] " + key + ": " +
-                             request.name.substr(0, request.name.find('@')) + " answers it now");
+    for (const Added& one : added->entries) {
+      status("Adding", one.label + " to " + one.table);
+      for (const auto& [key, name] : one.moved_from_machine) {
+        status("Removing", name + " from [cmake] " + key + ": " + one.name + " answers it now");
+      }
     }
     return 0;
   }

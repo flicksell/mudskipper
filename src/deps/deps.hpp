@@ -177,8 +177,8 @@ std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph);
 
 // ---------------------------------------------------------------------------- add, remove, update
 
-struct AddRequest {
-  std::filesystem::path project_root;
+// One library to add.
+struct AddEntry {
   std::string name; // with `@<version>`, that version of the index
   bool dev = false;
   // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
@@ -189,6 +189,11 @@ struct AddRequest {
   std::string sha256;   // only with `url`; empty = download the archive and compute it
   // A folder: absolute, or relative to the current folder. Written relative to the project.
   std::filesystem::path path;
+};
+
+struct AddRequest {
+  std::filesystem::path project_root;
+  std::vector<AddEntry> entries;
   // The folder of the member of the workspace `project_root` whose mud.toml is edited
   // (Member::dir); empty when the project is no workspace.
   std::string member = {};
@@ -198,18 +203,24 @@ struct AddRequest {
 };
 
 struct Added {
+  std::string name;
   std::string label; // "fmt 12.2.1"
   std::string table; // "dependencies" | "dev-dependencies"
-  bool created_manifest = false;
   // The [cmake] from-machine and pkg-config-from-machine entries it took over, which were
   // removed from mud.toml in the same step.
   // Each as the key it was in and the name.
   std::vector<std::pair<std::string, std::string>> moved_from_machine = {};
 };
 
-// Adds one entry to the manifest and pins it in the lockfile. Fetches and builds nothing.
-// Uses the network only to resolve a tag or branch, or to hash an archive.
-Result<Added> add_dependency(const AddRequest& request);
+struct AddResult {
+  std::vector<Added> entries; // a name given twice is one of them
+  bool created_manifest = false;
+};
+
+// Adds the entries to the manifest and pins them in the lockfile: all of them, or on any error
+// none. Fetches and builds nothing. Uses the network only to refresh the index, to resolve a tag
+// or branch, or to hash an archive.
+Result<AddResult> add_dependencies(const AddRequest& request);
 
 struct Removed {
   std::string name;

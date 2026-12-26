@@ -364,6 +364,69 @@ class AddCommandTest(MudTestCase):
         self.assertExit(res, 2)
         self.assertErrorFormat(res)
 
+    def test_add_takes_several_names_all_or_none(self):
+        leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
+        dev_url, dev_rev = self.lib_repo("basic-dev", tag="v1", branch="main")
+        self.registry(
+            {
+                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
+                "basic-dev": index_toml("basic-dev", "2.3.4", git=dev_url, tag="v1", rev=dev_rev,
+                                        find=["DevPkg"]),
+            }
+        )
+        original = manifest("app")
+        proj = self.make_project("add-both", {"mud.toml": original, "src/main.cpp": LEAF_MAIN})
+        for args, message in (
+            (("basic-dev", "basic-leef"), "`basic-leef` is not in the index"),
+            (("basic-dev", "basic-leaf@9.9"), "`basic-leaf`"),
+            (("basic-dev", "basic-leaf", "--git", leaf_url), "`--git` says where one library comes from"),
+        ):
+            with self.subTest(args=args):
+                res = self.mud("add", *args, cwd=proj)
+                self.assertExit(res, 2)
+                self.assertErrorFormat(res, require_help=True)
+                self.assertIn(message, res.err, msg=repr(res))
+                self.assertNotIn("Adding", res.err, msg=repr(res))
+                self.assertEqual((proj / "mud.toml").read_text(encoding="utf-8"), original)
+                self.assertFalse((proj / "mud.lock").exists())
+        self.assertIn("did you mean `basic-leaf`?", self.mud("add", "basic-dev", "basic-leef", cwd=proj).err)
+
+        # A name given twice is one, as for `mud remove`.
+        res = self.mud("add", "basic-leaf@1.0.0", "basic-dev", "basic-leaf", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual([line.strip() for line in res.err.splitlines() if "Adding" in line],
+                         ["Adding basic-leaf 1.0.0 to dependencies", "Adding basic-dev 2.3.4 to dependencies"])
+        self.assertEqual((proj / "mud.toml").read_text(encoding="utf-8"),
+                         original + '\n[dependencies]\nbasic-leaf = "1.0.0"\nbasic-dev = "2.3.4"\n')
+        lock = (proj / "mud.lock").read_text(encoding="utf-8")
+        self.assertEqual(lock.count("[[package]]"), 2, msg=lock)
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "leaf=42\n", msg=repr(ran))
+
+        # In a CMake project: each takes its names off the machine's list, and remove puts them back.
+        cmake = "cmake_minimum_required(VERSION 3.20)\nproject(both CXX)\nadd_executable(both main.cpp)\n"
+        listed = manifest("both", '\n[cmake]\nroot = "CMakeLists.txt"\nfrom-machine = ["basic-leaf", "DevPkg", "Other"]\n')
+        proj = self.make_project("both", {"mud.toml": listed, "CMakeLists.txt": cmake, "main.cpp": "int main() {}\n"})
+        res = self.mud("add", "basic-leaf", "basic-dev", cwd=proj)
+        self.assertOk(res)
+        self.assertTrue(has_status_exact(
+            res, "Removing", "DevPkg from [cmake] from-machine: basic-dev answers it now"), msg=repr(res))
+        self.assertIn('from-machine = ["Other"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("remove", "basic-leaf", "basic-dev", cwd=proj))
+        after = (proj / "mud.toml").read_text(encoding="utf-8")
+        for name in ("basic-leaf", "DevPkg", "Other"):
+            self.assertIn(f'"{name}"', after)
+
+        # With no mud.toml there is one afterwards, or none.
+        proj = self.make_project("fresh", {"CMakeLists.txt": cmake, "main.cpp": "int main() {}\n"})
+        self.assertExit(self.mud("add", "basic-leaf", "nosuch", cwd=proj), 2)
+        self.assertFalse((proj / "mud.toml").exists())
+        res = self.mud("add", "basic-leaf", "basic-dev", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.err.count("Creating mud.toml"), 1, msg=repr(res))
+        self.assertIn('from-machine = ["*"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+
     def test_add_rejects_uneditable_table_forms_and_gives_line_in_help(self):
         leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
         dev_url, dev_rev = self.lib_repo("basic-dev", tag="v1", branch="main")

@@ -63,7 +63,8 @@ std::string not_in_index_help(std::string_view name, const Index& index) {
                ? "the package is called " + ticked(guess->name) + ": mud add " + guess->name
                : "did you mean " + ticked(guess->name) + "?";
   }
-  return "give its source: mud add " + std::string(name) + " --git <url>";
+  return "look for it with `mud search`, or add it from its repository: mud add " +
+         std::string(name) + " --git <url>";
 }
 
 } // namespace
@@ -398,7 +399,8 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 // ---------------------------------------------------------------------------- add, remove, update
 
-Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<ManifestDep>& manifest,
+Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::path& folder,
+                             const std::vector<ManifestDep>& manifest,
                              const Index& index, const std::optional<std::string>& url_owner) {
   const auto [name, version] = name_and_version(request.name);
   if (!is_package_name(name)) {
@@ -455,7 +457,7 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
   dep.dev = request.dev;
   if (!request.path.empty()) {
     // Written relative to the project when it can be, as `mud.toml` should hold it.
-    const std::filesystem::path relative = request.path.lexically_relative(request.project_root);
+    const std::filesystem::path relative = request.path.lexically_relative(folder);
     Pin source;
     source.kind = Pin::Kind::path;
     source.url = (relative.empty() ? request.path : relative).generic_string();

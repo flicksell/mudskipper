@@ -41,8 +41,8 @@ bool recorded_entry_usable(const mud::IndexEntry& recorded, const mud::IndexEntr
   return mud::deps::recorded_entry(recorded, index, pin).entry.has_value();
 }
 
-mud::AddRequest add_request(std::string name) {
-  mud::AddRequest request;
+mud::AddEntry add_request(std::string name) {
+  mud::AddEntry request;
   request.name = std::move(name);
   return request;
 }
@@ -369,21 +369,20 @@ TEST_CASE("pin: a path entry is kept for the same path, else replaced, never res
 }
 
 TEST_CASE("add: a path is written relative to the project") {
-  mud::AddRequest request = add_request("mylib");
-  request.project_root = "/work/app";
+  mud::AddEntry request = add_request("mylib");
   request.path = "/work/libs/mylib";
-  auto dep = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  auto dep = mud::deps::plan_add(request, "/work/app", {}, index_of({}), std::nullopt);
   REQUIRE(dep);
   REQUIRE(dep->source);
   CHECK(dep->source->kind == mud::Pin::Kind::path);
   CHECK(dep->source->url == "../libs/mylib");
 
   request.path = "/work/app/vendor/mylib";
-  CHECK(mud::deps::plan_add(request, {}, index_of({}), std::nullopt)->source->url ==
+  CHECK(mud::deps::plan_add(request, "/work/app", {}, index_of({}), std::nullopt)->source->url ==
         "vendor/mylib");
 
   request.git = "https://example.com/mylib.git";
-  const auto both = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  const auto both = mud::deps::plan_add(request, "/work/app", {}, index_of({}), std::nullopt);
   REQUIRE_FALSE(both);
   CHECK(both.error().exit_code == mud::exit_usage);
   CHECK(both.error().message == "only one of `--git`, `--url` and `--path` may be used");
@@ -422,9 +421,9 @@ TEST_CASE("lock_changes: lists changed, added and dropped entries by name") {
 
 TEST_CASE("add: an index package gets the index's version and no source") {
   const auto index = index_of({index_entry("fmt", "12.2.1")});
-  mud::AddRequest request = add_request("fmt");
+  mud::AddEntry request = add_request("fmt");
   request.dev = true;
-  const auto dep = mud::deps::plan_add(request, {}, index, std::nullopt);
+  const auto dep = mud::deps::plan_add(request, "/work/app", {}, index, std::nullopt);
   REQUIRE(dep);
   CHECK(dep->version == "12.2.1");
   CHECK_FALSE(dep->source);
@@ -432,11 +431,11 @@ TEST_CASE("add: an index package gets the index's version and no source") {
 }
 
 TEST_CASE("add: a git source keeps the ref it was asked for") {
-  mud::AddRequest request = add_request("mylib");
+  mud::AddEntry request = add_request("mylib");
   request.git = "https://example.com/mylib.git";
   request.ref_kind = "tag";
   request.ref = "v1.2";
-  const auto dep = mud::deps::plan_add(request, {}, index_of({}), std::nullopt);
+  const auto dep = mud::deps::plan_add(request, "/work/app", {}, index_of({}), std::nullopt);
   REQUIRE(dep);
   REQUIRE(dep->source);
   CHECK(*dep->source == git("https://example.com/mylib.git", "tag", "v1.2"));
@@ -446,9 +445,9 @@ TEST_CASE("add: usage errors change nothing and exit 2") {
   const auto index = index_of({index_entry("zlib", "1.3.2"), index_entry("libpng", "1.6.59",
                                                                           {"PNG"})});
   const std::vector<mud::deps::ManifestDep> manifest{from_index("zlib")};
-  const auto error = [&](mud::AddRequest request,
+  const auto error = [&](mud::AddEntry request,
                          std::optional<std::string> owner = std::nullopt) {
-    const auto dep = mud::deps::plan_add(request, manifest, index, owner);
+    const auto dep = mud::deps::plan_add(request, "/work/app", manifest, index, owner);
     REQUIRE_FALSE(dep);
     CHECK(dep.error().exit_code == mud::exit_usage);
     return dep.error();
@@ -457,21 +456,21 @@ TEST_CASE("add: usage errors change nothing and exit 2") {
   CHECK(error(add_request("Bad Name")).message.find("not a valid dependency name") !=
         std::string::npos);
 
-  mud::AddRequest both = add_request("x");
+  mud::AddEntry both = add_request("x");
   both.git = "https://a";
   both.url = "https://b";
   CHECK(error(both).message == "only one of `--git`, `--url` and `--path` may be used");
 
-  mud::AddRequest tag_alone = add_request("x");
+  mud::AddEntry tag_alone = add_request("x");
   tag_alone.ref_kind = "tag";
   tag_alone.ref = "v1";
   CHECK(error(tag_alone).message == "`--tag` needs `--git`");
 
-  mud::AddRequest hash_alone = add_request("x");
+  mud::AddEntry hash_alone = add_request("x");
   hash_alone.sha256 = hash_a;
   CHECK(error(hash_alone).message == "`--sha256` needs `--url`");
 
-  mud::AddRequest short_rev = add_request("x");
+  mud::AddEntry short_rev = add_request("x");
   short_rev.git = "https://a";
   short_rev.ref_kind = "rev";
   short_rev.ref = "4f1c2ab";
@@ -481,7 +480,7 @@ TEST_CASE("add: usage errors change nothing and exit 2") {
   CHECK(twice.message == "`zlib` is already in [dependencies]");
   CHECK(twice.help.find("mud.toml") != std::string::npos);
 
-  mud::AddRequest stolen = add_request("myfmt");
+  mud::AddEntry stolen = add_request("myfmt");
   stolen.git = "https://github.com/fmtlib/fmt";
   const mud::Error owned = error(stolen, std::string("fmt"));
   CHECK(owned.message.find("`fmt`") != std::string::npos);
@@ -491,7 +490,7 @@ TEST_CASE("add: a name the index lacks gets the best help there is") {
   const auto index = index_of({index_entry("zlib", "1.3.2"), index_entry("libpng", "1.6.59",
                                                                           {"PNG"})});
   const auto help = [&](const std::string& name) {
-    const auto dep = mud::deps::plan_add(add_request(name), {}, index, std::nullopt);
+    const auto dep = mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);
     REQUIRE_FALSE(dep);
     CHECK(dep.error().message == "`" + name + "` is not in the index");
     CHECK(dep.error().exit_code == mud::exit_usage);
@@ -499,7 +498,8 @@ TEST_CASE("add: a name the index lacks gets the best help there is") {
   };
   CHECK(help("png") == "the package is called `libpng`: mud add libpng");
   CHECK(help("zlb") == "did you mean `zlib`?");
-  CHECK(help("somethingelse") == "give its source: mud add somethingelse --git <url>");
+  CHECK(help("somethingelse") == "look for it with `mud search`, or add it from its repository: "
+        "mud add somethingelse --git <url>");
 }
 
 // ---------------------------------------------------------------------------- remove, update
@@ -858,7 +858,7 @@ TEST_CASE("overrides: an override is laid over the index entry as a dependency's
 
 TEST_CASE("overrides: `add` of an overridden name says to move the entry") {
   const std::vector<mud::deps::ManifestDep> manifest{overriding(from_index("zlib"))};
-  const auto added = mud::deps::plan_add(add_request("zlib"), manifest,
+  const auto added = mud::deps::plan_add(add_request("zlib"), "/work/app", manifest,
                                          index_of({index_entry("zlib", "1.3.2")}), std::nullopt);
   REQUIRE_FALSE(added);
   CHECK(added.error().message == "`zlib` is in [overrides]");
@@ -1288,7 +1288,7 @@ TEST_CASE("versions: the lowest one that is not lower than what is asked for, or
 TEST_CASE("versions: `add` takes the newest, or the version it names") {
   const mud::Index index = versions_index();
   const auto add = [&](const std::string& name) {
-    return mud::deps::plan_add(add_request(name), {}, index, std::nullopt);
+    return mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);
   };
   CHECK(add("foo")->version == "4.0");
   const auto named = add("foo@1");
@@ -1299,9 +1299,9 @@ TEST_CASE("versions: `add` takes the newest, or the version it names") {
   CHECK(add("foo@3.0").error().message == "`foo` 3.0 is withdrawn: it breaks");
   CHECK(add("foo@1.5").error().help == "it has 4.0, 4.0-rc1, 3.0 (withdrawn), 2.0, 1.0");
   CHECK_FALSE(add("foo@"));
-  mud::AddRequest sourced = add_request("foo@1.0");
+  mud::AddEntry sourced = add_request("foo@1.0");
   sourced.git = "https://e/foo";
-  CHECK_FALSE(mud::deps::plan_add(sourced, {}, index, std::nullopt));
+  CHECK_FALSE(mud::deps::plan_add(sourced, "/work/app", {}, index, std::nullopt));
 }
 
 TEST_CASE("versions: a build takes one version of each library, and keeps what is pinned") {

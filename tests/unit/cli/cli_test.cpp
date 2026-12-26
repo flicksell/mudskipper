@@ -236,7 +236,6 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
     CHECK(contains(usage_error(project, {"clean", "extra"}), "unexpected argument `extra`"));
     CHECK(contains(usage_error(project, {"init", "extra"}), "unexpected argument `extra`"));
     CHECK(contains(usage_error(project, {"new", "one", "two"}), "unexpected argument `two`"));
-    CHECK(contains(usage_error(project, {"add", "one", "two"}), "unexpected argument `two`"));
     CHECK(contains(usage_error(project, {"help", "build", "run"}), "unexpected argument `run`"));
     CHECK(contains(usage_error(project, {"build", "--", "x"}), "unexpected argument `--`"));
     // For `run` the help says where the program's arguments and its name go.
@@ -262,6 +261,13 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
                    "only one of `--git`, `--url` and `--path`"));
     CHECK(contains(usage_error(project, {"add", "x", "--path", "../x", "--url", "https://b"}),
                    "only one of `--git`, `--url` and `--path`"));
+    // Of several names, none can have a source of its own.
+    CHECK(contains(usage_error(project, {"add", "x", "y", "--git", "https://a", "--tag", "v1"}),
+                   "`--git` says where one library comes from, and 2 are named"));
+    CHECK(contains(usage_error(project, {"add", "x", "y", "z", "--url=https://a"}),
+                   "`--url` says where one library comes from, and 3 are named"));
+    CHECK(contains(usage_error(project, {"add", "x", "--path", "../x", "y"}),
+                   "mud add <name> --path <folder>"));
     CHECK(contains(
         usage_error(project, {"add", "x", "--git", "https://a", "--tag", "v1", "--branch", "main"}),
         "`--tag`"));

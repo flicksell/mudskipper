@@ -3800,135 +3800,80 @@ Result<void> write_moved(const fs::path& project_root, const nlohmann::json& rec
   return write_file(project_root / names::project_dir / names::moved_file, record.dump(2) + "\n");
 }
 
-} // namespace
+// What an add changes, to be written once every library of the command has its place in it.
+struct AddEdits {
+  std::string text; // of mud.toml
+  Lockfile lockfile;
+  bool pinned = false; // whether `lockfile` changed
+  std::vector<std::string> warnings = {};
+};
 
-Result<Added> add_dependency(const AddRequest& request) {
-  auto project_lock = lock_project(request.project_root);
-  if (!project_lock) {
-    return std::unexpected(project_lock.error());
-  }
-  bool created_manifest = false;
-  Result<ProjectFiles> files = fail("not loaded");
-  std::error_code exists_error;
-  // The folder whose mud.toml is edited, and which its paths are relative to.
-  const fs::path folder_edited =
-      request.member.empty() ? request.project_root
-                             : member_folder(request.project_root, request.member);
-  const fs::path manifest_path = folder_edited / names::manifest;
-  if (!request.initial_manifest.empty() && !fs::exists(manifest_path, exists_error) &&
-      !exists_error) {
-    auto manifest = parse_manifest(request.initial_manifest, names::manifest);
-    if (!manifest) {
-      return std::unexpected(manifest.error());
-    }
-    files = ProjectFiles{manifest_path, request.initial_manifest, manifest_deps(*manifest), false};
-    created_manifest = true;
-  } else {
-    files = read_project(folder_edited);
-  }
-  if (!files) {
-    return std::unexpected(files.error());
-  }
-  // A package added from the index is pinned from the newest index there is.
-  if (request.git.empty() && request.url.empty()) {
-    refresh_index(IndexRefresh::always);
-  }
-  auto index = load_index();
-  if (!index) {
-    return std::unexpected(index.error());
-  }
-  std::optional<std::string> url_owner;
-  if (!request.git.empty() || !request.url.empty()) {
-    auto index_names = make_name_map(*index, {});
-    if (!index_names) {
-      return std::unexpected(index_names.error());
-    }
-    url_owner = index_names->package_for_url(request.git.empty() ? request.url : request.git,
-                                             request.ref, request.name);
-  }
-  AddRequest from_folder = request;
-  from_folder.project_root = folder_edited;
-  auto dep = deps::plan_add(from_folder, files->entries, *index, url_owner);
-  if (!dep) {
-    return std::unexpected(dep.error());
-  }
+// Puts `dep`, which plan_add made of `asked`, into `edits`.
+Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, ManifestDep dep,
+                        const fs::path& folder_edited, const Index& index, AddEdits& edits) {
   std::optional<std::string> outside;
-  if (dep->source && dep->source->kind == Pin::Kind::path) {
-    Pin folder = *dep->source;
+  if (dep.source && dep.source->kind == Pin::Kind::path) {
+    Pin folder = *dep.source;
     folder.dir = path_folder(folder_edited, folder.url);
     std::error_code error;
     if (!fs::is_directory(folder.dir, error)) {
-      return fail("`--path` names " + request.path.string() + ", which is not a folder", {},
+      return fail("`--path` names " + asked.path.string() + ", which is not a folder", {},
                   exit_usage);
     }
-    outside = outside_repository(request.project_root, dep->name, folder);
+    outside = outside_repository(request.project_root, dep.name, folder);
   }
-  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
-  const fs::path old_lockfile = lockfile_path(request.project_root);
-  auto lockfile = load_lockfile_at(old_lockfile);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
-  }
-  const bool needs_hash =
-      dep->source && dep->source->kind == Pin::Kind::url && dep->source->sha256.empty();
-  std::string text;
-  if (!needs_hash) {
-    auto edited = deps::edit_with_dependency(files->text, *dep);
-    if (!edited) {
-      return std::unexpected(edited.error());
-    }
-    text = std::move(*edited);
-  }
-  if (needs_hash) {
-    auto archive = pin_archive(dep->source->url);
+  if (dep.source && dep.source->kind == Pin::Kind::url && dep.source->sha256.empty()) {
+    auto archive = pin_archive(dep.source->url);
     if (!archive) {
-      return std::unexpected(deps::qualify_dep_error(dep->name, archive.error()));
+      return std::unexpected(deps::qualify_dep_error(dep.name, archive.error()));
     }
-    dep->source->sha256 = archive->sha256;
-    auto edited = deps::edit_with_dependency(files->text, *dep);
-    if (!edited) {
-      return std::unexpected(edited.error());
-    }
-    text = std::move(*edited);
+    dep.source->sha256 = archive->sha256;
   }
+  auto edited = deps::edit_with_dependency(edits.text, dep);
+  if (!edited) {
+    return std::unexpected(edited.error());
+  }
+  std::string text = std::move(*edited);
   // In a workspace the entry is one of several for its package, or means a member, which is not
   // pinned: what holds is what the manifests say together once this line is in.
-  std::optional<ManifestDep> pinned_entry = *dep;
+  std::optional<ManifestDep> pinned_entry = dep;
   if (!request.member.empty()) {
     auto workspace = load_workspace(request.project_root, EditedManifest{request.member, text});
     if (!workspace) {
       return std::unexpected(workspace.error());
     }
     const std::vector<ManifestDep> combined = manifest_deps(workspace->manifest);
-    const ManifestDep* entry = deps::manifest_entry(combined, dep->name);
+    const ManifestDep* entry = deps::manifest_entry(combined, dep.name);
     pinned_entry = entry != nullptr ? std::optional(*entry) : std::nullopt;
   }
-  std::string label = dep->name + (dep->source ? " (" + dep->source->url + ")" : "");
+  std::string label = dep.name + (dep.source ? " (" + dep.source->url + ")" : "");
   if (pinned_entry) {
     // Another member of the workspace may ask for a higher version.
-    auto entry = deps::choose_version(*index, dep->name, pinned_entry->version);
+    auto entry = deps::choose_version(index, dep.name, pinned_entry->version);
     if (!entry && !pinned_entry->source) {
       return std::unexpected(entry.error());
     }
-    auto locked = pin_afresh(&*pinned_entry, dep->name,
-                             entry ? *entry : index->find(dep->name), *index);
+    auto locked =
+        pin_afresh(&*pinned_entry, dep.name, entry ? *entry : index.find(dep.name), index);
     if (!locked) {
-      return std::unexpected(deps::qualify_dep_error(dep->name, locked.error()));
+      return std::unexpected(deps::qualify_dep_error(dep.name, locked.error()));
     }
-    lockfile->set(*locked);
+    edits.lockfile.set(*locked);
+    edits.pinned = true;
     label = deps::label(*locked);
-  } else {
-    outside.reset();
+    if (outside) {
+      edits.warnings.push_back(*outside);
+    }
   }
   // Adoption: the names the package answers to leave [cmake] from-machine in the same step, so
   // that the dependency, not the machine, answers them now (docs/adopting.md). The lists are
   // read from the manifest as it was: with the new line, a name both listed and a dependency
   // would not parse.
   std::vector<std::pair<std::string, std::string>> moved;
-  if (auto manifest = parse_manifest(files->text, names::manifest); manifest) {
-    std::vector<std::string> claims = {dep->name};
-    claims.insert(claims.end(), dep->settings.find.begin(), dep->settings.find.end());
-    if (const IndexEntry* entry = index->find(dep->name)) {
+  if (auto manifest = parse_manifest(edits.text, names::manifest); manifest) {
+    std::vector<std::string> claims = {dep.name};
+    claims.insert(claims.end(), dep.settings.find.begin(), dep.settings.find.end());
+    if (const IndexEntry* entry = index.find(dep.name)) {
       claims.insert(claims.end(), entry->settings.find.begin(), entry->settings.find.end());
     }
     const auto same = [](std::string_view a, std::string_view b) {
@@ -3953,28 +3898,117 @@ Result<Added> add_dependency(const AddRequest& request) {
       if (names.empty()) {
         continue;
       }
-      auto edited = without_machine_entries(text, key, names);
-      if (!edited) {
-        return std::unexpected(edited.error());
+      auto shortened = without_machine_entries(text, key, names);
+      if (!shortened) {
+        return std::unexpected(shortened.error());
       }
-      text = std::move(*edited);
+      text = std::move(*shortened);
       for (const std::string& name : names) {
         moved.emplace_back(std::string(key), name);
       }
     }
   }
-  if (!moved.empty()) {
+  edits.text = std::move(text);
+  return Added{dep.name, std::move(label), dep.dev ? "dev-dependencies" : "dependencies",
+               std::move(moved)};
+}
+
+} // namespace
+
+Result<AddResult> add_dependencies(const AddRequest& request) {
+  auto project_lock = lock_project(request.project_root);
+  if (!project_lock) {
+    return std::unexpected(project_lock.error());
+  }
+  AddResult result;
+  Result<ProjectFiles> files = fail("not loaded");
+  std::error_code exists_error;
+  // The folder whose mud.toml is edited, and which its paths are relative to.
+  const fs::path folder_edited =
+      request.member.empty() ? request.project_root
+                             : member_folder(request.project_root, request.member);
+  const fs::path manifest_path = folder_edited / names::manifest;
+  if (!request.initial_manifest.empty() && !fs::exists(manifest_path, exists_error) &&
+      !exists_error) {
+    auto manifest = parse_manifest(request.initial_manifest, names::manifest);
+    if (!manifest) {
+      return std::unexpected(manifest.error());
+    }
+    files = ProjectFiles{manifest_path, request.initial_manifest, manifest_deps(*manifest), false};
+    result.created_manifest = true;
+  } else {
+    files = read_project(folder_edited);
+  }
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  // A package added from the index is pinned from the newest index there is.
+  if (std::ranges::any_of(request.entries, [](const AddEntry& entry) {
+        return entry.git.empty() && entry.url.empty();
+      })) {
+    refresh_index(IndexRefresh::always);
+  }
+  auto index = load_index();
+  if (!index) {
+    return std::unexpected(index.error());
+  }
+  // Every name is checked before the first is pinned, which may take the network.
+  std::vector<std::pair<const AddEntry*, ManifestDep>> planned;
+  for (const AddEntry& entry : request.entries) {
+    std::optional<std::string> url_owner;
+    if (!entry.git.empty() || !entry.url.empty()) {
+      auto index_names = make_name_map(*index, {});
+      if (!index_names) {
+        return std::unexpected(index_names.error());
+      }
+      url_owner = index_names->package_for_url(entry.git.empty() ? entry.url : entry.git,
+                                               entry.ref, entry.name);
+    }
+    auto dep = deps::plan_add(entry, folder_edited, files->entries, *index, url_owner);
+    if (!dep) {
+      return std::unexpected(dep.error());
+    }
+    const auto same = std::ranges::find_if(
+        planned, [&](const auto& other) { return other.second.name == dep->name; });
+    if (same == planned.end()) {
+      planned.emplace_back(&entry, std::move(*dep));
+    } else if (same->second.version != dep->version) {
+      return fail(ticked(dep->name) + " is named twice, at " + same->second.version + " and " +
+                      dep->version,
+                  "name it once, with the version you want", exit_usage);
+    }
+  }
+  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
+  const fs::path old_lockfile = lockfile_path(request.project_root);
+  auto lockfile = load_lockfile_at(old_lockfile);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  AddEdits edits{files->text, std::move(*lockfile)};
+  for (auto& [entry, dep] : planned) {
+    auto added = add_entry(request, *entry, std::move(dep), folder_edited, *index, edits);
+    if (!added) {
+      return std::unexpected(added.error());
+    }
+    result.entries.push_back(std::move(*added));
+  }
+  if (std::ranges::any_of(result.entries,
+                          [](const Added& added) { return !added.moved_from_machine.empty(); })) {
     nlohmann::json record = read_moved(request.project_root);
-    record[request.member][dep->name] = moved;
+    for (const Added& added : result.entries) {
+      if (!added.moved_from_machine.empty()) {
+        record[request.member][added.name] = added.moved_from_machine;
+      }
+    }
     if (auto written = write_moved(request.project_root, record); !written) {
       return std::unexpected(written.error());
     }
   }
-  if (auto written = write_file(files->manifest_path, text); !written) {
+  if (auto written = write_file(files->manifest_path, edits.text); !written) {
     return std::unexpected(written.error());
   }
-  if (pinned_entry) {
-    if (auto saved = save_lockfile(request.project_root, *lockfile); !saved) {
+  if (edits.pinned) {
+    if (auto saved = save_lockfile(request.project_root, edits.lockfile); !saved) {
       return std::unexpected(saved.error());
     }
   }
@@ -3982,11 +4016,10 @@ Result<Added> add_dependency(const AddRequest& request) {
     std::error_code ignored;
     fs::remove(old_lockfile, ignored);
   }
-  if (outside) {
-    warning(*outside);
+  for (const std::string& message : edits.warnings) {
+    warning(message);
   }
-  return Added{std::move(label), dep->dev ? "dev-dependencies" : "dependencies",
-               created_manifest, std::move(moved)};
+  return result;
 }
 
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
