@@ -2,20 +2,16 @@
 
 This guide builds a CMake project with `mud` without changing its files, moves its libraries into `mud`'s store one at a time, and shows how to go back. You can stop after any step: each one leaves a project that builds.
 
-The example, `viewer`, uses zlib and expat, both installed on the machine. The output is from a Mac, whose SDK has them:
+The example, `viewer`, uses the zlib that is installed on the machine. The output is from a Mac, whose SDK has one:
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)
 project(viewer VERSION 1.0 LANGUAGES CXX)
 
 find_package(ZLIB REQUIRED)
-find_package(EXPAT REQUIRED)
 
 add_executable(viewer main.cpp)
-target_link_libraries(viewer PRIVATE ZLIB::ZLIB EXPAT::EXPAT)
-
-enable_testing()
-add_test(NAME prints-versions COMMAND viewer)
+target_link_libraries(viewer PRIVATE ZLIB::ZLIB)
 ```
 
 ## 1. Build it unchanged
@@ -28,35 +24,28 @@ $ mud build
     Building viewer (dev)
 [1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable viewer
-       Using 2 packages from this machine: mud status lists them, mud init records them
-    Finished dev in 0.78s, not isolated
-$ mud run
-    Finished dev in 0.01s, not isolated
-     Running .mud/build/dev/viewer
-zlib 1.2.12, expat_2.7.4
+       Using 1 package from this machine: mud status lists it, mud init records it
+    Finished dev in 1.06s, not isolated
 ```
 
 `mud` configures the project with your installed libraries and your whole environment, as `cmake -G Ninja` does. It writes to `.mud/` only, which git does not see. `mud run` runs the project's program (`--bin <target>` when there are several), and `mud test` runs what the project registers with `add_test`.
 
-`not isolated` means that the result depends on what this machine has installed, as with plain CMake.
-
-## 2. See where its libraries come from
+`not isolated` means that the result depends on what this machine has installed, as with plain CMake. `mud status` lists what that is, with the command that moves each library:
 
 ```mud
 $ mud status
 Package  From                                                                                     To move it to mud
 ZLIB     this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr, not isolated  mud add zlib
-EXPAT    this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr, not isolated  mud add expat
 ```
 
-## 3. Move one library
+## 2. Move one library
 
 ```mud
 $ mud add zlib
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
     Creating mud.toml for `viewer`
       Adding zlib 1.4 to dependencies
-$ mud run
+$ mud build
     Fetching zlib 1.4
    Resolving zlib 1.4
     Building zlib 1.4
@@ -64,13 +53,14 @@ $ mud run
     Building viewer v0.1.0 (dev)
 [1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable viewer
-       Using 1 package from this machine: mud status lists it
-    Finished dev in 4.50s, not isolated
-     Running .mud/build/dev/viewer
-zlib 1.4, expat_2.7.4
+       Using nothing from this machine but its platform: without `from-machine = ["*"]` it stays so
+    Finished dev in 4.27s, not isolated
+$ mud status
+Package  From                     To move it to mud
+zlib     mud store 1.4, isolated
 ```
 
-`CMakeLists.txt` is unchanged. `find_package(ZLIB)` finds the store's zlib, and expat still comes from the machine. The first `mud add` wrote this `mud.toml`:
+`CMakeLists.txt` is unchanged: `find_package(ZLIB)` finds the store's zlib. In a project with more libraries, the others still come from the machine. The first `mud add` wrote this `mud.toml`:
 
 ```toml
 [package]
@@ -91,30 +81,29 @@ It does not matter how the project looks the library up. `find_package`, `pkg_ch
 
 Commit `mud.toml` and `mud.lock`. Then add the next library.
 
-## 4. Go back
+## 3. Go back
 
 `mud remove` undoes an add, and the project builds as before:
 
 ```mud
 $ mud remove zlib
     Removing zlib from dependencies
-$ mud run
-...
-     Running .mud/build/dev/viewer
-zlib 1.2.12, expat_2.7.4
+$ mud build
+ Configuring viewer v0.1.0 (dev) as CMake does on this machine
+    Building viewer v0.1.0 (dev)
+[1/2] Building CXX object main.cpp.o
+[2/2] Linking CXX executable viewer
+       Using 1 package from this machine: mud status lists it
+    Finished dev in 0.82s, not isolated
 ```
 
 To leave `mud` altogether, delete `mud.toml`, `mud.lock` and `.mud/`. Your CMake files never depended on them.
 
 When a library from the store does not fit the project, the build stops, names the library, and gives this command. The usual reasons are that the project needs it as a shared library, or that a library left on the machine was built against the machine's copy. In the second case move both: for example `sdl2` together with `sdl2_mixer`.
 
-## 5. Isolate the build
+## 4. Isolate the build
 
-In `from-machine`, replace `"*"` with the names you still take from the machine:
-
-```toml
-from-machine = ["EXPAT"]
-```
+When every library comes from `mud`, delete the `from-machine` line. The build then takes nothing from the machine but the compiler and the platform:
 
 ```mud
 $ mud build
@@ -122,23 +111,12 @@ $ mud build
     Building viewer v0.1.0 (dev)
 [1/2] Building CXX object main.cpp.o
 [2/2] Linking CXX executable viewer
-       Using 1 package from this machine, not isolated: see mud status
-    Finished dev in 0.84s, isolated but for 1
+    Finished dev in 0.55s, isolated
 ```
 
-Any package that is not in `[dependencies]`, in `from-machine` or part of the platform is an error that says how to add it. `mud add expat` takes `EXPAT` off the list, and the build is isolated:
+When some still come from the machine, put their names in place of `"*"`, as in `from-machine = ["OpenSSL", "Qt6*"]`. Everything else is isolated.
 
-```mud
-$ mud add expat
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
-      Adding expat 2.11.0 to dependencies
-    Removing EXPAT from [cmake] from-machine: expat answers it now
-$ mud run
-...
-    Finished dev in 9.38s, isolated
-     Running .mud/build/dev/viewer
-zlib 1.4, expat_2.11.0
-```
+From then on, a package that is not in `[dependencies]`, in `from-machine` or part of the platform is an error that says how to add it.
 
 What each state takes from where:
 
@@ -146,7 +124,7 @@ What each state takes from where:
 |---|---|---|
 | None | What the project declares with `FetchContent` | Everything else |
 | `from-machine = ["*"]` | The same, and `[dependencies]` | Everything else |
-| `from-machine = ["EXPAT"]` | The same | The listed packages, the compiler and the platform |
+| `from-machine = ["OpenSSL"]` | The same | The listed packages, the compiler and the platform |
 | No `from-machine` | The same | The compiler and the platform |
 
 [How it works](how-it-works.md#isolation) says exactly what isolation covers.
@@ -161,7 +139,17 @@ $ mud init
     Creating mud.toml for `viewer`
 Package  From                                                                       To move it to mud
 ZLIB     this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr  mud add zlib
+$ mud build
 ...
+       Using 1 package from this machine, not isolated: see mud status
+    Finished dev in 0.40s, isolated but for 1
+$ mud add zlib
+    Updating index from ...
+      Adding zlib 1.4 to dependencies
+    Removing ZLIB from [cmake] from-machine: zlib answers it now
+$ mud build
+...
+    Finished dev in 0.48s, isolated
 ```
 
 - Packages found by `find_package` go into `from-machine`, pkg-config modules into `pkg-config-from-machine`, and results of the project's own `find_library` and similar calls into `variables-from-machine`.

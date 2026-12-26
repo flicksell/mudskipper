@@ -8,8 +8,4 @@ rev = "190a8d8daf1cc62909b4e0c72ff491ba264ca98e"
 build = "sources"
 
 [sources]
-include = ["include"]
 defines = ["ASIO_STANDALONE"]
-
-[sources.linux]
-links = ["pthread"]

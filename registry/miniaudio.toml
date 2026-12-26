@@ -9,8 +9,4 @@ build = "sources"
 
 [sources]
 files = ["miniaudio.c"]
-include = ["."]
 headers = ["miniaudio.h"]
-
-[sources.linux]
-links = ["dl", "m", "pthread"]

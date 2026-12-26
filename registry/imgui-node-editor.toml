@@ -9,6 +9,5 @@ build = "sources"
 
 [sources]
 files = ["*.cpp"]
-include = ["."]
 headers = ["*.h", "*.inl"]
 deps = ["imgui"]

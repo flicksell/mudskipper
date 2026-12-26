@@ -54,7 +54,7 @@ chmod -R u+w ~/.mud/src && rm -rf ~/.mud/src
 ## How a library is built
 
 - **Its source is checked.** A git source has to be the pinned commit, and an archive has to have the pinned SHA-256. Your git settings, such as line-end conversion and filters, do not change what is checked out.
-- **It is configured on its own**, as a static library, without its tests, examples, benchmarks, documentation and tools. `mud` turns those off by the names of the library's options. `mud build -v` shows which.
+- **It is configured on its own**, as a static library, without its tests, examples, benchmarks, documentation and tools, and without `-Werror`. `mud` turns those off by the names of the library's options. `mud build -v` shows which.
 - **Its dependencies are found by watching it.** `mud` records what the library's CMake looks up. A required package comes from your `mud.toml` or the index, is built first, and the library is configured again. An optional package is given only when your project names it, so the result does not depend on chance.
 - **It is installed and read.** `mud` loads the installed CMake package and lists its targets. For a library that installs no CMake package, `mud` writes one from its `.pc` files or, without those, from its headers and its single static library.
 - **It is checked for leaks**, described below, and only then becomes visible in the store. A build that fails or is interrupted leaves no entry.

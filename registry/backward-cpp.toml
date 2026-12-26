@@ -10,5 +10,4 @@ find = ["Backward"]
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["backward.hpp"]

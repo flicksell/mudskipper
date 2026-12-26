@@ -9,4 +9,3 @@ build = "sources"
 
 [sources]
 include = ["Cpp"]
-headers = ["Cpp/FastNoiseLite.h"]

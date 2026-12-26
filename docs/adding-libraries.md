@@ -63,8 +63,8 @@ Work through the errors in turn. Each fix is a setting on the library's entry. A
 [dependencies.greeter]
 git = "https://example.com/greeter.git"
 tag = "v1.0.0"
-options = { GREETER_WITH_ICU = false, GREETER_SHARED = false }
-targets = ["greeter::greeter_core"]
+options = { GREETER_WITH_ICU = false, GREETER_INSTALL = true }
+targets = ["greeter::core"]
 ```
 
 **It needs something you do not want.** Turn the feature off with the library's own CMake option, in `options`. The option's name is in the library's `CMakeLists.txt`, under `~/.mud/src/<name>-*/`.
@@ -76,7 +76,7 @@ error: `shlib` installs a shared library: lib/libshlib.dylib
   help: set the library's own option that switches its shared build off, in `options`; dependencies are static
 ```
 
-`mud` already sets `BUILD_SHARED_LIBS=OFF`. Some libraries have an option of their own besides, such as `ZLIB_BUILD_SHARED`.
+`mud` sets `BUILD_SHARED_LIBS=OFF` and turns off options whose names end in `SHARED`. When you see this error all the same, the option has another name. Find it in the library's `CMakeLists.txt` and set it in `options`.
 
 **It has several targets.**
 
@@ -116,48 +116,65 @@ build = "sources"
 
 [dependencies.cdict.sources]
 files = ["cdict.c"]
-include = ["."]
 ```
 
 - `files` are the C and C++ files to compile. `files = []` makes a header-only library.
-- `include` are the folders your code includes its headers from.
+- `include` are the folders your code includes its headers from. Without it, that is the folder `include`, or the top of the source when there is none.
 - `headers` narrows down which headers are installed; without it, all headers under `include` are.
 - `defines`, `links` and `deps` give definitions, system libraries and other packages to whoever uses the library.
 
-What one system needs more goes in a table of its own. This is SQLite on Linux:
+What one system needs more goes in a table of its own. `m`, `pthread` and `dl` are always linked on Linux, so only other libraries are named:
 
 ```toml
-[dependencies.sqlite3.sources]
-files = ["sqlite3.c"]
-include = ["."]
-headers = ["sqlite3.h", "sqlite3ext.h"]
+[dependencies.netlib.sources]
+files = ["src/*.c"]
 
-[dependencies.sqlite3.sources.linux]
-links = ["m", "dl", "pthread"]
+[dependencies.netlib.sources.windows]
+links = ["ws2_32"]
 ```
 
-## A library with its own build script
+## A library with a configure script or a Meson build
 
-`build = "commands"` runs the library's `configure` script, `Makefile`, Meson or other build:
+One setting is the whole recipe:
 
 ```toml
 [dependencies.oldlib]
 url = "https://example.com/oldlib-1.0.tar.gz"
 sha256 = "<64 hexadecimal characters>"
+build = "autotools"
+```
+
+`build = "autotools"` runs `configure`, `make` and `make install`; `build = "meson"` does the same with Meson. Both build a static library with your compiler, so leave out `--prefix`, `--disable-shared` and the like. Add what is particular to the library:
+
+```toml
+[dependencies.oldlib.commands]
+args = ["--without-readline"]
+deps = ["zlib"]
+```
+
+`args` go to the configure command, and `deps` are built first. With Meson, optional features are off until an argument such as `-Dpng=enabled` turns them on. On Windows there is no shell for a configure script: give the library a recipe of its own there, in a [`windows` table](cross-platform.md#another-recipe-on-one-system).
+
+## A library with its own build script
+
+`build = "commands"` runs any other build, such as a plain `Makefile`:
+
+```toml
+[dependencies.mk]
+git = "https://example.com/mk.git"
+tag = "v1.0"
 build = "commands"
 
-[dependencies.oldlib.commands]
+[dependencies.mk.commands]
 tools = ["make"]
-configure = [["{source}/configure", "--prefix={prefix}", "--disable-shared"]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install"]]
+build = [["make", "-j{jobs}", "-f", "{source}/Makefile", "SRC={source}"]]
+install = [["make", "-f", "{source}/Makefile", "SRC={source}", "PREFIX={prefix}", "install"]]
 ```
 
 - Each command is a list of arguments. No shell runs them, so `&&`, `*` and `$VAR` mean nothing.
 - The first word is a program named in `tools`, or a script that starts with `{source}/` or `{build}/`.
 - Commands run in an empty build folder. `{prefix}` is where the library is installed; the other placeholders are in the [manifest reference](manifest.md#commands-recipe).
 - On macOS and Linux the install is staged with `DESTDIR`. A makefile that sets `DESTDIR` itself needs `DESTDIR={destdir}` as an argument.
-- On Windows the commands run in Visual Studio's environment, and there is no `sh` or `make`. Give the library a recipe of its own there, in a [`windows` table](cross-platform.md#another-recipe-on-one-system).
+- On Windows the commands run in Visual Studio's environment, and there is no `sh` or `make`. Such a library needs a recipe of its own there.
 
 When the library installs no CMake package, `mud` makes one from its `.pc` files or, without those, from its headers and its single static library.
 
@@ -166,7 +183,7 @@ When the library installs no CMake package, `mud` makes one from its `.pc` files
 Put these settings in your own repository, and your users need nothing but `mud add yourlib --git <url>`. Commit a `mud-package.toml` beside your `CMakeLists.txt`:
 
 ```toml
-options = { YOURLIB_SHARED = false }
+options = { YOURLIB_INSTALL = true }
 targets = ["yourlib::core"]
 ```
 
@@ -177,7 +194,6 @@ build = "sources"
 
 [sources]
 files = ["cdict.c"]
-include = ["."]
 ```
 
 It takes the settings of a `[dependencies]` entry, with these exceptions: no source (`git`, `url`, `path` and what belongs to them), no `subdir`, no `submodules` and no `cpp`. Its `find-variables` cannot change what a lookup finds, and a source in `vendor` has to be on a server. An index entry of the same name wins over it, and the user's `mud.toml` wins over both.

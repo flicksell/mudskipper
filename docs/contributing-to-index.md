@@ -1,73 +1,74 @@
 # Index entries
 
-The library index is a folder of small files, one for each library that `mud add` knows by name. This page shows how to write and test an entry, then lists every key.
+The library index is a set of small files, one for each library that `mud add` knows by name. This page shows how to add one, then lists every key.
 
-An entry says where the library's source is, which commit to use, what CMake calls it, and the few settings it needs to build. The files are in [`registry/`](../registry/). `mud` fetches them from there, so a new entry works for everyone once it is merged.
+An entry says where the library's source is, which commit to use, what CMake calls it, and the few settings it needs to build. The index has a repository of its own, [flicksell/mudskipper-index](https://github.com/flicksell/mudskipper-index). `mud` fetches the entries from there, so a new one works for everyone once it is merged.
 
-## Write an entry
+## Add a library
 
-You need a clone of the repository and a [built `mud`](getting-started.md#install).
+Work in a clone of the index's repository. A pull request adds three files; the example is `tinyxml2`.
 
-**1. Create the file.** Its name is what people type: `registry/libpng.toml` for `mud add libpng`.
-
-```toml
-name = "libpng"
-version = "1.6.59"
-
-git = "https://github.com/pnggroup/libpng"
-tag = "v1.6.59"
-rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"
-
-find = ["PNG"]
-options = { PNG_SHARED = false }
-```
-
-`git ls-remote https://github.com/pnggroup/libpng refs/tags/v1.6.59` prints the commit for `rev`. For an archive, give `url` and `sha256` in place of `git`, `tag` and `rev`.
-
-**2. Add a program that uses the library.** It is what proves that the library builds, links and runs. Add a table to `tests/corpus/consumers.toml`:
+**1. The entry**, `registry/tinyxml2.toml`. The file's name is what people type after `mud add`:
 
 ```toml
-[consumers.cjson]
-target = "cjson"
-includes = ["<cjson/cJSON.h>"]
-use = 'return cJSON_Version()[0] != 0 ? 0 : 1;'
+name = "tinyxml2"
+version = "11.0.0"
+
+git = "https://github.com/leethomason/tinyxml2"
+tag = "11.0.0"
+rev = "9148bdf719e997d1f474be6bcc7943881046dba1"
 ```
 
-or a file `tests/corpus/consumers/<name>.cpp` (or `.c`) that returns 0.
+`git ls-remote https://github.com/leethomason/tinyxml2 'refs/tags/11.0.0*'` prints the commit for `rev`. When a second line ends in `^{}`, take the commit of that one. For an archive, give `url` and `sha256` in place of `git`, `tag` and `rev`.
 
-**3. Build and run it.**
+**2. A program that uses the library.** It proves that the library builds, links and runs. Add a table to `consumers/consumers.toml`, or write a file `consumers/<name>.cpp` (or `.c`) that returns 0:
+
+```toml
+[consumers.tinyxml2]
+target = "tinyxml2::tinyxml2"
+includes = ["<tinyxml2.h>"]
+use = """
+tinyxml2::XMLDocument document;
+return document.Parse("<a/>") == tinyxml2::XML_SUCCESS ? 0 : 1;
+"""
+```
+
+**3. A note**, `notes/tinyxml2.md`, with what the library is and its licence:
+
+```markdown
+---
+description: XML parser and writer in two C++ files
+licence: Zlib
+categories: Serialization
+---
+```
+
+**4. Try it.** You need Python 3.11 or newer and a [built `mud`](getting-started.md#install):
 
 ```sh
-export MUD_REGISTRY="$PWD/registry"
-python3 tests/corpus/run.py --mud build/mud --only libpng --out corpus-out
+python3 tools/check.py
+python3 tools/corpus.py --mud mud --only tinyxml2 --out out
 ```
 
-`MUD_REGISTRY` makes `mud` use your folder as the whole index, so you do not have to rebuild `mud`. The last line of the output is `1 of 1 work`. To use the entry in a project of your own, set the variable there and run `mud add libpng`.
+The first command checks the files. The second builds the library and runs the program. To use the entry in a project of your own, set `MUD_REGISTRY` to the `registry` folder of your clone, which makes it the whole index, and run `mud add tinyxml2`.
 
-**4. Add settings only where the build needs them.** To see how far the library gets with none, add `--bare`:
+**5. Open a pull request.** It builds the library and runs its program on Linux, Windows and macOS.
 
-```sh
-python3 tests/corpus/run.py --mud build/mud --only libpng --bare
-```
+The `CONTRIBUTING.md` of that repository has the rest: what else a note can hold, how to move a library to a new version, and what a reviewer looks at.
 
-Tests, examples, benchmarks, documentation and tools are turned off by themselves. [Libraries outside the index](adding-libraries.md#when-the-build-fails) goes through the usual errors and their settings.
+## Leave out what `mud` does by itself
 
-**5. Record what it installs.** This lets `mud` say which library a missing header belongs to. Repeat it when you change the version:
+Most libraries with a CMake build need a name, a version and a source, and nothing else. Add a line only when the build says that something is missing. An entry does not need:
 
-```sh
-python3 tests/corpus/installs.py corpus-out/results.json
-```
+- options that turn off a shared build, tests, examples, benchmarks, documentation, tools or `-Werror`, unless the option has an unusual name
+- an option at the value it has by default
+- `find` for a name that differs in upper and lower case only, unless CMake has a Find module of that name (`ZLIB`, `OpenSSL`)
+- `targets` for a target named after the library, with or without `lib` and `static` (`zstd::libzstd_static`)
+- `include` in a `sources` recipe, when the folder is `include` or the top of the source
+- `m`, `pthread` and `dl` in `links`
+- `--prefix`, `--disable-shared` and the like for a library with a configure script or a Meson build
 
-**6. Rebuild `mud` and run the unit tests**, which check the index as a whole:
-
-```sh
-cmake --build build
-./build/mud_unit
-```
-
-**7. Open a pull request.** A workflow checks the pin, builds the entry and runs its program on Linux, macOS and Windows. When the library cannot build on one of them, say so with `systems`.
-
-If users have to know something the entry cannot say, such as a program to install, write it in `docs/libraries/<name>.md`. It appears on the library's page.
+What does deserve a line is what only the library can say: a feature that needs something the index lacks, another name, an install that is off by default. [Libraries outside the index](adding-libraries.md#when-the-build-fails) goes through the usual errors and their settings.
 
 ## Keys
 
@@ -92,12 +93,12 @@ The keys are those of a [dependency in `mud.toml`](manifest.md#settings), except
 | Key | Use it when |
 |---|---|
 | `find` | CMake calls the library by another name than the index does |
-| `options` | A shared build or a feature has to be turned off |
+| `options` | A feature has to be turned on or off |
 | `targets` | The library has several targets and none is named after it |
 | `subdir` | Its `CMakeLists.txt` is not at the top |
 | `submodules` | Its build needs git submodules |
 | `deps` | It uses a package that `mud` does not notice |
-| `build` with `sources` or `commands` | It has no CMake build |
+| `build` | It has no CMake build. See below |
 | `linux`, `macos`, `windows` | One system needs something else |
 | `aliases` | Projects link it by a target name it does not define itself |
 | `module-only` | Its own CMake package does not work, and CMake's Find module does |
@@ -106,18 +107,34 @@ The keys are those of a [dependency in `mud.toml`](manifest.md#settings), except
 | `vendor` | It fetches a helper with `FetchContent` that cannot be a package |
 | `trim` | Set to `false` when turning off its tests and tools breaks it |
 
-A recipe is written as in `mud.toml`, without the `dependencies.<name>` in front:
+### Recipes
+
+A library without a CMake build says how it is built. The keys are those in the [manifest reference](manifest.md#sources-recipe), without `dependencies.<name>` in front:
+
+| The library | Recipe |
+|---|---|
+| Is source files to compile | `build = "sources"` and a `[sources]` table |
+| Has a configure script | `build = "autotools"` |
+| Has a Meson build | `build = "meson"` |
+| Has another build | `build = "commands"` and a `[commands]` table |
+
+SQLite is one C file and two headers:
 
 ```toml
 build = "sources"
 
 [sources]
 files = ["sqlite3.c"]
-include = ["."]
 headers = ["sqlite3.h", "sqlite3ext.h"]
+```
 
-[sources.linux]
-links = ["m", "dl", "pthread"]
+libmicrohttpd has a configure script, and says only which features to leave out:
+
+```toml
+build = "autotools"
+
+[commands]
+args = ["--disable-examples", "--disable-tools", "--disable-curl", "--enable-https=no"]
 ```
 
 ### Rules for the whole index
@@ -129,6 +146,6 @@ links = ["m", "dl", "pthread"]
 
 ## Use an index of your own
 
-`MUD_INDEX` names a git repository with a folder of such files, as `<repository>#<branch>:<folder>`. It replaces the public index. For files on your disk, use `MUD_REGISTRY`.
+[`MUD_INDEX`](environment.md) names a git repository with a folder of such files, as `<repository>#<branch>:<folder>`. It replaces the public index. For files on your disk, use `MUD_REGISTRY`.
 
 The exact format is specified in the [index contract](contracts/index.md).

@@ -8,5 +8,4 @@ rev = "68e1215a055ccbeae378dd5969e09d0c79963a4a"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["*.h"]

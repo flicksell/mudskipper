@@ -6,7 +6,3 @@ tag = "v1.27"
 rev = "d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3"
 
 find = ["Deflate"]
-
-[options]
-LIBDEFLATE_BUILD_GZIP = false
-LIBDEFLATE_BUILD_SHARED_LIB = false

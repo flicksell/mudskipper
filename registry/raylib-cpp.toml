@@ -10,6 +10,4 @@ find = ["raylib_cpp"]
 build = "sources"
 
 [sources]
-include = ["include"]
-headers = ["include/*.hpp"]
 deps = ["raylib"]

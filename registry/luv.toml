@@ -9,8 +9,6 @@ submodules = ["deps/lua-compat-5.3"]
 
 [options]
 BUILD_MODULE = false
-BUILD_SHARED_LIBS = false
-BUILD_STATIC_LIBS = true
 LUA_BUILD_TYPE = "System"
 WITH_LUA_ENGINE = "Lua"
 WITH_SHARED_LIBUV = true

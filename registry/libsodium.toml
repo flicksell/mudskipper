@@ -9,16 +9,7 @@ repositories = ["https://github.com/jedisct1/libsodium"]
 find = ["sodium"]
 aliases = { sodium = "libsodium::libsodium" }
 
-build = "commands"
-
-[commands]
-tools = ["sh", "make"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}", "--disable-shared", "--enable-static",
-  "--with-pic", "--disable-dependency-tracking",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install"]]
+build = "autotools"
 
 # What libsodium's own Visual Studio project does: every C file with these definitions, and the
 # version.h it ships for Visual C++. SODIUM_STATIC goes into the installed export.h, as a user

@@ -4,5 +4,3 @@ version = "2.7.2"
 git = "https://github.com/CLIUtils/CLI11"
 tag = "v2.7.2"
 rev = "cbd58a3696887b34c70949aef21a71735a0c2ad5"
-
-find = ["CLI11"]

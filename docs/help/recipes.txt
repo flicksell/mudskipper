@@ -9,13 +9,13 @@ If its build fails, the error names what is missing. Common settings:
   [dependencies.mylib]
   git = "https://github.com/someone/mylib"
   tag = "v2.0"
-  options = { MYLIB_SHARED = false, MYLIB_INSTALL = true }
+  options = { MYLIB_WITH_LDAP = false, MYLIB_INSTALL = true }
   targets = ["mylib::core"]
   deps = ["openblas"]
   subdir = "cmake"
 
-  options   turn off shared builds or unwanted features; enable install rules
-  trim      mud turns off tests, examples, docs, tools; false keeps them
+  options   turn off unwanted features; enable install rules
+  trim      mud turns off shared builds, tests, docs, tools; false keeps them
   targets   exported targets to link when a package exports several
   deps      packages a CMake build needs beyond find_package
   subdir    subfolder holding CMakeLists.txt or recipe root
@@ -31,21 +31,25 @@ library (files = [] for header-only); [sources.libraries.<Name>] adds more:
 
   [dependencies.tiny.sources]
   files = ["src/*.c"]           globs (** for nested); [] for header-only
-  include = ["include"]         public include folders (at least one)
+  include = ["include"]         public folders; default: include, else "."
   headers = ["include/*.h"]     default: all headers under include (also no ext)
   defines = ["TINY_NO_IO"]      public compile definitions
-  links = []                    system libraries users link
+  links = ["ws2_32"]            system libraries; m, pthread, dl are not needed
   deps = ["imgui"]              packages built first and linked publicly
 
-  [dependencies.tiny.sources.linux]     added on linux, macos, or windows
-  links = ["m"]
+Its linux, macos and windows subtables add files, defines and links there.
 
-"commands" runs the library's own build without a shell:
+"autotools" and "meson" are the usual commands for a configure script or a
+Meson build. The commands table is optional, for what differs (args, tools,
+deps, or a step of its own):
 
   [dependencies.oldlib]
   url = "https://example.com/oldlib-1.0.tar.gz"
   sha256 = "<64 hex>"
-  build = "commands"
+  build = "autotools"
+  commands = { args = ["--without-readline"] }
+
+"commands" runs any other build of the library's own, without a shell:
 
   [dependencies.oldlib.commands]
   tools = ["make"]
@@ -58,7 +62,7 @@ Commands run in {build}; arg 0 must be in tools or start with {source}/ or
 {cflags} {cxxflags} {ldflags} {deps.<name>}. On macOS/Linux install stages via
 DESTDIR; on Windows commands run in Visual Studio's env and install directly
 into {prefix} ({destdir} empty), so Unix sh/make recipes need a windows table
-(openssl uses perl + nmake; luajit/libsodium use cmd; lpeg uses sources).
+(openssl uses perl + nmake; luajit/libsodium use cmd; libusb uses sources).
 
 Per-OS settings go in linux, macos, or windows subtables (options merge and
 support { unset = true }; setting build replaces the top-level backend):

@@ -7,4 +7,4 @@ rev = "a1ce3670aec736ecbf0936c43f2f0cc53aa61e5b"
 
 find = ["SDL3_ttf"]
 # With MSVC it builds its own copies of freetype and harfbuzz by default.
-options = { SDLTTF_INSTALL_CPACK = false, SDLTTF_VENDORED = false }
+options = { SDLTTF_VENDORED = false }

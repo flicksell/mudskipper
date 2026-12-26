@@ -191,7 +191,7 @@ error: `shlib` installs a shared library: lib/libshlib.dylib
   help: set the library's own option that switches its shared build off, in `options`; dependencies are static
 ```
 
-**Fix:** find the option in the library's `CMakeLists.txt` and set it: `options = { SHLIB_SHARED = false }`.
+**Fix:** find the option in the library's `CMakeLists.txt` and set it in `options`. `mud` turns off options whose names end in `SHARED` by itself, so this one is called something else, or the library has none.
 
 ### No default target to link
 

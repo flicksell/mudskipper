@@ -9,8 +9,4 @@ rev = "14a0f437cd0991f7615044b0664d2fc297e95363"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["volk.h", "volk.c"]
-
-[sources.linux]
-links = ["dl"]

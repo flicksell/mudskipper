@@ -72,7 +72,7 @@ TEST_CASE("backends: a sources recipe applied to a folder") {
   REQUIRE(linux_layout);
   CHECK(linux_layout->files ==
         std::vector<std::string>{"platform/linux.c", "src/one.c", "src/two.cpp"});
-  CHECK(linux_layout->links == std::vector<std::string>{"m"});
+  CHECK(linux_layout->links == std::vector<std::string>{"m", "pthread", "dl"});
   CHECK(linux_layout->include == std::vector<std::string>{"include"});
   CHECK(linux_layout->headers == std::vector<std::pair<std::string, std::string>>{
                                      {"include/lib/a.h", "lib"},
@@ -97,6 +97,19 @@ TEST_CASE("backends: header globs, the root as include folder, and errors") {
   CHECK(layout->files.empty());
   CHECK(layout->headers == std::vector<std::pair<std::string, std::string>>{
                                {"stb_ds.h", ""}, {"stb_image.h", ""}});
+
+  // Without `include`: the folder of that name, or the source folder.
+  recipe.include.clear();
+  layout = mud::deps::expand_sources("stb", "", recipe, mud::Os::macos, "/s", {"stb_ds.h", "x.c"});
+  REQUIRE(layout);
+  CHECK(layout->include == std::vector<std::string>{"."});
+  recipe.headers.clear();
+  layout = mud::deps::expand_sources("stb", "", recipe, mud::Os::macos, "/s",
+                                     {"include/stb/a.h", "src/b.h"});
+  REQUIRE(layout);
+  CHECK(layout->include == std::vector<std::string>{"include"});
+  CHECK(layout->headers ==
+        std::vector<std::pair<std::string, std::string>>{{"include/stb/a.h", "stb"}});
 
   recipe.all.files = {"nothing/*.c"};
   auto missing = mud::deps::expand_sources("stb", "", recipe, mud::Os::linux_os, "/s", {"a.h"});
@@ -483,6 +496,62 @@ TEST_CASE("backends: index and manifest read the same tables") {
   REQUIRE_FALSE(wrong_shape);
   CHECK(wrong_shape.error().message.find("`commands.build` must be an array of commands") !=
         std::string::npos);
+}
+
+TEST_CASE("backends: autotools and meson are commands recipes that say only what differs") {
+  const std::string head = "name = \"x\"\nversion = \"1\"\ngit = \"https://e.org/x\"\nrev = \"" +
+                           std::string(40, 'a') + "\"\n";
+  auto plain = mud::parse_index_entry(head + "build = \"autotools\"\n", "x.toml");
+  REQUIRE(plain);
+  CHECK(plain->settings.build == "commands");
+  REQUIRE(plain->settings.commands);
+  const CommandsRecipe autotools = *plain->settings.commands;
+  CHECK(autotools.tools == std::vector<std::string>{"sh", "make"});
+  REQUIRE(autotools.configure.size() == 1);
+  CHECK(autotools.configure.front().at(1) == "{source}/configure");
+  CHECK(autotools.build == std::vector<CommandsRecipe::Command>{{"make", "-j{jobs}"}});
+  CHECK(autotools.install ==
+        std::vector<CommandsRecipe::Command>{{"make", "install", "DESTDIR={destdir}"}});
+
+  // Arguments and tools are added; a step it gives replaces the recipe's.
+  auto more = mud::parse_index_entry(
+      head + "build = \"autotools\"\n[commands]\ntools = [\"m4\"]\ndeps = [\"zlib\"]\n"
+             "args = [\"--with-zlib={deps.zlib}\"]\ninstall = [[\"make\", \"install-static\"]]\n",
+      "x.toml");
+  REQUIRE(more);
+  CommandsRecipe expected = autotools;
+  expected.tools = {"sh", "make", "m4"};
+  expected.deps = {"zlib"};
+  expected.configure.front().push_back("--with-zlib={deps.zlib}");
+  expected.install = {{"make", "install-static"}};
+  CHECK(more->settings.commands == expected);
+
+  // In a system table too, where it replaces the top level's recipe, and in a manifest.
+  const std::string both = head + "build = \"autotools\"\n[windows]\nbuild = \"meson\"\n"
+                                  "[windows.commands]\nargs = [\"-Dx=enabled\"]\n";
+  auto windows = mud::parse_index_entry(both, "x.toml", "windows");
+  REQUIRE(windows);
+  REQUIRE(windows->settings.commands);
+  CHECK(windows->settings.commands->tools == std::vector<std::string>{"meson", "ninja"});
+  CHECK(windows->settings.commands->configure.front().back() == "-Dx=enabled");
+  auto linux_entry = mud::parse_index_entry(both, "x.toml", "linux");
+  REQUIRE(linux_entry);
+  CHECK(linux_entry->settings.commands == autotools);
+  auto manifest = mud::parse_manifest("[package]\nname = \"app\"\nversion = \"0.1.0\"\n"
+                                      "[dependencies]\nx = { git = \"https://e.org/x\", "
+                                      "build = \"autotools\" }\n",
+                                      "mud.toml");
+  REQUIRE(manifest);
+  CHECK(manifest->dependencies.at(0).settings.commands == autotools);
+
+  // `args` has no `configure` to be added to.
+  for (const std::string& stray :
+       {std::string("build = \"commands\"\n[commands]\nargs = [\"-x\"]\n"),
+        std::string("build = \"meson\"\n[commands]\nargs = [\"-x\"]\nconfigure = []\n")}) {
+    auto refused = mud::parse_index_entry(head + stray, "x.toml");
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().message.find("`commands.args` is added to") != std::string::npos);
+  }
 }
 
 TEST_CASE("backends: sources.libraries is read from an index file and a manifest alike") {

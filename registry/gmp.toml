@@ -9,16 +9,8 @@ repositories = ["https://gmplib.org/repo/gmp"]
 # Not on Windows: no build for Visual C++.
 systems = ["linux", "macos"]
 
-find = ["GMP"]
-
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make", "m4"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--enable-cxx", "--without-readline",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+tools = ["m4"]
+args = ["--enable-cxx", "--without-readline"]

@@ -37,7 +37,7 @@ In the member that needs the library, `mud add` with the other member's name wri
 ```mud
 $ cd apps/app
 $ mud add greet
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
       Adding greet (../../greet) to dependencies
 ```
 

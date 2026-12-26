@@ -18,13 +18,13 @@ simdjson       5.4.1   cmake     https://github.com/simdjson/simdjson
 yyjson         0.13.0  cmake     https://github.com/ibireme/yyjson
 $ mud info sdl2
 sdl2 2.32.10
-  from      the index fetched from https://github.com/flicksell/mudskipper (main, registry) at 62cec2281e
+  from      ...
   source    url https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
   sha256    5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
   find      sdl2, SDL2, PrivateSDL2
   targets   SDL2::SDL2, SDL2::SDL2main
   build     cmake
-  options   CMAKE_C_FLAGS=-fmodules, SDL_LIBSAMPLERATE=OFF, SDL_SHARED=OFF, SDL_STATIC=ON
+  options   CMAKE_C_FLAGS=-fmodules, SDL_LIBSAMPLERATE=OFF
 ```
 
 `find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../registry/) has a page for each library with the systems it works on.
@@ -33,7 +33,7 @@ sdl2 2.32.10
 
 ```mud
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
       Adding fmt 12.2.1 to dependencies
 ```
 
@@ -92,7 +92,7 @@ Your `options` are merged with those of the index entry, and yours win. Changing
 
 A library also finds the optional libraries that your project names. Drogon looks SQLite up as optional, so it gets SQLite because `sqlite3` is in `[dependencies]` here.
 
-`mud` turns off a library's own tests, examples, benchmarks, documentation and command-line tools. `mud build -v` shows what it turned off. To keep one of them, set its option to `true`; to keep them all, set `trim = false`.
+`mud` turns off a library's shared build and its own tests, examples, benchmarks, documentation and command-line tools. `mud build -v` shows what it turned off. To keep one of them, set its option to `true`; to keep them all, set `trim = false`.
 
 Other settings pick the CMake targets to link (`targets`), another C++ standard for one library (`cpp`), or settings for one system ([Cross-platform settings](cross-platform.md)). The [manifest reference](manifest.md#settings) lists all of them.
 

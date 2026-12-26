@@ -4,9 +4,9 @@ project(basic-shared VERSION 1.0.0 LANGUAGES CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 
-option(BASIC_SHARED "Build shared library" ON)
+option(BASIC_DYNAMIC "Build shared library" ON)
 
-if(BASIC_SHARED)
+if(BASIC_DYNAMIC)
   add_library(basic-shared SHARED src/basic_shared.cpp)
 else()
   add_library(basic-shared STATIC src/basic_shared.cpp)

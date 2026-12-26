@@ -5,7 +5,5 @@ git = "https://github.com/CrowCpp/Crow"
 tag = "v1.3.5"
 rev = "fcf0c360b15fc245d884c71340b08ac20403ba36"
 
-find = ["Crow"]
-
 [options]
 CROW_USE_BOOST = true

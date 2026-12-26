@@ -8,5 +8,4 @@ rev = "0dd168c43a4168a5954a8931d0c60f41ddf25322"
 build = "sources"
 
 [sources]
-include = ["."]
 headers = ["minimp3.h", "minimp3_ex.h"]

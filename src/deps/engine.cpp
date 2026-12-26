@@ -2572,6 +2572,29 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   (*env)["CFLAGS"] = flags.cflags;
   (*env)["CXXFLAGS"] = flags.cxxflags;
   (*env)["LDFLAGS"] = flags.ldflags;
+#ifndef _WIN32
+  // The headers of `deps`, as LDFLAGS has their libraries, for a script that does not ask
+  // pkg-config.
+  std::string includes;
+  for (const std::string& dep : recipe.deps) {
+    if (const fs::path folder = built_.at(dep).prefix / "include"; fs::is_directory(folder)) {
+      const std::string text = folder.string();
+      const std::string quote = text.find_first_of(" '()&;") == std::string::npos ? "" : "\"";
+      includes += (includes.empty() ? "-I" : " -I") + quote + text + quote;
+    }
+  }
+  if (!includes.empty()) {
+    (*env)["CPPFLAGS"] = includes;
+  }
+  // A configure script runs the compiler without CFLAGS too: its preprocessor, and the compiler
+  // of the programs that the build itself runs. They need the SDK and its version all the same.
+  if (!compiler_.sysroot.empty()) {
+    (*env)["SDKROOT"] = compiler_.sysroot.string();
+  }
+  if (build.profile.macos_deployment_target) {
+    (*env)["MACOSX_DEPLOYMENT_TARGET"] = *build.profile.macos_deployment_target;
+  }
+#endif
 
   const unsigned processors = std::max(1U, std::thread::hardware_concurrency());
   // On Windows the install goes straight into the entry's place, as a CMake build's does

@@ -48,7 +48,7 @@ Some libraries of the index are built by programs you install yourself:
 | Library | Needs |
 |---|---|
 | `openssl`, `libpq` | Perl. On Windows, Strawberry Perl: `winget install StrawberryPerl.StrawberryPerl` |
-| `cairo`, `glib`, `libepoxy`, `pixman`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager or with `pip install meson` |
+| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager or with `pip install meson` |
 | `fontconfig` | `gperf` |
 | `ffmpeg` | `nasm` |
 | `gmp` | `m4` |
@@ -71,7 +71,7 @@ Some libraries of the index are built by programs you install yourself:
 - Libraries are built with debug settings in the `dev` profile, because MSVC cannot link debug and release code together.
 - [`msvc-runtime`](manifest.md#build) chooses between the DLL runtime and the static one.
 - `python` from the Microsoft Store's placeholder is skipped. `mud` uses the first other Python on `PATH`, or the one the `py` launcher starts.
-- `commands` recipes run without a shell; there is no `sh` or `make`.
+- `commands` recipes run without a shell; there is no `sh` or `make`, and no `autotools` build.
 - When a path becomes too long, set `MUD_HOME` to a short one, such as `C:\mud`.
 
 ### Windows limits

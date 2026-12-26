@@ -9,16 +9,8 @@ repositories = ["https://gitlab.freedesktop.org/libevdev/libevdev"]
 # Linux input event device library.
 systems = ["linux"]
 
-find = ["LIBEVDEV"]
-
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make", "python3"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--disable-shared", "--enable-static", "--with-pic",
-  "--disable-dependency-tracking", "--disable-gcov",
-]]
-build = [["make", "-j{jobs}"]]
-install = [["make", "install", "DESTDIR={destdir}"]]
+tools = ["python3"]
+args = ["--disable-gcov"]

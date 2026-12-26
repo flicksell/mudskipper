@@ -167,24 +167,24 @@ All optional, with any source. For a library of the index they are laid over the
 
 | Key | Type | Meaning | Example |
 |---|---|---|---|
-| `options` | table | The library's CMake options. `{ unset = true }` removes one that a lower layer sets | `options = { ZLIB_BUILD_SHARED = false }` |
+| `options` | table | The library's CMake options. `{ unset = true }` removes one that a lower layer sets | `options = { PNG_FRAMEWORK = false }` |
 | `targets` | array of strings | The CMake targets to link | `targets = ["absl::strings"]` |
 | `cpp` | integer | Build this library with another C++ standard | `cpp = 17` |
 | `subdir` | string | The folder that holds its `CMakeLists.txt` | `subdir = "build/cmake"` |
 | `submodules` | array of strings, or `true` | Git submodules to fetch: these paths, or all. Default: none | `submodules = ["third_party/proto"]` |
 | `deps` | array of strings | Packages its CMake build needs and `mud` does not notice | `deps = ["openblas"]` |
-| `trim` | boolean | `false` keeps its own tests, examples, docs and tools. Default: `true` | `trim = false` |
+| `trim` | boolean | `false` keeps its shared build and its own tests, examples, docs and tools. Default: `true` | `trim = false` |
 | `find` | array of strings | More names that `find_package` calls it by | `find = ["glfw3"]` |
 | `module-only` | array of strings | Those of its names that CMake's own Find module answers | `module-only = ["ZLIB"]` |
 | `components` | array of strings | Components to ask for when its package defines no target without | `components = ["System", "Window"]` |
 | `aliases` | table | More target names for it: alias to target | `aliases = { zlibstatic = "ZLIB::ZLIB" }` |
 | `find-variables` | table | CMake variables to set before it is looked up | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
 | `vendor` | table of tables | Pinned sources for `FetchContent` requests it builds itself: `{ git, rev }` or `{ url, sha256 }` | `vendor = { imgui = { git = "...", rev = "..." } }` |
-| `build` | string | `"cmake"` (default), `"sources"` or `"commands"` | `build = "sources"` |
+| `build` | string | `"cmake"` (default), `"sources"`, `"autotools"`, `"meson"` or `"commands"` | `build = "autotools"` |
 | `sources`, `commands` | table | The recipe for `build`, below | |
 | `linux`, `macos`, `windows` | table | Settings for that system only: any key of this table but `find` | [Cross-platform settings](cross-platform.md) |
 
-Without `targets`, `mud` links the only library target of the package or, of several, the one named after it (`fmt::fmt`).
+Without `targets`, `mud` links the only library target of the package or, of several, the one named after it (`fmt::fmt`, `zstd::libzstd_static`).
 
 These options are set for every library, and `options` can change them: `BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON`, `CMAKE_EXPORT_PACKAGE_REGISTRY=OFF`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`. These belong to `mud` and cannot be set: `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR` and names that start with `FETCHCONTENT_SOURCE_DIR_`.
 
@@ -195,10 +195,10 @@ Required with `build = "sources"`. `mud` compiles the files into a static librar
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `files` | array of patterns | required | C and C++ files to compile. `[]` for a header-only library |
-| `include` | array of strings | required | Public header folders, at least one |
+| `include` | array of strings | `["include"]`, or `["."]` when there is no such folder | Public header folders |
 | `headers` | array of patterns | every header under `include` | Headers to install |
 | `defines` | array of strings | `[]` | Definitions, also for users of the library |
-| `links` | array of strings | `[]` | System libraries that users link, such as `m` or `pthread` |
+| `links` | array of strings | `[]` | System libraries that users link, such as `ws2_32`. On Linux, `m`, `pthread` and `dl` are always linked |
 | `deps` | array of strings | `[]` | Packages it is built against and links |
 
 - `[dependencies.<name>.sources.linux]`, `.macos` and `.windows` add `files`, `defines` and `links` on that system.
@@ -213,7 +213,6 @@ build = "sources"
 
 [dependencies.inih.sources]
 files = ["ini.c"]
-include = ["."]
 headers = ["ini.h"]
 
 [dependencies.inih.sources.libraries.INIReader]
@@ -222,9 +221,40 @@ include = ["cpp"]
 headers = ["cpp/INIReader.h"]
 ```
 
+### `autotools` and `meson` recipes
+
+For a library with a configure script or a Meson build, the setting alone is a whole recipe: `build = "autotools"` or `build = "meson"`. `mud` runs the usual commands for a static library:
+
+| | `autotools` | `meson` |
+|---|---|---|
+| Configure | `configure` with `--prefix`, `--libdir`, `--disable-shared`, `--enable-static`, `--with-pic`, `--disable-dependency-tracking`, `--disable-doc`, `--disable-docs`, `--disable-nls` | `meson setup` with `--prefix`, `--libdir=lib`, `--buildtype=plain`, `--default-library=static`, `--wrap-mode=nodownload`, `--auto-features=disabled` |
+| Build | `make` | `meson compile` |
+| Install | `make install` | `meson install` |
+
+What differs goes into a `commands` table:
+
+```toml
+[dependencies.oldlib]
+url = "https://example.com/oldlib-1.0.tar.gz"
+sha256 = "<64 hexadecimal characters>"
+build = "autotools"
+
+[dependencies.oldlib.commands]
+args = ["--without-readline"]
+```
+
+| Key | Meaning |
+|---|---|
+| `args` | Arguments added to the configure command. Not together with `configure` |
+| `tools` | More programs the build starts |
+| `deps` | Packages to build first |
+| `configure`, `build`, `install` | Commands that replace that step |
+
+With Meson, every optional feature is off until an argument turns it on (`-Dpng=enabled`). `autotools` needs a Unix shell, so on Windows the library needs another recipe.
+
 ### `commands` recipe
 
-Required with `build = "commands"`. It cannot be combined with `options`, `vendor` or a `deps` outside the recipe.
+Required with `build = "commands"`. No recipe of this kind, nor `autotools` or `meson`, can be combined with `options`, `vendor` or a `deps` outside the `commands` table.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -247,7 +277,7 @@ A command is an array of arguments, run without a shell in the empty build folde
 | `{deps.<name>}` | The folder of a package in `deps` |
 | `{{`, `}}` | A literal brace |
 
-`CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` and `PKG_CONFIG_LIBDIR` are set. On macOS and Linux, `DESTDIR` is set for `install`.
+`CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` and `PKG_CONFIG_LIBDIR` are set. On macOS and Linux, `CPPFLAGS` holds the include folders of `deps`, and `DESTDIR` is set for `install`.
 
 ## `[overrides]`
 

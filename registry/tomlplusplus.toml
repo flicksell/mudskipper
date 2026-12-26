@@ -4,6 +4,3 @@ version = "3.5.1"
 git = "https://github.com/marzer/tomlplusplus"
 tag = "v3.5.1"
 rev = "efd80e03356af65c7d4e61c56ffb326b34f8d0f4"
-
-[options]
-tomlplusplus_REGENERATE = false

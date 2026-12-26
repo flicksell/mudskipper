@@ -9,8 +9,4 @@ build = "sources"
 
 [sources]
 files = ["ufbx.c"]
-include = ["."]
 headers = ["ufbx.h"]
-
-[sources.linux]
-links = ["m"]

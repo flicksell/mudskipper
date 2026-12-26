@@ -7,10 +7,6 @@ version = "8.9.0"
 git = "https://github.com/abdes/cryptopp-cmake"
 rev = "0046886cc646e3dd225988054b16051d1f2f2d3e"
 
-[options]
-CRYPTOPP_BUILD_TESTING = false
-CRYPTOPP_USE_OPENMP = false
-
 [vendor.cryptopp]
 git = "https://github.com/weidai11/cryptopp"
 rev = "b5242667a24e3db8e4600e77b2e502ef204e5280"

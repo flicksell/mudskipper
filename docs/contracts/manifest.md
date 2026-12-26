@@ -120,10 +120,10 @@ near   = { path = "../near" }                                  # a folder on thi
 | `find-variables` | table: string, boolean or integer values | Variables set before its package is looked up |
 | `vendor` | table of tables | `FetchContent` requests it builds itself, from a source pinned here: lower-case request name → `{ git = "...", rev = "..." }` or `{ url = "...", sha256 = "..." }` |
 | `deps` | array of strings | Packages the library's CMake build needs and does not look up by a name `mud` knows ([backends.md](backends.md), "`deps`") |
-| `build` | string | `"cmake"` (default), `"sources"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe. See [backends.md](backends.md) |
+| `build` | string | `"cmake"` (default), `"sources"`, `"autotools"`, `"meson"` or `"commands"`: how a library without a CMake build is built. With `sources` or `commands`, a table of that name holds the recipe; with `autotools` or `meson`, the `commands` table, which may be left out, holds what differs. See [backends.md](backends.md) |
 | `sources`, `commands` | table | The recipe for `build`. Replaces the index's whole |
 | `submodules` | `true` or array of strings | The git submodules fetched with its source: the submodules at these paths, or `true` for all of them, recursively. Default: none. Needs a `git` source, its own or the index's. Replaces the index's whole. See [store.md](store.md), "Submodules" |
-| `trim` | boolean | `false` keeps the dependency's own tests, examples, benchmarks, docs and command-line tools as its defaults have them; by default `mud` switches off those it has options for ([interception.md](interception.md), "Trimming"). An option in `options` wins over trimming without it. Replaces the index's |
+| `trim` | boolean | `false` keeps the dependency's shared build and its own tests, examples, benchmarks, docs and command-line tools as its defaults have them; by default `mud` switches off those it has options for ([interception.md](interception.md), "Trimming"). An option in `options` wins over trimming without it. Replaces the index's |
 | `features`, `default-features` | | *Reserved* (M3) |
 | `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find` (and no source or version). See [index.md](index.md), "Settings by system" |
 

@@ -10,17 +10,14 @@ find = ["ICU"]
 targets = ["icu::icu-uc", "icu::icu-i18n"]
 subdir = "source"
 
-build = "commands"
+build = "autotools"
 
 [commands]
-tools = ["sh", "make", "python3"]
-configure = [[
-  "sh", "{source}/configure", "--prefix={prefix}",
-  "--enable-static", "--disable-shared", "--disable-tests", "--disable-samples",
-  "--disable-extras", "--disable-icu-config", "--disable-rpath",
+tools = ["python3"]
+args = [
+  "--disable-tests", "--disable-samples", "--disable-extras", "--disable-icu-config",
   "--with-data-packaging=static",
-]]
-build = [["make", "-j{jobs}"]]
+]
 install = [["make", "install", "LOCAL_SUBDIRS=common i18n io data", "DESTDIR={destdir}"]]
 
 # Static libraries built with MSVC from ICU's own source lists and prebuilt data archive.

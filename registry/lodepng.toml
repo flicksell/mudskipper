@@ -8,5 +8,4 @@ build = "sources"
 
 [sources]
 files = ["lodepng.cpp"]
-include = ["."]
 headers = ["lodepng.h"]

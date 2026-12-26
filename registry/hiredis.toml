@@ -4,7 +4,3 @@ version = "1.5.1"
 git = "https://github.com/redis/hiredis"
 tag = "v1.5.1"
 rev = "644e39907c7722a992a51e54f892f4d416a910bd"
-
-[options]
-ENABLE_NUGET = false
-ENABLE_SSL = false
