@@ -138,7 +138,7 @@ target_link_libraries(bin_tool PRIVATE tool)
 
 Do not edit it: `mud` writes it again. [`build.cmake`](new-project.md#custom-cmake-buildcmake) is the place for your own CMake code. A project with its own `CMakeLists.txt` gets no generated one.
 
-`mud` uses only a `.mud/` that it made itself, on this machine, in this folder. One that came with a clone or a copy is deleted and made again, so a repository cannot bring build files that you did not see.
+`mud` uses only a `.mud/` that it made itself, on this machine, in this folder. One that came with a clone or a copy is not used: `mud` makes it again, and moves files in it that are not its own to `.mud.old/`. So a repository cannot bring build files that you did not see.
 
 Outside `.mud/`, `mud` writes `mud.toml` (only `new`, `init`, `add` and `remove`), `mud.lock` and `compile_commands.json`.
 

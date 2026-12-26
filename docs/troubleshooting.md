@@ -81,6 +81,12 @@ error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses 
 
 **Fix:** `git rm -r --cached .mud`, add `.mud/` to `.gitignore`, and commit.
 
+### A `.mud.old/` folder appears
+
+**Cause:** `.mud/` came with the project, or was copied or moved with it, and held files that `mud` did not make. `mud` moved them there and made a new `.mud/`.
+
+**Fix:** take what you need from `.mud.old/` and delete it.
+
 ### The project builds from old files
 
 **Cause:** an archive was unpacked over a project that had been built, or a library that the project looks for optionally was installed after the first build.

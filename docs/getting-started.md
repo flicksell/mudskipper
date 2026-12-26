@@ -95,7 +95,7 @@ Hello from hello!
 | `mud.toml` | Describes the project |
 | `src/main.cpp` | The program |
 | `.gitignore` | Keeps `.mud/` and `compile_commands.json` out of git |
-| `AGENTS.md` | A short note for people and coding assistants on how the project is built. `mud new --no-agents` leaves it out |
+| `AGENTS.md` | A short note on how the project is built and changed. `mud new --no-agents` leaves it out |
 
 Everything `mud` generates goes into `.mud/`.
 

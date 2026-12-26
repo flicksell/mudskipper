@@ -2,7 +2,7 @@
 
 This guide builds a CMake project with `mud` without changing its files, moves its libraries into `mud`'s store one at a time, and shows how to go back. You can stop after any step: each one leaves a project that builds.
 
-The example, `viewer`, uses zlib and expat, both installed on the machine:
+The example, `viewer`, uses zlib and expat, both installed on the machine. The output is from a Mac, whose SDK has them:
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)

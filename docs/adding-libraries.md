@@ -180,7 +180,7 @@ files = ["cdict.c"]
 include = ["."]
 ```
 
-It takes the settings of a `[dependencies]` entry, with these exceptions: no source (`git`, `url`, `path` and what belongs to them), no `subdir`, no `submodules` and no `cpp`. An index entry of the same name wins over it, and the user's `mud.toml` wins over both.
+It takes the settings of a `[dependencies]` entry, with these exceptions: no source (`git`, `url`, `path` and what belongs to them), no `subdir`, no `submodules` and no `cpp`. Its `find-variables` cannot change what a lookup finds, and a source in `vendor` has to be on a server. An index entry of the same name wins over it, and the user's `mud.toml` wins over both.
 
 To test it, add your library to a scratch project with `--path`, or with `--git` and `--branch`, and run `mud build`.
 

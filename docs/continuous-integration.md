@@ -119,6 +119,7 @@ Do not put a token into `mud.toml`. Let git add it on the runner, from a secret:
 
 ```yaml
       - name: Private libraries
+        shell: bash
         env:
           TOKEN: ${{ secrets.LIBRARIES_TOKEN }}
         run: git config --global url."https://$TOKEN@github.com/".insteadOf "https://github.com/"
