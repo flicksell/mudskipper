@@ -1,0 +1,66 @@
+---
+/** The way of a library, from its name to two projects. Five drawings that join into one line where
+    they stand side by side; the words are text of the page. */
+---
+
+<ol class="path">
+	<li>
+		<svg class="drawing" viewBox="0 0 220 120" aria-hidden="true">
+			<path class="wire" d="M176 60h44"></path>
+			<rect class="terminal" x="30" y="34" width="148" height="52" rx="8"></rect>
+			<text class="mono typed" x="104" y="65"><tspan class="prompt">$</tspan> mud add fmt</text>
+		</svg>
+		<h3>You name it</h3>
+		<p>The mud index knows where it lives.</p>
+	</li>
+	<li>
+		<svg class="drawing" viewBox="0 0 220 120" aria-hidden="true">
+			<path class="wire" d="M0 60h64M156 60h64"></path>
+			<path class="wire" d="m57 54 6 6-6 6"></path>
+			<rect class="sheet" x="66" y="12" width="88" height="96" rx="8"></rect>
+			<path class="written" d="M82 32h38M82 46h54M92 74h34M82 88h20"></path>
+			<path class="pinned" d="M82 60h46"></path>
+		</svg>
+		<h3>Its source is fetched</h3>
+		<p>One exact commit, written to <code>mud.lock</code>.</p>
+	</li>
+	<li>
+		<svg class="drawing" viewBox="0 0 220 120" aria-hidden="true">
+			<path class="wire" d="M0 60h56M164 60h56"></path>
+			<path class="wire" d="m49 54 6 6-6 6"></path>
+			<rect class="theirs" x="58" y="24" width="104" height="72" rx="12"></rect>
+			<text class="mono strong large" x="110" y="68">c++</text>
+		</svg>
+		<h3>Your compiler builds it</h3>
+		<p>As a static library, without its tests and tools.</p>
+	</li>
+	<li>
+		<svg class="drawing" viewBox="0 0 220 120" aria-hidden="true">
+			<path class="wire" d="M0 60h32M184 60h36"></path>
+			<path class="wire" d="m25 54 6 6-6 6"></path>
+			<path class="shelf" d="M34 84h152"></path>
+			<rect class="ours" x="38" y="42" width="60" height="40" rx="6"></rect>
+			<text class="mono on" x="68" y="67">fmt</text>
+			<rect class="theirs" x="102" y="54" width="38" height="28" rx="6"></rect>
+			<rect class="theirs" x="144" y="42" width="38" height="40" rx="6"></rect>
+		</svg>
+		<h3>The build is kept</h3>
+		<p>Once on your machine.</p>
+	</li>
+	<li>
+		<svg class="drawing" viewBox="0 0 220 120" aria-hidden="true">
+			<path class="wire" d="M0 60h10c34 0 14-28 48-28h8M10 60c34 0 14 28 48 28h8"></path>
+			<path class="wire" d="m60 26 6 6-6 6m0 44 6 6-6 6"></path>
+			<rect class="sheet" x="69" y="10" width="128" height="44" rx="8"></rect>
+			<rect class="sheet" x="69" y="66" width="128" height="44" rx="8"></rect>
+			<rect class="ours" x="77" y="18" width="48" height="28" rx="5"></rect>
+			<rect class="ours" x="77" y="74" width="48" height="28" rx="5"></rect>
+			<text class="mono on" x="101" y="37">fmt</text>
+			<text class="mono on" x="101" y="93">fmt</text>
+			<text class="mono strong" x="160" y="37">app</text>
+			<text class="mono strong" x="160" y="93">server</text>
+		</svg>
+		<h3>Every project uses it</h3>
+		<p>The next one does not build it again.</p>
+	</li>
+</ol>

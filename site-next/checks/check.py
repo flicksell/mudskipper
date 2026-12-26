@@ -10,7 +10,8 @@
 - Every library has a description, a category of the fixed list and a licence.
 - Every `mud` command shown is one (the check of site/build.py), and `mud add <name>` on the site's
   own pages names a library that is in the mud index.
-- The landing page's output is what the repository's documents have.
+- The landing page's output is what the repository's documents have, and the sizes of recipes it
+  and the page on them show are those of data/recipe-sizes.json.
 - Pages: one h1, headings in order, ids once, a name for every control; colours with contrast.
 """
 
@@ -21,6 +22,7 @@ import json
 from pathlib import Path
 import re
 import shlex
+from statistics import median
 import sys
 from urllib.parse import unquote, urlsplit
 
@@ -212,7 +214,7 @@ def check_landing() -> list[str]:
     source = (SITE / "src" / "pages" / "index.astro").read_text(encoding="utf-8")
     documents = [
         REPO_ROOT / "README.md", REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md",
-        REPO_ROOT / "docs" / "examples.md", REPO_ROOT / "docs" / "getting-started.md",
+        REPO_ROOT / "docs" / "examples.md", REPO_ROOT / "docs" / "getting-started.md", REPO_ROOT / "docs" / "dependencies.md",
     ]
     texts = [[line.removeprefix("$ ") for line in d.read_text(encoding="utf-8").splitlines()] for d in documents]
 
@@ -222,13 +224,15 @@ def check_landing() -> list[str]:
 
     sessions = [s.replace("\\`", "`") for s in re.findall(r"text: `((?:[^`\\]|\\.)*)`", source)]
     building = re.search(r"const building = `([^`]*)`", source)
+    # The documents remove fmt where the page removes zlib: the same line, with another name.
+    sessions = [s.replace("zlib", "fmt") if s.startswith("$ mud remove ") else s for s in sessions]
     # The clone is in one document, the build in another.
     shown = [*sessions, *("\n".join(part) for part in (building.group(1).splitlines()[:1], building.group(1).splitlines()[2:]))]
     for each in shown:
         if not any(inside(each, lines) for lines in texts):
             errors.append(f"the landing page's `{each.splitlines()[0]}` and what follows it are not in the documents")
-    if len(sessions) != 4:
-        errors.append(f"the landing page has {len(sessions)} sessions, not the first and three more")
+    if len(sessions) != 5:
+        errors.append(f"the landing page has {len(sessions)} sessions, not the first, three of a CMake project and one of a new one")
     markup = re.sub(r"\{[^{}]*\}", "", source.split("---", 2)[2])
     for text in re.findall(r">([^<>{}]+)<", markup):
         # C++23 is a name; `isolated but for 1` is what mud prints.
@@ -237,10 +241,41 @@ def check_landing() -> list[str]:
     return errors
 
 
+def check_sizes() -> list[str]:
+    """The medians on the two pages, worked out again from the measurement."""
+    errors = []
+    rows = json.loads((SITE / "data" / "recipe-sizes.json").read_text(encoding="utf-8"))["libraries"]
+    keys = ("mud", "vcpkg", "conan")
+
+    def medians(some: list[dict], which: int) -> list[str]:
+        return [str(round(median(row[key][which] for row in some))) for key in keys]
+
+    landing = (DIST / "index.html").read_text(encoding="utf-8")
+    bars = re.findall(r"<b data-size=[^>]*>([^<]*)</b>", landing)
+    if bars != medians(rows, 0):
+        errors.append(f"index.html: the chart says {bars}, data/recipe-sizes.json {medians(rows, 0)}")
+    if not re.search(rf"Median of the\s+{len(rows)}\s+libraries", landing):
+        errors.append(f"index.html: the chart does not say that {len(rows)} libraries were counted")
+    page = (DIST / "recipe-sizes" / "index.html").read_text(encoding="utf-8")
+    wanted = {"lines": medians(rows, 0), "characters": medians(rows, 1)}
+    wanted |= {kind: medians([row for row in rows if row["kind"] == kind], 0) for kind in ("cmake", "sources", "commands")}
+    for name, numbers in wanted.items():
+        row = re.search(rf'<tr data-median="{name}">(.*?)</tr>', page, re.S)
+        found = [n.replace(",", "") for n in re.findall(r"<td[^>]*>([\d,]+)</td>", row.group(1))] if row else []
+        if found != numbers:
+            errors.append(f"recipe-sizes/: the median of {name} is {found}, in data/recipe-sizes.json {numbers}")
+    return errors
+
+
 def luminance(colour: str) -> float:
     parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     r, g, b = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def block_colours(css: str, selector: str) -> dict[str, str]:
+    block = re.search(rf"^{re.escape(selector)} \{{\n(.*?)\n\}}", css, re.S | re.M)
+    return dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block.group(1)))
 
 
 def check_pages(pages: dict[Path, Page]) -> list[str]:
@@ -257,6 +292,7 @@ def check_pages(pages: dict[Path, Page]) -> list[str]:
         if page.unnamed:
             errors.append(f"{page.name}: without a name: {', '.join(sorted(set(page.unnamed)))}")
     css = (SITE / "src" / "styles" / "site.css").read_text(encoding="utf-8")
+    both = dict(re.findall(r"--(terminal-[\w-]+): (#[0-9a-f]{6});", css.split("\n}\n:root,\n", 1)[1].split("\n}", 1)[0]))
     blocks = re.findall(r"^:root(?:\[data-theme='light'\])? \{\n(.*?)\n\}", css, re.S | re.M)[:2]
     for theme, block in zip(("dark", "light"), blocks, strict=True):
         colours = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block))
@@ -264,6 +300,11 @@ def check_pages(pages: dict[Path, Page]) -> list[str]:
         text = ["sl-color-white", "sl-color-gray-1", "sl-color-gray-2", "sl-color-gray-3", "sl-color-accent-high", "good", "bad"]
         pairs = [(t, colours[t], on, 4.5) for t in text for on in (page_colour, raised, control)]
         pairs.append(("text of the main button", page_colour, colours["sl-color-accent-high"], 4.5))
+        pairs += [(t, colours[t], colours["band"], 4.5) for t in ("sl-color-white", "sl-color-gray-2", "sl-color-accent-high")]
+        terminals = [colours["terminal"], *(block_colours(css, name)["terminal"] for name in (".hero", ".deep"))]
+        pairs += [(t, both[t], on, 4.5) for t in ("terminal-text", "terminal-typed", "terminal-accent") for on in terminals]
+        deep = block_colours(css, ".deep")
+        pairs += [(f".deep {t}", deep[t], colours["deep"], 4.5) for t in ("sl-color-white", "sl-color-gray-2", "sl-color-accent-high")]
         for name, front, back, least in pairs:
             light, dark = sorted((luminance(front), luminance(back)), reverse=True)
             ratio = (light + 0.05) / (dark + 0.05)
@@ -277,7 +318,7 @@ def main() -> int:
         print("error: no site in dist/: npm run build", file=sys.stderr)
         return 1
     pages = {path.resolve(): Page(path) for path in sorted(DIST.rglob("*.html"))}
-    errors = check_links(pages) + check_libraries() + check_commands(pages) + check_landing() + check_pages(pages)
+    errors = check_links(pages) + check_libraries() + check_commands(pages) + check_landing() + check_sizes() + check_pages(pages)
     for error in errors[:60]:
         print(f"error: {error}", file=sys.stderr)
     if errors:

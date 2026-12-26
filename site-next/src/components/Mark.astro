@@ -1,0 +1,8 @@
+---
+/** The mark, brand/c-letter.svg, in the colour of the text around it. */
+import { readFileSync } from 'node:fs';
+const { size } = Astro.props as { size: number };
+const drawn = readFileSync('brand/c-letter.svg', 'utf8').trim();
+---
+
+<Fragment set:html={drawn.replace('<svg ', `<svg width="${size}" height="${size}" aria-hidden="true" class="mark" `)} />

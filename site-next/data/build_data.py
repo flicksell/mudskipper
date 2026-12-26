@@ -7,17 +7,20 @@
   .data/search.json             the library search's index
   .data/docs.json               the user documents, in the order of the navigation
   .data/landing.json            every number on the landing page
+  .data/build.json              the commits it is all made from; served at the root of the site
   .data/llms.txt
 
-Read from a checkout of mudskipper (data/settings.py) and from notes/: the recipe, what it installs, its example program and what the Library
-Corpus measured (through site/libraries.py), the notes file (data/notes.py), the history of
-registry/ in git, and the two files the fetch scripts beside this one write.
+Read from the checkouts of data/settings.py: the recipe, what it installs, its example program and
+what the Library Corpus measured (through site/libraries.py), the notes file (data/notes.py), the
+history of the recipes in git, and the files that the other scripts beside this one write.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import UTC, datetime
 import json
+import os
 from pathlib import Path
 import posixpath
 import re
@@ -30,7 +33,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from settings import (  # noqa: E402  (first: it finds the checkouts)
-    INDEX, NOTES, NOTES_URL, ORIGIN, RECIPE_URL, REGISTRY, SITE, TOOL, TOOL_URL, WHOLE, INDEX_URL,
+    INDEX_URL, NOTES, NOTES_URL, RECIPE_URL, REGISTRY, SITE, SITE_URL, TOOL, TOOL_URL, WHOLE,
 )
 import build  # noqa: E402  (site/build.py: the list of user documents)
 import libraries as lib_site  # noqa: E402
@@ -472,9 +475,55 @@ def unseen_projects() -> dict[str, Any]:
     }
 
 
+def recipe_sizes() -> dict[str, Any]:
+    """The medians of data/recipe-sizes.json, which data/compare_recipes.py writes."""
+    measured = json.loads((HERE / "recipe-sizes.json").read_text(encoding="utf-8"))
+    rows = measured["libraries"]
+
+    def medians(some: list[dict[str, Any]], which: int) -> dict[str, int]:
+        return {key: round(median(row[key][which] for row in some)) for key in ("mud", "vcpkg", "conan", "conan_all")}
+
+    kinds = [
+        {"kind": kind, "count": len(some), **medians(some, 0)}
+        for kind in ("cmake", "sources", "commands")
+        for some in [[row for row in rows if row["kind"] == kind]]
+    ]
+    shorter = [r["name"] for r in rows if min(r["vcpkg"][0], r["conan"][0]) <= r["mud"][0]]
+    return {
+        "count": len(rows), "measured": measured["measured"], "lines": medians(rows, 0), "characters": medians(rows, 1),
+        "kinds": kinds, "mudNotShortest": shorter,
+        "shown": {"name": measured["shown"]["name"], **{k: len(measured["shown"][k]) for k in ("mud", "vcpkg", "conan")}},
+    }
+
+
+def moved_over() -> dict[str, int]:
+    """The trials of moving one library to mud, as docs/notes/moving-over.md states them."""
+    text = (REPO_ROOT / "docs" / "notes" / "moving-over.md").read_text(encoding="utf-8")
+    said = re.search(r"(\d+) trials in ten projects: (\d+) build, and all (\d+) take the store's copy\. The other \w+ stop, and say why", text)
+    if not said or said.group(2) != said.group(3) or "It is a development set, not a held-out one." not in text:
+        raise SystemExit("error: docs/notes/moving-over.md no longer says what the landing page quotes from it")
+    return {"trials": int(said.group(1)), "moved": int(said.group(2))}
+
+
+def sources() -> dict[str, Any]:
+    """The commits the site is made from, and when: served as /build.json, which the workflow compares
+    with what the three repositories have by then. SOURCE_DATE_EPOCH gives the time; without it,
+    it is that of the newest commit, so that two builds of the same sources are the same."""
+    def head(folder: Path) -> list[str]:
+        return subprocess.run(["git", "log", "-1", "--format=%H %ct"], cwd=folder, check=True, capture_output=True, text=True).stdout.split()
+
+    found = {name: (url, *head(folder)) for name, url, folder in (("site", SITE_URL, SITE), ("tool", TOOL_URL, TOOL), ("index", INDEX_URL, REGISTRY))}
+    time = int(os.environ.get("SOURCE_DATE_EPOCH") or max(int(seconds) for _, _, seconds in found.values()))
+    return {
+        "built": datetime.fromtimestamp(time, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        **{name: {"repository": url, "commit": commit} for name, (url, commit, _) in found.items()},
+    }
+
+
 def landing(libraries: list[dict[str, Any]]) -> dict[str, Any]:
     """Every number of the landing page."""
     by_name = {data["name"]: data for data in libraries}
+    sizes = recipe_sizes()
     kinds = {
         kind: {"count": len(lines), "median": round(median(lines))}
         for kind in ("cmake", "sources", "commands")
@@ -495,17 +544,27 @@ def landing(libraries: list[dict[str, Any]]) -> dict[str, Any]:
         n: {"seconds": by_name[n]["platforms"][0]["seconds"], "with": by_name[n]["platforms"][0]["builtWith"]}
         for n in ("fmt", "protobuf", "qt")
     }
-    shown = by_name["protobuf"]
+    licence = next((p.name for p in sorted(TOOL.glob("LICENSE*"))), None)
     return {
         "libraries": len(libraries),
+        "sizes": sizes,
         "lines": round(median(d["recipe"]["lines"] for d in libraries)),
         "kinds": kinds,
         "systems": systems,
         "everywhere": sum(all(p["state"] == "pass" for p in d["platforms"]) for d in libraries),
         "from": dates[0], "to": dates[-1],
         "builds": builds,
-        "recipe": {**shown["recipe"], "name": shown["name"], "found": shown["dependsOn"]["linux"]},
+        "recipes": {name: data["recipe"] for name, data in by_name.items() if name == sizes["shown"]["name"]},
+        "project": (TOOL / "examples" / "word-count" / "mud.toml").read_text(encoding="utf-8").strip(),
+        # A letter for each library on each system, in the order of the names.
+        "names": [d["name"] for d in libraries],
+        "states": [
+            "".join({"pass": "p", "fail": "f", "na": "n", "unknown": "u"}[d["platforms"][i]["state"]] for d in libraries)
+            for i in range(len(SYSTEMS))
+        ],
         "unseen": unseen_projects(),
+        "moved": moved_over(),
+        "licence": licence,
     }
 
 
@@ -544,6 +603,7 @@ def main() -> int:
         write_json(OUT / "libraries" / f"{data['name']}.json", data)
     write_json(OUT / "search.json", [registry.search_record(data) for data in libraries], indent=None)
     write_json(OUT / "docs.json", [{"slug": s, "title": t, "description": d, "group": g} for s, t, d, g in build.USER_PAGES])
+    write_json(OUT / "build.json", sources())
     write_json(OUT / "landing.json", landing(libraries))
     (OUT / "llms.txt").write_text(llms_text(libraries), encoding="utf-8")
     print(f"{len(libraries)} libraries, {len(registry.notes)} with notes")

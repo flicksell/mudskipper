@@ -1,0 +1,22 @@
+---
+/** What one types and what `mud` answers, in one block, coloured as a terminal shows it: the first
+    word of a status line stands out, right-aligned to column 12 as src/util/log.cpp prints it. */
+import Copy from './Copy.astro';
+interface Props {
+	text: string;
+	/** The command to copy, when there is one worth copying. */
+	copy?: string;
+}
+const { text, copy } = Astro.props;
+const safe = (part: string) => part.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+const lines = text.split('\n').map((line) => {
+	if (line.startsWith('$ ')) return `<span class="prompt">$ </span><b>${safe(line.slice(2))}</b>`;
+	const verb = /^( *[A-Z][a-z]+)( .*)$/.exec(line);
+	return verb?.[1]!.length === 12 ? `<i>${verb[1]}</i>${safe(verb[2]!)}` : safe(line);
+});
+---
+
+<div class="session">
+	<pre><code set:html={lines.join('\n')} /></pre>
+	{copy && <Copy text={copy} />}
+</div>

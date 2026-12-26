@@ -1,18 +1,20 @@
 /** How code looks (Expressive Code). In a file of its own because it holds functions. */
 
-// A terminal session: what is typed stands out from what is printed, by weight and not by colour.
+// A terminal session: the prompt and mud's status words in the accent, what is typed in bold. As in
+// src/components/Session.astro, which is the landing page's.
 const session = {
 	name: 'mud',
 	scopeName: 'source.mud-session',
 	patterns: [
 		{ match: '^(\\$) (.*)$', captures: { 1: { name: 'mud.prompt' }, 2: { name: 'mud.command' } } },
+		{ match: '^(?=.{12} )( *[A-Z][a-z]+)(?<=^.{12})( .*)$', captures: { 1: { name: 'mud.status' }, 2: { name: 'mud.output' } } },
 		{ match: '^.+$', name: 'mud.output' },
 	],
 	repository: {},
 };
 const sessionColours = {
-	dark: { command: '#f4f6f5', output: '#b4beba', prompt: '#96a19d' },
-	light: { command: '#141917', output: '#4a5551', prompt: '#56615d' },
+	dark: { command: '#f4f6f5', output: '#b4beba', accent: '#7fd1c4' },
+	light: { command: '#141917', output: '#4a5551', accent: '#0c5f55' },
 };
 
 /** The raised background of site.css, as the colour itself: contrast is worked out from it. */
@@ -27,7 +29,7 @@ export default {
 		theme.settings.push(
 			{ scope: 'mud.command', settings: { foreground: colours.command, fontStyle: 'bold' } },
 			{ scope: 'mud.output', settings: { foreground: colours.output } },
-			{ scope: 'mud.prompt', settings: { foreground: colours.prompt } }
+			{ scope: ['mud.prompt', 'mud.status'], settings: { foreground: colours.accent, fontStyle: 'bold' } }
 		);
 	},
 	styleOverrides: {

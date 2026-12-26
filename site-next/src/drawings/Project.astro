@@ -1,0 +1,26 @@
+---
+/** An existing CMake project and where its two libraries come from: as it was, with one moved to
+    mud, and moved back. The project itself is the same in all three. */
+interface Props {
+	state: 'before' | 'moved' | 'back';
+}
+const { state } = Astro.props;
+const moved = state === 'moved';
+const said = moved
+	? 'CMakeLists.txt, unchanged. zlib and fmt both come from the store of mud; nothing comes from this machine.'
+	: 'CMakeLists.txt, unchanged. zlib comes from this machine, fmt from the store of mud.';
+---
+
+<svg class="drawing" viewBox="0 0 340 168" role="img" aria-label={said}>
+	<path class="wire" d={`M215 46c0 28 13 24 13 52M${moved ? '250 46c0 30 48 22 48 52' : '120 46c0 30-43 22-43 52'}`}></path>
+	<rect class="sheet" x="60" y="2" width="220" height="44" rx="8"></rect>
+	<text class="mono strong" x="170" y="30">CMakeLists.txt</text>
+	<path class="shelf" d="M4 136h146M190 136h146"></path>
+	<text x="77" y="160">this machine</text>
+	<text x="263" y="160">mud’s store</text>
+	{state !== 'before' && <rect class="ghost" x={moved ? 46 : 267} y="99" width="62" height="34" rx="6" />}
+	<rect class="ours" x="196" y="98" width="64" height="36" rx="6"></rect>
+	<text class="mono on" x="228" y="122">fmt</text>
+	<rect class={moved ? 'ours' : 'theirs'} x={moved ? 266 : 45} y="98" width="64" height="36" rx="6"></rect>
+	<text class:list={['mono', moved ? 'on' : 'strong']} x={moved ? 298 : 77} y="122">zlib</text>
+</svg>

@@ -1,0 +1,17 @@
+---
+/** A button that copies text. Without scripts, or where copying is not allowed, it is not shown. */
+const { text } = Astro.props as { text: string };
+---
+
+<button type="button" class="copy-text" data-copy={text} hidden>Copy</button>
+<script>
+	for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')) {
+		if (!navigator.clipboard) break;
+		button.hidden = false;
+		button.addEventListener('click', async () => {
+			await navigator.clipboard.writeText(button.dataset.copy!);
+			button.textContent = 'Copied';
+			setTimeout(() => (button.textContent = 'Copy'), 1500);
+		});
+	}
+</script>

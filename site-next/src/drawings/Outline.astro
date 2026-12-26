@@ -1,0 +1,14 @@
+---
+/** The shape of a text: a stroke for each line, as long as the line and beginning where it begins. */
+interface Props {
+	lines: [number, number][];
+	ours?: boolean;
+}
+const { lines, ours } = Astro.props;
+const widest = 100;
+const d = lines
+	.map(([from, length], i) => `M${Math.min(from, widest - 2)} ${i * 3 + 1.5}h${Math.max(1, Math.min(length, widest - from))}`)
+	.join('');
+---
+
+<svg class:list={['outline', { ours }]} viewBox={`0 0 ${widest} ${lines.length * 3}`} aria-hidden="true"><path d={d}></path></svg>

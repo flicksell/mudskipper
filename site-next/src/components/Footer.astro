@@ -1,0 +1,71 @@
+---
+/** The foot of every page: the links of a document, then what the site has and what it is made from. */
+import { readFileSync } from 'node:fs';
+import Default from '@astrojs/starlight/components/Footer.astro';
+import site from '../../site.json';
+import { repository, to } from '../links';
+import Mark from './Mark.astro';
+
+const { built, ...sources } = JSON.parse(readFileSync('.data/build.json', 'utf8'));
+const { licence, systems } = JSON.parse(readFileSync('.data/landing.json', 'utf8'));
+const groups = [
+	{
+		title: 'Documents',
+		links: [
+			['Getting started', to('docs/getting-started/')],
+			['Existing CMake projects', to('docs/adopting/')],
+			['Commands', to('docs/commands/')],
+			['How it works', to('docs/how-it-works/')],
+		],
+	},
+	{
+		title: 'Libraries',
+		links: [
+			['The mud index', to('lib/')],
+			['Add one to it', to('docs/contributing-to-index/')],
+			['Size of the recipes', to('recipe-sizes/')],
+		],
+	},
+	{
+		title: 'Source',
+		links: [
+			['mudskipper', site.tool.url],
+			['This site', site.url],
+			...(licence ? [['Licence', repository(licence)]] : []),
+		],
+	},
+];
+const commits = [
+	['mudskipper', sources.tool],
+	['the mud index', sources.index],
+	['the site', sources.site],
+]
+	.map(([name, { repository, commit }]) => `${name} at <a href="${repository}/commit/${commit}">${commit.slice(0, 8)}</a>`)
+	.join(', ');
+const when = new Date(built).toLocaleString('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' });
+---
+
+<Default />
+<div class="site-foot">
+	<div class="foot-name">
+		<p class="wordmark"><Mark size={24} /> mudskipper</p>
+		<p>Works on {new Intl.ListFormat('en-GB').format(systems.map((s: any) => s.name))}.{!licence && ' No licence has been chosen yet.'}</p>
+	</div>
+	{
+		groups.map(({ title, links }) => (
+			<nav aria-label={title}>
+				<p>{title}</p>
+				<ul>
+					{links.map(([name, href]) => (
+						<li>
+							<a href={href}>{name}</a>
+						</li>
+					))}
+				</ul>
+			</nav>
+		))
+	}
+	<p class="made">
+		Built <time datetime={built}>{when} UTC</time> from <Fragment set:html={commits} />
+	</p>
+</div>

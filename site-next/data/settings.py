@@ -20,7 +20,7 @@ _file = json.loads((SITE / "site.json").read_text(encoding="utf-8"))
 
 TOOL = (SITE / os.environ.get("MUDSKIPPER", _file["tool"]["path"])).resolve()
 INDEX = (SITE / os.environ.get("INDEX", _file["index"]["path"])).resolve()
-TOOL_URL, INDEX_URL = _file["tool"]["url"], _file["index"]["url"]
+SITE_URL, TOOL_URL, INDEX_URL = _file["url"], _file["tool"]["url"], _file["index"]["url"]
 REGISTRY = INDEX / _file["index"]["registry"]
 CONSUMERS = INDEX / _file["index"]["consumers"]
 STATUS = INDEX / _file["index"]["status"]

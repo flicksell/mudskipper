@@ -25,10 +25,15 @@ export default defineConfig({
 			description: 'mud builds C and C++ projects and their libraries with CMake and Ninja underneath.',
 			social: [{ icon: 'github', label: 'GitHub', href: toolUrl }],
 			disable404Route: true, // src/pages/404.astro
+			head: [
+				{ tag: 'meta', attrs: { property: 'og:image', content: new URL(`${base.replace(/\/$/, '')}/social.png`, origin).href } },
+				{ tag: 'meta', attrs: { property: 'og:image:alt', content: 'mudskipper: C and C++ never came with a way to add a library to a project.' } },
+			],
 			customCss: ['./src/styles/site.css'],
 			components: {
 				Header: './src/components/Header.astro',
 				Hero: './src/components/Hero.astro',
+				Footer: './src/components/Footer.astro',
 			},
 			markdown: { processedDirs: [`${tool}/docs`] },
 			sidebar: groups.map((group) => ({

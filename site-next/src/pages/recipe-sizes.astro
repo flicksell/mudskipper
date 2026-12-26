@@ -1,0 +1,183 @@
+---
+import { readFileSync } from 'node:fs';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { library, repository, to } from '../links';
+
+const data = JSON.parse(readFileSync('data/recipe-sizes.json', 'utf8'));
+const { sizes } = JSON.parse(readFileSync('.data/landing.json', 'utf8'));
+const number = (n: number) => n.toLocaleString('en-GB');
+const day = (iso: string) =>
+	new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const kinds: Record<string, string> = {
+	cmake: 'Built with their own CMake files',
+	sources: 'Built from a list of sources',
+	commands: 'Built with commands',
+};
+const places = [
+	{ key: 'mud', name: 'mud index' },
+	{ key: 'vcpkg', name: 'vcpkg' },
+	{ key: 'conan', name: 'Conan Center' },
+];
+const medians = [
+	{ what: `Lines, all ${sizes.count}`, size: 'lines', of: sizes.lines },
+	...sizes.kinds.map((k: any) => ({ what: `Lines, ${k.count} ${kinds[k.kind]!.toLowerCase()}`, size: k.kind, of: k })),
+	{ what: `Characters, all ${sizes.count}`, size: 'characters', of: sizes.characters },
+];
+const apart = Object.entries(data.apart) as [string, string][];
+---
+
+<StarlightPage
+	frontmatter={{
+		title: 'How much describes a library',
+		description: `The size of the recipes of ${sizes.count} C and C++ libraries in the mud index, vcpkg and Conan Center, and how it was counted.`,
+		template: 'splash',
+		hero: {},
+		pagefind: false,
+	}}
+>
+	<div class="landing sizes not-content">
+		<h1 id="_top">How much describes a library</h1>
+		<p class="lead">
+			The same {sizes.count} libraries, as the mud index, vcpkg and Conan Center describe them. This counts text, and only that: it says nothing
+			of how good a recipe is, or how long it took to write.
+		</p>
+
+		<section aria-labelledby="medians">
+			<h2 id="medians">Medians</h2>
+			<div class="table">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Counted</th>
+							{places.map((p) => <th scope="col" class="number">{p.name}</th>)}
+						</tr>
+					</thead>
+					<tbody>
+						{
+							medians.map((row) => (
+								<tr data-median={row.size}>
+									<th scope="row">{row.what}</th>
+									{places.map((p) => <td class="number">{number(row.of[p.key])}</td>)}
+								</tr>
+							))
+						}
+					</tbody>
+				</table>
+			</div>
+			<p>
+				{
+					sizes.mudNotShortest.length
+						? `For ${sizes.mudNotShortest.join(', ')}, the entry of the mud index is not the shortest.`
+						: 'For no library of these is the entry of the mud index the longest or equal to another, by lines.'
+				}
+			</p>
+		</section>
+
+		<section aria-labelledby="leaves-out">
+			<h2 id="leaves-out">What the count leaves out</h2>
+			<ul>
+				<li>
+					<strong>The recipes do not do the same work.</strong> Those of vcpkg and Conan Center also build shared libraries, serve more platforms
+					and compilers, offer a library's parts as features or options, and feed services of prebuilt binaries. An entry of the mud index builds
+					one static library with fixed options, on three systems.
+				</li>
+				<li>
+					<strong>Part of the work is in <code>mud</code> itself.</strong> What it does for every library, such as switching off tests or finding
+					what a build asks for, is in no entry and is not counted.
+				</li>
+				<li>
+					<strong>Files beside the recipe.</strong> Patches, build files that a recipe brings along, test programs, usage texts and lists of versions
+					are left out, for all three.
+				</li>
+				<li>
+					<strong>Older versions.</strong> A <code>conandata.yml</code> holds every version its folder still offers, so only the part of the newest is
+					counted. With the whole file, the median of Conan Center is {sizes.lines.conan_all} lines.
+				</li>
+				<li>
+					<strong>Lines differ.</strong> One line of TOML can hold more than one of CMake or Python. That is what the row of characters is for.
+				</li>
+			</ul>
+		</section>
+
+		<section aria-labelledby="method">
+			<h2 id="method">How it was counted</h2>
+			<p>
+				On {day(data.measured)}. Lines that are neither blank nor only a comment; docstrings count as comments. Characters are those of the same lines
+				without white space.
+			</p>
+			<div class="table">
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">From</th>
+							<th scope="col">Files</th>
+							<th scope="col">Commit</th>
+						</tr>
+					</thead>
+					<tbody>
+						{
+							[
+								['mud index', '<name>.toml', data.mud],
+								['vcpkg', 'portfile.cmake and vcpkg.json of the port', data.vcpkg],
+								['Conan Center', 'conanfile.py and conandata.yml of the folder with the newest version', data.conan],
+							].map(([name, files, source]: any) => (
+								<tr>
+									<th scope="row">{name}</th>
+									<td>{files}</td>
+									<td>
+										<a href={`${source.repository}/tree/${source.commit}`}>{source.commit.slice(0, 8)}</a>, {day(source.date)}
+									</td>
+								</tr>
+							))
+						}
+					</tbody>
+				</table>
+			</div>
+			<p>
+				A library is the same in two of them when both fetch the same repository, or when the names agree. Of the mud index, {data.vcpkg.libraries} have a
+				port in vcpkg and {data.conan.libraries} a recipe in Conan Center. Set aside, because they are not the same thing in all three:
+			</p>
+			<ul>
+				{
+					apart.map(([name, why]) => (
+						<li>
+							<a href={library(name)}>{name}</a>: {why}
+						</li>
+					))
+				}
+			</ul>
+			<p>
+				The script is <code>data/compare_recipes.py</code> in the repository of this site, and <code>data/recipe-sizes.json</code> beside it is its
+				result. An earlier note has <a href={repository('docs/notes/recipe-size.md')}>what makes an entry of the mud index long</a>.
+			</p>
+		</section>
+
+		<section aria-labelledby="each">
+			<h2 id="each">Each library</h2>
+			<div class="table">
+				<table>
+					<caption class="sr-only">Lines of the recipe of each library</caption>
+					<thead>
+						<tr>
+							<th scope="col">Lines</th>
+							{places.map((p) => <th scope="col" class="number">{p.name}</th>)}
+						</tr>
+					</thead>
+					<tbody>
+						{
+							data.libraries.map((lib: any) => (
+								<tr>
+									<th scope="row">
+										<a href={library(lib.name)}>{lib.name}</a>
+									</th>
+									{places.map((p) => <td class="number">{lib[p.key][0]}</td>)}
+								</tr>
+							))
+						}
+					</tbody>
+				</table>
+			</div>
+			<p><a href={to('lib/')}>All libraries of the mud index</a></p>
+		</section>
+	</div>
+</StarlightPage>

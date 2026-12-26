@@ -17,6 +17,13 @@
 	--good: #86cf9a;
 	--bad: #f2938c;
 	--shadow: 0 8px 32px rgb(0 0 0 / 0.4);
+	--band: #10302b;
+	--terminal: #1a2b27;
+	--deep: #12473f;
+	--neutral: #5f6d69;
+	--sheet: #343d3a;
+	--theirs: #4d5955;
+	--wire: #64736e;
 }
 :root[data-theme='light'] {
 	--sl-color-white: #141917;
@@ -36,6 +43,13 @@
 	--good: #1d6b34;
 	--bad: #a8291f;
 	--shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+	--band: #d6eae5;
+	--terminal: #0f1b18;
+	--deep: #0f4a41;
+	--neutral: #a5b1ad;
+	--sheet: #dfe6e3;
+	--theirs: #c3cecb;
+	--wire: #93a29d;
 }
 :root,
 :root[data-theme='light'] {
@@ -43,6 +57,12 @@
 	   uneven. From the page up: raised (code, cards, tables), control (what one can press or type
 	   in). `line` only divides, inside a table or a list. */
 	--raised: var(--sl-color-gray-6);
+
+	/* A terminal is dark in both themes. */
+	--terminal-raised: #223330;
+	--terminal-text: #b3c4bf;
+	--terminal-typed: #f3f9f7;
+	--terminal-accent: #7fd1c4;
 
 	/* Corners: small things, controls, boxes, and the one large panel, the search. */
 	--radius-s: 6px;
@@ -100,10 +120,19 @@ code:not(pre code) {
 	gap: var(--space-5);
 	height: 100%;
 }
-.site-header .site-name a {
+.wordmark {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-2);
 	border-radius: var(--radius-s);
 	color: var(--sl-color-white);
-	font-size: 1.0625rem;
+	font-size: 1.1875rem;
+	font-weight: 700;
+	letter-spacing: -0.03em;
+	text-decoration: none;
+}
+.wordmark .mark {
+	color: var(--sl-color-text-accent);
 }
 .site-header nav {
 	display: flex;
@@ -178,6 +207,11 @@ button.sl-menu-button,
 	border-radius: var(--radius-m);
 	background: var(--control);
 	color: var(--sl-color-gray-2);
+}
+@media (max-width: 30rem) {
+	.site-header .wordmark span {
+		display: none;
+	}
 }
 @media (max-width: 50rem) {
 	:root {
@@ -489,23 +523,41 @@ dialog.search form button {
 html:has(.landing) {
 	--sl-content-width: 72rem;
 }
-.hero {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	gap: var(--space-6);
-	padding-top: var(--space-6);
+/* The bands reach from edge to edge, and the first one up to the header. */
+html:has(.home) :is(main, .content-panel) {
+	padding-block: 0;
+}
+.band {
+	--ground: var(--band);
+	/* One paint for the whole width: a shadow beside a background would show a seam. */
+	border-image: conic-gradient(var(--ground) 0 0) fill 0 / 0 / 0 100vmax;
+}
+.band.raised {
+	--ground: var(--raised);
+}
+html:has(.home) .page > header.header {
+	border-bottom: 0;
+}
+.landing.home > section {
+	padding-block: clamp(4rem, 2.5rem + 5vw, 6.5rem);
+}
+.landing.home > .does {
+	padding-top: 0;
 }
 .landing h1 {
-	font-size: clamp(2.375rem, 1rem + 4.7vw, 4rem);
+	font-size: clamp(2.375rem, 1rem + 4.7vw, 3.875rem);
 	font-weight: 750;
 	line-height: 1.04;
 	letter-spacing: -0.035em;
 }
 .landing h2 {
-	font-size: clamp(1.75rem, 1.25rem + 1.8vw, 2.5rem);
+	font-size: clamp(1.875rem, 1.25rem + 2.4vw, 3rem);
 	font-weight: 700;
-	line-height: 1.1;
-	letter-spacing: -0.025em;
+	line-height: 1.08;
+	letter-spacing: -0.03em;
+}
+.band code:not(pre code) {
+	background: color-mix(in srgb, var(--sl-color-white) 9%, transparent) !important;
 }
 .landing h2 code:not(pre code) {
 	padding: 0;
@@ -517,12 +569,69 @@ html:has(.landing) {
 	font-size: 1.1875rem;
 	letter-spacing: -0.01em;
 }
-.landing > section {
-	margin-top: clamp(4.5rem, 3rem + 5vw, 7.5rem);
+.section-head p {
+	margin-top: var(--space-4);
+	font-size: 1.1875rem;
+	line-height: 1.5;
+}
+.onward {
+	margin-top: var(--space-5);
+	font-weight: 600;
+}
+
+/* What is typed and what answers: dark in both themes, as one object. */
+.session {
+	position: relative;
+	min-width: 0;
+	border-radius: var(--radius-l);
+	background: var(--terminal);
+	color: var(--terminal-text);
+}
+.session pre {
+	overflow-x: auto;
+	margin: 0;
+	padding: var(--space-4) 1.25rem;
+	border-radius: inherit;
+	font-family: var(--__sl-font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.65;
+}
+.session b {
+	color: var(--terminal-typed);
+	font-weight: 600;
+}
+.session :is(i, .prompt) {
+	color: var(--terminal-accent);
+	font-style: normal;
+	font-weight: 600;
+}
+.session .prompt {
+	user-select: none;
+}
+.session .copy-text {
+	position: absolute;
+	top: var(--space-2);
+	right: var(--space-2);
+	background: none;
+	color: var(--terminal-text);
+}
+.session .copy-text:hover {
+	background: var(--terminal-raised);
+	color: var(--terminal-typed);
+}
+.session :focus-visible {
+	outline-color: var(--terminal-accent);
+}
+
+.hero {
+	--terminal: #0b1614;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-6);
+	padding-block: var(--space-6);
 }
 .hero-line {
-	max-width: 26rem;
-	text-wrap: balance;
+	max-width: 27rem;
 	font-size: 1.3125rem;
 	line-height: 1.45;
 }
@@ -538,7 +647,7 @@ html:has(.landing) {
 	font-weight: 600;
 }
 .actions .primary {
-	padding: 0.625rem 1.125rem;
+	padding: 0.6875rem 1.25rem;
 	background: var(--sl-color-accent-high);
 	color: var(--sl-color-black);
 	text-decoration: none;
@@ -548,55 +657,86 @@ html:has(.landing) {
 }
 .actions .quiet {
 	color: var(--sl-color-white);
-	text-decoration-color: var(--sl-color-gray-4);
+	text-decoration-color: var(--sl-color-gray-3);
 	text-decoration-thickness: 1px;
 	text-underline-offset: 0.3em;
+}
+.hero .basis {
+	color: var(--sl-color-gray-2);
 }
 .hero-say .basis {
 	margin-top: var(--space-5);
 }
-/* The command is the largest thing after the headline; what it does follows in the same box. */
-.hero-shell {
-	min-width: 0;
-	overflow: hidden;
+.hero .session {
 	border-radius: var(--radius-xl);
-	background: var(--raised);
 }
-.hero-shell .command {
-	padding: var(--space-3) var(--space-3) 0;
-	border-radius: 0;
-	background: none;
-}
-.landing .hero-shell .command code:not(pre code) {
-	font-size: 1.4375rem;
-	font-weight: 600;
-	letter-spacing: -0.02em;
-}
-.hero-shell .command button {
-	height: 2.25rem;
-	border-radius: var(--radius-m);
+.hero .session pre {
+	padding: 1.25rem var(--space-5);
 	font-size: 0.875rem;
 }
-.hero-shell .expressive-code {
-	padding-inline: var(--space-3);
+.hero .session .copy-text {
+	top: 0.875rem;
+	right: 0.875rem;
 }
-.hero-shell pre.shiki,
-.hero-shell .expressive-code pre,
-.session-panels .expressive-code pre {
-	background: none !important;
+
+.proof {
+	display: grid;
+	gap: var(--space-5) var(--space-7);
+	padding: var(--space-5);
+	border-radius: var(--radius-xl);
+	background: var(--sl-color-black);
 }
-.hero-shell .expressive-code .copy {
-	display: none;
+.chart {
+	margin: 0;
 }
-.hero-shell > p {
-	padding: 0 1.75rem var(--space-4);
-	color: var(--sl-color-gray-3);
-	font-size: 0.8125rem;
+.chart figcaption {
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.chart dl {
+	margin: var(--space-3) 0;
+}
+.chart dl > div {
+	display: grid;
+	grid-template-columns: 7rem minmax(0, 1fr);
+	align-items: center;
+	height: 1.75rem;
+}
+.chart dt {
+	font-size: 0.9375rem;
+	font-weight: 400;
+}
+.chart dd {
+	display: flex;
+	align-items: center;
+	gap: var(--space-3);
+	margin: 0;
+	padding-inline-end: 2.5rem;
+}
+.chart .bar {
+	flex: none;
+	width: var(--share);
+	height: 1.125rem;
+	border-radius: 0 var(--radius-s) var(--radius-s) 0;
+	background: var(--neutral);
+}
+.chart b {
+	color: var(--sl-color-white);
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+.chart .ours dt {
+	color: var(--sl-color-white);
+	font-weight: 700;
+}
+.chart .ours .bar {
+	background: var(--sl-color-accent-high);
 }
 .figures {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--space-5);
+	align-content: center;
 	margin: 0;
 }
 .figures > div {
@@ -607,82 +747,180 @@ html:has(.landing) {
 .figures dd {
 	margin: 0;
 	color: var(--sl-color-white);
-	font-size: 2.25rem;
-	font-variant-numeric: tabular-nums;
+	font-size: 2.5rem;
 	font-weight: 700;
-	line-height: 1.1;
+	line-height: 1;
 	letter-spacing: -0.03em;
 }
 .figures dt {
-	max-width: 15rem;
-	margin-top: var(--space-1);
-	color: var(--sl-color-gray-3);
+	margin-top: var(--space-2);
 	font-size: 0.875rem;
 	font-weight: 400;
 	line-height: 1.4;
 }
 
-/* Three sessions, one shown at a time: radio buttons, so it works without scripts. */
-.sessions {
+/* Drawings: one weight of line, and the accent for what mud brings. */
+.drawing {
+	display: block;
+	width: 100%;
+	height: auto;
+	font-size: 13px;
+}
+.drawing :is(.wire, .shelf, .ghost, .written, .pinned) {
+	fill: none;
+	stroke: var(--wire);
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.drawing .shelf {
+	stroke: var(--sl-color-gray-3);
+}
+.drawing .ghost {
+	stroke-dasharray: 1 5;
+}
+.drawing .written {
+	stroke-width: 4;
+}
+.drawing .pinned {
+	stroke: var(--sl-color-accent-high);
+	stroke-width: 4;
+}
+.drawing .sheet {
+	fill: var(--sheet);
+}
+.drawing .theirs {
+	fill: var(--theirs);
+}
+.drawing .ours {
+	fill: var(--sl-color-accent-high);
+}
+.drawing .terminal {
+	fill: var(--terminal);
+}
+.drawing text {
+	fill: var(--sl-color-gray-2);
+	font-family: var(--__sl-font);
+	text-anchor: middle;
+}
+.drawing .mono {
+	font-family: var(--__sl-font-mono);
+	font-weight: 600;
+}
+.drawing .strong {
+	fill: var(--sl-color-white);
+}
+.drawing .on {
+	fill: var(--sl-color-black);
+}
+.drawing .typed {
+	fill: var(--terminal-typed);
+}
+.drawing .prompt {
+	fill: var(--terminal-accent);
+}
+.drawing .large {
+	font-size: 24px;
+}
+
+/* An existing project, in three steps. The band is dark in both themes. */
+.deep {
+	--ground: var(--deep);
+	color: var(--sl-color-gray-2);
+	--sl-color-white: #f3f9f7;
+	--sl-color-gray-2: #cfe4df;
+	--sl-color-gray-3: #a9ccc4;
+	--sl-color-accent-high: #8fe0d2;
+	--sl-color-text-accent: #8fe0d2;
+	--sl-color-black: #0b2824;
+	--control: #1a5a50;
+	--sheet: #1d6257;
+	--theirs: #4a7f76;
+	--wire: #6aa398;
+	--terminal: #0a211d;
+	--terminal-raised: #14342e;
+}
+.steps {
+	display: grid;
+	gap: var(--space-6);
+	margin: var(--space-6) 0 0;
+	padding: 0;
+	list-style: none;
+}
+.steps li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-4) var(--space-6);
+	max-width: none;
+}
+.steps h3 {
+	font-size: 1.5rem;
+	letter-spacing: -0.02em;
+}
+.steps p {
+	margin-top: var(--space-2);
+}
+.steps .drawing {
+	max-width: 22rem;
+	font-size: 16px;
+}
+.steps .session pre {
+	font-size: 0.75rem;
+}
+.evidence {
+	display: grid;
+	gap: var(--space-5) var(--space-6);
+	margin-top: var(--space-6);
+	padding-top: var(--space-6);
+	border-top: 1px solid var(--control);
+}
+.evidence strong {
+	display: block;
+	margin-bottom: var(--space-1);
+	font-size: 1.1875rem;
+}
+
+.pair,
+.recipe {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-4);
 	margin-top: var(--space-6);
 }
-.sessions fieldset {
+.pair .expressive-code,
+.pair .expressive-code :is(figure, pre),
+.pair .session {
+	height: 100%;
+}
+.landing .pair .expressive-code .frame.has-title {
+	display: flex;
+	flex-direction: column;
+}
+.way {
+	margin-top: clamp(4rem, 3rem + 4vw, 6rem);
+}
+.path {
 	display: grid;
-	gap: var(--space-1);
-	align-content: start;
-	min-width: 0;
-	margin: 0;
+	gap: var(--space-5);
+	margin: var(--space-6) 0 0;
 	padding: 0;
-	border: 0;
+	list-style: none;
 }
-.sessions label {
-	position: relative;
-	display: block;
-	padding: var(--space-3) var(--space-4);
-	border-radius: var(--radius-l);
-	cursor: pointer;
+.path li {
+	display: grid;
+	grid-template-columns: 9rem minmax(0, 1fr);
+	grid-template-rows: auto 1fr;
+	column-gap: var(--space-4);
 }
-.sessions label:hover strong {
-	color: var(--sl-color-white);
+.path .drawing {
+	grid-row: 1 / 3;
 }
-.sessions label:has(:checked) {
-	background: var(--raised);
+.path h3 {
+	align-self: end;
+	font-size: 1.0625rem;
 }
-.sessions label:has(:focus-visible) {
-	outline: 2px solid var(--sl-color-text-accent);
-	outline-offset: 2px;
-}
-.sessions input {
-	position: absolute;
-	opacity: 0;
-}
-.sessions strong {
-	display: block;
-	color: var(--sl-color-gray-3);
-	font-weight: 600;
-}
-.sessions label:has(:checked) strong {
-	color: var(--sl-color-white);
-}
-.sessions label span {
-	color: var(--sl-color-gray-3);
-	font-size: 0.875rem;
-}
-.session-panels {
-	min-width: 0;
-	border-radius: var(--radius-l);
-	background: var(--raised);
-}
-.sessions:has(label:nth-of-type(1) :checked) .expressive-code:not(:nth-child(1)),
-.sessions:has(label:nth-of-type(2) :checked) .expressive-code:not(:nth-child(2)),
-.sessions:has(label:nth-of-type(3) :checked) .expressive-code:not(:nth-child(3)) {
-	display: none;
-}
-.landing > section > .basis {
-	margin-top: var(--space-4);
+.path p {
+	font-size: 0.9375rem;
 }
 
 .reasons {
@@ -694,11 +932,65 @@ html:has(.landing) {
 	list-style: none;
 }
 .reasons h3 {
-	font-size: 1rem;
+	font-size: 1.0625rem;
 }
 .reasons p {
 	margin-top: var(--space-2);
 	font-size: 0.9375rem;
+}
+
+.recipe .expressive-code {
+	margin: 0;
+}
+.recipe figure:not(.frame) {
+	margin: 0;
+	padding: var(--space-5);
+	border-radius: var(--radius-l);
+	background: var(--raised);
+}
+.outlines {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: var(--space-4);
+}
+.outlines > div {
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: var(--space-3);
+}
+.outlines p {
+	font-size: 0.875rem;
+	line-height: 1.4;
+}
+.outlines p {
+	white-space: nowrap;
+}
+.outlines b {
+	display: block;
+	color: var(--sl-color-white);
+	font-size: 2.25rem;
+	font-weight: 700;
+	line-height: 1.1;
+	letter-spacing: -0.03em;
+}
+.outline {
+	width: 100%;
+	height: auto;
+}
+.outline path {
+	fill: none;
+	stroke: var(--neutral);
+	stroke-width: 1.9;
+}
+.outline.ours path {
+	stroke: var(--sl-color-accent-high);
+}
+.recipe figcaption {
+	margin-top: var(--space-5);
+}
+.recipe > div > .basis {
+	margin-top: var(--space-4);
 }
 
 .cards {
@@ -715,45 +1007,112 @@ html:has(.landing) {
 	border-radius: var(--radius-l);
 	background: var(--raised);
 }
-.cards article > p,
-.cards article > div > p {
+.cards article > p {
 	margin-top: var(--space-2);
-	font-size: 0.9375rem;
-}
-.cards article > :is(table, .expressive-code, .key) {
-	margin-block: var(--space-4) var(--space-3);
 }
 .cards article > .basis {
 	margin-top: auto;
-	padding-top: var(--space-2);
-	font-size: 0.875rem;
+	padding-top: var(--space-4);
 }
-/* What lies in a card lies on the page's own ground. */
-.cards .expressive-code pre {
-	background: var(--sl-color-black) !important;
-}
-.cards :is(th, td) {
-	padding: var(--space-2) var(--space-4) var(--space-2) 0;
-}
-.cards tbody th {
-	white-space: nowrap;
-}
-.cards :is(th, td):last-child {
-	padding-inline-end: 0;
-}
-.key {
+.ingredients {
 	display: grid;
+	grid-template-columns: minmax(0, 11rem) minmax(0, 5.625rem) minmax(0, 1fr);
+	align-items: center;
+	margin-top: var(--space-5);
+}
+.ingredients ul {
 	margin: 0;
-	padding: var(--space-3) var(--space-4);
-	border-radius: var(--radius-l);
-	background: var(--sl-color-black);
+	padding: 0;
 	font-family: var(--__sl-font-mono);
 	font-size: 0.8125rem;
-	line-height: 1.9;
+	line-height: 30px;
+	list-style: none;
+	white-space: nowrap;
+}
+.ingredients .drawing {
+	height: 240px;
+}
+.ingredients p {
+	width: fit-content;
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--radius-m);
+	background: var(--sl-color-accent-high);
+	color: var(--sl-color-black);
+	font-weight: 700;
+	line-height: 1.3;
+}
+.isolation {
+	display: grid;
+	gap: var(--space-2);
+	margin: var(--space-5) 0 0;
+}
+.isolation > div {
+	padding: var(--space-4);
+	border-radius: var(--radius-m);
+	background: var(--sl-color-black);
+}
+.isolation dt {
+	color: var(--sl-color-white);
+	font-family: var(--__sl-font-mono);
+	font-size: 0.9375rem;
+	font-weight: 600;
+}
+.isolation > div:last-child dt {
+	color: var(--sl-color-text-accent);
+}
+.isolation dd {
+	margin: 0;
+	font-size: 0.9375rem;
+	line-height: 1.5;
+}
+.measured-on {
+	display: grid;
+	gap: var(--space-5) var(--space-6);
+	margin-top: var(--space-5);
+}
+.measured-on p {
+	margin-top: var(--space-3);
+	font-size: 0.9375rem;
+}
+.measured-on strong {
+	display: block;
+}
+.cells {
+	display: block;
+	width: 100%;
+	height: auto;
+	shape-rendering: geometricPrecision;
+}
+.cells .pass {
+	fill: var(--sl-color-accent);
+}
+.cells .fail {
+	fill: var(--bad);
+}
+.cells .none {
+	fill: var(--sl-color-gray-5);
+}
+
+.wall {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-1) var(--space-4);
+	margin: var(--space-6) 0 0;
+	padding: 0;
+	font-family: var(--__sl-font-mono);
+	font-size: 0.875rem;
+	line-height: 1.6;
 	list-style: none;
 }
-.thirds h3 {
-	font-size: 1.0625rem;
+.landing .wall a:not(:hover) {
+	text-decoration: none;
+}
+.skip:not(:focus) {
+	position: absolute;
+	overflow: hidden;
+	width: 1px;
+	height: 1px;
+	clip-path: inset(50%);
 }
 
 .build {
@@ -761,53 +1120,72 @@ html:has(.landing) {
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--space-5);
 	align-items: center;
+	margin-top: clamp(4rem, 3rem + 4vw, 6rem);
 }
 .build p {
 	margin-top: var(--space-3);
 }
 
 @media (min-width: 40rem) {
-	.figures {
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-	}
 	.reasons {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.measured-on {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
 }
 @media (min-width: 62rem) {
 	.hero {
 		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+		gap: 2rem var(--space-6);
 		align-items: center;
+		padding-block: 2.25rem var(--space-6);
 	}
-	.hero > :is(h1, .figures) {
+	.hero > :is(h1, .proof) {
 		grid-column: 1 / -1;
 	}
-	.sessions {
-		grid-template-columns: 17rem minmax(0, 1fr);
+	.proof {
+		grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
 	}
-	/* As high as the longest session, so that nothing below moves. */
-	.session-panels {
-		min-height: 16.5rem;
+	.steps li {
+		grid-template-columns: 15rem 17rem minmax(0, 1fr);
+		column-gap: 2rem;
+		align-items: center;
+	}
+	.evidence,
+	.pair {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.path {
+		grid-template-columns: repeat(5, minmax(0, 1fr));
+		gap: 0;
+	}
+	.path li {
+		display: block;
+		text-align: center;
+	}
+	.path :is(h3, p) {
+		padding-inline: var(--space-3);
+	}
+	.path h3 {
+		margin-top: var(--space-3);
 	}
 	.reasons {
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: var(--space-5);
 	}
+	.recipe {
+		grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+		align-items: start;
+	}
 	.cards {
 		grid-template-columns: repeat(12, minmax(0, 1fr));
 	}
 	.cards article {
-		grid-column: span 5;
-	}
-	.cards .wide {
-		grid-column: span 7;
+		grid-column: span 6;
 	}
 	.cards .whole {
-		display: grid;
 		grid-column: 1 / -1;
-		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-		gap: var(--space-6);
-		align-items: center;
 	}
 	.cards.thirds article {
 		grid-column: span 4;
@@ -815,6 +1193,90 @@ html:has(.landing) {
 	.build {
 		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
 	}
+}
+@media (max-width: 61.9375rem) {
+	/* One below the other, there is no line to continue. */
+	.path .wire {
+		display: none;
+	}
+	.session pre {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+}
+
+/* The page on the sizes of recipes: text, with tables. */
+.sizes > section {
+	margin-top: var(--space-7);
+}
+.sizes h2 {
+	font-size: 1.75rem;
+}
+.sizes section > * + * {
+	margin-top: var(--space-4);
+}
+.sizes ul {
+	padding-inline-start: 1.125rem;
+}
+.sizes li + li {
+	margin-top: var(--space-2);
+}
+.sizes .table {
+	width: fit-content;
+	max-width: 100%;
+}
+
+/* -- The foot of every page ---------------------------------------------------- */
+
+.site-foot {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+	gap: var(--space-5);
+	margin-top: var(--space-7);
+	padding-block: var(--space-6);
+	border-top: 1px solid var(--line);
+	color: var(--sl-color-gray-3);
+	font-size: 0.875rem;
+}
+.site-foot p {
+	margin: 0;
+}
+.site-foot nav > p {
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.site-foot ul {
+	margin: var(--space-2) 0 0;
+	padding: 0;
+	list-style: none;
+}
+.site-foot li + li {
+	margin-top: var(--space-1);
+}
+.site-foot a {
+	border-radius: var(--radius-s);
+	color: var(--sl-color-gray-2);
+	text-decoration-color: var(--sl-color-gray-4);
+	text-underline-offset: 0.2em;
+}
+.site-foot nav a {
+	text-decoration: none;
+}
+.site-foot a:hover {
+	color: var(--sl-color-white);
+	text-decoration: underline;
+}
+.foot-name .wordmark {
+	margin-bottom: var(--space-2);
+}
+.site-foot .made {
+	grid-column: 1 / -1;
+	font-size: 0.8125rem;
+}
+html:has(.home) .site-foot {
+	margin-top: 0;
+	border-top: 0;
+	border-image: conic-gradient(var(--raised) 0 0) fill 0 / 0 / 0 100vmax;
 }
 
 /* -- The list of libraries -------------------------------------------------------- */
@@ -986,7 +1448,7 @@ html:has(.landing) {
 	border-radius: var(--radius-l);
 	background: var(--raised);
 }
-:is(.library, .landing) .command code:not(pre code) {
+.library .command code:not(pre code) {
 	flex: 1;
 	min-width: 0;
 	padding: var(--space-3) var(--space-4);
@@ -999,9 +1461,11 @@ html:has(.landing) {
 	user-select: none;
 }
 .command button {
+	margin-inline-end: var(--space-2);
+}
+.copy-text {
 	min-width: 4.5rem;
 	height: 2rem;
-	margin-inline-end: var(--space-2);
 	padding: 0 var(--space-3);
 	border: 0;
 	border-radius: var(--radius-s);
@@ -1011,10 +1475,10 @@ html:has(.landing) {
 	font-size: 0.8125rem;
 	cursor: pointer;
 }
-.command button[hidden] {
+.copy-text[hidden] {
 	display: none;
 }
-.command button:hover {
+.copy-text:hover {
 	color: var(--sl-color-white);
 }
 .facts {
@@ -1307,7 +1771,7 @@ html:has(.landing) {
 	.site-header nav,
 	.actions,
 	.index form,
-	.command button,
+	.copy-text,
 	.facts nav,
 	.expressive-code .copy {
 		display: none;
@@ -1318,13 +1782,6 @@ html:has(.landing) {
 	.expressive-code pre,
 	.expressive-code pre > code {
 		white-space: pre-wrap;
-	}
-	.sessions .expressive-code.expressive-code {
-		display: block !important;
-		margin-bottom: var(--space-4);
-	}
-	.sessions fieldset {
-		display: none;
 	}
 	.library {
 		display: block;
@@ -1346,7 +1803,20 @@ html:has(.landing) {
 		display: block;
 		content-visibility: visible;
 	}
-	:is(tr, .expressive-code, .command, .library-list li, .cards article) {
+	.session {
+		background: var(--raised);
+	}
+	.session * {
+		color: #141917 !important;
+	}
+	.session pre {
+		white-space: pre-wrap;
+	}
+	.wall,
+	.site-foot nav {
+		display: none;
+	}
+	:is(tr, .expressive-code, .session, .steps li, .command, .library-list li, .cards article) {
 		break-inside: avoid;
 	}
 	:is(h2, h3) {

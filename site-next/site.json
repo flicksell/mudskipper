@@ -1,6 +1,7 @@
 {
   "origin": "https://mudbuild.github.io",
   "base": "/",
+  "url": "https://github.com/mudbuild/mudbuild.github.io",
   "tool": {
     "path": "..",
     "url": "https://github.com/flicksell/mudskipper"

@@ -1,0 +1,14 @@
+---
+/** A cell for each library, in the order of their names, by what was measured on one system. */
+const { states } = Astro.props as { states: string };
+const across = 48;
+const kinds = { p: 'pass', f: 'fail', n: 'none', u: 'none' };
+const paths: Record<string, string> = { pass: '', fail: '', none: '' };
+[...states].forEach((state, i) => {
+	paths[kinds[state as keyof typeof kinds]] += `M${(i % across) * 8} ${Math.floor(i / across) * 8}h7v7h-7z`;
+});
+---
+
+<svg class="cells" viewBox={`0 0 ${across * 8 - 1} ${Math.ceil(states.length / across) * 8 - 1}`} aria-hidden="true">
+	{Object.entries(paths).map(([kind, d]) => d && <path class={kind} d={d} />)}
+</svg>

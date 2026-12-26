@@ -1,0 +1,18 @@
+---
+/** What a build of a library is known by: every ingredient runs into one key. */
+const parts = [
+	'source commit', 'options', 'compiler, version', 'standard library',
+	'C++ standard', 'build type', 'runtime or SDK', 'its dependencies’ keys',
+];
+const row = 30;
+const height = parts.length * row;
+const wires = parts.map((_, i) => `M0 ${i * row + row / 2}C50 ${i * row + row / 2} 40 ${height / 2} 90 ${height / 2}`).join('');
+---
+
+<div class="ingredients">
+	<ul>
+		{parts.map((part) => <li>{part}</li>)}
+	</ul>
+	<svg class="drawing" viewBox={`0 0 90 ${height}`} aria-hidden="true"><path class="wire" d={wires}></path></svg>
+	<p><span>one key,</span> one build</p>
+</div>
