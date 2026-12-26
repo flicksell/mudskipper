@@ -200,7 +200,7 @@ A repository that renamed its tags between two versions in another way than this
 **`mud update [<name>[@<version>]...]`**, for each named package, or for all when none is named:
 
 - a `git` dependency with a tag, a branch or no ref is resolved again;
-- a dependency from the index takes the newest version, with its source and entry, of the index, refreshed first ([index.md](index.md), "When it is refreshed"). With `@<version>` it takes that one, which the index must have, which may be withdrawn, and which may not be lower than what `mud.toml` asks for (exit 2);
+- a dependency from the index takes the newest version, with its source and entry, of the index, refreshed first ([index.md](index.md), "When it is refreshed"). With `@<version>` it takes that one, which the index must have, which may be withdrawn, and which may not be lower than what `mud.toml` asks for (exit 2). When `mud.toml` asks for a withdrawn version that no other is as high as, naming the package is an error (exit 2) with the reason; without names its entry stays, with a warning;
 - a `declared` entry the manifest does not name is resolved again (a tag, a branch or the default branch; a commit or an archive stays);
 - an entry for a package the manifest does not name as a dependency is deleted, including one that `[overrides]` names. The next build pins it again, from the index or through the override, if it is still needed.
 

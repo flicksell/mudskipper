@@ -1339,6 +1339,64 @@ std::vector<std::string> unfetched_submodules(const fs::path& dir) {
   return folders;
 }
 
+namespace {
+
+// What the index changes in the source at `root` (index.md, "Patches and files"): its patches, in
+// their order, then its files. `beside` is a path next to which a patch may be written for git.
+Result<void> apply_changes(const fs::path& root, const SourceChanges& changes,
+                           const fs::path& beside) {
+  for (const SourceChange& patch : changes.patches) {
+    fs::path file = beside;
+    file += ".patch";
+    CleanupDir cleanup(file);
+    if (auto written = write_file(file, patch.text); !written) {
+      return std::unexpected(written.error());
+    }
+    // In no repository: inside one, git passes over the files that are not that repository's. It
+    // applies a patch whole or not at all, and writes neither outside the folder it runs in nor
+    // through a symbolic link.
+    auto command = git_command({"-c", "apply.ignoreWhitespace=no", "apply", "-p1",
+                                "--whitespace=nowarn", "--", fs::absolute(file).string()});
+    if (!command) {
+      return fail("cannot apply the index's patch " + patch.path + ": git is not installed",
+                  git_install_help());
+    }
+    command->cwd = root;
+    auto applied = capture(*command);
+    if (!applied) {
+      return std::unexpected(applied.error());
+    }
+    if (applied->exit_code != 0) {
+      return fail("the index's patch " + patch.path + " does not apply to the source: " +
+                  git_error_reason(applied->err, applied->exit_code));
+    }
+  }
+  for (const SourceChange& file : changes.files) {
+    const fs::path relative(file.path);
+    fs::path place = root;
+    std::error_code error;
+    for (const fs::path& part : relative) {
+      place /= part;
+      const fs::file_status status = fs::symlink_status(place, error);
+      const bool last = place == root / relative;
+      if (part == ".." || fs::is_symlink(status) || (last && fs::is_directory(status)) ||
+          (!last && fs::exists(status) && !fs::is_directory(status))) {
+        return fail("the index's file " + file.path + " has no place in the source: " +
+                    place.lexically_relative(root).generic_string() + " is there, and is " +
+                    (fs::is_symlink(status) ? "a symbolic link"
+                     : last                 ? "a folder"
+                                            : "no folder"));
+      }
+    }
+    if (auto written = write_file(place, file.text); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
                              const std::function<void()>& on_wait) {
   if (pin.kind == Pin::Kind::path) {
@@ -1432,6 +1490,10 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
       return std::unexpected(fetched.error());
     }
     ready_root = std::move(*fetched);
+  }
+
+  if (auto changed = apply_changes(ready_root, pin.changes, staging); !changed) {
+    return std::unexpected(changed.error());
   }
 
   rename_path(ready_root, dest, error);

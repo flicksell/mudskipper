@@ -7,8 +7,8 @@ What `mud` does not do. Where another page says more, it is linked.
 - **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
 - **Static libraries only.** A dependency that installs a shared library is refused. Your own `[lib]` can be `type = "shared"`.
 - **One version of a library in a build.** All parts of a project use the same one.
-- **One version of a library in the index.** To use another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
-- **No upper version limits.** `"12"` means 12 or higher; ranges such as `<13` do not exist.
+- **Not every version is in the index.** `mud info <name>` lists those of a library. For another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
+- **No upper version limits.** `"12.2.1"` means that version, or a higher one when another library needs it; ranges such as `<13` do not exist. `[overrides]` settles the version of a library that others bring.
 - **No optional features of a library as such.** Use its CMake [`options`](dependencies.md#change-how-a-library-is-built).
 - **No dependency for one system only.** Settings can differ by system; the list of dependencies cannot. The index leaves out [libraries that a system cannot build](cross-platform.md#libraries-that-exist-on-some-systems).
 - **Git LFS files are not fetched.** The build gets the short pointer files. Use an archive that holds the real ones.

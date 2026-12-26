@@ -49,11 +49,26 @@ This writes a line to `mud.toml` and pins the exact commit in `mud.lock`. The ne
 
 ```toml
 [dependencies]
-fmt = "12"
+fmt = "12.2.1"
 zlib = "*"
 ```
 
-The version is the lowest one you accept: `"12"` means 12 or higher, and `"*"` any. The index holds one version of each library, so asking for a higher one is an error.
+`"*"` takes the newest version. For another one than the newest, name it: `mud add fmt@11.2.0`. `mud info fmt` lists the versions there are.
+
+### Which version you get
+
+You get the version you write. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
+
+```
+     Raising fmt 11.2.0 to 12.2.1, which mylib asks for
+```
+
+So each version is the lowest one that works for whoever wrote it, and the highest of them is built. `mud.lock` keeps the result. For a library that only others bring, you can decide it, whatever they ask for, under [`[overrides]`](manifest.md#overrides):
+
+```toml
+[overrides]
+fmt = "11.2.0"
+```
 
 Libraries that a library needs come along by themselves: `libpng` brings `zlib`.
 
@@ -142,7 +157,17 @@ $ mud update
     Updating nothing: mud.lock is up to date
 ```
 
+A library of the index gets its newest version. To go to another, also an older one, name it: `mud update fmt@11.2.0`. It cannot be lower than what `mud.toml` asks for.
+
 `mud update` changes `mud.lock` only. The next build fetches and builds.
+
+### Withdrawn versions
+
+A version that turned out to be broken or unsafe is withdrawn from the index. Nobody new gets it. A project whose `mud.lock` has it still builds, and `mud` says what is wrong:
+
+```
+warning: `greet` 1.3.0 is withdrawn: it writes past the end of its buffer (`mud update greet` takes another version)
+```
 
 ## Remove
 

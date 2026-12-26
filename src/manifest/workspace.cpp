@@ -315,8 +315,9 @@ private:
                         ticked(dep.name) + " in [overrides] of the root's mud.toml takes the place "
                                            "of both");
     }
-    if (is_version(dep.version) && (!is_version(known.dep.version) ||
-                                    compare_versions(dep.version, known.dep.version) > 0)) {
+    if (is_library_version(dep.version) &&
+        (!is_library_version(known.dep.version) ||
+         compare_versions(dep.version, known.dep.version) > 0)) {
       known.dep.version = dep.version;
     }
     return {};

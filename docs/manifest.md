@@ -140,9 +140,9 @@ An entry is a version, or a table with a source and settings:
 
 ```toml
 [dependencies]
-fmt   = "12"
+fmt   = "12.2.1"
 zlib  = "*"
-curl  = { version = "8", options = { CURL_ENABLE_SSL = false } }
+curl  = { version = "8.24.0", options = { CURL_ENABLE_SSL = false } }
 mylib = { git = "https://example.com/mylib.git", tag = "v1.2" }
 other = { url = "https://example.com/other-1.0.tar.gz", sha256 = "<64 hexadecimal characters>" }
 near  = { path = "../near" }
@@ -150,7 +150,7 @@ near  = { path = "../near" }
 
 | Key | Type | Meaning |
 |---|---|---|
-| `version` | string | From the index, at this version or higher: one to four numbers, or `"*"`. `fmt = "12"` is short for `fmt = { version = "12" }` |
+| `version` | string | From the index, at this version, or a higher one when [something else needs it](dependencies.md#which-version-you-get); `"*"` is the newest. `fmt = "12.2.1"` is short for `fmt = { version = "12.2.1" }` |
 | `git` | string | A git repository. Without `tag`, `branch` or `rev`, its default branch |
 | `tag`, `branch`, `rev` | string | At most one, with `git`. `rev` is a full 40-character commit |
 | `url` | string | An archive: zip, or tar plain or compressed with gzip, bzip2, xz or zstd |

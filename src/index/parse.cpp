@@ -793,9 +793,9 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view sy
                    /*top_level=*/true);
   } else {
     top.check_keys({"name", "version", "git", "tag", "rev", "url", "sha256", "repositories",
-                    "systems", "patches", "files", "find", "module-only", "components", "options", "targets",
-                    "subdir", "aliases", "find-variables", "vendor", "build", "deps", "sources",
-                    "commands", "submodules", "trim", "linux", "macos", "windows"},
+                    "systems", "patches", "files", "find", "module-only", "components", "options",
+                    "targets", "subdir", "aliases", "find-variables", "vendor", "build", "deps",
+                    "sources", "commands", "submodules", "trim", "linux", "macos", "windows"},
                    /*top_level=*/true);
   }
 
@@ -1145,8 +1145,9 @@ void write_table(std::string& out, const toml::table& table, const std::string& 
     if (is_table(value)) {
       const std::string name = path + toml_key(key.str());
       const toml::table& inner = *value.as_table();
-      const bool only_tables = !inner.empty() && std::all_of(inner.begin(), inner.end(),
-                                                             [&](auto&& item) { return is_table(item.second); });
+      const bool only_tables =
+          !inner.empty() && std::all_of(inner.begin(), inner.end(),
+                                        [&](auto&& item) { return is_table(item.second); });
       if (!only_tables) {
         out += "\n[" + name + "]\n";
       }

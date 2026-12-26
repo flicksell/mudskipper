@@ -303,7 +303,8 @@ Result<FetchedIndex> update_index() {
   }
   const std::size_t libraries = index->libraries().size();
   if (libraries == 0) {
-    return unusable(Error{"it holds no libraries/<name>/" + std::string(library_file), {}, exit_failure});
+    return unusable(
+        Error{"it holds no libraries/<name>/" + std::string(library_file), {}, exit_failure});
   }
 
   // The new copy is written beside the others and then named in `current`, so that a process

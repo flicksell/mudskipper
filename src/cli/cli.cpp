@@ -343,12 +343,13 @@ std::string usage(std::string_view command) {
            "/ and compile_commands.json from the project, or from the workspace it is in.\n";
   }
   if (command == "add") {
-    return "Usage: " + tool + " add <name> [--dev]\n"
+    return "Usage: " + tool + " add <name>[@<version>] [--dev]\n"
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
            "       " + tool + " add <name> --path <folder> [--dev]\n\n"
            "Adds a dependency to " + manifest_name + " and pins it in " + lockfile_name + ".\n"
+           "A name alone is a library of the index, at its newest version.\n"
            "Fetches and builds nothing. In a CMake project with no " + manifest_name + ", writes one that\n"
            "leaves everything else to this machine.\n\n"
            "Options:\n"
@@ -368,9 +369,10 @@ std::string usage(std::string_view command) {
            "Options:\n" + member_flag;
   }
   if (command == "update") {
-    return "Usage: " + tool + " update [<name>...]\n\n"
+    return "Usage: " + tool + " update [<name>[@<version>]...]\n\n"
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
-           "Without names, updates every dependency and drops unused lockfile entries.\n";
+           "Without names, updates every dependency and drops unused lockfile entries. A library\n"
+           "of the index gets its newest version, or the one named after `@`.\n";
   }
   if (command == "index") {
     return "Usage: " + tool + " index update\n\n"
@@ -1160,7 +1162,8 @@ Result<int> execute(const Args& args) {
     }
     status("Adding", added->label + " to " + added->table);
     for (const auto& [key, name] : added->moved_from_machine) {
-      status("Removing", name + " from [cmake] " + key + ": " + request.name + " answers it now");
+      status("Removing", name + " from [cmake] " + key + ": " +
+                             request.name.substr(0, request.name.find('@')) + " answers it now");
     }
     return 0;
   }

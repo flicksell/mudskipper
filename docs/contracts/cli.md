@@ -14,7 +14,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock`, `.mud/mud.lock` and `.mud/.gitignore` when they are files, not links) and removes the root `compile_commands.json`. |
 | `mud add <name> [source] [--dev]` | Adds a dependency to `mud.toml` and pins it in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
-| `mud update [<name>...]` | Resolves dependencies again and rewrites `mud.lock`. |
+| `mud update [<name>[@<version>]...]` | Resolves dependencies again and rewrites `mud.lock`. |
 | `mud status` | Lists every dependency and where it comes from. |
 | `mud tree [--why <name>]` | Shows the dependency graph of the last build. |
 | `mud doctor` | Checks what building needs on this machine. |
@@ -112,7 +112,7 @@ When `mud.toml`, `mud.lock` and the sources are unchanged and every store entry 
 ### `mud add`
 
 ```
-mud add <name>                                             from the index
+mud add <name>[@<version>]                                 from the index
 mud add <name> --git <url> [--tag <t> | --branch <b> | --rev <commit>]
 mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
@@ -124,7 +124,7 @@ Each form takes `--dev`.
 
   | Form | Line written |
   |---|---|
-  | index | `<name> = "<the index's version>"` |
+  | index | `<name> = "<version>"`: the newest, or the one named ([index.md](index.md), "Versions") |
   | git | `<name> = { git = "<url>", tag = "<t>" }`, or with `branch` or `rev`, or with `git` alone |
   | url | `<name> = { url = "<url>", sha256 = "<hash>" }` |
   | path | `<name> = { path = "<folder>" }`, the folder relative to the project's, with `/` |
@@ -142,6 +142,7 @@ Usage errors (exit 2), with nothing changed:
 - the name is in `[overrides]`. The help says to move its entry to the table it was added to;
 - the name is not a valid dependency name;
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise the `--git` form;
+- the version after `@` is not one the index has, whose help lists those it has, or is withdrawn, whose message is the reason; or a source is given as well;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
 - `--path` names something that is not a folder;
 - more than one of `--git`, `--url` and `--path` (``only one of `--git`, `--url` and `--path` may be used``); more than one ref flag among `--tag`, `--branch`, `--rev` (including repeating the same flag); one of them without `--git`; `--sha256` without `--url`; a `--rev` that is not 40 hexadecimal characters; a `--sha256` that is not 64 hexadecimal characters.
@@ -171,7 +172,7 @@ mud status
 ### `mud update`
 
 - Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2). A package named in `[overrides]` is updated as any package only the graph needs: its entry is dropped and the next build pins it again.
-- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md).
+- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md). A library of the index gets its newest version, or the one named after `@`, which may be older than the pinned one, but not lower than what `mud.toml` asks for. One that only the graph needs is pinned to the version named; without one its entry is dropped.
 - Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
 - Fetches and builds nothing.
 

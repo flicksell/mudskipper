@@ -751,8 +751,11 @@ std::string_view next_run(std::string_view& text) {
     text.remove_prefix(1);
   }
   std::size_t size = 0;
-  while (size < text.size() && (is_digit(text.front()) ? is_digit(text[size]) : is_letter(text[size]))) {
-    ++size;
+  if (!text.empty()) {
+    const bool digits = is_digit(text.front());
+    while (size < text.size() && (digits ? is_digit(text[size]) : is_letter(text[size]))) {
+      ++size;
+    }
   }
   const std::string_view run = text.substr(0, size);
   text.remove_prefix(size);

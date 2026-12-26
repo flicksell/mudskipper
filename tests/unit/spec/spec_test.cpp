@@ -784,3 +784,25 @@ TEST_CASE("deps: a CMake build's, replaced by a higher layer, dropped by a recip
   index.deps = {"Open BLAS"};
   CHECK(mud::check_build_settings(index) == "`deps`: `Open BLAS` is not a package name");
 }
+
+TEST_CASE("compare_versions orders a library's versions with letters and pre-releases") {
+  const std::string_view versions[] = {"1.0-1",   "1.0-alpha", "1.0-beta.2", "1.0-rc2", "1.0-rc10",
+                                       "1.0",     "1.1.1",     "1.1.1a",     "1.1.1w",  "1.1.2",
+                                       "2.0-rc1", "2",         "20190702",   "20260817.0"};
+  for (std::size_t a = 0; a < std::size(versions); ++a) {
+    CHECK(mud::is_library_version(versions[a]));
+    for (std::size_t b = 0; b < std::size(versions); ++b) {
+      CAPTURE(versions[a]);
+      CAPTURE(versions[b]);
+      const int order = mud::compare_versions(versions[a], versions[b]);
+      CHECK((order > 0) - (order < 0) == (a > b) - (a < b));
+    }
+  }
+  CHECK(mud::is_prerelease("1.0-rc2"));
+  CHECK_FALSE(mud::is_prerelease("1.1.1w"));
+  for (const std::string_view wrong :
+       {"", "v1.0", "1.0rc1", "1.0W", "a", "1.0-", "1.0-rc..1", "1.0-rc_1", "1.2.3.4.5", "1.a", "*"}) {
+    CAPTURE(wrong);
+    CHECK_FALSE(mud::is_library_version(wrong));
+  }
+}

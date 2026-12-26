@@ -174,7 +174,7 @@ Result<LockedPackage> parse_package(const toml::table& table, std::string_view f
                             std::string(describe(*version_node)),
                         help);
     }
-    if (!is_version(version_value->get())) {
+    if (!is_library_version(version_value->get())) {
       return parse_fail(file_name, version_node->source(),
                         "invalid package version " + ticked(version_value->get()), help);
     }

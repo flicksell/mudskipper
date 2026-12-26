@@ -4,14 +4,15 @@ Add a library with a command, or by writing its line in mud.toml:
 
   mud search [json]               search the index (empty lists all)
   mud info nlohmann-json          its source, names, settings and pin
-  mud add fmt                     from the index
+  mud add fmt                     from the index, the newest version
+  mud add fmt@11.2.0              another version; mud info fmt lists them
   mud add mylib --git https://example.com/mylib.git --tag v1.2
   mud add arch --url https://example.com/arch-1.0.tar.gz
   mud add greet --path ../greet   local folder (mud library or CMake library)
   mud add catch2 --dev            to [dev-dependencies]: for tests only
 
   [dependencies]
-  fmt   = "12"                    from index, version 12 or higher; "*": any
+  fmt   = "12.2.1"                from index, at least that version; "*": newest
   curl  = { version = "8.20", options = { CURL_ENABLE_SSL = true } }
   mylib = { git = "https://example.com/mylib.git", tag = "v1.2" }
   other = { git = "https://example.com/other.git", branch = "main" }

@@ -230,7 +230,7 @@ Two versions are compared by these steps, and the first difference decides:
 2. The letter: none, then `a` to `z`. `1.1.1w` is newer than `1.1.1`.
 3. The pre-release: any is older than none. Two are compared by their runs of digits (as numbers) and of letters (as text), in which digits come before letters: `rc2`, `rc10`.
 
-A library that changes the way it numbers, from `20190702` to `1.0`, would have the old version stay the newest. Its old versions are then withdrawn ("numbered before 1.0"), which says what is true: a project that has one keeps it, and nobody new gets it.
+A library that changes the way it numbers, from `20190702` to `1.0`, would have the old version stay the newest. Its old versions are then withdrawn, with a reason that says that nothing is wrong with them ("nothing is wrong with it: the library counts from 1.0 since, which mud cannot compare with this number"): a project that has one keeps it, and nobody new gets it.
 
 ### Which version a build uses
 
@@ -243,8 +243,8 @@ A library that changes the way it numbers, from `20190702` to `1.0`, would have 
 
 So `fmt = "11.2.0"` in `mud.toml` builds fmt 11.2.0, also when the index has 12.2.1, until something in the build needs a higher one. What a build uses does not depend on what the index gained since, nor on the order in which libraries are found.
 
-- An `[overrides]` entry settles the package: what others ask for does not count.
-- A version that CMake code asks for, `find_package(fmt 12)`, does not take part: such numbers are often years old, and would pull a build down to a version nobody uses it with. It counts only when it is needed: when the lookup is `REQUIRED`, the package refuses the version in use, and what is asked for is higher, it joins the lowest versions.
+- An `[overrides]` entry with a version, or with a source, settles the package: what others ask for does not count.
+- A version that a library's CMake asks for, `find_package(fmt 12)`, does not take part: such numbers are often years old, and would pull a build down to a version nobody uses it with. It counts only when it is needed: when the lookup is `REQUIRED`, the package refuses the version in use, and what is asked for is higher, it joins the lowest versions.
 - When a lowest version is found after another version of the library was chosen, the build is resolved again with it, with the status line `Raising <name> <old> to <new>, which <library> asks for` (`Choosing <name> <new>, ...` when the new one is not higher, as when nothing had asked before). What was built stays in the store. Lowest versions are only ever added, so this ends.
 - A lowest version above every version of the index is an error (exit 2) that names both.
 
@@ -264,7 +264,7 @@ withdrawn = "its CMake package names OpenSSL as -lssl, which finds no library on
 A version that turned out to be broken or unsafe stays in the index and says why. It is never deleted, since a lockfile may pin it.
 
 - It is not chosen for a new use: it is not the newest, and a lowest version that means it takes the next version that is not withdrawn, with a warning that gives the reason. `mud add <name>@<version>` of it is an error (exit 2) with the reason.
-- **A `mud.lock` that pins it still builds**, with one warning in that build: ``warning: `<name>` <version> is withdrawn: <reason>``, whose help is `mud update <name>`.
+- **A `mud.lock` that pins it still builds**, with one warning in that build that gives the reason and ends in the command that moves on: ``warning: `<name>` <version> is withdrawn: <reason> (`mud update <name>` takes another version)``.
 - A library whose every version is withdrawn stays in the name map; using it is an error with the reason.
 
 ## Patches and files

@@ -169,16 +169,17 @@ std::vector<Installs> parse_installs(std::string_view text);
 // fetched copy, else the built-in one. Empty when there is none.
 std::vector<Installs> load_installs();
 
-// The packages, each once, whose rows hold `name` among `modules` (pkg-config) or `includes` (a header's
-// first path component, as `openssl` of `openssl/ssl.h`), in row order. Case is ignored.
+// The packages, each once, whose rows hold `name` among `modules` (pkg-config) or `includes` (a
+// header's first path component, as `openssl` of `openssl/ssl.h`), in row order. Case is ignored.
 std::vector<std::string> packages_installing_module(const std::vector<Installs>& rows,
                                                     std::string_view module);
 std::vector<std::string> packages_installing_header(const std::vector<Installs>& rows,
                                                     std::string_view header);
 
 // What a project's input hash takes to notice a changed index entry (generated-cmake.md,
-// "Regeneration"): the commit of the fetched copy, else the SHA-256 of the files load_index
-// uses, by name and bytes, read but not parsed. Fails as load_index does on a MUD_REGISTRY that is not a readable folder.
+// "Regeneration"): the commit of the fetched copy, else the SHA-256 of the files load_index uses,
+// by name and bytes, read but not parsed. Fails as load_index does on a MUD_REGISTRY that is not
+// a readable folder.
 Result<std::string> load_index_digest();
 
 // ---------------------------------------------------------------------------- fetched index

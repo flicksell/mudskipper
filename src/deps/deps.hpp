@@ -179,7 +179,7 @@ std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph);
 
 struct AddRequest {
   std::filesystem::path project_root;
-  std::string name;
+  std::string name; // with `@<version>`, that version of the index
   bool dev = false;
   // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
   std::string git;

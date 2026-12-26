@@ -309,7 +309,8 @@ Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view w
       continue;
     }
     const bool patch = path.kind == IndexPath::Kind::patch;
-    if (patch && (!path.below.ends_with(".patch") || path.below.find('/') != std::string_view::npos)) {
+    if (patch && (!path.below.ends_with(".patch") ||
+                  path.below.find('/') != std::string_view::npos)) {
       return fail(shown + ": `patches/` holds files that end in `.patch`, and nothing else");
     }
     (patch ? version.changes.patches : version.changes.files)
