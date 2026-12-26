@@ -453,10 +453,16 @@ constexpr std::filesystem::perms write_bits = std::filesystem::perms::owner_writ
                                               std::filesystem::perms::group_write |
                                               std::filesystem::perms::others_write;
 
-// Copies one regular file, sharing its blocks where the file system can.
+} // namespace
+
 void copy_one_file(const std::filesystem::path& from, const std::filesystem::path& to,
                    std::error_code& error) {
-#if defined(__linux__)
+#if defined(__APPLE__)
+  if (::clonefile(from.c_str(), to.c_str(), CLONE_NOOWNERCOPY) == 0) {
+    error.clear();
+    return;
+  }
+#elif defined(__linux__)
   const int in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
   if (in >= 0) {
     const int out = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -479,6 +485,8 @@ void copy_one_file(const std::filesystem::path& from, const std::filesystem::pat
   error.clear();
   std::filesystem::copy_file(from, to, error);
 }
+
+namespace {
 
 // Gives the owner write permission on `root` and everything under it but links.
 Result<void> make_writable(const std::filesystem::path& root) {

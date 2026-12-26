@@ -33,4 +33,21 @@ Version: 1.0.0
 Cflags: -I\${prefix}/include
 Libs: -L\${libdir} -lfinch -ltern
 ")
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/finch.pc" DESTINATION lib/pkgconfig)
+# As a library that can be shared too writes them: what only a static one's users link is private,
+# in the file itself and in a module it requires.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/finch-private.pc" "prefix=${CMAKE_INSTALL_PREFIX}
+
+Name: finch-private
+Description: finch
+Version: 1.0.0
+Requires.private: finch-needs
+Cflags: -I\${prefix}/include
+Libs: -L\${prefix}/lib -lfinch
+")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/finch-needs.pc" "Name: finch-needs
+Description: what finch needs
+Version: 1.0.0
+Libs.private: -ltern
+")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/finch.pc" "${CMAKE_CURRENT_BINARY_DIR}/finch-private.pc"
+  "${CMAKE_CURRENT_BINARY_DIR}/finch-needs.pc" DESTINATION lib/pkgconfig)

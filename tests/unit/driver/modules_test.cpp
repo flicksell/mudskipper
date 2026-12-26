@@ -79,14 +79,28 @@ TEST_CASE("modules: a copy names the libraries the linker would look for on the 
                            "Cflags: -I${prefix}/include\n"
                            "Libs: -L${prefix}/lib -lfinch \\\n  ${with} -lm\nRequires: gull\n";
   const std::string home = file.parent_path().generic_string();
-  const auto copy = mud::renamed_module(text, file, {finch, tern}, namer);
+  const auto copy = mud::project_module(text, file, {finch, tern}, {}, namer);
   REQUIRE(copy.has_value());
   CHECK(*copy == "prefix=" + home + "/../..\nwith=-ltern\n\nName: finch\nVersion: 1\n"
                  "Cflags: -I${prefix}/include\nRequires: gull\n"
-                 "Libs: -L" + home + "/../../lib -lfinch -L/links -lmud-tern-tern -lm\n"
-                 "Libs.private:\n");
+                 "Libs: -L" + home + "/../../lib -lfinch -L/links -lmud-tern-tern -lm\n");
   // One that names nothing of another entry is the store's own.
-  CHECK_FALSE(mud::renamed_module("Name: a\nLibs: -L" + (finch / "lib").generic_string() +
-                                      " -lfinch -lm\n", file, {finch, tern}, namer)
+  CHECK_FALSE(mud::project_module("Name: a\nLibs: -L" + (finch / "lib").generic_string() +
+                                      " -lfinch -lm\n", file, {finch, tern}, {}, namer)
+                  .has_value());
+}
+
+TEST_CASE("modules: what a static library's file calls private is what its users link") {
+  const mud::LinkNamer none = [](const fs::path&) { return std::nullopt; };
+  const auto copy = mud::project_module(
+      "Name: finch\nVersion: 1\nRequires: gull\nRequires.private: alsa >= 0.9, nobodys tern\n"
+      "Libs: -lfinch\nLibs.private: -lm $<LINK_ONLY:x> -loptimized;/a.a;debug;/b.a -framework Cocoa\n",
+      "/s/finch/lib/pkgconfig/finch.pc", {}, {"nobodys"}, none);
+  REQUIRE(copy.has_value());
+  CHECK(*copy == "Name: finch\nVersion: 1\nRequires: gull, alsa >= 0.9, tern\n"
+                 "Requires.private: nobodys\nLibs: -lfinch -lm -framework Cocoa\n");
+  // Empty fields change nothing.
+  CHECK_FALSE(mud::project_module("Name: a\nRequires.private:\nLibs: -la\nLibs.private:\n",
+                                  "/s/a/lib/pkgconfig/a.pc", {}, {}, none)
                   .has_value());
 }

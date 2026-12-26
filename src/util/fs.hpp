@@ -95,6 +95,11 @@ bool is_read_only(const std::filesystem::path& path);
 // anywhere.
 bool read_only_binds();
 
+// Copies the file `from`, or the file it is a link to, to `to`, which must not exist. Its blocks are
+// shared where the file system can, so that the copy takes no space.
+void copy_one_file(const std::filesystem::path& from, const std::filesystem::path& to,
+                   std::error_code& error);
+
 // Copies the folder `from` to `to`, which must not exist (its parent folders are created), with
 // every copy writable by the owner whatever `from` allows. Symbolic links are copied as links.
 // Files are cloned where the file system can share their blocks (clonefile on macOS, FICLONE on

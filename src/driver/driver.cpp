@@ -182,6 +182,8 @@ struct State {
   std::map<std::string, std::vector<std::string>> populated;
   // profile -> what its last configure left to the machine: left_to_machine's lines
   std::map<std::string, std::vector<std::string>> machine_lists;
+  // profile -> the stamp of the .pc files mud wrote (write_modules) that its last configure read
+  std::map<std::string, std::string> modules;
   // The folder of each path source of the graph -> its fingerprint when it was last built
   // (store.md, "Path sources"): an edit there is a change of input like an edit to mud.toml.
   std::map<std::string, std::string> paths;
@@ -274,6 +276,7 @@ State read_state(const fs::path& path) {
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine},
                                  std::pair{"seen", &state.seen},
+                                 std::pair{"modules", &state.modules},
                                  std::pair{"msvc_environment", &state.msvc_environment}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_object()) {
       for (const auto& [name, identity] : all->items()) {
@@ -331,6 +334,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.machine_lists.empty()) {
     json["machine_lists"] = state.machine_lists;
+  }
+  if (!state.modules.empty()) {
+    json["modules"] = state.modules;
   }
   json["paths"] = state.paths;
   if (!state.machine.empty()) {
@@ -642,20 +648,23 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   if (!hook_env) {
     return std::unexpected(hook_env.error());
   }
+  const auto search_path = [](const std::vector<std::string>& dirs) {
+#ifdef _WIN32
+    constexpr char separator = ';';
+#else
+    constexpr char separator = ':';
+#endif
+    std::string path;
+    for (const std::string& dir : dirs) {
+      path += dir + separator;
+    }
+    return path;
+  };
   if (is_open(manifest)) {
     // The user's own, with the store's .pc folders first where the build has some.
     std::map<std::string, std::string> open = open_environment(compiler, tools);
     const auto put_first = [&](const char* variable, const std::vector<std::string>& dirs) {
-#ifdef _WIN32
-      constexpr char separator = ';';
-#else
-      constexpr char separator = ':';
-#endif
-      std::string path;
-      for (const std::string& dir : dirs) {
-        path += dir + separator;
-      }
-      open[variable] = path + open[variable];
+      open[variable] = search_path(dirs) + open[variable];
     };
     if (!prefixes.empty()) {
       put_first("CMAKE_PREFIX_PATH", prefixes);
@@ -680,6 +689,11 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   }
   for (const auto& [name, value] : *hook_env) {
     env[name] = value;
+  }
+  // FindPkgConfig puts the .pc folders of CMAKE_PREFIX_PATH, the store's own, before those of
+  // PKG_CONFIG_LIBDIR, but after these: the files mud writes in their place come first.
+  if (!pkgconfig_dirs.empty()) {
+    env["PKG_CONFIG_PATH"] = search_path(pkgconfig_dirs);
   }
   // The same where the build environment reaches no pkg-config (on Windows it reaches those of
   // the user's program folders).
@@ -1605,6 +1619,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   if (!env) {
     return std::unexpected(env.error());
   }
+  std::string modules_stamp;
   if (wrapped && !graph.packages.empty() &&
       std::ranges::any_of(project_cmake_files(options.project_root), [](const fs::path& file) {
         return asks_pkg_config(read_file(file).value_or(""));
@@ -1636,6 +1651,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     if (*made) {
       graph_pkgconfig.insert(graph_pkgconfig.begin(), modules.string());
       if (open) searched_first.push_back(modules); // its `lib`, for the names its files use
+      modules_stamp = read_file(modules / "stamp.txt").value_or("");
       env = cmake_environment(compiler, graph_pkgconfig, graph_prefixes, toolchain_path, tools,
                                package.manifest);
       if (!env) {
@@ -1751,9 +1767,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   }
   configure_input += configure_environment(package.manifest);
   for (const std::string& folder : graph_pkgconfig) {
-    configure_input += "modules " + folder + ' ' +
-                       read_file(fs::path(folder) / "stamp.txt").value_or("") + '\n';
+    configure_input += "modules " + folder + '\n';
   }
+  configure_input += modules_stamp + '\n';
   if (plain_fetch) {
     configure_input += "plain FetchContent\n";
   }
@@ -1801,8 +1817,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
-  // may still name old entries and would be used again; and what an entry no longer in
-  // from-machine or its kin found on the machine would still be there. Dropping the cache makes
+  // may still name old entries and would be used again; so may what pkg-config said, when the
+  // .pc files mud writes change; and what an entry no longer in from-machine or its kin found on
+  // the machine would still be there. Dropping the cache makes
   // CMake look afresh; the object files stay, so only what really changed is rebuilt.
   const auto configured = state.configured.find(profile_name);
   const auto old_prefixes = state.prefixes.find(profile_name);
@@ -1816,7 +1833,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   const bool stale_cache =
       !reset_build && cache_exists &&
       (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
-       old_prefixes->second != graph_prefixes || machine_entry_gone);
+       old_prefixes->second != graph_prefixes || state.modules[profile_name] != modules_stamp ||
+       machine_entry_gone);
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -2138,6 +2156,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   state.pkgconfig[profile_name] = graph_pkgconfig;
   state.populated[profile_name] = populated_packages;
   state.machine_lists[profile_name] = machine_lists;
+  state.modules[profile_name] = modules_stamp;
   return write_state(state_path, state);
 }
 

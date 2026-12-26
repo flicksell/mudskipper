@@ -126,6 +126,7 @@ What a cloned project, an archive, a lockfile, a library or another user may mak
 |---|---|
 | `mud.lock` ([lockfile.md](lockfile.md), "What an entry may do") | `test_lock_entries.py` |
 | The project's folder: a `.mud/` and links in it, the repository around it, a `mud.toml` above it ([generated-cmake.md](generated-cmake.md), "The `.mud` folder") | `test_project_dir.py` |
+| Every command twice in a project with a library moved to `mud`: what one leaves in `.mud/`, the next takes. A test of a feature that writes in `.mud/` runs a second command too | `test_second_run.py` |
 | An archive, and the files of a git source ([store.md](store.md), "Unpacking") | `test_archives.py`, `tests/unit/util/fetch_test.cpp` |
 | Programs with the name of one `mud` starts, and the settings of git ([store.md](store.md), "Running git") | `test_programs.py` |
 | The per-user folder: other builds, root, other users, containers, read-only and `noexec` disks ([store.md](store.md)) | `test_deps_trust.py` |

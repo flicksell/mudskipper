@@ -57,10 +57,12 @@ bool within(const fs::path& root, const fs::path& path) {
   return !relative.empty() && *relative.begin() != "..";
 }
 
-// Links to the libraries of store entries whose folders the linker does not search, each under a
+// Copies of the libraries of store entries whose folders the linker does not search, each under a
 // name that no library of the machine has: a module can name a library only as `-l<name>`, which
-// is all that ${FOO_LIBRARIES} of a pkg_check_modules keeps of it.
-struct StoreLinks {
+// is all that ${FOO_LIBRARIES} of a pkg_check_modules keeps of it. Copies and not links, neither
+// symbolic, which nothing in .mud may be (util/project_dir.hpp), nor hard, through which what is
+// done to a file of the project would be done to the store's.
+struct StoreCopies {
   fs::path folder;
   std::vector<std::pair<std::string, fs::path>> unsearched; // the entries: package, prefix
   std::map<std::string, fs::path> files;                    // name for `-l` -> the library
@@ -84,18 +86,15 @@ struct StoreLinks {
     if (!files.empty()) fs::create_directories(folder, error);
     for (const auto& [name, file] : files) {
 #ifdef _WIN32
-      // A symbolic link needs a right there that most users do not have.
-      const fs::path link = folder / (name + ".lib");
-      if (!error) fs::create_hard_link(file, link, error);
-      if (error) {
-        error.clear();
-        fs::copy_file(file, link, error);
-      }
+      const fs::path copy = folder / (name + ".lib");
 #else
-      const fs::path link = folder / ("lib" + name + ".a");
-      if (!error) fs::create_symlink(file, link, error);
+      const fs::path copy = folder / ("lib" + name + ".a");
 #endif
-      if (error) return fail("cannot create " + link.string() + ": " + os_message(error));
+      if (!error) copy_one_file(file, copy, error);
+      if (error) {
+        return fail("cannot copy " + file.string() + " to " + copy.string() + ": " +
+                    os_message(error));
+      }
     }
     return {};
   }
@@ -313,48 +312,60 @@ std::string module_text(const std::string& package, const std::string& version,
          libraries + "\n";
 }
 
-std::optional<std::string> renamed_module(const std::string& text, const fs::path& file,
+std::optional<std::string> project_module(const std::string& text, const fs::path& file,
                                           const std::vector<fs::path>& prefixes,
+                                          const std::set<std::string>& missing,
                                           const LinkNamer& namer) {
   const std::string home = file.parent_path().generic_string();
   auto parsed = parse_pkgconfig(text, {{"pcfiledir", home}});
   if (!parsed) return std::nullopt;
   use_installed_names(*parsed);
   std::vector<fs::path> folders;
-  for (const auto* words : {&parsed->libs, &parsed->libs_private}) {
-    for (const std::string& word : *words) {
-      const fs::path folder = word.starts_with("-L") ? word.substr(2) : std::string();
-      if (std::ranges::any_of(prefixes, [&](const fs::path& prefix) {
-            return !folder.empty() && within(prefix, folder);
-          })) {
-        folders.push_back(folder);
-      }
+  // The store's libraries are static: whoever links one links what it needs itself, which a
+  // file for a shared one too calls private and pkg-config gives with `--static` only.
+  std::vector<std::string> words = parsed->libs;
+  for (const std::string& word : parsed->libs_private) {
+    // A CMake list or expression that the library wrote where a flag goes: no linker takes it.
+    if (word.find(';') == std::string::npos && word.find("$<") == std::string::npos) {
+      words.push_back(word);
+    }
+  }
+  std::string required;
+  std::string left; // what no file provides would stop pkg-config
+  for (const auto* modules : {&parsed->requires_public, &parsed->requires_private}) {
+    for (const auto& [name, op, version] : *modules) {
+      std::string& list =
+          modules == &parsed->requires_private && missing.contains(name) ? left : required;
+      list += (list.empty() ? " " : ", ") + name + (op.empty() ? "" : " " + op + " " + version);
+    }
+  }
+  bool changed = words.size() > parsed->libs.size() || !parsed->requires_private.empty();
+  for (const std::string& word : words) {
+    const fs::path folder = word.starts_with("-L") ? word.substr(2) : std::string();
+    if (std::ranges::any_of(prefixes, [&](const fs::path& prefix) {
+          return !folder.empty() && within(prefix, folder);
+        })) {
+      folders.push_back(folder);
     }
   }
   for (const fs::path& prefix : prefixes) {
     folders.push_back(prefix / "lib");
     folders.push_back(prefix / "lib64");
   }
-  bool changed = false;
-  const auto line = [&](const std::vector<std::string>& words) {
-    std::string out;
-    for (const std::string& word : words) {
-      std::optional<std::pair<fs::path, std::string>> named;
-      if (word.starts_with("-l") && word.size() > 2) {
-        if (const auto library = library_in(folders, word.substr(2))) named = namer(*library);
-      }
-      if (named) {
-        changed = true;
-        out += " " + pc_word("-L" + named->first.generic_string()) + " " +
-               pc_word("-l" + named->second);
-      } else {
-        out += " " + pc_word(word);
-      }
+  std::string libs;
+  for (const std::string& word : words) {
+    std::optional<std::pair<fs::path, std::string>> named;
+    if (word.starts_with("-l") && word.size() > 2) {
+      if (const auto library = library_in(folders, word.substr(2))) named = namer(*library);
     }
-    return out;
-  };
-  const std::string libs = line(parsed->libs);
-  const std::string libs_private = line(parsed->libs_private);
+    if (named) {
+      changed = true;
+      libs += " " + pc_word("-L" + named->first.generic_string()) + " " +
+              pc_word("-l" + named->second);
+    } else {
+      libs += " " + pc_word(word);
+    }
+  }
   if (!changed) return std::nullopt;
 
   std::string out;
@@ -372,7 +383,10 @@ std::optional<std::string> renamed_module(const std::string& text, const fs::pat
     const std::size_t first = whole.find_first_not_of(" \t");
     const std::string_view start =
         first == std::string::npos ? std::string_view() : std::string_view(whole).substr(first);
-    if (start.starts_with("Libs:") || start.starts_with("Libs.private:")) continue;
+    if (start.starts_with("Libs:") || start.starts_with("Libs.private:") ||
+        start.starts_with("Requires:") || start.starts_with("Requires.private:")) {
+      continue;
+    }
     // The copy is elsewhere, and some files build their paths from where they are.
     constexpr std::string_view pcfiledir = "${pcfiledir}";
     for (std::size_t at = 0; (at = whole.find(pcfiledir, at)) != std::string::npos;) {
@@ -382,7 +396,9 @@ std::optional<std::string> renamed_module(const std::string& text, const fs::pat
     out += whole;
   }
   if (!out.empty() && out.back() != '\n') out += '\n';
-  return out + "Libs:" + libs + "\nLibs.private:" + libs_private + "\n";
+  if (!required.empty()) out += "Requires:" + required + "\n";
+  if (!left.empty()) out += "Requires.private:" + left + "\n";
+  return out + "Libs:" + libs + "\n";
 }
 
 Result<bool> write_modules(const Graph& graph, const ModuleRequest& request) {
@@ -390,32 +406,32 @@ Result<bool> write_modules(const Graph& graph, const ModuleRequest& request) {
   std::set<std::string> taken; // the modules libraries install themselves
   std::string input = request.inputs;
   const std::vector<Installs> installs = load_installs();
-  StoreLinks links{request.folder / "lib", {}, {}};
+  StoreCopies store_copies{request.folder / "lib", {}, {}};
   if (request.searched) {
     for (const ResolvedPackage& package : graph.packages) {
       if (package.in_tree) continue;
       if (std::ranges::find(*request.searched, package.prefix) == request.searched->end()) {
-        links.unsearched.emplace_back(package.name, package.prefix);
+        store_copies.unsearched.emplace_back(package.name, package.prefix);
       }
     }
   }
-  const LinkNamer namer = [&](const fs::path& file) { return links.name(file); };
+  const LinkNamer namer = [&](const fs::path& file) { return store_copies.name(file); };
   std::map<std::string, std::string> copies; // module -> text
   for (const ResolvedPackage& package : graph.packages) {
     if (package.in_tree) continue;
-    const std::vector<fs::path> prefixes = links.unsearched.empty()
-                                               ? std::vector<fs::path>()
-                                               : built_with(graph, package);
+    const std::vector<fs::path> prefixes = built_with(graph, package);
+    std::set<std::string> missing;
+    for (const UnresolvedRequire& require : package.meta.unresolved_requires) {
+      missing.insert(require.module);
+    }
     for (const std::string& dir : package.meta.pkgconfig_dirs) {
       std::error_code error;
       for (fs::directory_iterator it(package.prefix / dir, error), end; !error && it != end;
            it.increment(error)) {
         const std::string name = it->path().stem().string();
-        if (it->path().extension() != ".pc" || !taken.insert(name).second || prefixes.empty()) {
-          continue;
-        }
-        if (auto copy = renamed_module(read_file(it->path()).value_or(""), it->path(), prefixes,
-                                       namer)) {
+        if (it->path().extension() != ".pc" || !taken.insert(name).second) continue;
+        if (auto copy = project_module(read_file(it->path()).value_or(""), it->path(), prefixes,
+                                       missing, namer)) {
           copies.emplace(name, std::move(*copy));
         }
       }
@@ -435,7 +451,7 @@ Result<bool> write_modules(const Graph& graph, const ModuleRequest& request) {
   }
   for (const std::string& name : taken) input += '\n' + name;
   for (const auto& [name, text] : copies) input += '\n' + name + '\n' + text;
-  for (const auto& [name, prefix] : links.unsearched) input += '\n' + prefix.generic_string();
+  for (const auto& [name, prefix] : store_copies.unsearched) input += '\n' + prefix.generic_string();
   const std::string stamp = sha256_hex(input + project_text(packages));
   if (read_file(request.folder / stamp_file).value_or("") == stamp) return true;
   fs::remove_all(request.folder, error);
@@ -479,7 +495,7 @@ Result<bool> write_modules(const Graph& graph, const ModuleRequest& request) {
     }
   }
   fs::remove_all(work, error);
-  if (auto linked = links.write(); !linked) return std::unexpected(linked.error());
+  if (auto copied = store_copies.write(); !copied) return std::unexpected(copied.error());
   if (auto written = write_file(request.folder / stamp_file, stamp); !written) {
     return std::unexpected(written.error());
   }

@@ -1,13 +1,15 @@
 // The pkg-config modules mud writes for a build: for the libraries that install no `.pc` file, so
-// that a project that asks pkg-config for one gets the store's copy, and of an open build those
-// whose own file names a library the linker would look for in the machine's folders. Rules:
-// docs/contracts/wrapped.md, "pkg-config modules of a library that installs none".
+// that a project that asks pkg-config for one gets the store's copy, and copies of those whose own
+// file leaves out what users of a static library link, or names a library that the linker of an open
+// build would look for in the machine's folders. Rules: docs/contracts/wrapped.md, "pkg-config
+// modules of a library that installs none" and "What a library's own `.pc` file calls private".
 #pragma once
 
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,11 +48,14 @@ std::string module_text(const std::string& package, const std::string& version,
                         const std::filesystem::path& prefix, const ModuleUse& use,
                         const LinkNamer& namer = {});
 
-// The text of a copy of the `.pc` file `file`, whose text is `text`, with each `-l` that means a
-// library file of the entries at `prefixes` named as `namer` says. Nothing when it changes none.
-std::optional<std::string> renamed_module(const std::string& text,
+// The text of a copy of the `.pc` file `file`, whose text is `text`, as a project has to read it:
+// what the file calls private is what everybody links, but for modules in `missing`, which nothing
+// provides, and each `-l` that means a library file of the entries at `prefixes` is named as
+// `namer` says. Nothing when that is the file itself.
+std::optional<std::string> project_module(const std::string& text,
                                           const std::filesystem::path& file,
                                           const std::vector<std::filesystem::path>& prefixes,
+                                          const std::set<std::string>& missing,
                                           const LinkNamer& namer);
 
 struct ModuleRequest {
@@ -63,12 +68,12 @@ struct ModuleRequest {
   std::vector<std::string> arguments;    // more of the configure: build type, toolchain file
   std::string inputs;                    // what else the result depends on: the compiler
   // An open build: the entries whose lib folders the linker searches before the machine's. The
-  // libraries of the others are named in the modules by links in `<folder>/lib`, which the
+  // libraries of the others are named in the modules by copies in `<folder>/lib`, which the
   // linker has to search too (wrapped.md, "A library only the store needs").
   std::optional<std::vector<std::filesystem::path>> searched = std::nullopt;
 };
-// Writes the files of every library of `graph` that installs none, and with `searched` a copy of
-// each file that names a library of an entry it does not hold. They go before the store's own in
+// Writes the files of every library of `graph` that installs none, and a copy of each file that
+// a project cannot read as it is (project_module). They go before the store's own in
 // the search path. False when there is none. The work is done once for the same libraries and
 // `inputs`. A library CMake cannot describe gets no file, and a warning.
 Result<bool> write_modules(const Graph& graph, const ModuleRequest& request);
