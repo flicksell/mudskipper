@@ -8,6 +8,12 @@ name: Held-out checks
 # the result.
 on:
   workflow_dispatch:
+    inputs:
+      projects:
+        description: "Projects of held-out-3.toml, with spaces between them: their `mud add` trials and nothing else (empty: all the jobs)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ permissions:
 env:
   # Run 51586125709 had all 16 projects of the note. Since then only what a library made against
   # the platform is taken for has changed: the two projects with glew again, and two others.
-  PROJECTS: slop widelands julius libvncserver
+  PROJECTS: ${{ inputs.projects || 'slop widelands julius libvncserver' }}
 
 jobs:
   mud:
@@ -82,6 +88,7 @@ jobs:
 
   tests:
     name: Tests of moving over
+    if: inputs.projects == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -101,6 +108,7 @@ jobs:
 
   platform:
     name: Index entries and the platform (${{ matrix.shard }}/3)
+    if: inputs.projects == ''
     needs: mud
     runs-on: ubuntu-24.04
     timeout-minutes: 340
