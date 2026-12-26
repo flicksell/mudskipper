@@ -1,0 +1,5 @@
+name = "glm"
+description = "Vectors and matrices with GLSL's names and rules, header-only"
+licence = "MIT"
+categories = ["Math", "Graphics"]
+git = "https://github.com/g-truc/glm"

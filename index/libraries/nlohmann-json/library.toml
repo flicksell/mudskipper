@@ -1,0 +1,7 @@
+name = "nlohmann-json"
+description = "JSON for C++ with the feel of a standard container, header-only"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/nlohmann/json"
+
+find = ["nlohmann_json"]

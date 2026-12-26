@@ -1,0 +1,7 @@
+name = "tree-sitter"
+description = "Incremental parser of source code, for editors and tools"
+licence = "MIT"
+categories = ["Text and formats"]
+git = "https://github.com/tree-sitter/tree-sitter"
+
+find = ["Treesitter"]

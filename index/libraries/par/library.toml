@@ -1,0 +1,11 @@
+# Single-file headers; a program defines PAR_<NAME>_IMPLEMENTATION in one of its files.
+name = "par"
+description = "Single-file C libraries for meshes, curves and bubbles"
+licence = "MIT"
+categories = ["Graphics", "Math"]
+git = "https://github.com/prideout/par"
+
+build = "sources"
+
+[sources]
+headers = ["*.h"]

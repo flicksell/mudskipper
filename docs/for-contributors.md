@@ -1,6 +1,6 @@
 # For contributors
 
-How to work on `mud` itself: the specification, the tests, the documentation site and the notes. To add a library to the index, see [Index entries](contributing-to-index.md).
+How to work on `mud` itself: the specification, the tests, the documentation site and the notes. To add a library to the index, see [Adding libraries to the index](contributing-to-index.md).
 
 ## Contracts
 
@@ -13,7 +13,7 @@ The specification of `mud` is in `docs/contracts/`. The code follows it: when be
 | [Command line](contracts/cli.md) | Commands, output, exit codes, environment variables |
 | [Workspaces](contracts/workspace.md) | Several packages in one build |
 | [Lockfile](contracts/lockfile.md) | `mud.lock` and what is checked in it |
-| [Library index](contracts/index.md) | `registry/`, how layers of settings combine, `mud-package.toml` |
+| [Library index](contracts/index.md) | `index/`, how layers of settings combine, `mud-package.toml` |
 | [Build backends](contracts/backends.md) | `sources` and `commands` recipes |
 | [Store](contracts/store.md) | The per-user folder, sources, build keys, locks |
 | [Toolchain](contracts/toolchain.md) | Compiler detection, build profile, environment |
@@ -38,11 +38,11 @@ Useful test options:
 - Run the unit tests in parallel: `python3 tests/unit/run.py build/mud_unit`
 - Run one e2e file: `python3 tests/e2e/run.py --mud build/mud --file test_deps_cli.py`
 - Update golden test outputs after an intentional `gen` change: `MUD_UPDATE_GOLDEN=1 ./build/mud_unit`
-- Run the library corpus runner on selected entries (needs network): `python3 tests/corpus/run.py --mud build/mud --only fmt,zlib`
+- Run the library corpus runner on selected libraries (needs network): `python3 tests/corpus/run.py --mud build/mud --only fmt,zlib`
 
 ## Building and checking the documentation site
 
-The static documentation site is generated from `docs/` and `registry/` by [`site/build.py`](../site/build.py) (Python 3.11+ standard library only). Pages link relative to each other, so a built page can also be opened as a file:
+The static documentation site is generated from `docs/` and `index/` by [`site/build.py`](../site/build.py) (Python 3.11+ standard library only). Pages link relative to each other, so a built page can also be opened as a file:
 
 ```sh
 python3 site/build.py --out _site --check
@@ -50,16 +50,11 @@ python3 site/build.py --out _site --check
 
 To preview locally in a browser, pass `--serve` instead of `--check`.
 
-Each library of the index has a page, written by [`site/libraries.py`](../site/libraries.py) from its entry, `registry/installs.txt`, its example program in `tests/corpus/`, and two more files:
+Each library of the index has a page, written by [`site/libraries.py`](../site/libraries.py) from `index/`: its files, its example, and what the index's builds measured. `docs/libraries/<name>.md`, optional, adds notes and warnings by hand, shown under "Notes". Keep one short, start headings at `###`, and state only what a run or the library's files show. Links are relative to `docs/libraries/`, where `<other>.md` is the page of another library.
 
-- **`docs/libraries/<name>.md`**, optional: notes and warnings by hand, shown under "Notes". Keep it short, start headings at `###`, and state only what a note, a run or the entry shows. Links are relative to `docs/libraries/`, where `<other>.md` is the page of another library.
-- **`site/status.json`**: what the Library Corpus measured for each library on each system. [`site/status.py`](../site/status.py) writes it from finished runs of the workflow (it needs `gh`), and it is never edited by hand. What each field means is at the top of that program:
+A page shows a result only while the library and its example are what was measured. `--check` fails when a page says that a library works where the measurements do not.
 
-```sh
-python3 site/status.py <run id> [<run id>...]
-```
-
-A run may hold any part of the index: the newest measurement of each library and system stays. A page shows a result only while the entry and its example program are as they were in that run, so after changing either, run the corpus on that library and add the run. `--check` fails when a page says that a library works where the file does not.
+`index/` is a copy. `python3 tools/refresh-index.py` takes the newest commit of the [index's repository](https://github.com/flicksell/mudskipper-index), where libraries and measurements change.
 
 ## Notes
 

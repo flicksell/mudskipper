@@ -1,0 +1,7 @@
+name = "entt"
+description = "Entity component system for C++, header-only"
+licence = "MIT"
+categories = ["Game development"]
+git = "https://github.com/skypjack/entt"
+
+options = { ENTT_INSTALL = true }

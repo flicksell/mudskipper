@@ -1,0 +1,7 @@
+name = "libcbor"
+description = "CBOR encoder and decoder in C"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/PJK/libcbor"
+
+options = { SANITIZE = false }

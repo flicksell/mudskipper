@@ -48,9 +48,12 @@ const ManifestDep* find_dep(const std::vector<ManifestDep>& manifest, std::strin
 }
 
 const IndexEntry* find_entry(const Index& index, std::string_view name) {
-  const auto it = std::find_if(index.entries.begin(), index.entries.end(),
-                               [&](const IndexEntry& entry) { return entry.name == name; });
-  return it == index.entries.end() ? nullptr : &*it;
+  return index.find(name);
+}
+
+std::string too_high(std::string_view name, std::string_view asked, std::string_view newest) {
+  return ticked(name) + " asks for version " + std::string(asked) +
+         " or higher, but the index has " + std::string(newest);
 }
 
 // The help for `mud add <name>` with no source when the index has no such package.
@@ -185,14 +188,14 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   spec.from_index = true;
   spec.source = index->source;
   spec.index_version = index->version;
+  spec.changes = index->changes;
+  spec.withdrawn = index->withdrawn;
   if (manifest != nullptr && manifest->version != "*") {
     spec.min_version = manifest->version;
   }
-  if (!spec.min_version.empty() && is_version(spec.min_version) && is_version(index->version) &&
+  if (is_library_version(spec.min_version) &&
       compare_versions(index->version, spec.min_version) < 0) {
-    return fail(ticked(name) + " asks for version " + spec.min_version +
-                    " or higher, but the index has " + index->version,
-                {}, exit_usage);
+    return fail(too_high(name, spec.min_version, index->version), {}, exit_usage);
   }
   if (auto checked = check_submodules(name, spec); !checked) {
     return std::unexpected(checked.error());
@@ -201,6 +204,92 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
     return std::unexpected(checked.error());
   }
   return spec;
+}
+
+// ---------------------------------------------------------------------------- versions
+
+namespace {
+
+// Every version, newest first: "12.2.1, 11.2.0".
+std::string version_list(const std::vector<const IndexEntry*>& versions) {
+  std::string text;
+  for (auto it = versions.rbegin(); it != versions.rend(); ++it) {
+    text += (text.empty() ? "" : ", ") + (*it)->version +
+            ((*it)->withdrawn.empty() ? "" : " (withdrawn)");
+  }
+  return text;
+}
+
+std::string withdrawn_text(const IndexEntry& entry) {
+  return ticked(entry.name) + " " + entry.version + " is withdrawn: " + entry.withdrawn;
+}
+
+} // namespace
+
+Minimums minimums_of(const std::vector<ManifestDep>& entries) {
+  Minimums minimums;
+  for (const ManifestDep& dep : entries) {
+    if (!dep.source && !dep.declared && is_library_version(dep.version)) {
+      minimums[dep.name] = dep.version;
+    }
+  }
+  return minimums;
+}
+
+Result<const IndexEntry*> choose_version(const Index& index, std::string_view name,
+                                         std::string_view minimum, std::string* passed_over) {
+  const std::vector<const IndexEntry*> versions = index.versions(name);
+  if (versions.empty()) {
+    return nullptr;
+  }
+  const IndexEntry* newest = index.find(name);
+  const IndexEntry* withdrawn = newest->withdrawn.empty() ? nullptr : newest;
+  if (is_library_version(minimum)) {
+    withdrawn = nullptr;
+    for (const IndexEntry* entry : versions) { // oldest first
+      const int order = compare_versions(entry->version, minimum);
+      if (order < 0 || (order > 0 && is_prerelease(entry->version))) {
+        continue;
+      }
+      if (!entry->withdrawn.empty()) {
+        withdrawn = withdrawn == nullptr ? entry : withdrawn;
+        continue;
+      }
+      if (withdrawn != nullptr && passed_over != nullptr &&
+          compare_versions(withdrawn->version, minimum) == 0) {
+        *passed_over = withdrawn_text(*withdrawn) + "; " + entry->version + " is used";
+      }
+      return entry;
+    }
+    if (withdrawn == nullptr) {
+      return fail(too_high(name, minimum, newest->version), {}, exit_usage);
+    }
+  }
+  if (withdrawn == nullptr) {
+    return newest;
+  }
+  return fail(withdrawn_text(*withdrawn),
+              newest->withdrawn.empty() ? "the newest version is " + newest->version
+                                        : "no version of " + ticked(name) + " is left to use",
+              exit_usage);
+}
+
+std::pair<std::string, std::string> name_and_version(std::string_view text) {
+  const std::size_t at = text.find('@');
+  return {std::string(text.substr(0, at)),
+          at == std::string_view::npos ? std::string() : std::string(text.substr(at + 1))};
+}
+
+Result<const IndexEntry*> named_version(const Index& index, std::string_view name,
+                                        std::string_view version) {
+  if (!is_library_version(version)) {
+    return fail(ticked(version) + " is not a version", "write it as in fmt@11.2.0", exit_usage);
+  }
+  if (const IndexEntry* entry = index.find(name, version)) {
+    return entry;
+  }
+  return fail("the index has no version " + std::string(version) + " of " + ticked(name),
+              "it has " + version_list(index.versions(name)), exit_usage);
 }
 
 // ---------------------------------------------------------------------------- the lockfile
@@ -212,22 +301,29 @@ std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& en
     if (dep.source || dep.declared) {
       continue;
     }
-    const bool any_version = dep.version.empty() || !is_version(dep.version);
+    const bool any_version = !is_library_version(dep.version);
     const LockedPackage* locked = lockfile.find(dep.name);
-    const bool pinned = locked != nullptr && !locked->declared && is_version(locked->version) &&
+    const bool pinned = locked != nullptr && !locked->declared &&
+                        is_library_version(locked->version) &&
                         (any_version || compare_versions(locked->version, dep.version) >= 0);
-    const IndexEntry* entry = index.find(dep.name);
-    // Pinned with a newer index than this one: what the lockfile records of it is enough.
-    const auto recorded = [&] {
-      const auto parsed = read_index_entry(locked->entry, dep.name + ".toml");
-      return parsed && recorded_entry(*parsed, *entry, *locked).entry;
-    };
-    if (entry == nullptr || (!any_version && compare_versions(entry->version, dep.version) < 0 &&
-                             !(pinned && recorded()))) {
+    if (index.find(dep.name) == nullptr) {
+      return IndexRefresh::always;
+    }
+    if (pinned) {
+      // Pinned with a newer index than this one: what the lockfile records of it is enough.
+      if (index.find(dep.name, locked->version) == nullptr) {
+        const auto parsed = read_index_entry(locked->entry, dep.name + ".toml");
+        if (!parsed || !recorded_entry(*parsed, *index.find(dep.name), *locked).entry) {
+          return IndexRefresh::always;
+        }
+      }
+      continue;
+    }
+    if (!choose_version(index, dep.name, dep.version)) {
       return IndexRefresh::always;
     }
     // An override is pinned only when the graph needs it, so a missing pin says nothing.
-    if (!pinned && !dep.is_override) {
+    if (!dep.is_override) {
       refresh = IndexRefresh::if_stale;
     }
   }
@@ -304,7 +400,7 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<ManifestDep>& manifest,
                              const Index& index, const std::optional<std::string>& url_owner) {
-  const std::string& name = request.name;
+  const auto [name, version] = name_and_version(request.name);
   if (!is_package_name(name)) {
     return fail(ticked(name) + " is not a valid dependency name",
                 "a name is lower-case letters, digits and `_ . + -`, starting with a letter or "
@@ -313,6 +409,11 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
   }
   if (!request.git.empty() + !request.url.empty() + !request.path.empty() > 1) {
     return fail("only one of `--git`, `--url` and `--path` may be used", {}, exit_usage);
+  }
+  const bool from_index = request.git.empty() && request.url.empty() && request.path.empty();
+  if (request.name.find('@') != std::string::npos && !from_index) {
+    return fail("`@" + version + "` names a version of the index, and the source is given",
+                "leave it out, or the source", exit_usage);
   }
   if (has_credentials(request.git) || has_credentials(request.url)) {
     return fail(std::string(request.git.empty() ? "`--url`" : "`--git`") +
@@ -362,12 +463,20 @@ Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<Manife
     return dep;
   }
   if (request.git.empty() && request.url.empty()) {
-    const IndexEntry* entry = find_entry(index, name);
-    if (entry == nullptr) {
+    if (find_entry(index, name) == nullptr) {
       return fail(ticked(name) + " is not in the index", not_in_index_help(name, index),
                   exit_usage);
     }
-    dep.version = entry->version;
+    auto entry = request.name.find('@') == std::string::npos ? choose_version(index, name, {})
+                                                             : named_version(index, name, version);
+    if (entry && !(*entry)->withdrawn.empty()) {
+      entry = fail(withdrawn_text(**entry), "mud add " + name + " takes the newest version",
+                   exit_usage);
+    }
+    if (!entry) {
+      return std::unexpected(entry.error());
+    }
+    dep.version = (*entry)->version;
     return dep;
   }
   if (url_owner && *url_owner != name) {

@@ -1,0 +1,5 @@
+name = "rmlui"
+description = "User interfaces for games written in HTML and CSS"
+licence = "MIT"
+categories = ["User interface", "Game development"]
+git = "https://github.com/mikke89/RmlUi"

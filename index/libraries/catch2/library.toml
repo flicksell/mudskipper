@@ -1,0 +1,13 @@
+name = "catch2"
+description = "Test framework for C++ with sections, matchers and benchmarks"
+licence = "BSL-1.0"
+categories = ["Testing"]
+git = "https://github.com/catchorg/Catch2"
+
+repositories = [
+  "https://github.com/philsquared/Catch",
+  "https://github.com/philsquared/Catch2",
+]
+
+# Catch2WithMain supplies main(), which is what a test file with only TEST_CASEs needs.
+targets = ["Catch2::Catch2WithMain"]

@@ -1,0 +1,9 @@
+name = "utfcpp"
+description = "Iterates over and converts UTF-8 strings, header-only"
+licence = "BSL-1.0"
+categories = ["Text and formats"]
+git = "https://github.com/nemtrif/utfcpp"
+
+repositories = ["https://github.com/ledger/utfcpp"]
+
+find = ["utf8cpp"]

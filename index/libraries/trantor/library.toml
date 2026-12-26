@@ -1,0 +1,14 @@
+name = "trantor"
+description = "Non-blocking TCP servers and clients for C++; Drogon runs on it"
+licence = "BSD-3-Clause"
+categories = ["Networking"]
+git = "https://github.com/an-tao/trantor"
+
+[options]
+CMAKE_CXX_FLAGS = "-Wno-error=unused-result"
+TRANTOR_USE_TLS = "none"
+
+# The flag is for GCC, where trantor builds with -Werror. Given to cl it replaces CMake's
+# default flags and is not a valid option.
+[windows]
+options = { CMAKE_CXX_FLAGS = { unset = true } }

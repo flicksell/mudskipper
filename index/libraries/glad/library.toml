@@ -1,0 +1,12 @@
+# Generates an OpenGL 4.6 core C loader at build time using bundled Khronos specs (offline).
+name = "glad"
+description = "Loader of OpenGL functions"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/Dav1dde/glad"
+
+[options]
+GLAD_API = "gl=4.6"
+GLAD_INSTALL = true
+GLAD_PROFILE = "core"
+GLAD_REPRODUCIBLE = true

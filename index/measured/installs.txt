@@ -1,0 +1,378 @@
+# What each version installs that a project may ask for by name: its pkg-config modules (pc) and the
+# names directly under its include folder (include), as the builds found them on any system.
+# Written by tools/measured.py.
+abseil 20260817.0 pc=absl_absl_check,absl_absl_log,absl_absl_vlog_is_on,absl_algorithm,absl_algorithm_container,absl_any,absl_any_invocable,absl_any_span,absl_atomic_hook,absl_bad_any_cast,absl_bad_optional_access,absl_bad_variant_access,absl_base,absl_base_cpu_detect,absl_base_internal,absl_bind_back,absl_bind_front,absl_bits,absl_bounded_utf8_length_sequence,absl_btree,absl_charset,absl_check,absl_chunked_queue,absl_city,absl_civil_time,absl_cleanup,absl_cleanup_internal,absl_clock_interface,absl_common_policy_traits,absl_compare,absl_compressed_tuple,absl_config,absl_constexpr_testing_internal,absl_container_common,absl_container_memory,absl_cord,absl_cord_internal,absl_cordz_functions,absl_cordz_handle,absl_cordz_info,absl_cordz_sample_token,absl_cordz_statistics,absl_cordz_update_scope,absl_cordz_update_tracker,absl_core_headers,absl_crc32c,absl_crc_cord_state,absl_crc_internal,absl_debugging,absl_debugging_internal,absl_decode_rust_punycode,absl_demangle_internal,absl_demangle_rust,absl_die_if_null,absl_dynamic_annotations,absl_endian,absl_errno_saver,absl_examine_stack,absl_exponential_biased,absl_failure_signal_handler,absl_fast_type_id,absl_fixed_array,absl_flags,absl_flags_commandlineflag,absl_flags_commandlineflag_internal,absl_flags_config,absl_flags_internal,absl_flags_marshalling,absl_flags_parse,absl_flags_path_util,absl_flags_private_handle_accessor,absl_flags_program_name,absl_flags_reflection,absl_flags_usage,absl_flags_usage_internal,absl_flat_hash_map,absl_flat_hash_set,absl_function_ref,absl_generic_printer_internal,absl_graphcycles_internal,absl_hardening,absl_has_ostream_operator,absl_hash,absl_hash_container_defaults,absl_hash_function_defaults,absl_hash_policy_traits,absl_hashtable_control_bytes,absl_hashtable_debug,absl_hashtable_debug_hooks,absl_hashtable_profiler,absl_hashtablez_sampler,absl_inlined_vector,absl_inlined_vector_internal,absl_int128,absl_internal_optional_ref,absl_iterator_traits_internal,absl_iterator_traits_test_helper_internal,absl_kernel_timeout_internal,absl_layout,absl_leak_check,absl_linked_hash_map,absl_linked_hash_set,absl_log,absl_log_entry,absl_log_flags,absl_log_globals,absl_log_initialize,absl_log_internal_append_truncated,absl_log_internal_check_impl,absl_log_internal_check_op,absl_log_internal_conditions,absl_log_internal_config,absl_log_internal_container,absl_log_internal_flags,absl_log_internal_fnmatch,absl_log_internal_format,absl_log_internal_globals,absl_log_internal_log_impl,absl_log_internal_log_sink_set,absl_log_internal_message,absl_log_internal_nullguard,absl_log_internal_nullstream,absl_log_internal_proto,absl_log_internal_strip,absl_log_internal_structured,absl_log_internal_structured_proto,absl_log_internal_voidify,absl_log_severity,absl_log_sink,absl_log_sink_registry,absl_log_streamer,absl_log_structured,absl_malloc_internal,absl_memory,absl_meta,absl_no_destructor,absl_node_hash_map,absl_node_hash_set,absl_node_slot_policy,absl_non_temporal_arm_intrinsics,absl_non_temporal_memcpy,absl_nullability,absl_nullability_traits_internal,absl_numeric,absl_numeric_representation,absl_optional,absl_overload,absl_periodic_sampler,absl_poison,absl_prefetch,absl_pretty_function,absl_profile_builder,absl_random_bit_gen_ref,absl_random_distributions,absl_random_internal_distribution_caller,absl_random_internal_distribution_test_util,absl_random_internal_entropy_pool,absl_random_internal_fast_uniform_bits,absl_random_internal_fastmath,absl_random_internal_generate_real,absl_random_internal_iostream_state_saver,absl_random_internal_mock_helpers,absl_random_internal_nonsecure_base,absl_random_internal_pcg_engine,absl_random_internal_platform,absl_random_internal_randen,absl_random_internal_randen_engine,absl_random_internal_randen_hwaes,absl_random_internal_randen_hwaes_impl,absl_random_internal_randen_slow,absl_random_internal_salted_seed_seq,absl_random_internal_seed_material,absl_random_internal_traits,absl_random_internal_uniform_helper,absl_random_internal_wide_multiply,absl_random_mocking_access,absl_random_random,absl_random_seed_gen_exception,absl_random_seed_sequences,absl_raw_hash_map,absl_raw_hash_set,absl_raw_hash_set_resize_impl,absl_raw_logging_internal,absl_requires_internal,absl_sample_recorder,absl_scoped_set_env,absl_source_location,absl_span,absl_spinlock_wait,absl_stacktrace,absl_status,absl_status_builder,absl_status_macros,absl_statusor,absl_str_format,absl_str_format_internal,absl_strerror,absl_string_view,absl_stringify_stream,absl_strings,absl_strings_append_and_overwrite,absl_strings_internal,absl_strings_resize_and_overwrite,absl_symbolize,absl_synchronization,absl_throw_delegate,absl_time,absl_time_zone,absl_tracing_internal,absl_type_traits,absl_utf8_for_code_point,absl_utility,absl_variant,absl_vlog_config_internal,absl_vlog_is_on,absl_weakly_mixed_integer include=absl
+ada 4.1.1 pc=ada include=ada,ada.h,ada_c.h
+angelscript 2.39.0 include=angelscript.h
+argon2 20190702 include=argon2.h
+argparse 3.2.0 pc=argparse include=argparse
+armadillo 15.8.1 pc=armadillo include=armadillo,armadillo_bits
+arrow 26.0.1 pc=arrow include=arrow
+asio 1.39.0 include=asio,asio.hpp
+assimp 6.0.6 pc=assimp include=assimp
+astc-encoder 5.7.1 include=astcenc.h
+backward-cpp 1.6 include=backward.hpp
+base64 0.6.0 include=libbase64.h
+basis_universal 2.50 include=encoder,transcoder,zstd
+benchmark 1.10.0 pc=benchmark,benchmark_main include=benchmark
+bgfx 1.178.9699 include=bgfx,bimg,bx
+bitsery 5.2.5 include=bitsery
+blake3 1.8.9 pc=libblake3 include=blake3.h
+boost 1.93.0 include=boost,boost-1_93
+box2d 3.2.0 pc=box2d include=box2d
+brotli 1.2.1 pc=libbrotlicommon,libbrotlidec,libbrotlienc include=brotli
+bs-thread-pool 5.1.0 include=BS_thread_pool.hpp
+bullet3 3.25 pc=bullet include=bullet
+bzip2 1.0.8 include=bzlib.h
+c-ares 1.34.9 pc=libcares include=ares.h,ares_build.h,ares_dns.h,ares_dns_record.h,ares_nameser.h,ares_version.h
+cairo 1.18.6 pc=cairo,cairo-dwrite-font,cairo-fc,cairo-ft,cairo-pdf,cairo-png,cairo-ps,cairo-script,cairo-script-interpreter,cairo-svg,cairo-win32,cairo-win32-font include=cairo
+capnproto 1.6.1 pc=capnp,capnp-json,capnp-rpc,capnp-websocket,capnpc,kj,kj-async,kj-gzip,kj-http,kj-test include=capnp,kj
+capstone 5.0.9 pc=capstone include=capstone
+catch2 3.16.1 pc=catch2,catch2-with-main include=catch2
+cctz 2.5 include=cctz
+cereal 1.3.2 include=cereal
+cglm 0.9.7 pc=cglm include=cglm
+cgltf 1.15 include=cgltf.h,cgltf_write.h
+check 0.15.2 pc=check include=check.h,check_stdint.h
+chipmunk2d 7.0.3 include=chipmunk
+cjson 1.7.19 pc=libcjson include=cjson
+clay 0.14 include=clay.h
+cli11 2.7.2 pc=CLI11 include=CLI
+clipper2 2.2.0.1 pc=Clipper2,Clipper2Z include=clipper2
+concurrentqueue 1.0.5 include=concurrentqueue
+cpp-httplib 0.72.0 include=httplib.h
+cpp-lazy 9.0.1 pc=cpp-lazy include=Lz
+cpptrace 1.0.4 pc=libdwarf include=cpptrace,ctrace,dwarf.h,libdwarf.h
+cppzmq 4.11.0 pc=cppzmq include=zmq.hpp,zmq_addon.hpp
+cpr 1.15.1 include=cpr
+crow 1.3.5 include=crow,crow.h
+cryptopp 8.9.0 pc=cryptopp include=cryptopp
+ctre 3.11.0 pc=ctre include=ctll,ctll.hpp,ctre,ctre-unicode.hpp,ctre.hpp,unicode-db,unicode-db.hpp
+cunit 3.5.5 include=CUnit
+curl 8.24.0 pc=libcurl include=curl
+cute_headers 2026.11.3 include=cute_aseprite.h,cute_c2.h,cute_net.h,cute_png.h,cute_sound.h,cute_spritebatch.h,cute_sync.h,cute_tiled.h,cute_tls.h
+cxxopts 3.3.1 pc=cxxopts include=cxxopts.hpp
+date 3.0.6 pc=date include=date
+directx-headers 1.721.2 pc=DirectX-Headers include=composition,directx,dxguids,wsl
+directxmath 2026.5 pc=DirectXMath include=DirectXCollision.h,DirectXCollision.inl,DirectXColors.h,DirectXMath.h,DirectXMathConvert.inl,DirectXMathMatrix.inl,DirectXMathMisc.inl,DirectXMathVector.inl,DirectXPackedVector.h,DirectXPackedVector.inl
+directxtex 2026.12 pc=DirectXTex include=DirectXTex.h,DirectXTex.inl
+directxtk 2026.12 pc=DirectXTK include=directxtk
+directxtk12 2026.12 pc=DirectXTK12 include=directxtk12
+doctest 2.5.3 pc=doctest include=doctest
+double-conversion 3.4.0 pc=double-conversion include=double-conversion
+dr_libs 2026.11.27 include=dr_flac.h,dr_mp3.h,dr_wav.h
+draco 1.5.9 pc=draco include=draco
+drogon 1.9.14 include=drogon
+duktape 2.7.0 include=duk_config.h,duktape.h
+eabase 2.9.12 include=EABase
+earcut 3.2.5 include=mapbox
+eastl 3.27.1 include=EASTL
+easyloggingpp 9.97.1 include=easylogging++.h
+eigen 5.0.1 pc=eigen3 include=eigen3
+enet 1.3.18 include=enet
+enkits 1.12 include=enkiTS
+entt 4.0.0 pc=entt include=entt
+expat 2.11.0 pc=expat include=expat.h,expat_config.h,expat_external.h
+expected-lite 0.10.0 include=nonstd
+extra-cmake-modules 6.33.0
+fast-float 9.0.1 include=fast_float
+fastgltf 1.0.2 include=fastgltf
+fastnoiselite 1.1.1 include=FastNoiseLite.h
+ffmpeg 9.1 pc=libavcodec,libavdevice,libavfilter,libavformat,libavutil,libswresample,libswscale include=libavcodec,libavdevice,libavfilter,libavformat,libavutil,libswresample,libswscale
+fftw3 3.3.11 pc=fftw3 include=fftw3.f,fftw3.f03,fftw3.h,fftw3l.f03,fftw3q.f03
+flac 1.5.0 pc=flac,flac++ include=FLAC,FLAC++
+flatbuffers 26.12.11 pc=flatbuffers include=flatbuffers
+flecs 4.2.0 include=flecs,flecs.h
+fluidsynth 2.6.4 pc=fluidsynth include=fluidsynth,fluidsynth.h
+fmt 12.2.1 pc=fmt include=fmt
+folly 2026.12.14.0 pc=libfolly include=folly
+fontconfig 2.18.4 pc=fontconfig include=fontconfig
+fontstash 2019.4.22 include=fontstash.h,gl3corefontstash.h,glfontstash.h
+freetype 2.15.0 pc=freetype2 include=freetype2
+frozen 1.2.0 include=frozen
+ftxui 7.0.3 pc=ftxui include=ftxui
+gamenetworkingsockets 1.6.1 include=GameNetworkingSockets
+gflags 2.3.1 pc=gflags include=gflags
+glad 0.1.36 include=KHR,glad
+glaze 9.1.0 include=glaze
+glew 2.3.1 pc=glew include=GL
+glfw 3.5.1 pc=glfw3 include=GLFW
+glib 2.90.3 pc=gio-2.0,gio-unix-2.0,gio-windows-2.0,girepository-2.0,glib-2.0,gmodule-2.0,gmodule-export-2.0,gmodule-no-export-2.0,gobject-2.0,gthread-2.0 include=gio-unix-2.0,gio-win32-2.0,glib-2.0
+glm 1.0.3 include=glm
+glog 0.7.1 include=glog
+glslang 16.7.0 include=glslang
+gmp 6.3.0 pc=gmp,gmpxx include=gmp.h,gmpxx.h
+googletest 1.18.0 pc=gmock,gmock_main,gtest,gtest_main include=gmock,gtest
+grpc 1.86.1 pc=gpr,grpc,grpc++,grpc++_unsecure,grpc_unsecure include=grpc,grpc++,grpcpp,openssl
+handmade-math 2.0.0 include=HandmadeMath.h
+harfbuzz 15.2.0 pc=harfbuzz,harfbuzz-gpu,harfbuzz-raster,harfbuzz-subset,harfbuzz-vector include=harfbuzz
+hdf5 2.1.0 pc=hdf5,hdf5_hl include=H5ACpublic.h,H5Apublic.h,H5Cpublic.h,H5DOpublic.h,H5DSpublic.h,H5Dpublic.h,H5ESdevelop.h,H5ESpublic.h,H5Epubgen.h,H5Epublic.h,H5FDcore.h,H5FDdevelop.h,H5FDdirect.h,H5FDfamily.h,H5FDhdfs.h,H5FDioc.h,H5FDlog.h,H5FDmirror.h,H5FDmpi.h,H5FDmpio.h,H5FDmulti.h,H5FDonion.h,H5FDpublic.h,H5FDros3.h,H5FDsec2.h,H5FDsplitter.h,H5FDstdio.h,H5FDsubfiling.h,H5FDwindows.h,H5Fpublic.h,H5Gpublic.h,H5IMpublic.h,H5Idevelop.h,H5Ipublic.h,H5LDpublic.h,H5LTpublic.h,H5Ldevelop.h,H5Lpublic.h,H5MMpublic.h,H5Mpublic.h,H5Opublic.h,H5PLextern.h,H5PLpublic.h,H5PTpublic.h,H5Ppublic.h,H5Rpublic.h,H5Spublic.h,H5TBpublic.h,H5TSdevelop.h,H5Tdevelop.h,H5Tpublic.h,H5VLconnector.h,H5VLconnector_passthru.h,H5VLnative.h,H5VLpassthru.h,H5VLpublic.h,H5Zdevelop.h,H5Zpublic.h,H5api_adpt.h,H5overflow.h,H5pubconf.h,H5public.h,H5version.h,hdf5.h,hdf5_hl.h
+highway 1.4.0 pc=libhwy,libhwy-contrib include=hwy
+hiredis 1.5.1 pc=hiredis include=hiredis
+hwloc 2.16.0 pc=hwloc include=hwloc,hwloc.h
+icu 79.1 pc=icu-i18n,icu-io,icu-uc include=unicode
+imath 3.2.3 pc=Imath include=Imath
+imgui 1.93.1 include=imconfig.h,imgui.h,imgui_internal.h,imstb_rectpack.h,imstb_textedit.h,imstb_truetype.h
+imgui-node-editor 0.9.4 include=crude_json.h,imgui_bezier_math.h,imgui_bezier_math.inl,imgui_canvas.h,imgui_extra_math.h,imgui_extra_math.inl,imgui_node_editor.h,imgui_node_editor_internal.h,imgui_node_editor_internal.inl
+imguizmo 1.10 include=GraphEditor.h,ImCurveEdit.h,ImGradient.h,ImGuizmo.h,ImLightRig.h,ImSequencer.h,ImVectorEditor.h,ImZoomSlider.h
+imnodes 0.5 include=imnodes.h,imnodes_internal.h
+implot 1.1 include=implot.h,implot_internal.h
+implot3d 0.5 include=implot3d.h,implot3d_internal.h
+indicators 2.3 pc=indicators include=indicators
+inih 63 pc=INIReader,inih include=INIReader.h,ini.h
+inja 3.5.0 include=inja
+ixwebsocket 13.0.0 pc=ixwebsocket include=ixwebsocket
+jemalloc 5.4.0 pc=jemalloc include=jemalloc
+joltphysics 5.7.0 include=Jolt
+json-c 0.19 pc=json-c include=json-c
+jsoncons 1.10.0 include=jsoncons,jsoncons_ext
+jsoncpp 1.9.8 pc=jsoncpp include=json
+jwt-cpp 0.7.3 include=jwt-cpp,picojson
+kcp 2.1.1 include=ikcp.h
+ktx 4.4.2 include=KHR,ktx.h,ktxvulkan.h
+lcms2 2.20 pc=lcms2 include=lcms2.h,lcms2_plugin.h
+ldtkloader 1.5.3.1 include=LDtkLoader
+leptonica 1.87.0 pc=lept include=leptonica
+leveldb 1.23 include=leveldb
+lexy 2025.05.0 include=lexy,lexy_ext
+libarchive 3.8.12 pc=libarchive include=archive.h,archive_entry.h
+libavif 1.4.2 pc=libavif include=avif
+libbacktrace 2026.9.3 include=backtrace-supported.h,backtrace.h
+libcbor 0.15.2 pc=libcbor include=cbor,cbor.h
+libcoro 0.17.0 pc=libcoro include=coro
+libdeflate 1.27 pc=libdeflate include=libdeflate.h
+libdivide 5.4.0 include=libdivide.h
+libepoxy 1.5.10 pc=epoxy include=epoxy
+libev 4.33 include=ev++.h,ev.h,event.h
+libevent 2.1.13 pc=libevent,libevent_core,libevent_extra,libevent_pthreads include=evdns.h,event.h,event2,evhttp.h,evrpc.h,evutil.h
+libexif 0.6.26 pc=libexif include=libexif
+libffi 3.8.3 pc=libffi include=ffi.h,ffitarget.h
+libgcrypt 1.12.5 pc=libgcrypt include=gcrypt.h
+libgit2 2.0.0 pc=libgit2 include=git2,git2.h
+libgpg-error 1.62 pc=gpg-error include=gpg-error.h,gpgrt.h
+libjpeg-turbo 3.2.2 pc=libjpeg,libturbojpeg include=jconfig.h,jerror.h,jmorecfg.h,jpeglib.h,turbojpeg.h
+libmaxminddb 1.14.1 pc=libmaxminddb include=maxminddb.h,maxminddb_config.h
+libogg 1.3.6 pc=ogg include=ogg
+libpng 1.6.59 pc=libpng,libpng16 include=libpng16,png.h,pngconf.h,pnglibconf.h
+libpq 19.0 pc=libpq include=libpq,libpq-events.h,libpq-fe.h,pg_config.h,pg_config_manual.h,pg_config_os.h,postgres_ext.h
+libpqxx 8.0.2 pc=libpqxx include=pqxx
+librdkafka 2.16.0 pc=rdkafka++-static,rdkafka-static include=librdkafka
+libsamplerate 0.2.2 pc=samplerate include=samplerate.h
+libsixel 1.10.5 pc=libsixel include=sixel.h
+libsndfile 1.2.2 pc=sndfile include=sndfile.h,sndfile.hh
+libsodium 1.0.22 pc=libsodium include=sodium,sodium.h
+libspng 0.7.4 include=spng.h
+libssh 0.12.2 pc=libssh include=libssh
+libssh2 1.11.1 pc=libssh2 include=libssh2.h,libssh2_publickey.h,libssh2_sftp.h
+libtcod 2.3.4 pc=libtcod include=libtcod,libtcod.h,libtcod.hpp
+libtermkey 0.22 pc=termkey include=termkey.h
+libtiff 4.7.2 pc=libtiff-4 include=tiff.h,tiffconf.h,tiffio.h,tiffio.hxx,tiffvers.h
+libtommath 1.3.0 include=tommath.h
+liburing 2.15 pc=liburing,liburing-ffi include=liburing,liburing.h
+libusb 1.0.30 pc=libusb-1.0 include=libusb-1.0,libusb.h
+libuv 1.53.0 pc=libuv-static include=uv,uv.h
+libvorbis 1.3.7 pc=vorbis,vorbisenc,vorbisfile include=vorbis
+libwebp 1.6.0 pc=libsharpyuv,libwebp,libwebpdecoder,libwebpdemux,libwebpmux include=webp
+libwebsockets 4.5.8 pc=libwebsockets,libwebsockets_static include=libwebsockets,libwebsockets.h,lws_config.h
+libxml2 2.15.4 pc=libxml-2.0 include=libxml2
+libxmp 4.7.4 pc=libxmp include=xmp.h
+libzip 1.12.1 pc=libzip include=zip.h,zipconf.h
+linenoise 2.0 include=linenoise.h
+llhttp 9.5.0 pc=libllhttp include=llhttp.h
+lmdb 1.0.2 include=lmdb.h
+lodepng 2026.12.9 include=lodepng.h
+lpeg 1.1.0 include=lpcap.h,lpcode.h,lpcset.h,lpprint.h,lptree.h,lptypes.h,lpvm.h
+lua 5.4.9 include=lauxlib.h,lua.h,lua.hpp,luaconf.h,lualib.h
+luafilesystem 1.9.0 include=lfs.h
+luajit 2.1.20261128 pc=luajit include=luajit-2.1
+lunasvg 3.5.0 pc=lunasvg include=lunasvg
+luv 1.53.0.1 include=luv
+lz4 1.11.1 pc=liblz4 include=lz4.h,lz4file.h,lz4frame.h,lz4hc.h
+magic-enum 0.10.0 pc=magic_enum include=magic_enum
+manifold 4.0.0 pc=manifold include=manifold
+mariadb-connector-c 3.4.12 pc=libmariadb include=mariadb
+mbedtls 4.3.0 pc=mbedcrypto,mbedtls,mbedx509,tfpsacrypto include=mbedtls,psa,tf-psa-crypto
+md4c 0.6.0 pc=md4c,md4c-html include=md4c-html.h,md4c.h
+meshoptimizer 1.3 include=meshoptimizer.h
+microui 2024.8.13 include=microui.h
+mikktspace 2020.3.25 include=mikktspace.h
+mimalloc 3.7.2 pc=mimalloc include=mimalloc-3.7
+miniaudio 0.11.26 include=miniaudio.h
+minicoro 0.1.3 include=minicoro.h
+minimp3 2026.12.22 include=minimp3.h,minimp3_ex.h
+miniz 3.1.2 pc=miniz include=miniz
+minizip 4.2.2 pc=minizip,minizip-ng include=minizip,minizip-ng
+mongo-c-driver 2.6.1 pc=bson2-static,mongoc2-static include=bson-2.6.1,mongoc-2.6.1
+mongo-cxx-driver 4.6.2 pc=libbsoncxx1-static,libmongocxx1-static include=bsoncxx,mongocxx
+ms-gsl 5.0.1 include=gsl
+msdfgen 1.13.1 include=msdfgen,msdfgen-ext.h,msdfgen.h
+msgpack-c 7.0.2 pc=msgpack-c include=msgpack,msgpack.h
+msgpack-cxx 9.0.0 include=msgpack,msgpack.hpp
+mustache 4.1 include=mustache.hpp
+nanobench 4.7.0 include=nanobench.h
+nanosvg 2026.7.10 include=nanosvg
+nanovg 2026.2.19 include=nanovg.h,nanovg_gl.h,nanovg_gl_utils.h
+nativefiledialog-extended 1.4.1 include=nfd.h,nfd.hpp,nfd_glfw3.h,nfd_sdl2.h,nfd_sdl3.h
+ncurses 6.6 pc=formw,menuw,ncursesw,panelw include=ncursesw
+nghttp2 1.71.0 pc=libnghttp2 include=nghttp2
+nlohmann-json 3.12.0 pc=nlohmann_json include=nlohmann
+nlopt 2.11.0 pc=nlopt include=nlopt.h,nlopt.hpp
+nng 1.12.5 include=nng
+nuklear 4.13.4 include=nuklear.h
+oatpp 1.3.1 include=oatpp-1.3.0
+onetbb 2023.2.0 pc=tbb include=oneapi,tbb
+openal-soft 1.25.2 pc=openal include=AL
+openblas 0.3.34 pc=openblas include=openblas
+opencv 5.1.0 include=opencv5
+openexr 3.5.5 pc=OpenEXR include=OpenEXR
+openjpeg 2.5.4 pc=libopenjp2 include=openjpeg-2.5
+openssl 4.1.1 pc=libcrypto,libssl,openssl include=openssl
+opensubdiv 3.8.0 include=opensubdiv
+openxr 1.1.65 pc=openxr include=openxr
+opus 1.6.1 pc=opus include=opus
+opusfile 0.12 include=opusfile.h
+outcome 2.2.15 include=outcome-basic.hpp,outcome-experimental.hpp,outcome.hpp
+ozz-animation 0.17.0 include=ozz
+paho-mqtt-c 1.3.17 include=MQTTAsync.h,MQTTClient.h,MQTTClientPersistence.h,MQTTExportDeclarations.h,MQTTProperties.h,MQTTReasonCodes.h,MQTTSubscribeOpts.h
+paho-mqtt-cpp 1.7.0 include=mqtt
+par 2026.9.24 include=par_bluenoise.h,par_bubbles.h,par_camera_control.h,par_easings.h,par_easycurl.h,par_filecache.h,par_msquares.h,par_octasphere.h,par_shapes.h,par_sprune.h,par_streamlines.h,par_string_blocks.h
+parallel-hashmap 2.1.0 include=parallel_hashmap
+pcre2 10.50 pc=libpcre2-8,libpcre2-posix include=pcre2.h,pcre2posix.h
+pegtl 4.0.2 pc=pegtl include=tao
+physfs 3.2.0 pc=physfs include=physfs.h
+picohttpparser 2026.10.27 include=picohttpparser.h
+pixman 0.46.4 pc=pixman-1 include=pixman-1
+pl_mpeg 2025.12.30 include=pl_mpeg.h
+plog 1.1.11 include=plog
+plutovg 1.3.3 pc=plutovg include=plutovg
+poly2tri 2026.10.20 include=poly2tri
+portaudio 19.7.0 pc=portaudio-2.0 include=pa_linux_alsa.h,pa_mac_core.h,pa_win_ds.h,pa_win_wasapi.h,pa_win_waveformat.h,pa_win_wdmks.h,pa_win_wmme.h,portaudio.h
+prometheus-cpp 1.3.0 pc=prometheus-cpp-core,prometheus-cpp-pull,prometheus-cpp-push include=prometheus
+protobuf 37.0 pc=protobuf,protobuf-lite,upb,utf8_range include=google,upb,utf8_range.h,utf8_validity.h
+proxy-libintl 0.5 pc=proxy-libintl include=libintl.h
+pugixml 1.16 pc=pugixml include=pugiconfig.hpp,pugixml.hpp
+qoi 2026.9.27 include=qoi.h
+qt 6.12.1 include=QtConcurrent,QtCore,QtDBus,QtDeviceDiscoverySupport,QtEglFSDeviceIntegration,QtFbSupport,QtFreetype,QtGui,QtHarfbuzz,QtInputSupport,QtJpeg,QtNetwork,QtOpenGL,QtOpenGLWidgets,QtPng,QtPrintSupport,QtSql,QtTest,QtWaylandClient,QtWaylandGlobal,QtWidgets,QtWlShellIntegration,QtXml,QtZlib
+qt5compat 6.12.1 include=QtCore5Compat
+qtcharts 6.12.1 include=QtCharts
+qtconnectivity 6.12.1 include=QtBluetooth,QtConnectivity,QtNfc
+qtdeclarative 6.12.1 include=QtLabsAnimation,QtLabsFolderListModel,QtLabsPlatform,QtLabsQmlModels,QtLabsSettings,QtLabsSharedImage,QtLabsStyleKit,QtLabsStyleKitImpl,QtLabsSynchronizer,QtLabsWavefrontMesh,QtPacketProtocol,QtQml,QtQmlCompiler,QtQmlCore,QtQmlDebug,QtQmlDesignSupport,QtQmlDom,QtQmlFormat,QtQmlIntegration,QtQmlLint,QtQmlLocalStorage,QtQmlMeta,QtQmlModels,QtQmlNetwork,QtQmlPreview,QtQmlToolingSettings,QtQmlTypeRegistrar,QtQmlWorkerScript,QtQmlXmlListModel,QtQmltc,QtQuick,QtQuickControls2,QtQuickControls2Basic,QtQuickControls2BasicStyleImpl,QtQuickControls2FluentWinUI3,QtQuickControls2FluentWinUI3StyleImpl,QtQuickControls2Fusion,QtQuickControls2FusionStyleImpl,QtQuickControls2IOS,QtQuickControls2IOSStyleImpl,QtQuickControls2Imagine,QtQuickControls2ImagineStyleImpl,QtQuickControls2Impl,QtQuickControls2MacOSStyleImpl,QtQuickControls2Macos,QtQuickControls2Material,QtQuickControls2MaterialStyleImpl,QtQuickControls2Native,QtQuickControls2Universal,QtQuickControls2UniversalStyleImpl,QtQuickControls2Windows,QtQuickControls2WindowsStyleImpl,QtQuickControlsTestUtils,QtQuickDialogs2,QtQuickDialogs2QuickImpl,QtQuickDialogs2Utils,QtQuickEffects,QtQuickLayouts,QtQuickNativeStyle,QtQuickParticles,QtQuickShapes,QtQuickShapesDesignHelpers,QtQuickTemplates2,QtQuickTest,QtQuickTestUtils,QtQuickVectorImage,QtQuickVectorImageGenerator,QtQuickVectorImageHelpers,QtQuickWidgets
+qtgraphs 6.12.1 include=QtGraphs,QtGraphs2DImpl
+qtimageformats 6.12.1
+qtmultimedia 6.12.1 include=QtMultimedia,QtMultimediaTestLib,QtMultimediaWidgets,QtSpatialAudio
+qtnetworkauth 6.12.1 include=QtNetworkAuth
+qtserialport 6.12.1 include=QtSerialPort
+qtshadertools 6.12.1 include=QtShaderTools
+qtsvg 6.12.1 include=QtSvg,QtSvgWidgets
+qttools 6.12.1 include=QtDesigner,QtDesignerComponents,QtQDocCatch,QtQDocCatchConversions,QtQDocCatchGenerators,QtTools,QtUiPlugin,QtUiTools
+qtwebchannel 6.12.1 include=QtWebChannel
+qtwebsockets 6.12.1 include=QtWebSockets
+quickjs-ng 0.18.0 include=quickjs.h
+quill 14.1.0 pc=quill include=quill
+range-v3 0.12.0 include=concepts,meta,module.modulemap,range,std
+rapidcsv 9.09 include=rapidcsv.h
+rapidjson 1.1.0 pc=RapidJSON include=rapidjson
+rapidyaml 0.16.0 include=c4,ryml.hpp,ryml.natvis,ryml_std.hpp
+raygui 5.0 include=raygui.h
+raylib 6.2 pc=raylib include=raylib.h,raymath.h,rcamera.h,rlgl.h
+raylib-cpp 6.0.3 include=AudioDevice.hpp,AudioStream.hpp,AudioStreamUnmanaged.hpp,AutomationEventList.hpp,BoundingBox.hpp,Camera2D.hpp,Camera3D.hpp,Color.hpp,FileData.hpp,FileText.hpp,Font.hpp,FontUnmanaged.hpp,Functions.hpp,Gamepad.hpp,Image.hpp,Keyboard.hpp,Material.hpp,MaterialUnmanaged.hpp,Matrix.hpp,Mesh.hpp,MeshUnmanaged.hpp,Model.hpp,ModelAnimation.hpp,ModelUnmanaged.hpp,Mouse.hpp,Music.hpp,MusicUnmanaged.hpp,Quaternion.hpp,Ray.hpp,RayCollision.hpp,RaylibException.hpp,Rectangle.hpp,RenderTexture.hpp,RenderTextureUnmanaged.hpp,Shader.hpp,ShaderUnmanaged.hpp,Sound.hpp,SoundUnmanaged.hpp,Text.hpp,Texture.hpp,TextureUnmanaged.hpp,Touch.hpp,Vector2.hpp,Vector3.hpp,Vector4.hpp,VrStereoConfig.hpp,Wave.hpp,WaveUnmanaged.hpp,Window.hpp,raylib-cpp-utils.hpp,raylib-cpp.hpp,raylib.hpp,raymath.hpp
+re2 2026.12.8 pc=re2 include=re2
+reactphysics3d 0.10.2 include=reactphysics3d
+readerwriterqueue 1.0.7 include=readerwriterqueue
+readline 8.3 pc=history,readline include=readline
+recastnavigation 1.6.0 pc=recastnavigation include=recastnavigation
+redis-plus-plus 1.3.15 pc=redis++ include=sw
+reflect-cpp 0.27.1 include=rfl,rfl.hpp
+replxx 0.0.4 include=replxx.h,replxx.hxx
+restinio 0.7.10 include=restinio
+rlimgui 6.0 include=extras,imgui_impl_raylib.h,rlImGui.h,rlImGuiColors.h
+rmlui 6.3 include=RmlUi
+robin-hood-hashing 3.11.5 include=robin_hood.h
+rtaudio 6.0.1 pc=rtaudio include=rtaudio
+rtmidi 6.1.0 pc=rtmidi include=rtmidi
+scnlib 4.0.1 include=scn
+sdl2 2.32.10 pc=sdl2 include=SDL2
+sdl2_image 2.8.12 pc=SDL2_image include=SDL2
+sdl2_mixer 2.8.2 pc=SDL2_mixer include=SDL2
+sdl2_ttf 2.24.0 pc=SDL2_ttf include=SDL2
+sdl3 3.4.22 pc=sdl3 include=SDL3
+sdl3-ttf 3.2.2 pc=sdl3-ttf include=SDL3_ttf
+sdl3_image 3.4.10 pc=sdl3-image include=SDL3_image
+sdl3_mixer 3.2.6 pc=sdl3-mixer include=SDL3_mixer
+sdl3_net 3.2.0 pc=sdl3-net include=SDL3_net
+sfml 3.1.0 pc=sheenbidi include=SFML,SheenBidi
+simdjson 5.4.1 pc=simdjson include=simdjson.h
+simdutf 9.6.0 pc=simdutf include=simdutf,simdutf.h,simdutf_c.h
+simpleini 4.28 include=SimpleIni.h
+snappy 1.3.1 include=snappy-c.h,snappy-sinksource.h,snappy-stubs-public.h,snappy.h
+soci 4.1.4 include=soci
+sockpp 1.0.0 include=sockpp
+soil2 1.31 include=soil2
+sokol 2026.12.23 include=sokol_app.h,sokol_app_imgui.h,sokol_args.h,sokol_audio.h,sokol_cmdbuf.h,sokol_color.h,sokol_debugtext.h,sokol_fetch.h,sokol_filedialog.h,sokol_fontstash.h,sokol_framebuffer.h,sokol_gfx.h,sokol_gfx_imgui.h,sokol_gl.h,sokol_glue.h,sokol_imgui.h,sokol_letterbox.h,sokol_log.h,sokol_memtrack.h,sokol_nuklear.h,sokol_shape.h,sokol_spine.h,sokol_time.h
+sol2 3.5.0 include=sol
+soloud 2020.2.7 include=soloud.h,soloud_audiosource.h,soloud_bassboostfilter.h,soloud_biquadresonantfilter.h,soloud_bus.h,soloud_c.h,soloud_dcremovalfilter.h,soloud_echofilter.h,soloud_error.h,soloud_fader.h,soloud_fft.h,soloud_fftfilter.h,soloud_file.h,soloud_file_hack_off.h,soloud_file_hack_on.h,soloud_filter.h,soloud_flangerfilter.h,soloud_freeverbfilter.h,soloud_internal.h,soloud_lofifilter.h,soloud_misc.h,soloud_monotone.h,soloud_noise.h,soloud_openmpt.h,soloud_queue.h,soloud_robotizefilter.h,soloud_sfxr.h,soloud_speech.h,soloud_tedsid.h,soloud_thread.h,soloud_vic.h,soloud_vizsn.h,soloud_wav.h,soloud_waveshaperfilter.h,soloud_wavstream.h
+spdlog 1.17.0 pc=spdlog include=spdlog
+spirv-cross 1.4.370.0 pc=spirv-cross-c include=spirv_cross
+spirv-headers 1.4.370.0 pc=SPIRV-Headers include=spirv
+spirv-reflect 1.4.370.0 include=spirv_reflect.h
+spirv-tools 2026.5 pc=SPIRV-Tools include=spirv-tools
+sqlite-orm 1.10 include=sqlite_orm
+sqlite3 3.55.0 include=sqlite3.h,sqlite3ext.h
+sqlitecpp 3.4.0 include=SQLiteCpp
+squirrel 3.2 include=sqconfig.h,sqstdaux.h,sqstdblob.h,sqstdio.h,sqstdmath.h,sqstdstring.h,sqstdsystem.h,squirrel.h
+stb 2026.12.11 include=stb_c_lexer.h,stb_connected_components.h,stb_divide.h,stb_ds.h,stb_dxt.h,stb_easy_font.h,stb_herringbone_wang_tile.h,stb_hexwave.h,stb_image.h,stb_image_write.h,stb_include.h,stb_leakcheck.h,stb_perlin.h,stb_rect_pack.h,stb_textedit.h,stb_tilemap_editor.h,stb_truetype.h,stb_voxel_render.h
+stduuid 1.2.3 include=gsl,uuid.h
+tabulate 2.2 include=tabulate
+taskflow 4.1.0 pc=taskflow include=taskflow
+termcolor 2.1.0 include=termcolor
+tesseract 5.5.5 pc=tesseract include=tesseract
+tidy-html5 5.8.0 pc=tidy include=tidy.h,tidybuffio.h,tidyenum.h,tidyplatform.h
+tinycbor 7.1 pc=tinycbor include=tinycbor
+tinyexr 1.0.13 include=tinyexr.h
+tinygltf 3.1.0 include=tiny_gltf_v3.h,tinygltf_json_c.h
+tinyobjloader 2.0.1 pc=tinyobjloader include=tiny_obj_c.h,tiny_obj_c_impl.inc,tiny_obj_c_pub.inc,tiny_obj_loader.h,tobj_tess.h,tobj_tess_impl.inc,tobj_tess_pub.inc
+tinyply 3.0 pc=tinyply include=tinyply.h
+tinysoundfont 2026.11.17 include=tml.h,tsf.h
+tinyxml2 11.0.0 pc=tinyxml2 include=tinyxml2.h
+tl-expected 1.3.1 include=tl
+tl-optional 1.1.0 include=tl
+tmxlite 1.4.5 include=tmxlite
+toml11 4.4.0 include=toml.hpp,toml11
+tomlplusplus 3.5.1 pc=tomlplusplus include=toml++
+tracy 0.15.1 include=tracy
+trantor 1.5.29 include=trantor
+tre 0.9.0 pc=tre include=tre
+tree-sitter 0.27.3 pc=tree-sitter include=tree_sitter
+trompeloeil 50 include=trompeloeil,trompeloeil.hpp
+tsl-robin-map 1.4.1 include=tsl
+ufbx 0.25.0 include=ufbx.h
+uni-algo 1.2.0 include=uni_algo
+unibilium 2.1.4 pc=unibilium include=unibilium.h
+unordered-dense 5.5.0 include=ankerl
+uriparser 1.0.2 pc=liburiparser include=uriparser
+usockets 0.8.8 include=libusockets.h
+utf8proc 2.12.0 pc=libutf8proc include=utf8proc.h
+utfcpp 5.0.1 include=utf8cpp
+uthash 2.4.0 include=utarray.h,uthash.h,utlist.h,utringbuffer.h,utstack.h,utstring.h
+uwebsockets 20.81.0 include=App.h,AsyncSocket.h,AsyncSocketData.h,BloomFilter.h,ChunkedEncoding.h,ClientApp.h,Http3App.h,Http3Context.h,Http3ContextData.h,Http3Request.h,Http3Response.h,Http3ResponseData.h,HttpCache.h,HttpContext.h,HttpContextData.h,HttpErrors.h,HttpParser.h,HttpResponse.h,HttpResponseData.h,HttpRouter.h,LocalCluster.h,Loop.h,LoopData.h,MessageParser.h,MoveOnlyFunction.h,Multipart.h,PerMessageDeflate.h,ProxyParser.h,QueryParser.h,TopicTree.h,Utilities.h,WebSocket.h,WebSocketContext.h,WebSocketContextData.h,WebSocketData.h,WebSocketExtensions.h,WebSocketHandshake.h,WebSocketProtocol.h
+v-hacd 4.1.0 include=VHACD.h
+vk-bootstrap 1.4.370 include=VkBootstrap.h,VkBootstrapDispatch.h,VkBootstrapFeatureChain.h,VkBootstrapFeatureChain.inl
+volk 1.4.370.0 include=volk.c,volk.h
+vulkan-headers 1.4.370.0 include=vk_video,vulkan
+vulkan-memory-allocator 3.5.0 include=vk_mem_alloc.h
+vulkan-utility-libraries 1.4.370.0 include=vulkan
+wavpack 5.9.0 pc=wavpack include=wavpack
+wolfssl 5.9.6 pc=wolfssl include=wolfssl
+wren 0.4.0 include=wren.h,wren.hpp
+xatlas 2022.7.26 include=xatlas.h,xatlas_c.h
+xsimd 14.2.0 pc=xsimd include=xsimd
+xxhash 0.8.4 pc=libxxhash include=xxh3.h,xxhash.h
+xz 5.8.5 pc=liblzma include=lzma,lzma.h
+yaml-cpp 0.9.0 pc=yaml-cpp include=yaml-cpp
+yojimbo 1.16.1 include=netcode.h,reliable.h,serialize.h,sodium.h,tlsf.h,yojimbo.h,yojimbo_adapter.h,yojimbo_address.h,yojimbo_allocator.h,yojimbo_base_client.h,yojimbo_base_server.h,yojimbo_bit_array.h,yojimbo_channel.h,yojimbo_client.h,yojimbo_client_interface.h,yojimbo_config.h,yojimbo_connection.h,yojimbo_constants.h,yojimbo_message.h,yojimbo_network_info.h,yojimbo_network_simulator.h,yojimbo_platform.h,yojimbo_queue.h,yojimbo_reliable_ordered_channel.h,yojimbo_sequence_buffer.h,yojimbo_serialize.h,yojimbo_server.h,yojimbo_server_interface.h,yojimbo_unreliable_unordered_channel.h,yojimbo_utils.h
+yyjson 0.13.0 pc=yyjson include=yyjson.h
+zeromq 4.3.5 pc=libzmq include=zmq.h,zmq_utils.h
+zlib 1.4 pc=zlib include=zconf.h,zlib.h
+zlib-ng 2.3.3 pc=zlib-ng include=zconf-ng.h,zlib-ng.h,zlib_name_mangling-ng.h
+zpp-bits 4.7.7 include=zpp_bits.h
+zstd 1.6.0 pc=libzstd include=zdict.h,zstd.h,zstd_errors.h

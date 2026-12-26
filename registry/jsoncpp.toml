@@ -1,9 +1,0 @@
-name = "jsoncpp"
-version = "1.9.8"
-
-git = "https://github.com/open-source-parsers/jsoncpp"
-tag = "1.9.8"
-rev = "8519b8381f3c741ad1421f88237b1deda0b11412"
-
-# The name of its shared build, which projects written against one link (drogon).
-aliases = { jsoncpp_lib = "jsoncpp_static" }

@@ -268,14 +268,16 @@ TEST_CASE("uses: what the build links decides when no lookup tells") {
 TEST_CASE("uses: a header in a folder with a library's name is that library's") {
   test::TempDir temp;
   const auto entry = [&](const std::string& name) {
-    test::put(temp.path / (name + ".toml"),
-              "name = \"" + name + "\"\nversion = \"1.0\"\ngit = \"https://example.org/x/" + name +
-                  "\"\nrev = \"0123456789012345678901234567890123456789\"\n" +
+    const auto library = temp.path / "libraries" / name;
+    test::put(library / "library.toml",
+              "name = \"" + name + "\"\ngit = \"https://example.org/x/" + name + "\"\n" +
                   (name == "googletest" ? "find = [\"GTest\"]\n" : ""));
+    test::put(library / "versions" / "1.0" / "source.toml",
+              "version = \"1.0\"\nrev = \"0123456789012345678901234567890123456789\"\n");
   };
   for (const char* name : {"asio", "boost", "googletest", "trompeloeil"}) entry(name);
   // trompeloeil puts an adapter for each test framework into a folder with that one's name.
-  test::put(temp.path / "installs.txt",
+  test::put(temp.path / "measured" / "installs.txt",
             "asio 1.0 include=asio,asio.hpp\n"
             "boost 1.0 include=boost\n"
             "googletest 1.0 include=gmock\n"

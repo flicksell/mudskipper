@@ -1,0 +1,11 @@
+# Single-file headers; a program defines DR_WAV_IMPLEMENTATION and the like in one of its files.
+name = "dr_libs"
+description = "Decoders of FLAC, MP3 and WAV, one C header each"
+licence = "Unlicense OR MIT-0"
+categories = ["Audio"]
+git = "https://github.com/mackron/dr_libs"
+
+build = "sources"
+
+[sources]
+headers = ["dr_*.h"]

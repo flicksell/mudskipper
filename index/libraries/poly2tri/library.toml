@@ -1,0 +1,12 @@
+name = "poly2tri"
+description = "Constrained Delaunay triangulation of 2D polygons"
+licence = "BSD-3-Clause"
+categories = ["Math"]
+git = "https://github.com/jhasse/poly2tri"
+
+build = "sources"
+
+[sources]
+files = ["poly2tri/**/*.cc"]
+headers = ["poly2tri/**/*.h"]
+defines = ["P2T_STATIC_EXPORTS"]

@@ -1,28 +1,70 @@
 # The library index
 
-Status: Implemented (M1); fetched from a git repository.
+Status: Implemented; fetched from a git repository.
 
-A small table of libraries, kept as files in a git repository that `mud` fetches, with a copy inside the `mud` binary. It does three things:
+The libraries `mud` knows by name, kept as files in a git repository that `mud` fetches, with a copy inside the `mud` binary. It does three things:
 
 1. **Maps a lookup to a package.** When some library calls `find_package(ZLIB)` or fetches `https://github.com/madler/zlib`, the index says that this is the package `zlib`, where its source is and which commit to build.
 2. **Makes `mud add zlib` work by name.**
 3. **Holds the few settings some libraries need**, so that a library reached only through another library's lookup is built correctly without the user writing anything.
 
-It is deliberately small. One version per library. No version ranges, no features, no server and no accounts: a library is added by a pull request to the repository ([CONTRIBUTING.md](../../CONTRIBUTING.md)). A library without a CMake build is described by the `build` setting ([backends.md](backends.md)). The rest is milestone 3, which replaces this format with the recipe format. Nothing outside `mud` reads these files, but every `mud` version in use fetches them and lockfiles record them, so a new key must wait until the `mud` versions people use can read it: a fetched index that a `mud` cannot load is not used by it (below).
+Each library has a folder: one file with what is true of every version, and a folder for each version with where it comes from and what differs. There are no version ranges, no features, no server and no accounts: a library is added by a pull request to the index's repository. Nothing outside `mud` reads these files, but every `mud` in use fetches them and lockfiles record what they say, so a new key must wait until the `mud` versions people use can read it: a fetched index that a `mud` cannot load is not used by it (below).
+
+## Layout
+
+```
+libraries/
+  <folder>/
+    library.toml          what is true of every version: names, description, licence, and how it is built
+    notes.md              optional: what a user of the library should know
+    example/              a small program that proves the library links
+    versions/
+      <folder>/
+        source.toml       the version, where it comes from, and what differs from library.toml
+        notes.md          optional: what is particular to this version
+        example/          optional: a program for this version, in place of the library's
+        patches/          optional: *.patch, applied to the source
+        files/            optional: a tree of files, placed over the source
+measured/
+  results.json            what the builds found, for each library, version and system
+  installs.txt            what each version installs ("What versions install")
+```
+
+- **A folder is an address and nothing more.** The index is the files `libraries/*/library.toml`, and below each of those folders `versions/*/source.toml`. The library's name is the `name` in its `library.toml` and a version's number the `version` in its `source.toml`; no folder's name is ever read for its meaning. The repository's own check asks that the folders be named after them, so that people find things.
+- `mud` reads `library.toml`, `source.toml`, `patches/`, `files/` and `measured/installs.txt`. The notes, the examples and `results.json` are for the site and for the index's builds. Files it does not know are ignored.
+- What people write is TOML and Markdown. `measured/` is written by the index's builds and never by hand.
+
+All there is to a library with a CMake build, `libraries/tinyxml2/library.toml` and `libraries/tinyxml2/versions/11.0.0/source.toml`:
+
+```toml
+name = "tinyxml2"
+description = "XML parser and writer in two C++ files"
+licence = "Zlib"
+categories = ["Serialization"]
+git = "https://github.com/leethomason/tinyxml2"
+```
+
+```toml
+version = "11.0.0"
+tag = "11.0.0"
+rev = "9148bdf719e997d1f474be6bcc7943881046dba1"
+```
+
+Another version of it that builds the same way is one more file of three lines. "Examples", below, has three whole libraries.
 
 ## Where it comes from
 
-One TOML file per library in the `registry/` folder of this repository (github.com/flicksell/mudskipper, branch `main`): `registry/<name>.toml`. `mud` uses, in this order:
+`mud` uses, in this order:
 
-1. **`MUD_REGISTRY`**, when set: a folder whose `*.toml` files are the index **instead of** everything below, and instead of the entries a lockfile records ([lockfile.md](lockfile.md), "Index entries"). Nothing is fetched. It is for tests and for trying out an entry. If it does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`.
+1. **`MUD_REGISTRY`**, when set: a folder that holds `libraries/`, such as a clone of the index's repository, is the index **instead of** everything below, and instead of the entries a lockfile records ([lockfile.md](lockfile.md), "Index entries"). Nothing is fetched. It is for tests and for trying out an entry. If it does not name a folder, loading fails with exit 1 and a lower-case error naming `MUD_REGISTRY`. A folder without `libraries/` is an index without libraries.
 2. **The fetched copy** in `<home>/index/` ([store.md](store.md)), fetched from the **index source**, when one has been fetched and it loads.
-3. **The built-in copy**: the bootstrap build embeds every file of `registry/` into the binary ([README.md](README.md), "Code rules"). So `mud` works on first use without the network, and in a build environment that has none.
+3. **The built-in copy**: the bootstrap build embeds the files of this repository's `index/` that `mud` reads into the binary. `index/` is a copy of `libraries/` and `measured/` of the index at the commit in `INDEX_REF` (`tools/refresh-index.py` takes a newer one, and CI checks that the two are equal) ([README.md](README.md), "Code rules"). So `mud` works on first use without the network, and in a build environment that has none.
 
 Loading the index never uses the network; only a refresh (below) does.
 
-**The index source** is one setting, so that the index can move to a repository of its own and a company can keep its own. `MUD_INDEX` holds it, as `<git repository>[#[<branch>][:<folder>]]`: the repository, its branch (default: the remote's default branch) and the folder of the files (default: its root). Unset, it is `https://github.com/flicksell/mudskipper#main:registry` (`names::default_index`). A relative path to a local repository (`./index`) is made absolute, from the current folder, before it is used, so the copy fetched from it, and what is noted with its name, belong to that one repository. `MUD_INDEX=builtin` means the built-in copy only: nothing is ever fetched. A value that does not parse is an error (exit 1) naming `MUD_INDEX`. There is no user configuration file; the variable is the only way to set it.
+**The index source** is one setting, so that a company can keep an index of its own. `MUD_INDEX` holds it, as `<git repository>[#[<branch>][:<folder>]]`: the repository, its branch (default: the remote's default branch) and the folder that holds `libraries/` (default: its root). Unset, it is `https://github.com/flicksell/mudskipper-index#main` (`names::default_index`). A relative path to a local repository (`./index`) is made absolute, from the current folder, before it is used, so the copy fetched from it, and what is noted with its name, belong to that one repository. `MUD_INDEX=builtin` means the built-in copy only: nothing is ever fetched. A value that does not parse is an error (exit 1) naming `MUD_INDEX`. There is no user configuration file; the variable is the only way to set it.
 
-**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the folder's files (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of this repository holds far more than the index, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result, and fetches itself when that refresh failed. The copy holds the `*.toml` files and `installs.txt` ("What entries install"), and nothing else of the folder.
+**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the files `mud` reads (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of the repository holds far more than `mud` reads, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result, and fetches itself when that refresh failed.
 
 **A fetched copy that does not load** (an older `mud` after a newer one fetched it) is not used: a warning says so and the built-in copy answers.
 
@@ -32,26 +74,27 @@ Loading the index never uses the network; only a refresh (below) does.
 |---|---|
 | `mud index update` ([cli.md](cli.md)) | Always. A failure is an error (exit 1) |
 | `mud add <name>` from the index; `mud update` of a package from the index | Always, before pinning |
-| `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks, or asks for a higher version than it has and `mud.lock` does not pin one with an entry a build may use ([lockfile.md](lockfile.md), "Index entries") | Always |
+| `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks or asks for a higher version than it has, or when `mud.lock` pins a version that the local copy lacks and the entry it records may not be used ([lockfile.md](lockfile.md), "Index entries") | Always |
 | `mud build`, `run`, `test`, when a dependency from the index is not pinned in `mud.lock` yet | When the last refresh was tried 24 hours ago or more (`<home>/index/<key16>/attempted`) |
-| Any other time, including every build whose `mud.lock` pins each dependency from the index, when the local copy has older releases of them too | Never |
+| Any other time, including every build whose `mud.lock` pins each dependency from the index | Never |
 
 So a build of a locked project needs no network and is not changed by an index update: the lockfile records each entry it used ([lockfile.md](lockfile.md), "Index entries"). Except for `mud index update`, **a failed refresh is a warning**: the copy in use, or the built-in one, answers, and an error follows only when that cannot. A refresh prints `Updating index from <source>`.
 
-A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index, so a bad file in `registry/` fails the build's tests, and the **Index entry check** workflow builds each entry a pull request adds or changes ([testing.md](testing.md)).
+A file that does not parse, or a set of files that breaks a rule below, is an error the moment the index is loaded: `mud` never skips an entry. A unit test loads the built-in index.
 
-## File format
+## library.toml
 
 ```toml
-name = "libpng"                 # required. Equals the file name. ^[a-z0-9][a-z0-9_.+-]*$
-version = "1.6.59"              # required. One to four numbers separated by dots
+name = "libpng"                 # required: what people type
+title = "libpng"                # optional: what people are shown, any text. Default: the name
+description = "Reads and writes PNG images"
+licence = "libpng-2.0"          # an SPDX expression
+categories = ["Images"]
+homepage = "http://www.libpng.org/pub/png/libpng.html"        # optional
+documentation = "http://www.libpng.org/pub/png/libpng-manual.txt"  # optional
+# install-first = { apt = "libfoo-dev" }   # optional: packages of the machine its build needs
 
-git = "https://github.com/pnggroup/libpng"            # the source: git with rev ...
-tag = "v1.6.59"                                       # optional with git: the tag `rev` belongs to
-rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"      # required with git: the full commit
-# url = "https://example.org/libpng-1.6.59.tar.xz"    # ... or an archive with its hash
-# sha256 = "<64 hexadecimal characters>"
-
+git = "https://github.com/pnggroup/libpng"
 repositories = [                # optional. Other URLs that mean this library
   "https://github.com/glennrp/libpng",
   "https://git.code.sf.net/p/libpng/code",
@@ -75,22 +118,30 @@ trim = true                     # false keeps the library's tests, examples, doc
 options = { PNG_HARDWARE_OPTIMIZATIONS = false }
 ```
 
-### Identity and source
+### What it is called
 
 | Key | Rule |
 |---|---|
-| `name` | The package name. Must equal the file name without `.toml` |
-| `version` | The upstream version as numbers: `1.6.59`, `20260817.0`, `2026.12.8` for a date tag. Compared number by number; a missing number counts as 0 |
-| `git`, `rev`, `tag` | A git source. `rev` is required and is the full 40-character commit, so the index never needs the network to pin anything. `tag` is for the reader and for the lockfile's source string |
-| `url`, `sha256` | An archive source. Used where a git checkout cannot be built, or where the archive is much smaller than the repository with its submodules (Boost's CMake archive) |
-| `repositories` | Further repository or archive URLs under which other projects fetch this library: mirrors, old homes, renamed organisations |
-| `systems` | The systems the library is built on, of `linux`, `macos` and `windows`; left out, all three. For a library that exists on some systems only (pthreads4w, which POSIX systems provide as `Threads`): "Systems", below |
+| `name` | Required. The package name: what `mud add` takes, the key in `mud.toml`, the name in `mud.lock`. `^[a-z0-9][a-z0-9_.+-]*$`. No two libraries have the same |
+| `title` | What people are shown in its place by `mud info`, `mud search` and the site: one line of any text (`Qt 6 Base`). Without it, the name |
+| `description`, `licence`, `categories`, `homepage`, `documentation`, `install-first` | For the reader. `description`, `licence` and the two addresses are strings, `categories` an array of strings, `install-first` a table of strings (`apt`, `dnf`, `pacman`, `brew`, `winget`, `pip`). They change nothing about a build. `mud` needs none of them; the index's repository asks for the first three |
 
-Exactly one of `git` and `url` is given. No URL may hold a user name or a password ([manifest.md](manifest.md), "Credentials").
+### Source
+
+| Key | Where | Rule |
+|---|---|---|
+| `git` | `library.toml`, or `source.toml` for a version that came from elsewhere | A git repository |
+| `rev` | `source.toml` | Required with `git`: the full 40-character commit, so the index never needs the network to pin anything |
+| `tag` | `source.toml` | The tag `rev` belongs to, for the reader and for the lockfile's source string |
+| `url`, `sha256` | `source.toml` | An archive in place of `git`. Used where a git checkout cannot be built, or where the archive is much smaller than the repository with its submodules (Boost's CMake archive) |
+| `repositories` | `library.toml` | Further repository or archive URLs under which other projects fetch this library: mirrors, old homes, renamed organisations |
+| `systems` | `library.toml` | The systems the library is built on, of `linux`, `macos` and `windows`; left out, all three. For a library that exists on some systems only (pthreads4w, which POSIX systems provide as `Threads`): "Systems", below |
+
+Each version has exactly one of `git` and `url` once the two files are laid over each other. No URL may hold a user name or a password ([manifest.md](manifest.md), "Credentials").
 
 ### Settings
 
-Each one exists because the spike met a library that does not work without it. The right-hand column names one.
+Each one exists because a library does not work without it. The right-hand column names one.
 
 | Key | Type | Meaning | Needed by |
 |---|---|---|---|
@@ -114,17 +165,231 @@ Each one exists because the spike met a library that does not work without it. T
 
 What each setting does during a build is specified in [interception.md](interception.md).
 
+## source.toml
+
+```toml
+version = "1.6.59"
+tag = "v1.6.59"
+rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"
+```
+
+| Key | Rule |
+|---|---|
+| `version` | Required: the version, as "Versions" says it is written. No two versions of a library are equal |
+| `tag`, `rev`, or `url`, `sha256` | Where it comes from ("Source", above) |
+| `withdrawn` | A string: why nobody should start using this version ("Withdrawn versions") |
+| Any key of `library.toml` but `name` and `title` | What is different for this version ("How a version is put together") |
+
+`version`, `tag`, `rev`, `url`, `sha256` and `withdrawn` are errors in `library.toml`: they are true of one version.
+
+## How a version is put together
+
+The entry of a version is `library.toml` with its `source.toml` laid over it, key by key:
+
+- **A table is merged**, key by key and at every depth: `options`, `aliases`, `[sources]`, `[windows]` and the tables in them.
+- **Anything else replaces** what `library.toml` has: a string, a number, a boolean, and a list, which takes the place of the whole list.
+- **`{ unset = true }` removes** what `library.toml` has, a table or a single key: `targets = { unset = true }`, `options = { FOO = { unset = true } }`, `windows = { unset = true }`. Removing what is not there is an error. One place is different: among the `options` of a system's table, `FOO = { unset = true }` stays, with the meaning it has there: the option is not passed on that system ("Settings by system").
+- **A source is one thing.** A `source.toml` that gives `url` drops the `git` of `library.toml`. The same holds for the `git` with `rev`, and the `url` with `sha256`, of one request in `vendor`.
+
+```toml
+# library.toml                                  # source.toml of 1.9.0
+options = { FOO_TLS = false, FOO_IDN = false }  options = { FOO_IDN = { unset = true }, FOO_OLD_TLS = false }
+targets = ["foo::foo", "foo::extra"]            targets = ["foo::foo"]
+
+# The entry of 1.9.0: options = { FOO_TLS = false, FOO_OLD_TLS = false }, targets = ["foo::foo"]
+```
+
+The result is an entry like any other, and every rule of this document is checked on it, for each version and each system: an error names the file and the line that the value is from. Reading an entry in one piece, as `mud.lock` records it, is reading `library.toml` and `source.toml` in one ([lockfile.md](lockfile.md), "Index entries").
+
+**The notes of a version** are the library's `notes.md` and then the version's. **Its example** is the version's `example/` when it has one, else the library's.
+
 ### Rules
 
-- An unknown key (a system other than `linux`, `macos` and `windows` among them), a wrong type, a `name` that differs from the file name, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
+- An unknown key (a system other than `linux`, `macos` and `windows` among them), a wrong type, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
 - Character rules:
   - `options` and `find-variables` keys match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
   - `find`, `module-only` and `components` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.
   - `targets` entries, and both the alias keys and target values in `aliases`, match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*(::[A-Za-z0-9_][A-Za-z0-9_.+-]*)*$` (and reject `$<`).
   - `vendor` request names are lower-case package names matching `^[a-z0-9][a-z0-9_.+-]*$`.
 - `systems` is a non-empty array of `linux`, `macos` and `windows`, each once. A `[linux]`, `[macos]` or `[windows]` table for a system it leaves out is an error: the entry is never built there.
-- No two files may claim the same CMake package name. A library's own name and its `find` names are compared without regard to case.
-- No two files may claim the same normalised URL (below), over `git`, `url` and `repositories`, unless their tags or branches tell them apart ("Shared repositories", below).
+- A `library.toml` without a version is an error.
+- No two libraries may claim the same CMake package name, in any of their versions. A library's own name and its `find` names are compared without regard to case.
+- No two libraries may claim the same normalised URL (below), over `git`, `url` and `repositories`, unless their tags or branches tell them apart ("Shared repositories", below).
+
+## Versions
+
+### How a version is written, and which of two is newer
+
+A version is one to four numbers with dots between them, then optionally one lower-case letter, then optionally `-` and a pre-release: `1.6.59`, `20190702`, `1.1.1w`, `12.0.0-rc1`.
+
+It is upstream's version without what surrounds it: `37.0` for the tag `v37.0`, `8.24.0` for `curl-8_24_0`. A library that numbers its releases by date has the date, as it writes it (`20190702`, `2026.12.8`), and so has one that makes no releases, with the date of the commit.
+
+Two versions are compared by these steps, and the first difference decides:
+
+1. The numbers, one by one, as numbers: `1.10` is newer than `1.9`, and `20260817.0` than `20250814.1`. A missing number counts as 0, so `1.3` and `1.3.0` are equal.
+2. The letter: none, then `a` to `z`. `1.1.1w` is newer than `1.1.1`.
+3. The pre-release: any is older than none. Two are compared by their runs of digits (as numbers) and of letters (as text), in which digits come before letters: `rc2`, `rc10`.
+
+A library that changes the way it numbers, from `20190702` to `1.0`, would have the old version stay the newest. Its old versions are then withdrawn, with a reason that says that nothing is wrong with them ("nothing is wrong with it: the library counts from 1.0 since, which mud cannot compare with this number"): a project that has one keeps it, and nobody new gets it.
+
+### Which version a build uses
+
+**A build has one version of a library**, since two cannot be linked into one program. Each part of the build that names the library in a manifest says the lowest version it needs, and **the highest of those is what is used**:
+
+1. The lowest versions are those that the project's `mud.toml` gives, and the `[dependencies]` of each library in the graph that is a `mud` project ([manifest.md](manifest.md)).
+2. The version used is the highest of them. When the index does not have exactly that one, it is the next one it has.
+3. When nobody names a version (`"*"`, or a package that only the discovery loop finds), it is the newest.
+4. A version that `mud.lock` pins is kept while it is not lower than what is asked for ([lockfile.md](lockfile.md)).
+
+So `fmt = "11.2.0"` in `mud.toml` builds fmt 11.2.0, also when the index has 12.2.1, until something in the build needs a higher one. What a build uses does not depend on what the index gained since, nor on the order in which libraries are found.
+
+- An `[overrides]` entry with a version, or with a source, settles the package: what others ask for does not count.
+- A version that a library's CMake asks for, `find_package(fmt 12)`, does not take part: such numbers are often years old, and would pull a build down to a version nobody uses it with. It counts only when it is needed: when the lookup is `REQUIRED`, the package refuses the version in use, and what is asked for is higher, it joins the lowest versions.
+- When a lowest version is found after another version of the library was chosen, the build is resolved again with it, with the status line `Raising <name> <old> to <new>, which <library> asks for` (`Choosing <name> <new>, ...` when the new one is not higher, as when nothing had asked before). What was built stays in the store. Lowest versions are only ever added, so this ends.
+- A lowest version above every version of the index is an error (exit 2) that names both.
+
+`mud add <name>` takes the newest version and writes it into `mud.toml`; `mud add <name>@<version>` takes that one, which the index must have. `mud update` takes the newest; `mud update <name>@<version>` pins that one ([cli.md](cli.md)).
+
+**The newest** version is the highest one that is neither withdrawn nor a pre-release. A pre-release is used only when a lowest version names exactly it.
+
+### Withdrawn versions
+
+```toml
+version = "5.1.0"
+tag = "v5.1.0"
+rev = "..."
+withdrawn = "its CMake package names OpenSSL as -lssl, which finds no library on Linux"
+```
+
+A version that turned out to be broken or unsafe stays in the index and says why. It is never deleted, since a lockfile may pin it.
+
+- It is not chosen for a new use: it is not the newest, and a lowest version that means it takes the next version that is not withdrawn, with a warning that gives the reason. `mud add <name>@<version>` of it is an error (exit 2) with the reason.
+- **A `mud.lock` that pins it still builds**, with one warning in that build that gives the reason and ends in the command that moves on: ``warning: `<name>` <version> is withdrawn: <reason> (`mud update <name>` takes another version)``.
+- A library whose every version is withdrawn stays in the name map; using it is an error with the reason.
+
+## Patches and files
+
+For a library that does not build as it was released. Both belong to one version, since they are written against one source.
+
+- **`patches/`** holds files that end in `.patch`, each what `git diff` or `git format-patch` writes. They are applied in the order of their names (compared byte by byte), at the top of the source, by `git apply` with its usual `-p1`. One that does not apply whole, or that would write outside the source or through a symbolic link, is an error that names it, and nothing is built. A folder or a file with another ending in `patches/` is an error.
+- **`files/`** is a tree of plain files, placed over the source after the patches: `files/CMakeLists.txt` becomes the `CMakeLists.txt` at its top. A file takes the place of one that is there. A symbolic link in `files/`, or a path that leads through one in the source, is an error. No file is executable: a recipe runs a script with its interpreter.
+
+They are applied when the source is fetched, before it is made read-only, so everything after that, the library's own `mud-package.toml` included, sees the changed source. The bytes are those of the index's commit.
+
+**They are part of what the source is.** Their names and SHA-256 are in the source identity ([store.md](store.md), "Sources"), and so in the build key: a changed patch is another source folder and another build, and the source without patches stays what it was.
+
+**They belong to the version they are in.** A manifest entry with a source of its own, a `FetchContent` declaration, and a version of the lockfile that the index does not have are built from their source as it is.
+
+**`mud.lock`** records the name and the SHA-256 of each, never the text ([lockfile.md](lockfile.md), "Index entries").
+
+## Examples
+
+### A library with a CMake build and two versions
+
+`libraries/fmt/library.toml`:
+
+```toml
+name = "fmt"
+title = "{fmt}"
+description = "Text formatting for C++, the basis of std::format"
+licence = "MIT"
+categories = ["Text and formats"]
+git = "https://github.com/fmtlib/fmt"
+repositories = ["https://github.com/cppformat/cppformat"]
+```
+
+`libraries/fmt/versions/12.2.1/source.toml` and `libraries/fmt/versions/11.2.0/source.toml`:
+
+```toml
+version = "12.2.1"
+tag = "12.2.1"
+rev = "208219daff58f2a7438f6931cc2ddc358acf33ef"
+```
+
+```toml
+version = "11.2.0"
+tag = "11.2.0"
+rev = "40626af88bd7df9a5fb80be7b25ac85b122d6c21"
+```
+
+`libraries/fmt/example/main.cpp` serves both.
+
+### A library of source files, with a file placed over them
+
+A decoder in one C file whose header expects a `config.h` that its own build writes. `libraries/tinydec/library.toml`:
+
+```toml
+name = "tinydec"
+description = "Decoder for the TD1 image format in one C file"
+licence = "MIT"
+categories = ["Images"]
+git = "https://example.com/tinydec.git"
+build = "sources"
+
+[sources]
+files = ["tinydec.c"]
+headers = ["tinydec.h", "config.h"]
+```
+
+`libraries/tinydec/versions/2.1/source.toml`:
+
+```toml
+version = "2.1"
+tag = "v2.1"
+rev = "4f1c2ab3d05e6f7a8b9c0d1e2f3a4b5c6d7e8f90"
+```
+
+`libraries/tinydec/versions/2.1/files/config.h`:
+
+```c
+#define TINYDEC_THREADS 1
+```
+
+### A library with a patch in one version and a withdrawn version
+
+`libraries/greet/library.toml`:
+
+```toml
+name = "greet"
+description = "Greetings in many languages"
+licence = "BSD-2-Clause"
+categories = ["Utilities"]
+git = "https://example.com/greet.git"
+options = { GREET_ICU = false }
+```
+
+`libraries/greet/versions/1.4.0/source.toml`, with `libraries/greet/versions/1.4.0/patches/0001-include-cstdint.patch` beside it:
+
+```toml
+version = "1.4.0"
+tag = "v1.4.0"
+rev = "8c5e1d2b3a49687f0e1d2c3b4a5968778695a4b3"
+```
+
+```diff
+GCC 15 no longer includes <cstdint> through <string>.
+Upstream: https://example.com/greet/pull/71
+
+--- a/src/greet.hpp
++++ b/src/greet.hpp
+@@ -1,3 +1,4 @@
+ #pragma once
++#include <cstdint>
+ #include <string>
+ 
+```
+
+`libraries/greet/versions/1.3.0/source.toml`, a version that must not be used, and which had another option:
+
+```toml
+version = "1.3.0"
+tag = "v1.3.0"
+rev = "1b2c3d4e5f60718293a4b5c6d7e8f90112233445"
+options = { GREET_ICU = { unset = true }, GREET_USE_ICU = false }
+withdrawn = "it writes past the end of its buffer: https://example.com/greet/issues/68"
+```
+
+`mud add greet` takes 1.4.0. A project whose `mud.lock` pins 1.3.0 still builds, and is told why it should not.
 
 ## Settings by system
 
@@ -140,9 +405,9 @@ options = { CMAKE_CXX_FLAGS = { unset = true } }   # given to cl, it replaces CM
 ```
 
 - **Laid over the top level.** On the system it names, the table is laid over the entry's top-level settings by the rules a manifest entry is laid over an index entry with (below): `options`, `aliases`, `find-variables` and `vendor` are merged key by key and the table wins; any other setting the table sets replaces the top level's whole (`targets`, `subdir`, `module-only`, `components`, `submodules`, `trim`, `build`, `sources`, `commands`, and `cpp` in a manifest entry). An empty array or string sets nothing. On another system the table does nothing.
-- **Unsetting an option.** TOML has no null, so an option is removed with the inline table `{ unset = true }` as its value: `CMAKE_CXX_FLAGS = { unset = true }`. It removes the option from every layer under it: in a system table, the entry's top level and, for a manifest entry, the index entry's; in a manifest entry's top level, the index entry's. An option set again by a layer above is set. It is allowed in `options` only, not in `find-variables`, and not at the top level of an index entry, where nothing lies under it (an error). It does not remove an option `mud` passes to every dependency by default ([interception.md](interception.md)); set that option's value instead. Any other table as an option's value (`{ unset = false }`, `{}`) is an error.
+- **Unsetting an option.** TOML has no null, so an option is removed with the inline table `{ unset = true }` as its value: `CMAKE_CXX_FLAGS = { unset = true }`. It removes the option from every layer under it: in a system table, the entry's top level and, for a manifest entry, the index entry's; in a manifest entry's top level, the index entry's. An option set again by a layer above is set. It is allowed in `options` only, not in `find-variables`, and not at the top level of an entry, where nothing lies under it (an error). In a `source.toml` it removes what `library.toml` has, wherever it stands but here ("How a version is put together"). It does not remove an option `mud` passes to every dependency by default ([interception.md](interception.md)); set that option's value instead. Any other table as an option's value (`{ unset = false }`, `{}`) is an error.
 - **Refused in a system table** (an error whose help says why):
-  - `name`, `version`, `git`, `tag`, `rev`, `branch`, `url`, `sha256`, `repositories`, `path`: the source and the version are the same on every system, so `mud.lock` is too.
+  - `name`, `version`, `git`, `tag`, `rev`, `branch`, `url`, `sha256`, `repositories`, `path`, `withdrawn`: the source and the version are the same on every system, so `mud.lock` is too. Patches and files are, for the same reason: code for one system goes between `#if`s.
   - `find`: what a CMake package name means is the same on every system. The name map and the rule that no two entries claim one name ("Name map") hold for the index as a whole, not per system.
   - `linux`, `macos`, `windows`: system tables do not nest.
   - In a `sources` recipe inside a system table, its own `linux`, `macos` and `windows` parts: the recipe already applies on that system only; its `files`, `defines` and `links` go in the recipe itself.
@@ -180,12 +445,12 @@ For a package name `N`, with the root manifest's entry `M` (if it names `N`) and
 | | |
 |---|---|
 | **Source** | `M`'s own `git` or `url` when it gives one. Otherwise `I`'s. With neither it is an error (exit 2): `N` is not in the index, and the help shows the `git` form |
-| **Version** | `I`'s, when the source is `I`'s. Otherwise none |
+| **Version** | `I`'s, when the source is `I`'s. Otherwise none. Which of the library's versions `I` is, is settled first ("Versions"); for an `M` with a source of its own it is the newest |
 | **Settings** | `I`'s, with `M`'s laid over them: a table (`options`, `aliases`, `find-variables`, `vendor`) is merged key by key and `M` wins, and an option `M` sets to `{ unset = true }` is removed; any other setting that `M` sets replaces `I`'s, `sources`, `commands` and `components` included. An empty array or string in `M` sets nothing. Each of `I` and `M` is first taken as it is on the system `mud` runs on: its table for that system laid over its top level ("Settings by system"). Once the source is fetched, both are laid over the library's own file in the same way ("The library's own file", below) |
 
 So:
 
-- `zlib = "1.3"` takes everything from the index.
+- `zlib = "1.3.2"` takes everything from the index.
 - `curl = { options = { CURL_ENABLE_SSL = true } }` takes the index's source and changes one option, keeping the others.
 - `zlib = { git = "https://github.com/me/zlib", branch = "fix" }` builds the user's fork with the index's settings and still answers `find_package(ZLIB)`.
 - A package that only the discovery loop reaches, and the manifest does not name, is the index's entry unchanged.
@@ -211,7 +476,7 @@ targets = ["TheirLib::theirlib"]
 
 ### What it may hold
 
-The settings of an index file ("Settings", above), read by the same code with the same rules and errors, less these keys, each an error that names it:
+The settings of an index entry ("Settings", above), read by the same code with the same rules and errors, less these keys, each an error that names it:
 
 | Key | Why it cannot be set there |
 |---|---|
@@ -230,7 +495,7 @@ The index is reviewed with `mud` and the manifest is the user's own; a library's
 The index or the user's `mud.toml` can still set either for the package.
 
 - `name` and `version` are optional. When given they must be a valid package name and version; neither is compared with anything, since the project that uses the library names the package.
-- `cpp` is not a key, as in an index file.
+- `cpp` is not a key, as in an index entry.
 - A `module-only` entry is checked against `name` when the file gives one, and always, once combined, against the name the project gives the package.
 
 ### When it is read
@@ -291,13 +556,13 @@ One repository can hold two libraries released under different tags: msgpack-c's
 
 The rule is implemented twice, in C++ (`ref_prefix`, `NameMap::package_for_url`) and in the hook.
 
-### What entries install
+### What versions install
 
-A project often asks for a library by a name its index entry does not give: a pkg-config module (`ncursesw`, `libavcodec`) or a header (`openssl/ssl.h`). An entry's `.pc` files and headers are known only once it is built, so they are measured, not written: `registry/installs.txt`, beside the entries, has one line per entry that a Library Corpus run built, ``<name> <version>[ pc=<module>,...][ include=<name>,...]``: the `.pc` files of its pkg-config folders (`lib/pkgconfig`, `lib64/pkgconfig`, `share/pkgconfig` and its `pkgconfig_dirs`), without `.pc`, and the names directly under its `include` folder, as any system the run covered found them. A line starting with `#` is a comment.
+A project often asks for a library by a name its index entry does not give: a pkg-config module (`ncursesw`, `libavcodec`) or a header (`openssl/ssl.h`). A library's `.pc` files and headers are known only once it is built, so they are measured, not written: `measured/installs.txt` has one line per version that the index's builds built, ``<name> <version>[ pc=<module>,...][ include=<name>,...]``: the `.pc` files of its pkg-config folders (`lib/pkgconfig`, `lib64/pkgconfig`, `share/pkgconfig` and its `pkgconfig_dirs`), without `.pc`, and the names directly under its `include` folder, as any system found them. A line starting with `#` is a comment.
 
-- It is read like the index: from `MUD_REGISTRY`'s folder, else the fetched copy, else the built-in copy; none there is an empty table. It is not part of the index (not in its digest, never an entry), and only names packages in what `mud` says ([wrapped.md](wrapped.md), "Lookups answered not found"): a module by the rows that hold it, a header by the rows that hold its first folder or its file name (`gmock` for `gmock/gmock.h`), case ignored, when exactly one row does. A header whose first folder has the name of a package, or one of its `find` names, means that package first, whatever the table says: more than one library may put files into `boost/` or `openssl/`, and `boost/asio.hpp` is not `asio`'s.
-- [tests/corpus/run.py](../../tests/corpus/run.py) records each store entry's names in its results (`installs`), and [tests/corpus/installs.py](../../tests/corpus/installs.py) writes the table from one or more runs' results. A folder of `include` that holds nothing but the entry's own header is not recorded: it has the name of the library the header is for (`criterion/trompeloeil.hpp`), and a lookup of `criterion/criterion.h` does not want trompeloeil. In the table a row is what every run given found for the entry's current version, with what the row already held for it, and a row whose entry is gone or has another version is dropped. No entry key is needed for it.
-- `mud_unit` checks that every row names an index entry at its version: changing an entry's version needs a Library Corpus run of it (`only=<name>`) and `installs.py` on its results.
+- It is read like the index: from `MUD_REGISTRY`'s folder, else the fetched copy, else the built-in copy; none there is an empty table. It is not part of the index (not in its digest, never an entry), and only names packages in what `mud` says ([wrapped.md](wrapped.md), "Lookups answered not found"): a module by the rows that hold it, a header by the rows that hold its first folder or its file name (`gmock` for `gmock/gmock.h`), case ignored, when the rows of exactly one library do. A header whose first folder has the name of a package, or one of its `find` names, means that package first, whatever the table says: more than one library may put files into `boost/` or `openssl/`, and `boost/asio.hpp` is not `asio`'s.
+- It may be behind the index: a library whose row is missing works, and only the hints that name it are missing. A row of a library that the index does not have is passed over.
+- The index's builds write it on `main`, from what they measured, together with `measured/results.json`. A folder of `include` that holds nothing but the entry's own header is not recorded: it has the name of the library the header is for (`criterion/trompeloeil.hpp`), and a lookup of `criterion/criterion.h` does not want trompeloeil.
 
 ### URL normalisation
 
@@ -336,10 +601,3 @@ The rule is implemented twice, in C++ (`normalize_url`) and in the hook, and bot
 In the spike this one rule mapped 30 of 31 `FetchContent` declarations across git URLs, archive URLs and release downloads; the miss was a different host, which `repositories` now covers.
 
 **Known limits.** Two repositories that share host and their first two path parts get the same key: on a host with nested groups, `host/group/sub/a` and `host/group/sub/b` both become `host/group/sub`. And an archive on a host that is not a code forge keeps its whole path in the key, so it matches only the exact URL listed: another version of the same archive is not recognised.
-
-## What milestone 1 ships
-
-- An entry for every library in ranks 1 to 50 of `corpus/libraries.toml` that has a CMake build, and for every library the spike ran.
-- Source, tag and commit come from `corpus/libraries.toml`; `find` and `repositories` from `corpus/name-map.toml`; settings from the spike's `libs.py`. A package is named as the corpus names it.
-- An entry is accepted when the corpus runner ([testing.md](testing.md)) builds and links it on macOS and on Linux.
-- A library with no CMake build (OpenSSL, sqlite3, ffmpeg and 11 more of the top 50) had no entry in milestone 1. Milestone 2 adds them with the `build` setting ([backends.md](backends.md)).

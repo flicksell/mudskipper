@@ -1,7 +1,0 @@
-name = "msgpack-c"
-version = "7.0.2"
-
-# The repository of msgpack-cxx too: its C tags start `c-`, the C++ ones `cpp-`.
-git = "https://github.com/msgpack/msgpack-c"
-tag = "c-7.0.2"
-rev = "e17beb371b59459a13b48e166a11e123bda5bf93"

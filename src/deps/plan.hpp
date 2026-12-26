@@ -56,6 +56,10 @@ struct PackageSpec {
   std::string index_version; // from_index only
   std::string min_version;   // from_index only: what the manifest asks for; empty = any
   Settings settings;
+  // from_index only: what the index changes in that version's source, and why nobody should start
+  // using it, if anybody should not.
+  SourceChanges changes = {};
+  std::string withdrawn = {};
   std::string index_entry;   // the text of the index entry the settings came from, if any
   // The systems that index entry is built on; empty: every one.
   std::vector<std::string> systems = {};
@@ -73,6 +77,44 @@ const ManifestDep* manifest_entry(const std::vector<ManifestDep>& entries, std::
 // layers are laid over each other (names compared without regard to case).
 Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
                             const IndexEntry* index, const Settings* own = nullptr);
+
+// The lowest versions a build asks for, by package: from the project's mud.toml, and from the
+// libraries of its graph (index.md, "Which version a build uses").
+using Minimums = std::map<std::string, std::string>;
+
+// Those that the project's own entries give. An entry with a source of its own gives none.
+Minimums minimums_of(const std::vector<ManifestDep>& entries);
+
+// The version of `name` to use when `minimum` is the lowest one asked for (empty: none is): the
+// newest without one, else the lowest that is not lower. A withdrawn version is passed over, and
+// so is a pre-release that `minimum` does not name. Null when the index has no such library.
+// Errors (exit_usage): every version is lower or withdrawn. `passed_over`, when given, is set to
+// what to say when `minimum` names a withdrawn version that another one stands in for.
+Result<const IndexEntry*> choose_version(const Index& index, std::string_view name,
+                                         std::string_view minimum,
+                                         std::string* passed_over = nullptr);
+
+// "fmt@11.2.0" -> {"fmt", "11.2.0"}; the version is empty when there is no `@`.
+std::pair<std::string, std::string> name_and_version(std::string_view text);
+
+// The version of `name` that a command names. Errors (exit_usage) name the versions there are.
+Result<const IndexEntry*> named_version(const Index& index, std::string_view name,
+                                        std::string_view version);
+
+// The entries a build takes from `index`: one version of each library.
+struct Selection {
+  Index index;
+  std::set<std::string> kept;     // those at the version the lockfile pins
+  std::set<std::string> unproven; // of those, the ones at a version `index` does not have
+  std::vector<std::string> warnings;
+};
+// A version that `lockfile` pins stays while it is not lower than what `minimums` asks for and is
+// from the index's source; its settings are those the lockfile recorded as far as recorded_entry
+// allows, unless `trying` (MUD_REGISTRY answers instead of them). Any other library is at
+// choose_version's. A library for which that fails is in the result at its newest version, and
+// the error comes when it is asked for (combine).
+Result<Selection> select_versions(const Index& index, const Minimums& minimums,
+                                  const Lockfile& lockfile, bool trying);
 
 // `error` of combine for the manifest entry `name` with a guess at what it was meant to be, when
 // it has no source and `index` no such package.
@@ -135,10 +177,15 @@ struct PinPlan {
 // records another (or none) and the index still has the release it was pinned to.
 Result<PinPlan> plan_pin(const PackageSpec& spec, const LockedPackage* locked);
 
+// Whether `locked`, which has a version, comes from where `index`, an entry of that library, comes
+// from (lockfile.md, "Behaviour"): exactly its pin at its version, else a release beside it.
+bool from_same_source(const IndexEntry& index, const LockedPackage& locked);
+
 // The index entry that `locked` records, as far as it may stand in for `index`, the index's own
-// entry of that package (lockfile.md, "Index entries"): the index's, with the recorded settings
-// that only say how the pinned source is built, at the release that is pinned. Empty when it may
-// not; `refused` then says why, unless it is that `locked` itself is not kept.
+// entry of that version, or of its newest when it lacks that one (lockfile.md, "Index entries"):
+// the index's, with the recorded settings that only say how the pinned source is built, at the
+// release that is pinned. Empty when it may not; `refused` then says why, unless it is that
+// `locked` itself is not kept.
 struct RecordedEntry {
   std::optional<IndexEntry> entry = {};
   std::string refused = {};
@@ -147,8 +194,9 @@ RecordedEntry recorded_entry(const IndexEntry& recorded, const IndexEntry& index
                              const LockedPackage& locked);
 
 // Whether a build refreshes the index before it pins (index.md, "When it is refreshed"):
-// `always` when a dependency from the index names a package the index lacks or asks for a
-// higher version than it has, unless `lockfile` pins one with a recorded entry that may be used;
+// `always` when a dependency from the index names a package the index lacks, asks for a higher
+// version than it has, or is pinned to a version it lacks, unless `lockfile` pins one with a
+// recorded entry that may be used;
 // `if_stale` when one is not pinned by `lockfile` yet; nullopt when the lockfile pins every one, so
 // that a locked build never waits for the network. A recorded entry needs the index's entry of
 // that name, so it does not stand in for a missing one.
@@ -168,9 +216,9 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 // ---------------------------------------------------------------------------- add, remove, update
 
-// Checks a `mud add` request and returns the entry to write. An index entry comes back with
-// the index's version and no source. `url_owner` is the index package the request's URL
-// belongs to, when it belongs to one. Errors carry exit_usage.
+// Checks a `mud add` request and returns the entry to write. An index entry comes back with the
+// version the request names, else the newest, and no source. `url_owner` is the index package the
+// request's URL belongs to, when it belongs to one. Errors carry exit_usage.
 Result<ManifestDep> plan_add(const AddRequest& request, const std::vector<ManifestDep>& manifest,
                              const Index& index, const std::optional<std::string>& url_owner);
 

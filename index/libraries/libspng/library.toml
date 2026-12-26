@@ -1,0 +1,17 @@
+# Built from its one source file: its CMake package cannot be loaded.
+name = "libspng"
+description = "PNG encoder and decoder in C"
+licence = "BSD-2-Clause"
+categories = ["Images"]
+git = "https://github.com/randy408/libspng"
+
+find = ["SPNG"]
+aliases = { "spng::spng_static" = "libspng::libspng" }
+
+build = "sources"
+
+[sources]
+files = ["spng/spng.c"]
+include = ["spng"]
+defines = ["SPNG_STATIC"]
+deps = ["zlib"]

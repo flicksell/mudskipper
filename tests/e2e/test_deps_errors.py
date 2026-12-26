@@ -3,7 +3,7 @@
 from pathlib import Path
 import sys
 
-from mudtest import MudTestCase
+from mudtest import MudTestCase, write_index
 
 
 def manifest(name="demo", rest="", cpp=20):
@@ -24,22 +24,6 @@ def index_entry(name, version, *, git=None, tag=None, rev=None, url=None, sha256
     if find:
         entry["find"] = find
     return entry
-
-
-def index_toml(name, version, *, git=None, tag=None, rev=None, url=None, sha256=None, find=None):
-    lines = [f'name = "{name}"', f'version = "{version}"']
-    if git is not None:
-        lines.append(f'git = "{git}"')
-        if tag is not None:
-            lines.append(f'tag = "{tag}"')
-        lines.append(f'rev = "{rev}"')
-    if url is not None:
-        lines.append(f'url = "{url}"')
-        lines.append(f'sha256 = "{sha256}"')
-    if find:
-        quoted = ", ".join(f'"{item}"' for item in find)
-        lines.append(f"find = [{quoted}]")
-    return "\n".join(lines) + "\n"
 
 
 def has_store_prefix(mud_home, dep_name):
@@ -403,24 +387,26 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         url_b, rev_b = self.lib_repo("basic-dev", tag="v1", branch="main")
         bad_registries = {
             "bad-toml": {"broken": "name = [unclosed\n"},
-            "name-mismatch": {
-                "basic-leaf": index_toml("other-name", "1.0.0", git=url_a, tag="v1", rev=rev_a),
-            },
+            "no-version": {"basic-leaf": 'name = "basic-leaf"\n'},
             "duplicate-find": {
-                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=url_a, tag="v1", rev=rev_a, find=["DupPkg"]),
-                "basic-dev": index_toml("basic-dev", "1.0.0", git=url_b, tag="v1", rev=rev_b, find=["duppkg"]),
+                "basic-leaf": index_entry("basic-leaf", "1.0.0", git=url_a, tag="v1", rev=rev_a, find=["DupPkg"]),
+                "basic-dev": index_entry("basic-dev", "1.0.0", git=url_b, tag="v1", rev=rev_b, find=["duppkg"]),
             },
             "duplicate-url": {
-                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=url_a, tag="v1", rev=rev_a),
-                "basic-dev": index_toml("basic-dev", "1.0.0", git=url_a, tag="v1", rev=rev_a),
+                "basic-leaf": index_entry("basic-leaf", "1.0.0", git=url_a, tag="v1", rev=rev_a),
+                "basic-dev": index_entry("basic-dev", "1.0.0", git=url_a, tag="v1", rev=rev_a),
             },
         }
         for label, entries in bad_registries.items():
             with self.subTest(registry_error=label):
                 reg_dir = self.tmp / f"bad-reg-{label}"
                 reg_dir.mkdir()
-                for name, text in entries.items():
-                    (reg_dir / f"{name}.toml").write_text(text, encoding="utf-8")
+                for name, entry in entries.items():
+                    if isinstance(entry, dict):
+                        write_index(reg_dir, {name: entry})
+                    else:
+                        (reg_dir / "libraries" / name).mkdir(parents=True)
+                        (reg_dir / "libraries" / name / "library.toml").write_text(entry, encoding="utf-8")
                 env = self.env()
                 env["MUD_REGISTRY"] = str(reg_dir)
                 res = self.mud("build", cwd=dep_proj, env=env)

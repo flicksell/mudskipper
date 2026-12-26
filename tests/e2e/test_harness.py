@@ -2,7 +2,6 @@
 libraries built with plain CMake. See docs/contracts/testing.md."""
 
 import hashlib
-import importlib.util
 import subprocess
 import sys
 import tarfile
@@ -28,11 +27,9 @@ def files_of(root):
 
 class CorpusRunnerTest(MudTestCase):
     def test_what_an_entry_installs_leaves_out_folders_named_for_another_library(self):
-        path = FIXTURES.parent / "corpus" / "run.py"
-        spec = importlib.util.spec_from_file_location("corpus_run", path)
-        corpus = importlib.util.module_from_spec(spec)
-        with mock.patch.dict(sys.modules, corpus_run=corpus):
-            spec.loader.exec_module(corpus)
+        sys.path.insert(0, str(mudtest.REPO / "index" / "tools"))
+        import corpus
+
         # As trompeloeil installs an adapter for each test framework, and a folder of its own.
         prefix = self.make_project("entry", {
             "include/mocks.hpp": "", "include/mocks/mock.hpp": "", "include/mocks/mocks.hpp": "",
@@ -227,7 +224,7 @@ class RegistryTest(MudTestCase):
         self.assertEqual(list(folder.iterdir()), [])
         self.assertEqual(self.env()["MUD_REGISTRY"], str(folder))
 
-    def test_registry_writes_one_index_file_per_entry(self):
+    def test_registry_writes_a_folder_per_library(self):
         entries = {
             "libpng": {
                 "version": "1.6.59",
@@ -256,16 +253,12 @@ class RegistryTest(MudTestCase):
         }
         folder = self.registry(entries)
 
+        libraries = folder / "libraries"
+        self.assertEqual(sorted(path.name for path in libraries.iterdir()), ["libpng", "zlib"])
         self.assertEqual(
-            sorted(path.name for path in folder.iterdir()), ["libpng.toml", "zlib.toml"]
-        )
-        self.assertEqual(
-            (folder / "libpng.toml").read_text(encoding="utf-8"),
+            (libraries / "libpng" / "library.toml").read_text(encoding="utf-8"),
             'name = "libpng"\n'
-            'version = "1.6.59"\n'
             'git = "https://github.com/pnggroup/libpng"\n'
-            'tag = "v1.6.59"\n'
-            f'rev = "{self.COMMIT}"\n'
             'repositories = ["https://github.com/glennrp/libpng"]\n'
             'find = ["PNG"]\n'
             "module-only = []\n"
@@ -277,31 +270,44 @@ class RegistryTest(MudTestCase):
             f'rev = "{self.COMMIT}" }} }}\n',
         )
         self.assertEqual(
-            (folder / "zlib.toml").read_text(encoding="utf-8"),
-            'name = "zlib"\n'
+            (libraries / "libpng" / "versions" / "1.6.59" / "source.toml").read_text(encoding="utf-8"),
+            f'version = "1.6.59"\ntag = "v1.6.59"\nrev = "{self.COMMIT}"\n',
+        )
+        self.assertEqual(
+            (libraries / "zlib" / "versions" / "1.3.2" / "source.toml").read_text(encoding="utf-8"),
             'version = "1.3.2"\n'
             'url = "file:///tmp/z \\"q\\" \\\\ é.tar.gz"\n'
             f'sha256 = "{"0" * 64}"\n',
         )
+        # The index's own reader gives back what was given.
+        read = mudtest.read_entries(folder)
+        self.assertEqual({name: versions for name, versions in read.items()},
+                         {name: [{"name": name, **entry}] for name, entry in entries.items()})
 
-        if tomllib:  # the files are TOML that reads back as what was given
-            for name, entry in entries.items():
-                with open(folder / f"{name}.toml", "rb") as file:
-                    self.assertEqual(tomllib.load(file), {"name": name, **entry})
+    def test_registry_writes_the_versions_of_a_library(self):
+        folder = self.registry({"zlib": [
+            {"version": "1.2", "git": "u", "rev": self.COMMIT, "find": ["ZLIB"]},
+            {"version": "1.3", "git": "u", "rev": self.COMMIT, "find": ["ZLIB"], "targets": ["z::z"],
+             "patches": {"a.patch": "one\r\n"}},
+        ]})
+        library = folder / "libraries" / "zlib"
+        self.assertEqual((library / "library.toml").read_text(), 'name = "zlib"\ngit = "u"\nfind = ["ZLIB"]\n')
+        self.assertEqual((library / "versions" / "1.3" / "source.toml").read_text(),
+                         f'version = "1.3"\nrev = "{self.COMMIT}"\ntargets = ["z::z"]\n')
+        self.assertEqual((library / "versions" / "1.3" / "patches" / "a.patch").read_bytes(), b"one\r\n")
+        self.assertIn('[patches]\n"a.patch" = "', self.registry_text("zlib"))
 
     def test_an_entry_may_give_its_own_name(self):
         folder = self.registry({"zlib": {"name": "other", "version": "1"}})
         self.assertEqual(
-            (folder / "zlib.toml").read_text(encoding="utf-8"), 'name = "other"\nversion = "1"\n'
+            (folder / "libraries" / "zlib" / "library.toml").read_text(encoding="utf-8"), 'name = "other"\n'
         )
 
     def test_a_later_call_replaces_the_index(self):
         folder = self.registry({"alpha": {"version": "1"}, "beta": {"version": "1"}})
         self.assertEqual(self.registry({"beta": {"version": "2"}}), folder)
-        self.assertEqual([path.name for path in folder.iterdir()], ["beta.toml"])
-        self.assertEqual(
-            (folder / "beta.toml").read_text(encoding="utf-8"), 'name = "beta"\nversion = "2"\n'
-        )
+        self.assertEqual([path.name for path in (folder / "libraries").iterdir()], ["beta"])
+        self.assertEqual([path.name for path in (folder / "libraries" / "beta" / "versions").iterdir()], ["2"])
 
     def test_a_value_toml_cannot_hold_is_refused(self):
         with self.assertRaises(TypeError):

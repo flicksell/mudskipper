@@ -1,0 +1,8 @@
+name = "vulkan-headers"
+description = "Header files of the Vulkan graphics interface"
+licence = "Apache-2.0 OR MIT"
+categories = ["Graphics"]
+git = "https://github.com/KhronosGroup/Vulkan-Headers"
+
+find = ["VulkanHeaders"]
+options = { VULKAN_HEADERS_ENABLE_MODULE = false }

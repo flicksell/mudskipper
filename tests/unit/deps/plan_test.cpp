@@ -1232,3 +1232,126 @@ TEST_CASE("declarations: the store refusals a library built in the project's tre
   CHECK_FALSE(store_cannot_stand_in("x", error("`x`: cannot fetch https://e/x.git")));
   CHECK_FALSE(store_cannot_stand_in("x", error("`x` installs /usr/lib/a.a, outside its prefix")));
 }
+
+// ---------------------------------------------------------------------------- versions
+
+namespace {
+
+// foo at 1.0, 2.0, 3.0 (withdrawn), 4.0-rc1 and 4.0, and bar at 1.0.
+mud::Index versions_index() {
+  mud::IndexEntry withdrawn = index_entry("foo", "3.0");
+  withdrawn.withdrawn = "it breaks";
+  auto index = mud::make_index({index_entry("foo", "4.0"), index_entry("foo", "1.0"), withdrawn,
+                                index_entry("foo", "4.0-rc1"), index_entry("foo", "2.0"),
+                                index_entry("bar", "1.0")});
+  REQUIRE_MESSAGE(index, (index ? std::string() : index.error().message));
+  return *index;
+}
+
+} // namespace
+
+TEST_CASE("versions: the lowest one that is not lower than what is asked for, or the newest") {
+  const mud::Index index = versions_index();
+  const auto chosen = [&](std::string_view minimum, std::string* passed_over = nullptr) {
+    const auto entry = mud::deps::choose_version(index, "foo", minimum, passed_over);
+    REQUIRE(entry);
+    return (*entry)->version;
+  };
+  CHECK(chosen("") == "4.0");
+  CHECK(chosen("*") == "4.0");
+  CHECK(chosen("1") == "1.0");
+  CHECK(chosen("1.0.1") == "2.0");
+  CHECK(chosen("4.0-rc1") == "4.0-rc1");
+  // Past one that is withdrawn, and past a pre-release that nobody named.
+  std::string passed_over;
+  CHECK(chosen("2.5", &passed_over) == "4.0");
+  CHECK(passed_over.empty());
+  CHECK(chosen("3.0", &passed_over) == "4.0");
+  CHECK(passed_over == "`foo` 3.0 is withdrawn: it breaks; 4.0 is used");
+
+  const auto higher = mud::deps::choose_version(index, "foo", "5");
+  REQUIRE_FALSE(higher);
+  CHECK(higher.error().message == "`foo` asks for version 5 or higher, but the index has 4.0");
+  CHECK(higher.error().exit_code == mud::exit_usage);
+  CHECK(*mud::deps::choose_version(index, "nothing", "1") == nullptr);
+
+  mud::IndexEntry only = index_entry("gone", "1.0");
+  only.withdrawn = "it never worked";
+  const mud::Index one = index_of({only});
+  for (const char* minimum : {"", "1.0", "0.9"}) {
+    const auto none = mud::deps::choose_version(one, "gone", minimum);
+    REQUIRE_FALSE(none);
+    CHECK(none.error().message.find("it never worked") != std::string::npos);
+  }
+}
+
+TEST_CASE("versions: `add` takes the newest, or the version it names") {
+  const mud::Index index = versions_index();
+  const auto add = [&](const std::string& name) {
+    return mud::deps::plan_add(add_request(name), {}, index, std::nullopt);
+  };
+  CHECK(add("foo")->version == "4.0");
+  const auto named = add("foo@1");
+  REQUIRE(named);
+  CHECK(named->name == "foo");
+  CHECK(named->version == "1.0");
+  CHECK(add("foo@4.0-rc1")->version == "4.0-rc1");
+  CHECK(add("foo@3.0").error().message == "`foo` 3.0 is withdrawn: it breaks");
+  CHECK(add("foo@1.5").error().help == "it has 4.0, 4.0-rc1, 3.0 (withdrawn), 2.0, 1.0");
+  CHECK_FALSE(add("foo@"));
+  mud::AddRequest sourced = add_request("foo@1.0");
+  sourced.git = "https://e/foo";
+  CHECK_FALSE(mud::deps::plan_add(sourced, {}, index, std::nullopt));
+}
+
+TEST_CASE("versions: a build takes one version of each library, and keeps what is pinned") {
+  const mud::Index index = versions_index();
+  const auto version = [&](const mud::deps::Minimums& minimums, const mud::Lockfile& lockfile) {
+    const auto selection = mud::deps::select_versions(index, minimums, lockfile, false);
+    REQUIRE(selection);
+    CHECK(selection->index.entries.size() == 2);
+    return selection->index.find("foo")->version +
+           (selection->kept.contains("foo") ? " kept" : "") +
+           (selection->unproven.contains("foo") ? " unproven" : "");
+  };
+  CHECK(version({}, {}) == "4.0");
+  CHECK(version({{"foo", "2.0"}}, {}) == "2.0");
+  // What cannot be had is an error only when it is asked for.
+  CHECK(version({{"foo", "9"}}, {}) == "4.0");
+
+  const auto pinned = [&](const std::string& number, const std::string& commit = commit_a) {
+    mud::Lockfile lockfile;
+    lockfile.set(locked("foo", number, git("https://example.com/foo", "tag", number, commit)));
+    return lockfile;
+  };
+  CHECK(version({}, pinned("1.0")) == "1.0 kept");
+  CHECK(version({{"foo", "1.0"}}, pinned("2.0")) == "2.0 kept");
+  CHECK(version({{"foo", "2.0"}}, pinned("1.0")) == "2.0");
+  CHECK(version({}, pinned("3.0")) == "3.0 kept"); // withdrawn, and pinned
+  // A version the index lacks, from its repository: its release, with the newest one's settings.
+  CHECK(version({}, pinned("2.5")) == "4.0 kept");
+  // From elsewhere: nothing to keep.
+  mud::Lockfile elsewhere;
+  elsewhere.set(locked("foo", "2.5", git("https://evil/foo", "tag", "2.5", commit_a)));
+  CHECK(version({{"foo", "1.0"}}, elsewhere) == "1.0");
+
+  // The recorded entry of such a version is used on the lockfile's word.
+  mud::Lockfile recorded = pinned("2.5");
+  recorded.packages[0].entry =
+      "name = \"foo\"\nversion = \"2.5\"\ngit = \"https://example.com/foo\"\ntag = \"2.5\"\nrev = \"" +
+      commit_a + "\"\n[options]\nOLD = true\n";
+  const auto selection = mud::deps::select_versions(index, {}, recorded, false);
+  REQUIRE(selection);
+  CHECK(selection->index.find("foo")->version == "2.5");
+  CHECK(selection->index.find("foo")->settings.options.contains("OLD"));
+  CHECK(selection->unproven.contains("foo"));
+  // MUD_REGISTRY's folder answers instead of it.
+  CHECK(mud::deps::select_versions(index, {}, recorded, true)->index.find("foo")->version == "4.0");
+}
+
+TEST_CASE("versions: only the project's entries from the index ask for one") {
+  const auto minimums = mud::deps::minimums_of(
+      {from_index("a", "1.2"), from_index("b"), with_source("c", git("https://e/c")),
+       from_index("d", "2.0-rc1")});
+  CHECK(minimums == mud::deps::Minimums{{"a", "1.2"}, {"d", "2.0-rc1"}});
+}

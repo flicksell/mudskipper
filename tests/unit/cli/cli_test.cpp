@@ -796,22 +796,24 @@ namespace {
 
 // An index of three libraries in `folder`, for MUD_REGISTRY.
 void three_library_index(const fs::path& folder) {
-  test::put(folder / "alpha.toml",
-            "name = \"alpha\"\nversion = \"1.2.0\"\n"
-            "git = \"https://example.org/team/alpha\"\ntag = \"v1.2.0\"\n"
-            "rev = \"0123456789abcdef0123456789abcdef01234567\"\n"
-            "repositories = [\"https://mirror.example.net/old/alpha-lib\"]\n"
-            "find = [\"AlphaLib\"]\noptions = { ALPHA_TESTS = false }\n"
-            "targets = [\"alpha::core\"]\n");
-  test::put(folder / "beta.toml",
-            "name = \"beta\"\nversion = \"2.0\"\n"
-            "url = \"https://example.org/beta-2.0.tar.gz\"\n"
-            "sha256 = \"" + std::string(64, 'a') + "\"\n");
-  test::put(folder / "gamma.toml",
-            "name = \"gamma\"\nversion = \"3\"\n"
-            "git = \"https://example.org/team/gamma\"\n"
-            "rev = \"89abcdef0123456789abcdef0123456789abcdef\"\n"
-            "build = \"sources\"\n[sources]\ninclude = [\".\"]\n");
+  const auto put = [&](const std::string& name, const std::string& common, const std::string& own) {
+    const fs::path library = folder / "libraries" / name;
+    test::put(library / "library.toml", "name = \"" + name + "\"\n" + common);
+    test::put(library / "versions" / "one" / "source.toml", own);
+  };
+  put("alpha",
+      "git = \"https://example.org/team/alpha\"\n"
+      "repositories = [\"https://mirror.example.net/old/alpha-lib\"]\n"
+      "find = [\"AlphaLib\"]\noptions = { ALPHA_TESTS = false }\n"
+      "targets = [\"alpha::core\"]\n",
+      "version = \"1.2.0\"\ntag = \"v1.2.0\"\nrev = \"0123456789abcdef0123456789abcdef01234567\"\n");
+  put("beta", "",
+      "version = \"2.0\"\nurl = \"https://example.org/beta-2.0.tar.gz\"\nsha256 = \"" +
+          std::string(64, 'a') + "\"\n");
+  put("gamma",
+      "git = \"https://example.org/team/gamma\"\n"
+      "build = \"sources\"\n[sources]\ninclude = [\".\"]\n",
+      "version = \"3\"\nrev = \"89abcdef0123456789abcdef0123456789abcdef\"\n");
 }
 
 } // namespace
@@ -1114,4 +1116,31 @@ TEST_CASE("cli: new --lib and init --lib refuse a name that CMake has for itself
   CHECK_FALSE(fs::exists(temp.path / "test"));
   CHECK(contains(usage_error(temp.path, {"init", "--lib", "--name", "all"}), "--name"));
   CHECK(mud_in(temp.path, {"new", "test"}).code == 0);
+}
+
+TEST_CASE("cli: a library is shown by its title, with what it is and its versions") {
+  test::TempDir temp;
+  const fs::path library = temp.path / "index" / "libraries" / "delta";
+  const std::string rev = "rev = \"0123456789abcdef0123456789abcdef01234567\"\n";
+  test::put(library / "library.toml",
+            "name = \"delta\"\ntitle = \"My amazing library #69\"\ndescription = \"Amazes\"\n"
+            "licence = \"MIT\"\ngit = \"https://example.org/team/delta\"\n");
+  test::put(library / "versions" / "1.9" / "source.toml", "version = \"1.9\"\n" + rev);
+  test::put(library / "versions" / "1.10" / "source.toml", "version = \"1.10\"\n" + rev);
+  test::put(library / "versions" / "2.0" / "source.toml",
+            "version = \"2.0\"\nwithdrawn = \"it breaks\"\n" + rev);
+  test::ScopedEnv registry("MUD_REGISTRY", (temp.path / "index").string());
+
+  for (const char* text : {"AMAZING", "amazes", "delta"}) {
+    CHECK(mud_in(temp.path, {"search", text}).out ==
+          "delta  1.10  cmake     My amazing library #69: Amazes\n");
+  }
+  const std::string info = mud_in(temp.path, {"info", "delta"}).out;
+  CHECK(info.starts_with("delta 1.10 (My amazing library #69)\n  about     Amazes\n  licence   MIT\n"
+                         "  versions  2.0 (withdrawn), 1.10, 1.9\n"));
+  const std::string old = mud_in(temp.path, {"info", "delta@2.0"}).out;
+  CHECK(old.starts_with("delta 2.0 (My amazing library #69)\n"));
+  CHECK(contains(old, "  withdrawn it breaks\n"));
+  CHECK(contains(usage_error(temp.path, {"info", "delta@3"}),
+                 "the index has no version 3 of `delta`\n  help: `mud info delta` lists those it has"));
 }

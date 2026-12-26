@@ -544,11 +544,11 @@ TEST_CASE("a git source has the line ends its own attributes ask for, and is els
   check(source->dir / "sub");
 
   // The index too, whole or a folder of a repository.
-  const auto whole = mud::fetch_git_folder(file_url(repo), "", "", temp.path / "whole");
+  const auto whole = mud::fetch_git_folder(file_url(repo), "", "", {"/*"}, temp.path / "whole");
   REQUIRE_MESSAGE(whole.has_value(), error_of(whole));
   CHECK(*whole == commit);
   check(temp.path / "whole");
-  const auto folder = mud::fetch_git_folder(file_url(repo), "main", "deep", temp.path / "deep");
+  const auto folder = mud::fetch_git_folder(file_url(repo), "main", "deep", {"/b.c", "/raw.bat"}, temp.path / "deep");
   REQUIRE_MESSAGE(folder.has_value(), error_of(folder));
   CHECK(test::get(temp.path / "deep" / "b.c") == "int b = 1;\r\n");
   CHECK(test::get(temp.path / "deep" / "raw.bat") == "echo 1\n");

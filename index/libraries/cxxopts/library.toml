@@ -1,0 +1,5 @@
+name = "cxxopts"
+description = "Command-line option parser in one C++ header"
+licence = "MIT"
+categories = ["Utilities"]
+git = "https://github.com/jarro2783/cxxopts"

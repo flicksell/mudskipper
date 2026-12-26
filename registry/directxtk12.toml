@@ -1,7 +1,0 @@
-name = "directxtk12"
-version = "2026.12"
-
-git = "https://github.com/microsoft/DirectXTK12"
-rev = "cf883d4ab226118febcf4c2188e2802a2ff02bd0" # dec2026
-
-systems = ["windows"]

@@ -65,7 +65,7 @@ TEST_CASE("manifest: index dependency string form and table form") {
 }
 
 TEST_CASE("manifest: invalid index versions are rejected") {
-  for (const char* bad : {"", "v1.0", "1.2.3.4.5", "1.2-beta", ">=1.0", "1..2"}) {
+  for (const char* bad : {"", "v1.0", "1.2.3.4.5", "1.2-", "1.2beta", ">=1.0", "1..2"}) {
     CAPTURE(bad);
     const mud::Error str_err = parse_error(with_dep(std::string("fmt = \"") + bad + "\""));
     CHECK(str_err.message ==
@@ -78,6 +78,9 @@ TEST_CASE("manifest: invalid index versions are rejected") {
           std::string("mud.toml:5: `dependencies.fmt.version` is not a valid version: `") + bad +
               "`");
   }
+  // A letter or a pre-release after the numbers, as libraries have them.
+  CHECK(dep(R"(fmt = "1.1.1w")").version == "1.1.1w");
+  CHECK(dep(R"(fmt = "1.2-beta")").version == "1.2-beta");
   CHECK(message(with_dep("fmt = { version = 12 }")) ==
         "mud.toml:5: `dependencies.fmt.version` must be a string, found an integer");
 }

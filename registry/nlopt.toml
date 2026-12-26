@@ -1,8 +1,0 @@
-name = "nlopt"
-version = "2.11.0"
-
-git = "https://github.com/stevengj/nlopt"
-tag = "v2.11.0"
-rev = "88c424d4f458412787df96fcc95218acbca224fd"
-
-options = { NLOPT_GUILE = false, NLOPT_JAVA = false, NLOPT_OCTAVE = false, NLOPT_PYTHON = false, NLOPT_SWIG = false }

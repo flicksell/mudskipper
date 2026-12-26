@@ -1,0 +1,13 @@
+# From libsdl.org: `sdl2_mixer` has the GitHub repository.
+name = "sdl3_mixer"
+description = "Plays and mixes music and sound effects for SDL3"
+licence = "Zlib"
+categories = ["Audio", "Game development"]
+
+[options]
+SDLMIXER_DEPS_SHARED = false
+SDLMIXER_GME = false
+SDLMIXER_MIDI_FLUIDSYNTH = false
+SDLMIXER_MP3_MPG123 = false
+SDLMIXER_STRICT = true
+SDLMIXER_VENDORED = false

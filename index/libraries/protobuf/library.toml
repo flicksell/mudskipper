@@ -1,0 +1,9 @@
+name = "protobuf"
+description = "Protocol Buffers: Google's data format, its compiler protoc and the C++ runtime"
+licence = "BSD-3-Clause"
+categories = ["Serialization"]
+homepage = "https://protobuf.dev"
+documentation = "https://protobuf.dev/getting-started/cpptutorial/"
+git = "https://github.com/protocolbuffers/protobuf"
+
+repositories = ["https://github.com/google/protobuf"]

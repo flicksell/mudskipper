@@ -1,0 +1,9 @@
+name = "nghttp2"
+description = "HTTP/2 framing and header compression in C"
+licence = "MIT"
+categories = ["Networking", "Web"]
+git = "https://github.com/nghttp2/nghttp2"
+
+find = ["libnghttp2"]
+
+options = { ENABLE_LIB_ONLY = true }

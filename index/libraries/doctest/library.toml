@@ -1,0 +1,5 @@
+name = "doctest"
+description = "Test framework for C++ in one header"
+licence = "MIT"
+categories = ["Testing"]
+git = "https://github.com/doctest/doctest"

@@ -1,0 +1,5 @@
+name = "simpleini"
+description = "Reads and writes INI files in C++"
+licence = "MIT"
+categories = ["Text and formats"]
+git = "https://github.com/brofield/simpleini"

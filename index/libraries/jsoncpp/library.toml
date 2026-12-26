@@ -1,0 +1,8 @@
+name = "jsoncpp"
+description = "JSON parser and writer for C++ that can keep comments"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/open-source-parsers/jsoncpp"
+
+# The name of its shared build, which projects written against one link (drogon).
+aliases = { jsoncpp_lib = "jsoncpp_static" }

@@ -1,0 +1,7 @@
+name = "nlopt"
+description = "Nonlinear optimization, many algorithms behind one interface"
+licence = "LGPL-2.1-or-later AND MIT"
+categories = ["Math"]
+git = "https://github.com/stevengj/nlopt"
+
+options = { NLOPT_GUILE = false, NLOPT_JAVA = false, NLOPT_OCTAVE = false, NLOPT_PYTHON = false, NLOPT_SWIG = false }

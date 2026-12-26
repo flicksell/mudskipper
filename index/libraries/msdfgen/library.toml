@@ -1,0 +1,12 @@
+name = "msdfgen"
+description = "Makes signed distance fields from glyphs, for sharp text at any size"
+licence = "MIT"
+categories = ["Graphics", "Text and formats"]
+git = "https://github.com/Chlumsky/msdfgen"
+
+[options]
+MSDFGEN_BUILD_STANDALONE = false
+MSDFGEN_DYNAMIC_RUNTIME = true
+MSDFGEN_INSTALL = true
+MSDFGEN_USE_SKIA = false
+MSDFGEN_USE_VCPKG = false

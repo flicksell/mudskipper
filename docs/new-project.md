@@ -56,7 +56,7 @@ A test library belongs in `[dev-dependencies]`, which only tests link:
 
 ```mud
 $ mud add doctest --dev
-    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
       Adding doctest 2.5.3 to dev-dependencies
 ```
 

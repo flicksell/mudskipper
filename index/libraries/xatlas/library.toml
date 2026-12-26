@@ -1,0 +1,11 @@
+name = "xatlas"
+description = "Unwraps meshes and packs their texture coordinates"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/jpcy/xatlas"
+
+build = "sources"
+
+[sources]
+files = ["source/xatlas/xatlas.cpp"]
+include = ["source/xatlas"]

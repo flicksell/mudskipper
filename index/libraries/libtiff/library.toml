@@ -1,0 +1,9 @@
+name = "libtiff"
+description = "Reads and writes TIFF images"
+licence = "libtiff"
+categories = ["Images"]
+git = "https://gitlab.com/libtiff/libtiff"
+
+repositories = ["https://github.com/vadz/libtiff"]
+
+find = ["TIFF"]

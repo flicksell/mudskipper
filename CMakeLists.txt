@@ -13,13 +13,21 @@ file(GLOB_RECURSE MUD_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR
 list(REMOVE_ITEM MUD_CORE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
 file(GLOB_RECURSE MUD_UNIT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/*.cpp")
 
-# Files compiled into the binary and read through util/embedded.hpp: everything under registry/,
-# every *.cmake file under src/ and every *.txt file of docs/help/, each under its path relative
-# to this folder. Globbed like the sources. A change to one of them re-runs this configure, which rewrites the generated file.
+# Files compiled into the binary and read through util/embedded.hpp: what mud reads of index/, every
+# *.cmake file under src/ and every *.txt file of docs/help/, each under its path relative to this
+# folder. Globbed like the sources. A change to one of them re-runs this configure, which rewrites the generated file.
 file(GLOB_RECURSE MUD_EMBEDDED_FILES CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/registry/*"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/docs/help/*.txt")
+# The index without its notes, examples and results.
+file(GLOB MUD_INDEX_FILES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/library.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/source.toml"
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/patches/*"
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/installs.txt")
+file(GLOB_RECURSE MUD_INDEX_OVERLAYS CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/files/*")
+list(APPEND MUD_EMBEDDED_FILES ${MUD_INDEX_FILES} ${MUD_INDEX_OVERLAYS})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${MUD_EMBEDDED_FILES})
 
 # Writes the table src/util/embedded.cpp reads: each name and each file as an array of bytes.

@@ -1,0 +1,9 @@
+name = "spirv-cross"
+description = "Translates SPIR-V shaders to GLSL, HLSL and Metal"
+licence = "Apache-2.0"
+categories = ["Graphics"]
+git = "https://github.com/KhronosGroup/SPIRV-Cross"
+
+find = ["SPIRV-Cross", "spirv_cross_core", "spirv_cross_glsl", "spirv_cross_hlsl", "spirv_cross_msl", "spirv_cross_cpp", "spirv_cross_reflect", "spirv_cross_util", "spirv_cross_c"]
+
+targets = ["spirv-cross-core"]

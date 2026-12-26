@@ -1,0 +1,13 @@
+name = "onetbb"
+description = "Parallel loops, task graphs and concurrent containers (oneTBB)"
+licence = "Apache-2.0"
+categories = ["Concurrency"]
+git = "https://github.com/uxlfoundation/oneTBB"
+
+repositories = [
+  "https://github.com/01org/tbb",
+  "https://github.com/intel/tbb",
+  "https://github.com/oneapi-src/oneTBB",
+]
+
+find = ["TBB"]

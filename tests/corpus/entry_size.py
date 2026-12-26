@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""How much an index entry says: lines per entry of registry/, by build kind.
+"""How much a library of the index says: lines of its library.toml and of the source.toml of its
+newest version together, by build kind; and lines of the source.toml alone, which is what another
+version costs.
 
-A line is a line of the file that is neither blank nor only a comment. Each line belongs to
-the key it sets: a top-level key, a continuation line of that key's multi-line value, or a
-`[table]` header and the lines under it (`[options]` belongs to `options`).
+A line is a line of a file that is neither blank nor only a comment. Each line belongs to the key it
+sets: a top-level key, a continuation line of that key's multi-line value, or a `[table]` header
+and the lines under it (`[options]` belongs to `options`).
 
-    python3 tests/corpus/entry_size.py [--registry registry] [--json]
+    python3 tests/corpus/entry_size.py [--index index] [--json]
 """
 
 from __future__ import annotations
@@ -17,14 +19,12 @@ import statistics
 import sys
 from pathlib import Path
 
-try:
-    import tomllib
-except ImportError as exc:
-    sys.stderr.write(f"error: Python 3.11+ with tomllib is required ({exc})\n")
-    raise SystemExit(1)
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
-IDENTITY = {"name", "version"}
+sys.path.insert(0, str(REPO_ROOT / "index" / "tools"))
+
+import library  # noqa: E402
+
+IDENTITY = {"name", "version", *library.ABOUT}
 SOURCE = {"git", "tag", "rev", "branch", "url", "sha256"}
 OTHER_URLS = {"repositories"}
 
@@ -66,23 +66,21 @@ def lines_by_key(text: str) -> dict[str, int]:
     return counts
 
 
-def measure(registry: Path) -> list[dict]:
+def measure(index: Path) -> list[dict]:
     rows = []
-    for path in sorted(registry.glob("*.toml")):
-        text = path.read_text(encoding="utf-8")
-        entry = tomllib.loads(text)
-        counts = lines_by_key(text)
-        total = sum(counts.values())
-        beyond_source = sum(n for k, n in counts.items() if k not in IDENTITY | SOURCE)
-        settings = sum(n for k, n in counts.items() if k not in IDENTITY | SOURCE | OTHER_URLS)
+    for found in library.load_index(index).values():
+        common = lines_by_key((found.folder / "library.toml").read_text(encoding="utf-8"))
+        own = lines_by_key((found.newest.folder / "source.toml").read_text(encoding="utf-8"))
+        counts = {key: common.get(key, 0) + own.get(key, 0) for key in common.keys() | own.keys()}
         rows.append(
             {
-                "name": entry["name"],
-                "build": entry.get("build", "cmake"),
-                "lines": total,
-                "beyond_source": beyond_source,
-                "settings": settings,
-                "keys": {k: n for k, n in sorted(counts.items())},
+                "name": found.name,
+                "build": found.newest.entry.get("build", "cmake"),
+                "lines": sum(counts.values()),
+                "version_lines": sum(own.values()),
+                "beyond_source": sum(n for k, n in counts.items() if k not in IDENTITY | SOURCE),
+                "settings": sum(n for k, n in counts.items() if k not in IDENTITY | SOURCE | OTHER_URLS),
+                "keys": dict(sorted(counts.items())),
             }
         )
     return rows
@@ -95,9 +93,9 @@ def summary(values: list[int]) -> str:
 
 def render(rows: list[dict]) -> str:
     out = [
-        "| Build | Entries | Lines | Beyond name, version, source | Of those, none | "
+        "| Build | Libraries | Lines | Of these, for a version | Beyond description and source | Of those, none | "
         "Settings (without `repositories`) | Of those, none |",
-        "|---|---:|---|---|---:|---|---:|",
+        "|---|---:|---|---|---|---:|---|---:|",
     ]
     for kind in ["cmake", "sources", "autotools", "meson", "commands", "all"]:
         group = [r for r in rows if kind == "all" or r["build"] == kind]
@@ -107,18 +105,19 @@ def render(rows: list[dict]) -> str:
         settings = [r["settings"] for r in group]
         out.append(
             f"| {kind} | {len(group)} | {summary([r['lines'] for r in group])} | "
+            f"{summary([r['version_lines'] for r in group])} | "
             f"{summary(beyond)} | {sum(1 for v in beyond if v == 0)} | "
             f"{summary(settings)} | {sum(1 for v in settings if v == 0)} |"
         )
     out.append("")
-    out.append("Lines are mean / median / 90th percentile / max per entry.")
+    out.append("Lines are mean / median / 90th percentile / max per library.")
     out.append("")
     keys: dict[str, list[int]] = {}
     for r in rows:
         for k, n in r["keys"].items():
             if k not in IDENTITY | SOURCE:
                 keys.setdefault(k, []).append(n)
-    out.append("| Key | Entries that set it | Lines in all entries |")
+    out.append("| Key | Libraries that set it | Lines in all |")
     out.append("|---|---:|---:|")
     for k, ns in sorted(keys.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         out.append(f"| `{k}` | {len(ns)} | {sum(ns)} |")
@@ -127,10 +126,10 @@ def render(rows: list[dict]) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--registry", type=Path, default=REPO_ROOT / "registry")
-    parser.add_argument("--json", action="store_true", help="Print every entry's counts as JSON.")
+    parser.add_argument("--index", type=Path, default=REPO_ROOT / "index")
+    parser.add_argument("--json", action="store_true", help="Print every library's counts as JSON.")
     args = parser.parse_args()
-    rows = measure(args.registry)
+    rows = measure(args.index)
     sys.stdout.write(json.dumps(rows, indent=2) + "\n" if args.json else render(rows))
     return 0
 

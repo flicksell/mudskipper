@@ -1,0 +1,9 @@
+name = "libxml2"
+description = "XML and HTML parser with XPath and schemas, from GNOME"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://gitlab.gnome.org/GNOME/libxml2"
+
+repositories = ["https://github.com/GNOME/libxml2"]
+
+options = { LIBXML2_WITH_ICONV = false }

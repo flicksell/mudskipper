@@ -1,0 +1,7 @@
+name = "cunit"
+description = "Unit test framework for C"
+licence = "LGPL-2.0-or-later"
+categories = ["Testing"]
+git = "https://gitlab.com/cunity/cunit"
+
+options = { CUNIT_DISABLE_EXAMPLES = true, CUNIT_DISABLE_TESTS = true }

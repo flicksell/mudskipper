@@ -9,18 +9,19 @@
 #include <string_view>
 #include <vector>
 
+#include "index/index.hpp"
 #include "test_support.hpp"
 #include "util/embedded.hpp"
 
 namespace {
 
-// What the bootstrap build has to embed, read from the source tree: every file under
-// registry/, every *.cmake file under src/ and every *.txt file under docs/help/, by its path
+// What the bootstrap build has to embed, read from the source tree: the files
+// under index/ that mud reads, every *.cmake file under src/ and every *.txt file under docs/help/, by its path
 // from the repository root.
 std::map<std::string, std::string> files_to_embed() {
   const std::filesystem::path repository = std::filesystem::path(MUD_TEST_DATA_DIR).parent_path();
   std::map<std::string, std::string> files;
-  for (const char* folder : {"registry", "src", "docs/help"}) {
+  for (const char* folder : {"index", "src", "docs/help"}) {
     const std::filesystem::path root = repository / folder;
     if (!std::filesystem::is_directory(root)) {
       continue;
@@ -30,7 +31,9 @@ std::map<std::string, std::string> files_to_embed() {
       const std::string_view extension =
           std::string_view(folder) == "docs/help" ? ".txt" : ".cmake";
       const bool wanted =
-          std::string_view(folder) == "registry" || entry.path().extension().string() == extension;
+          std::string_view(folder) == "index"
+              ? mud::index_reads(std::filesystem::relative(entry.path(), root).generic_string())
+              : entry.path().extension().string() == extension;
       if (wanted && entry.is_regular_file()) {
         files[std::filesystem::relative(entry.path(), repository).generic_string()] =
             test::get(entry.path());
@@ -70,7 +73,7 @@ TEST_CASE("every file to embed is in the binary, byte for byte") {
 TEST_CASE("embedded_files lists exactly the embedded names under a prefix, sorted") {
   const std::map<std::string, std::string> files = files_to_embed();
   for (const std::string_view prefix :
-       {"", "registry/", "src/", "src/intercept/", "r", "s", "docs/help/"}) {
+       {"", "index/", "src/", "src/intercept/", "i", "s", "docs/help/"}) {
     CAPTURE(prefix);
     const std::vector<std::string> names = embedded_names(prefix);
     CHECK(names == names_with_prefix(files, prefix));
@@ -80,9 +83,9 @@ TEST_CASE("embedded_files lists exactly the embedded names under a prefix, sorte
 
 TEST_CASE("a name that is not embedded gives nothing") {
   CHECK_FALSE(mud::embedded_file("").has_value());
-  CHECK_FALSE(mud::embedded_file("registry").has_value());
-  CHECK_FALSE(mud::embedded_file("registry/").has_value());
-  CHECK_FALSE(mud::embedded_file("registry/no-such-library.toml").has_value());
+  CHECK_FALSE(mud::embedded_file("index").has_value());
+  CHECK_FALSE(mud::embedded_file("index/").has_value());
+  CHECK_FALSE(mud::embedded_file("index/libraries/no-such-library/library.toml").has_value());
   CHECK_FALSE(mud::embedded_file("CMakeLists.txt").has_value());
   CHECK_FALSE(mud::embedded_file("src/main.cpp").has_value());
   CHECK(mud::embedded_files("no-such-folder/").empty());

@@ -1,0 +1,57 @@
+# Long because: PostgreSQL has no build of its client library alone, and another build system on Windows.
+name = "libpq"
+description = "PostgreSQL's client library for C"
+licence = "PostgreSQL"
+categories = ["Databases"]
+documentation = "https://www.postgresql.org/docs/current/libpq.html"
+install-first = { winget = "StrawberryPerl.StrawberryPerl", pip = "meson" }
+
+repositories = [
+  "https://github.com/postgres/postgres",
+  "https://git.postgresql.org/git/postgresql.git",
+]
+
+find = ["PostgreSQL"]
+
+build = "autotools"
+
+# OpenSSL's two libraries are put into libpq's own, with PostgreSQL's two: CMake's FindPostgreSQL and
+# a plain -lpq name that one file only.
+[commands]
+tools = ["perl", "ar", "ranlib"]
+deps = ["openssl"]
+args = [
+  "BISON=echo bison GNU Bison 3.8", "FLEX=true",
+  "--with-ssl=openssl", "--without-icu", "--without-readline", "--without-zlib",
+]
+build = [
+  ["make", "-j{jobs}", "-C", "src/backend/utils", "../../../src/include/utils/header-stamp"],
+  # src/common reads the catalog headers that genbki.pl writes (catalog/pg_tablespace_d.h).
+  ["make", "-j{jobs}", "-C", "src/include/catalog", "generated-headers"],
+  ["make", "-j{jobs}", "-C", "src/port", "libpgport_shlib.a", "pg_config_paths.h"],
+  ["make", "-j{jobs}", "-C", "src/common", "libpgcommon_shlib.a"],
+  ["make", "-j{jobs}", "-C", "src/interfaces/libpq", "SHLIB_PREREQS=", "libpq.a", "libpq.pc"],
+]
+install = [[
+  "sh", "-ec",
+  "rm -rf _merge; mkdir -p \"{destdir}{prefix}/lib/pkgconfig\" \"{destdir}{prefix}/include/libpq\"; for a in \"{build}/src/interfaces/libpq/libpq.a\" \"{build}/src/common/libpgcommon_shlib.a\" \"{build}/src/port/libpgport_shlib.a\" \"{deps.openssl}/lib/libssl.a\" \"{deps.openssl}/lib/libcrypto.a\"; do mkdir -p \"_merge/${{a##*/}}\"; (cd \"_merge/${{a##*/}}\" && ar x \"$a\"); done; ar rcs \"{destdir}{prefix}/lib/libpq.a\" _merge/*/*.o; ranlib \"{destdir}{prefix}/lib/libpq.a\"; cp \"{source}/src/interfaces/libpq/libpq-fe.h\" \"{source}/src/interfaces/libpq/libpq-events.h\" \"{source}/src/include/postgres_ext.h\" \"{source}/src/include/pg_config_manual.h\" src/include/pg_config.h src/include/pg_config_os.h \"{destdir}{prefix}/include/\"; cp \"{source}/src/include/libpq/libpq-fs.h\" \"{destdir}{prefix}/include/libpq/\"; sed -e 's/-lpgcommon//g' -e 's/-lpgport//g' src/interfaces/libpq/libpq.pc > \"{destdir}{prefix}/lib/pkgconfig/libpq.pc\"",
+]]
+
+# PostgreSQL's own Meson build, which makes the static library beside a DLL: only the static one is
+# built, with the two libraries its objects need. No grammar is, so Perl stands in for the flex and
+# bison its configure asks for. The header names the system libraries that libpq and OpenSSL need;
+# configure's checks, which link OpenSSL, get them from c_link_args.
+[windows]
+build = "meson"
+
+[windows.commands]
+tools = ["perl", "cmd"]
+deps = ["openssl"]
+args = [
+  "--default-library=both", # it refuses `static`
+  "-DFLEX=perl", "-DBISON=perl", "-Dssl=openssl",
+  "-Dextra_include_dirs={deps.openssl}/include", "-Dextra_lib_dirs={deps.openssl}/lib",
+  "-Dc_link_args=ws2_32.lib gdi32.lib advapi32.lib crypt32.lib user32.lib",
+]
+build = [["meson", "compile", "-j", "{jobs}", "libpq:static_library", "libpgcommon_shlib", "libpgport_shlib"]]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include\libpq" && lib /nologo /out:"{prefix}\lib\libpq.lib" src\interfaces\libpq\libpq.a src\common\libpgcommon_shlib.a src\port\libpgport_shlib.a "{deps.openssl}\lib\libssl.lib" "{deps.openssl}\lib\libcrypto.lib" && (echo #pragma comment^(lib, "ws2_32"^)& echo #pragma comment^(lib, "secur32"^)& echo #pragma comment^(lib, "crypt32"^)& type "{source}\src\interfaces\libpq\libpq-fe.h")>"{prefix}\include\libpq-fe.h" && (for %h in (interfaces\libpq\libpq-events.h include\postgres_ext.h include\pg_config_manual.h) do copy "{source}\src\%h" "{prefix}\include") && copy src\include\pg_config.h "{prefix}\include" && copy src\include\pg_config_os.h "{prefix}\include" && copy "{source}\src\include\libpq\libpq-fs.h" "{prefix}\include\libpq"']]

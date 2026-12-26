@@ -90,7 +90,7 @@ class DepsRegressionTests(MudTestCase):
         # minizip-ng looks zlib up QUIET; its entry makes the lookup required with
         # CMAKE_REQUIRE_FIND_PACKAGE_ZLIB, and the dependency is built first, without a guess.
         self._optional_registry()
-        registry = self.tmp / "registry" / "ix-opt-consumer.toml"
+        registry = self.tmp / "registry" / "libraries" / "ix-opt-consumer" / "library.toml"
         registry.write_text(
             registry.read_text(encoding="utf-8")
             + "options = { CMAKE_REQUIRE_FIND_PACKAGE_IxOptDep = true }\n",

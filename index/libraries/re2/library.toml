@@ -1,0 +1,5 @@
+name = "re2"
+description = "Regular expressions matched in linear time, from Google"
+licence = "BSD-3-Clause"
+categories = ["Text and formats"]
+git = "https://github.com/google/re2"

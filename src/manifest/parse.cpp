@@ -661,7 +661,7 @@ void check_dependency_version(Context& ctx, const Region& where, const std::stri
                               std::string_view text, std::string& out) {
   if (text == "*") {
     out.clear();
-  } else if (is_version(text)) {
+  } else if (is_library_version(text)) {
     out = std::string(text);
   } else {
     ctx.fail(where, key_name + " is not a valid version: " + ticked(one_line(text)),

@@ -1,6 +1,0 @@
-name = "double-conversion"
-version = "3.4.0"
-
-git = "https://github.com/google/double-conversion"
-tag = "v3.4.0"
-rev = "9dd6227ee3e29807183e56877f0282aeb40b8b1e"

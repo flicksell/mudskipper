@@ -1,0 +1,11 @@
+name = "libwebsockets"
+description = "WebSocket, HTTP and MQTT client and server in C"
+licence = "MIT"
+categories = ["Networking", "Web"]
+git = "https://github.com/warmcat/libwebsockets"
+
+# Not on macOS, where its pkg-config lookup takes the OpenSSL of Homebrew.
+systems = ["linux", "windows"]
+
+options = { LWS_WITHOUT_TESTAPPS = true }
+deps = ["openssl"]

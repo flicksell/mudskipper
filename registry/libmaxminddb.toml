@@ -1,8 +1,0 @@
-name = "libmaxminddb"
-version = "1.14.1"
-
-git = "https://github.com/maxmind/libmaxminddb"
-tag = "1.14.1"
-rev = "4a3d17a621c0ebcb81498fd34d313f67fd940ab5"
-
-find = ["maxminddb"]

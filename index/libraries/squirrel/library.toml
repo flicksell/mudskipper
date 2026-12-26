@@ -1,0 +1,8 @@
+name = "squirrel"
+description = "Object-oriented scripting language for embedding, used in games"
+licence = "MIT"
+categories = ["Scripting"]
+git = "https://github.com/albertodemichelis/squirrel"
+
+options = { DISABLE_DYNAMIC = true }
+targets = ["squirrel::squirrel_static", "squirrel::sqstdlib_static"]

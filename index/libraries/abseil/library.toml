@@ -1,0 +1,8 @@
+name = "abseil"
+description = "Google's C++ library: strings, containers, time, synchronization, status and flags"
+licence = "Apache-2.0"
+categories = ["Utilities"]
+git = "https://github.com/abseil/abseil-cpp"
+
+find = ["absl"]
+targets = ["absl::strings"]

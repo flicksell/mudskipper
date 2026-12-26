@@ -1,8 +1,0 @@
-name = "spdlog"
-version = "1.17.0"
-
-git = "https://github.com/gabime/spdlog"
-tag = "v1.17.0"
-rev = "79524ddd08a4ec981b7fea76afd08ee05f83755d"
-
-options = { SPDLOG_FMT_EXTERNAL = true }

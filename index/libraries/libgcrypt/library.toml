@@ -1,0 +1,13 @@
+name = "libgcrypt"
+description = "The cryptographic functions of GnuPG"
+licence = "LGPL-2.1-or-later"
+categories = ["Cryptography"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+build = "autotools"
+
+[commands]
+deps = ["libgpg-error"]
+args = ["GPGRT_CONFIG={deps.libgpg-error}/bin/gpgrt-config"]

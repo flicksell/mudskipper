@@ -1,0 +1,14 @@
+name = "mongo-c-driver"
+description = "MongoDB client in C"
+licence = "Apache-2.0"
+categories = ["Databases"]
+git = "https://github.com/mongodb/mongo-c-driver"
+
+find = ["mongoc", "bson"]
+options = { ENABLE_ZLIB = "SYSTEM" }
+
+[linux]
+options = { ENABLE_SSL = "OPENSSL" }
+
+[windows]
+options = { CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP = true }

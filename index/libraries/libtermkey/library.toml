@@ -1,0 +1,11 @@
+# Built by the CMakeLists.txt in its version's files/: its own Makefile needs GNU libtool, which macOS
+# lacks.
+name = "libtermkey"
+description = "Reads keys and mouse events from a terminal"
+licence = "MIT"
+categories = ["User interface"]
+
+# Not on Windows: a library for Unix terminals.
+systems = ["linux", "macos"]
+
+find = ["termkey"]

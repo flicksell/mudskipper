@@ -1,0 +1,19 @@
+# Official libsdl.org archive avoids URL collision with sdl3 (same GitHub repo).
+name = "sdl2"
+description = "Windows, input, audio and 2D rendering for games and multimedia programs"
+licence = "Zlib"
+categories = ["User interface", "Game development", "Audio"]
+homepage = "https://www.libsdl.org"
+documentation = "https://wiki.libsdl.org/SDL2/FrontPage"
+install-first = { apt = "xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev", dnf = "libX11-devel libXext-devel libXrandr-devel libXcursor-devel libXfixes-devel libXi-devel libXScrnSaver-devel wayland-devel libxkbcommon-devel mesa-libEGL-devel mesa-libGL-devel alsa-lib-devel pulseaudio-libs-devel systemd-devel dbus-devel" }
+
+find = ["SDL2", "PrivateSDL2"]
+targets = ["SDL2::SDL2", "SDL2::SDL2main"]
+
+[options]
+# Found on a machine that has it installed, and then its header is the machine's.
+SDL_LIBSAMPLERATE = false
+
+[macos]
+# Embed framework autolink records in libSDL2.a so projects linking it directly find them.
+options = { CMAKE_C_FLAGS = "-fmodules" }

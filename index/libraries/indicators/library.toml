@@ -1,0 +1,5 @@
+name = "indicators"
+description = "Progress bars and spinners for the terminal, header-only"
+licence = "MIT"
+categories = ["User interface"]
+git = "https://github.com/p-ranav/indicators"

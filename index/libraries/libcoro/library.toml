@@ -1,0 +1,10 @@
+name = "libcoro"
+description = "Tasks, thread pools and I/O for C++20 coroutines"
+licence = "Apache-2.0"
+categories = ["Concurrency"]
+git = "https://github.com/jbaldwin/libcoro"
+
+# Not on macOS: it uses std::stop_token, which the C++ library of Xcode 16 lacks.
+systems = ["linux", "windows"]
+
+options = { LIBCORO_EXTERNAL_DEPENDENCIES = true }

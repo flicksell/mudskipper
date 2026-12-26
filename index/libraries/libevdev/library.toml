@@ -1,0 +1,15 @@
+name = "libevdev"
+description = "Reads events of Linux input devices"
+licence = "MIT"
+categories = ["User interface"]
+
+repositories = ["https://gitlab.freedesktop.org/libevdev/libevdev"]
+
+# Linux input event device library.
+systems = ["linux"]
+
+build = "autotools"
+
+[commands]
+tools = ["python3"]
+args = ["--disable-gcov"]

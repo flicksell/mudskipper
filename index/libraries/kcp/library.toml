@@ -1,0 +1,11 @@
+name = "kcp"
+description = "Reliable transport protocol on top of UDP"
+licence = "MIT"
+categories = ["Networking"]
+git = "https://github.com/skywind3000/kcp"
+
+build = "sources"
+
+[sources]
+files = ["ikcp.c"]
+headers = ["ikcp.h"]

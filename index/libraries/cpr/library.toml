@@ -1,0 +1,7 @@
+name = "cpr"
+description = "C++ interface to curl, modelled on Python's Requests"
+licence = "MIT"
+categories = ["Web", "Networking"]
+git = "https://github.com/libcpr/cpr"
+
+options = { CPR_ENABLE_SSL = false, CPR_USE_SYSTEM_CURL = true }

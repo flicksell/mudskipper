@@ -1,0 +1,15 @@
+name = "libarchive"
+description = "Reads and writes tar, zip, 7z, cpio and other archives"
+licence = "BSD-2-Clause"
+categories = ["Compression"]
+git = "https://github.com/libarchive/libarchive"
+
+find = ["LibArchive"]
+deps = ["bzip2", "lz4", "xz", "zlib", "zstd"]
+
+# CMake's FindLibArchive, which answers for it, links neither iconv nor xmllite.
+[macos]
+options = { ENABLE_ICONV = false }
+
+[windows]
+options = { ENABLE_WIN32_XMLLITE = false }

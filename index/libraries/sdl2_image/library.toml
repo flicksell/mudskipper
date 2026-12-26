@@ -1,0 +1,15 @@
+# Official libsdl.org archive avoids URL collision with sdl3_image (same GitHub repo).
+name = "sdl2_image"
+description = "Loads PNG, JPEG and other images for SDL2"
+licence = "Zlib"
+categories = ["Images", "Game development"]
+
+[options]
+SDL2IMAGE_AVIF = false
+SDL2IMAGE_BACKEND_IMAGEIO = false
+SDL2IMAGE_BACKEND_STB = false
+SDL2IMAGE_DEPS_SHARED = false
+SDL2IMAGE_STRICT = true
+SDL2IMAGE_TIF = false
+SDL2IMAGE_VENDORED = false
+SDL2IMAGE_WEBP = false

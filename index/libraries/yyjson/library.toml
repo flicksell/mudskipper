@@ -1,0 +1,5 @@
+name = "yyjson"
+description = "JSON parser and writer in C"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/ibireme/yyjson"

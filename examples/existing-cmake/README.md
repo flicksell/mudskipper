@@ -31,7 +31,7 @@ ZLIB     this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/u
 
 ```mud
 $ mud add zlib
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
     Creating mud.toml for `checksum`
       Adding zlib 1.4 to dependencies
 $ mud build
@@ -56,7 +56,7 @@ $ mud build
 error: `checksum` requires the CMake package `ZLIB`, which is in the index
   help: add it with: mud add zlib, or leave it to this machine with `from-machine = ["ZLIB"]` under [cmake]
 $ mud add zlib
-    Updating index from https://github.com/flicksell/mudskipper (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
       Adding zlib 1.4 to dependencies
 $ mud build
 ...

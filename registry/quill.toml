@@ -1,6 +1,0 @@
-name = "quill"
-version = "14.1.0"
-
-git = "https://github.com/odygrd/quill"
-tag = "v14.1.0"
-rev = "0c8aa0e4768e74c304cb5cb00da17560412cf416"

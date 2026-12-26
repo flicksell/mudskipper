@@ -1,0 +1,9 @@
+name = "qtwebsockets"
+description = "WebSocket client and server for Qt"
+licence = "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR LicenseRef-Qt-Commercial"
+categories = ["Networking", "Web"]
+git = "https://github.com/qt/qtwebsockets"
+
+repositories = ["https://code.qt.io/qt/qtwebsockets.git"]
+
+find = ["Qt6WebSockets"]

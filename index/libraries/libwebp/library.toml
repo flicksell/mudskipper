@@ -1,0 +1,9 @@
+name = "libwebp"
+description = "Encoder and decoder of WebP images"
+licence = "BSD-3-Clause"
+categories = ["Images"]
+git = "https://chromium.googlesource.com/webm/libwebp"
+
+repositories = ["https://github.com/webmproject/libwebp"]
+
+find = ["WebP"]

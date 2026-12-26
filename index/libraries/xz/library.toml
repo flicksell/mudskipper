@@ -1,0 +1,12 @@
+name = "xz"
+description = "LZMA and xz compression (liblzma)"
+licence = "0BSD"
+categories = ["Compression"]
+git = "https://github.com/tukaani-project/xz"
+
+repositories = [
+  "https://git.tukaani.org/xz.git",
+  "https://github.com/xz-mirror/xz",
+]
+
+find = ["LibLZMA"]

@@ -1,0 +1,14 @@
+name = "readline"
+description = "Line editing and history for command-line programs (GNU)"
+licence = "GPL-3.0-or-later"
+categories = ["User interface"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+build = "autotools"
+
+[commands]
+deps = ["ncurses"]
+args = ["--with-curses", "CPPFLAGS=-I{deps.ncurses}/include -I{deps.ncurses}/include/ncursesw"]
+install = [["make", "install-static", "DESTDIR={destdir}"]]

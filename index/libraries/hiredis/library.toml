@@ -1,0 +1,5 @@
+name = "hiredis"
+description = "Redis client in C"
+licence = "BSD-3-Clause"
+categories = ["Databases"]
+git = "https://github.com/redis/hiredis"

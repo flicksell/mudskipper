@@ -1,0 +1,12 @@
+name = "implot3d"
+description = "3D plots for Dear ImGui"
+licence = "MIT"
+categories = ["User interface"]
+git = "https://github.com/brenocq/implot3d"
+
+build = "sources"
+
+[sources]
+files = ["implot3d*.cpp"]
+headers = ["implot3d*.h"]
+deps = ["imgui"]

@@ -1,0 +1,8 @@
+name = "directxmath"
+description = "Microsoft's vector and matrix library for graphics, with SIMD"
+licence = "MIT"
+categories = ["Math", "Graphics"]
+git = "https://github.com/microsoft/DirectXMath"
+
+# Linux and macOS have it inside other SDKs only: its headers need Microsoft's sal.h.
+systems = ["windows"]

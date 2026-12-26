@@ -1,0 +1,5 @@
+name = "vk-bootstrap"
+description = "Creates the Vulkan instance, device and swapchain"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/charles-lunarg/vk-bootstrap"

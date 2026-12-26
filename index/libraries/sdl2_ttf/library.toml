@@ -1,0 +1,7 @@
+# Official libsdl.org archive avoids URL collision with sdl3-ttf (same GitHub repo).
+name = "sdl2_ttf"
+description = "Draws text from font files for SDL2"
+licence = "Zlib"
+categories = ["Text and formats", "Game development"]
+
+options = { SDL2TTF_VENDORED = false }

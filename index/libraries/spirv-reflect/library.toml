@@ -1,0 +1,14 @@
+name = "spirv-reflect"
+description = "Reads the inputs and bindings of SPIR-V shaders"
+licence = "Apache-2.0"
+categories = ["Graphics"]
+git = "https://github.com/KhronosGroup/SPIRV-Reflect"
+
+build = "sources"
+
+[sources]
+files = ["spirv_reflect.c"]
+include = ["."]
+headers = ["spirv_reflect.h"]
+defines = ["SPIRV_REFLECT_USE_SYSTEM_SPIRV_H"]
+deps = ["spirv-headers"]

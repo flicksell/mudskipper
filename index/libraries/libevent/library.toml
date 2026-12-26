@@ -1,0 +1,11 @@
+name = "libevent"
+description = "Event loop with buffered sockets, DNS and HTTP, in C"
+licence = "BSD-3-Clause"
+categories = ["Networking", "Concurrency"]
+git = "https://github.com/libevent/libevent"
+
+targets = ["libevent::core"]
+
+[options]
+EVENT__DISABLE_OPENSSL = true
+EVENT__LIBRARY_TYPE = "STATIC"

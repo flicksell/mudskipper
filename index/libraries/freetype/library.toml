@@ -1,0 +1,15 @@
+name = "freetype"
+description = "Font engine that loads and rasterizes TrueType, OpenType and other fonts"
+licence = "FTL OR GPL-2.0-or-later"
+categories = ["Text and formats", "Graphics"]
+git = "https://gitlab.freedesktop.org/freetype/freetype"
+
+repositories = [
+  "https://git.savannah.gnu.org/git/freetype/freetype2.git",
+  "https://github.com/freetype/freetype",
+]
+
+[windows]
+# A Debug build, which is what `dev` builds dependencies as with MSVC, names the library
+# freetyped.lib; Find modules that libraries ship (SFML's) look for freetype.lib only.
+options = { DISABLE_FORCE_DEBUG_POSTFIX = true }

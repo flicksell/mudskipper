@@ -1,0 +1,19 @@
+name = "libsodium"
+description = "Encryption, signatures, password hashing and key exchange"
+licence = "ISC"
+categories = ["Cryptography"]
+
+repositories = ["https://github.com/jedisct1/libsodium"]
+
+find = ["sodium"]
+aliases = { sodium = "libsodium::libsodium" }
+
+build = "autotools"
+
+# What libsodium's own Visual Studio project does: every C file with these definitions, and the
+# version.h it ships for Visual C++. SODIUM_STATIC goes into the installed export.h, as a user
+# of the static library must define it.
+[windows.commands]
+tools = ["cmd"]
+build = [["cmd", "/d", "/c", 'md sodium && copy "{source}\builds\msvc\version.h" sodium && (for /r "{source}\src\libsodium" %f in (*.c) do @echo "%f")>files.txt && cl /nologo /c /MP{jobs} {cflags} /DSODIUM_STATIC /DNATIVE_LITTLE_ENDIAN /D_CRT_SECURE_NO_WARNINGS /I. /Isodium /I"{source}\src\libsodium\include" /I"{source}\src\libsodium\include\sodium" @files.txt && lib /nologo /out:libsodium.lib *.obj']]
+install = [["cmd", "/d", "/c", 'md "{prefix}\lib" "{prefix}\include\sodium" && copy libsodium.lib "{prefix}\lib" && copy "{source}\src\libsodium\include\sodium.h" "{prefix}\include" && copy "{source}\src\libsodium\include\sodium\*.h" "{prefix}\include\sodium" && copy sodium\version.h "{prefix}\include\sodium" && (echo #define SODIUM_STATIC 1& type "{source}\src\libsodium\include\sodium\export.h")>"{prefix}\include\sodium\export.h"']]

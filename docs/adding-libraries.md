@@ -202,4 +202,4 @@ To test it, add your library to a scratch project with `--path`, or with `--git`
 
 A `commands` recipe in this file runs programs on your users' machines, so `mud` says when it uses one. A user can refuse such recipes with [`MUD_NO_PACKAGE_COMMANDS`](environment.md).
 
-To make the library available by name to everyone, add it to the index: [Index entries](contributing-to-index.md).
+To make the library available by name to everyone, add it to the index: [Adding libraries to the index](contributing-to-index.md).

@@ -32,7 +32,7 @@ source = "git+https://example.com/tinymath.git?branch=main#37a2e2132b..."
 |---|---|
 | `version` at the top | The format: 2 when a library comes from the index, else 1 |
 | `name` | The library |
-| `version` | Its version, for a library of the index |
+| `version` | Its version, for a library of the index. It stays while nothing asks for a higher one |
 | `source` | Where it comes from, and the commit or SHA-256 that is used |
 | `entry` | The index entry it was added with. A later change of the index does not change your build |
 | `declared = true` | Pinned for a `FetchContent` declaration of a CMake project |
@@ -51,6 +51,7 @@ A library given by `path` is recorded by its path alone. Such a project does not
 | Build | Libraries that others bring are added. Nothing is removed, since another system may need it |
 | `mud update` | Every tag and branch is looked up again, and the newest index is used. Entries that only other libraries need are dropped, and the next build pins them again |
 | `mud update <name>` | The same for one library |
+| `mud update <name>@<version>` | The library is pinned to that version, which may be older |
 
 After `mud add` or `mud update`, build once before you commit, so that the libraries your libraries bring are pinned too.
 

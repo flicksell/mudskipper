@@ -1,9 +1,0 @@
-name = "paho-mqtt-cpp"
-version = "1.7.0"
-
-git = "https://github.com/eclipse-paho/paho.mqtt.cpp"
-tag = "v1.7.0"
-rev = "7bca7e0a16852d8ae819bf5bf3f0314c8c8ba6e8"
-
-find = ["PahoMqttCpp"]
-targets = ["PahoMqttCpp::paho-mqttpp3-static"]

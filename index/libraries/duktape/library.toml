@@ -1,0 +1,12 @@
+name = "duktape"
+description = "JavaScript engine in C for embedding"
+licence = "MIT"
+categories = ["Scripting"]
+
+repositories = ["https://github.com/svaarala/duktape", "https://github.com/svaarala/duktape-releases"]
+
+build = "sources"
+
+[sources]
+files = ["src/duktape.c"]
+include = ["src"]

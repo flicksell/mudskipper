@@ -1,0 +1,11 @@
+name = "expat"
+description = "Stream-oriented XML parser in C"
+licence = "MIT"
+categories = ["Serialization"]
+git = "https://github.com/libexpat/libexpat"
+
+subdir = "expat"
+
+[windows]
+# Off with Visual C++ by default; Meson builds (fontconfig) find expat by its .pc file.
+options = { EXPAT_BUILD_PKGCONFIG = true }

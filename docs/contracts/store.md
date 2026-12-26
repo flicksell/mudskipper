@@ -26,7 +26,7 @@ Status: Implemented (M1; the Windows parts in M2), on macOS, Linux and Windows.
   toolchain/<text hash16>.cmake     toolchain files for dependency builds, named by their text
   toolchain/compilers.json          cached SHA-256 of compiler files (toolchain.md)
   hook/mud-hook-<id>.cmake      the hook, written from the binary
-  index/<key16>/                the index fetched from one source: <commit>/ folders (the `*.toml` files and `installs.txt`), `current`, `attempted` (index.md)
+  index/<key16>/                the index fetched from one source: <commit>/ folders (the files `mud` reads, at their paths), `current`, `attempted` (index.md)
   pkgconfig/                    the empty and the system .pc folders, and bin/pkg-config, mud's own (interception.md)
   downloads/<algorithm>-<hash>  files a configure downloads with a hash, fetched once and given to it (interception.md, "Downloads during a configure")
 ```
@@ -50,7 +50,7 @@ Pinning turns what a manifest or an index entry asks for into exact content:
 - A `rev` is the commit and must be the full 40 characters.
 - This happens once, when the lockfile entry is created, and again only on `mud update` ([lockfile.md](lockfile.md)), or when a `FetchContent` declaration of the project names another ref ([wrapped.md](wrapped.md)).
 
-The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. What was asked for (the tag) is not part of it. For a `git` source the hash starts with a line that says how it is checked out, now `3` (step 2 below): when `mud` changes that, every git source gets a new folder and is fetched once more, and the old one is not used again.
+The **source id** is the first 16 characters of the SHA-256 of the *source identity*: `git+<url>#<commit>` or `url+<url>#sha256=<hash>`. For a source that the index changes ([index.md](index.md), "Patches and files"), `&changes=<hash>` follows, the SHA-256 of the names and SHA-256 of its patches and files, in order. What was asked for (the tag) is not part of it. For a `git` source the hash starts with a line that says how it is checked out, now `3` (step 2 below): when `mud` changes that, every git source gets a new folder and is fetched once more, and the old one is not used again.
 
 Fetching a pinned source into `src/<name>-<source id>/`:
 
@@ -77,8 +77,9 @@ Fetching a pinned source into `src/<name>-<source id>/`:
    - a name or a link target of more than 4096 bytes.
 
    These are far above any library's: source code packs to between a third and a tenth of its size. `MUD_UNPACK_LIMITS=off` takes the first three away for an archive that is trusted; the error's help says so. The archives of the CMake and Ninja that `mud` downloads are under the same limits. How large a download may be is not limited.
-3. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
-4. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
+3. **Patches and files** that the index has for this version of the library ([index.md](index.md), "Patches and files") are applied: each patch with `git apply`, in the order of their names, then the files.
+4. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
+5. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
 
 Rules that follow:
 
@@ -86,7 +87,7 @@ Rules that follow:
 - **`git` must be installed** for a `git` source. When it is not, the error's help is the platform's install command. Building a project whose sources are already in `src/` needs no `git`.
 - **A git source is verified by construction**: the commit names its own content. An archive is verified by its hash.
 - **Submodules are fetched only when asked for** (below).
-- **The same bytes on every machine.** What is in `src/` follows from the commit alone: its committed bytes, with the line ends that the source's own committed `.gitattributes` files ask for (`text`, `eol`), and nothing that the machine or the user's git settings say.
+- **The same bytes on every machine.** What is in `src/` follows from the commit alone, and from the index's patches and files when there are any: its committed bytes, with the line ends that the source's own committed `.gitattributes` files ask for (`text`, `eol`), and nothing that the machine or the user's git settings say.
 
   | What asks | What happens |
   |---|---|
@@ -114,11 +115,13 @@ Rules that follow:
 - allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
 - never waits for a password.
 
+`git apply` patches a source that is no repository: it runs in the staging folder with none named, and with the folders above it closed to the search (`GIT_CEILING_DIRECTORIES`), since inside a repository it would pass over the files that are not of that repository.
+
 The user's own configuration, such as a credential helper or `core.sshCommand` in `~/.gitconfig`, applies as usual.
 
 ### Builds that write into their source
 
-A source folder is shared by every build of that source, whatever its options, profile or dependencies, and by builds of other keys that run at the same time. A build that wrote into it (a generated header, zlib's rename of `zconf.h`, an in-source configure) would change every later build of the source, under keys that do not say so. That is why it is read-only (step 4 above), and the reason for each rule here:
+A source folder is shared by every build of that source, whatever its options, profile or dependencies, and by builds of other keys that run at the same time. A build that wrote into it (a generated header, zlib's rename of `zconf.h`, an in-source configure) would change every later build of the source, under keys that do not say so. That is why it is read-only (step 5 above), and the reason for each rule here:
 
 - **A refused write starts the build again in a copy.** When a configure, build or install step of a CMake build, or a step of a `commands` recipe, fails and its log shows a refused write (`Permission denied`, `Read-only file system`, or Windows' `Access is denied`), `mud` prints `Copying the source of <label>, which its build writes into` and starts the build again, once, from configure, in a private copy: `build/<name>-<key16>.source/`, made under the entry's lock. The copy is cloned where the file system can share blocks (`clonefile` on APFS, `FICLONE` on Btrfs and XFS) and copied file by file elsewhere; every file in it is writable and keeps the modification time it has in the shared folder, because `make` compares them (an autotools build whose `configure` looked newer than its `aclocal.m4` would run `aclocal` again). CMake's `-S` (with `subdir`) and a recipe's `{source}` name the copy; the shared folder is not touched. A failure in the copy is reported as any failure is.
 - **Remembered per source.** When a build in a copy that followed a refused write succeeds, `src/<name>-<source id>.writes` is written, and every later build of that source starts in a copy, with no failed attempt first.

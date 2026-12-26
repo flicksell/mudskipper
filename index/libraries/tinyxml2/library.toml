@@ -1,0 +1,5 @@
+name = "tinyxml2"
+description = "XML parser and writer in two C++ files"
+licence = "Zlib"
+categories = ["Serialization"]
+git = "https://github.com/leethomason/tinyxml2"

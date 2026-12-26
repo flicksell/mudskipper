@@ -1,6 +1,0 @@
-name = "yojimbo"
-version = "1.16.1"
-
-git = "https://github.com/mas-bandwidth/yojimbo"
-tag = "v1.16.1"
-rev = "72d8896ba568fcc20e040ae4ab64a769ede4ee6b"

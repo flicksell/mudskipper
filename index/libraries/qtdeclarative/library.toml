@@ -1,0 +1,21 @@
+name = "qtdeclarative"
+description = "QML and Qt Quick: Qt's declarative interfaces and their controls"
+licence = "LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only OR LicenseRef-Qt-Commercial"
+categories = ["User interface"]
+git = "https://github.com/qt/qtdeclarative"
+
+repositories = ["https://code.qt.io/qt/qtdeclarative.git"]
+
+find = [
+  "Qt6Qml", "Qt6QmlTools", "Qt6QmlModels", "Qt6QmlWorkerScript",
+  "Qt6QmlCore", "Qt6QmlNetwork", "Qt6QmlMeta", "Qt6QmlCompiler",
+  "Qt6QmlIntegration", "Qt6QmlLocalStorage", "Qt6QmlXmlListModel",
+  "Qt6Quick", "Qt6QuickTools", "Qt6QuickControls2", "Qt6QuickTemplates2",
+  "Qt6QuickWidgets", "Qt6QuickLayouts", "Qt6QuickShapes", "Qt6QuickDialogs2",
+  "Qt6QuickParticles", "Qt6QuickEffects", "Qt6QuickTest", "Qt6QuickVectorImage",
+]
+# Qt Quick is left out unless qsb, qtshadertools's program, is found; its vector images need Qt6Svg.
+deps = ["qtshadertools", "qtsvg"]
+# With a precompiled header for each of its hundred modules the build filled the disk of a CI
+# runner; without, it takes 41 GB.
+options = { BUILD_WITH_PCH = false }

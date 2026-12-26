@@ -1,0 +1,15 @@
+name = "gmp"
+description = "Arithmetic on integers, fractions and floats of any size"
+licence = "LGPL-3.0-or-later OR GPL-2.0-or-later"
+categories = ["Math"]
+
+repositories = ["https://gmplib.org/repo/gmp"]
+
+# Not on Windows: no build for Visual C++.
+systems = ["linux", "macos"]
+
+build = "autotools"
+
+[commands]
+tools = ["m4"]
+args = ["--enable-cxx", "--without-readline"]

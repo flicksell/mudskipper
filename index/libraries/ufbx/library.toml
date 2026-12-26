@@ -1,0 +1,11 @@
+name = "ufbx"
+description = "FBX file loader in one C file"
+licence = "MIT OR Unlicense"
+categories = ["Graphics"]
+git = "https://github.com/ufbx/ufbx"
+
+build = "sources"
+
+[sources]
+files = ["ufbx.c"]
+headers = ["ufbx.h"]

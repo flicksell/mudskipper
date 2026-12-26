@@ -1,0 +1,22 @@
+name = "libusb"
+description = "Access to USB devices without a kernel driver"
+licence = "LGPL-2.1-or-later"
+categories = ["Utilities"]
+
+repositories = ["https://github.com/libusb/libusb"]
+
+build = "autotools"
+
+[commands]
+args = ["--disable-udev"]
+
+# The files and the hand-written config.h of libusb's own Visual Studio project.
+[windows]
+build = "sources"
+aliases = { "libusb::libusb-1.0" = "libusb::libusb" }
+
+[windows.sources]
+files = ["libusb/*.c", "libusb/os/*_windows.c", "libusb/os/windows_common.c",
+         "libusb/os/windows_usbdk.c", "libusb/os/windows_winusb.c"]
+include = ["libusb", "msvc"]
+headers = ["libusb/libusb.h"]

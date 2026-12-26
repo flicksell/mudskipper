@@ -105,7 +105,7 @@ Everything `mud` generates goes into `.mud/`.
 
 ```mud
 $ mud add fmt
-    Updating index from https://github.com/flicksell/mudskipper-index (main, registry)
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
       Adding fmt 12.2.1 to dependencies
 ```
 

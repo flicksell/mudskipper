@@ -1,0 +1,3 @@
+# With OpenSSL of its own beside it, as a program that also makes TLS connections has: libpq's
+# library holds OpenSSL's objects too.
+deps = ["openssl"]

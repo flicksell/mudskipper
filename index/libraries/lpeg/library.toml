@@ -1,0 +1,13 @@
+name = "lpeg"
+description = "Pattern matching for Lua with parsing expression grammars"
+licence = "MIT"
+categories = ["Scripting", "Text and formats"]
+git = "https://github.com/roberto-ieru/LPeg"
+
+repositories = ["https://www.inf.puc-rio.br/~roberto/lpeg/lpeg-1.1.0.tar.gz"]
+
+build = "sources"
+
+[sources]
+files = ["lp*.c"]
+deps = ["lua"]

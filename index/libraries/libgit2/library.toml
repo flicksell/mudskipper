@@ -1,0 +1,11 @@
+name = "libgit2"
+description = "Git as a C library"
+licence = "GPL-2.0-only WITH GCC-exception-2.0"
+categories = ["Utilities"]
+git = "https://github.com/libgit2/libgit2"
+
+[linux]
+deps = ["openssl"]
+
+[windows]
+options = { STATIC_CRT = false }

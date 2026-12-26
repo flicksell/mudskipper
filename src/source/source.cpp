@@ -1079,7 +1079,9 @@ void remember_pin(const Layout& layout, const std::string& claim) {
 }
 
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
-                                     const std::string& folder, const fs::path& dest) {
+                                     const std::string& folder,
+                                     const std::vector<std::string>& patterns,
+                                     const fs::path& dest) {
   if (auto git = need_git(url, "fetch"); !git) {
     return std::unexpected(git.error());
   }
@@ -1092,14 +1094,11 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
     return fail("cannot fetch " + url + ": " + reason);
   };
 
-  // Without blobs and with only the root's files checked out, then the folder's: the download
-  // is the commit's trees and that folder's files.
+  // Without blobs, then only the files asked for are checked out: the download is the commit's
+  // trees and those files.
   std::vector<std::string> args = {
       "-c",      "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "clone", "--quiet",
       "--depth", "1",                       "--no-tags", "--filter=blob:none", "--no-checkout"};
-  if (!folder.empty()) {
-    args.push_back("--sparse");
-  }
   if (!branch.empty()) {
     args.insert(args.end(), {"--branch", branch});
   }
@@ -1114,13 +1113,23 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   if (auto kept = fix_attributes(clone); !kept) {
     return failed(kept.error().message);
   }
-  if (!folder.empty()) {
-    auto sparse = write_files({"sparse-checkout", "set", "--", folder}, clone, "HEAD");
-    if (!sparse) {
-      return failed(sparse.error().message);
+  // The file that `git sparse-checkout set --no-cone` writes, whose options differ between
+  // versions of git.
+  std::string sparse;
+  for (const std::string& pattern : patterns) {
+    sparse += (folder.empty() ? "" : "/" + folder) + pattern + "\n";
+  }
+  if (auto written = write_file(clone / ".git" / "info" / "sparse-checkout", sparse); !written) {
+    return failed(written.error().message);
+  }
+  for (const auto& [key, value] :
+       {std::pair{"core.sparseCheckout", "true"}, std::pair{"core.sparseCheckoutCone", "false"}}) {
+    auto set = run_git({"config", key, value}, clone);
+    if (!set) {
+      return failed(set.error().message);
     }
-    if (sparse->exit_code != 0) {
-      return failed(git_error_reason(sparse->err, sparse->exit_code));
+    if (set->exit_code != 0) {
+      return failed(git_error_reason(set->err, set->exit_code));
     }
   }
   auto checked_out = write_files({"checkout", "--quiet", "--force"}, clone, "HEAD");
@@ -1330,6 +1339,64 @@ std::vector<std::string> unfetched_submodules(const fs::path& dir) {
   return folders;
 }
 
+namespace {
+
+// What the index changes in the source at `root` (index.md, "Patches and files"): its patches, in
+// their order, then its files. `beside` is a path next to which a patch may be written for git.
+Result<void> apply_changes(const fs::path& root, const SourceChanges& changes,
+                           const fs::path& beside) {
+  for (const SourceChange& patch : changes.patches) {
+    fs::path file = beside;
+    file += ".patch";
+    CleanupDir cleanup(file);
+    if (auto written = write_file(file, patch.text); !written) {
+      return std::unexpected(written.error());
+    }
+    // In no repository: inside one, git passes over the files that are not that repository's. It
+    // applies a patch whole or not at all, and writes neither outside the folder it runs in nor
+    // through a symbolic link.
+    auto command = git_command({"-c", "apply.ignoreWhitespace=no", "apply", "-p1",
+                                "--whitespace=nowarn", "--", fs::absolute(file).string()});
+    if (!command) {
+      return fail("cannot apply the index's patch " + patch.path + ": git is not installed",
+                  git_install_help());
+    }
+    command->cwd = root;
+    auto applied = capture(*command);
+    if (!applied) {
+      return std::unexpected(applied.error());
+    }
+    if (applied->exit_code != 0) {
+      return fail("the index's patch " + patch.path + " does not apply to the source: " +
+                  git_error_reason(applied->err, applied->exit_code));
+    }
+  }
+  for (const SourceChange& file : changes.files) {
+    const fs::path relative(file.path);
+    fs::path place = root;
+    std::error_code error;
+    for (const fs::path& part : relative) {
+      place /= part;
+      const fs::file_status status = fs::symlink_status(place, error);
+      const bool last = place == root / relative;
+      if (part == ".." || fs::is_symlink(status) || (last && fs::is_directory(status)) ||
+          (!last && fs::exists(status) && !fs::is_directory(status))) {
+        return fail("the index's file " + file.path + " has no place in the source: " +
+                    place.lexically_relative(root).generic_string() + " is there, and is " +
+                    (fs::is_symlink(status) ? "a symbolic link"
+                     : last                 ? "a folder"
+                                            : "no folder"));
+      }
+    }
+    if (auto written = write_file(place, file.text); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 Result<Source> ensure_source(const Layout& layout, std::string_view name, const Pin& pin,
                              const std::function<void()>& on_wait) {
   if (pin.kind == Pin::Kind::path) {
@@ -1423,6 +1490,10 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
       return std::unexpected(fetched.error());
     }
     ready_root = std::move(*fetched);
+  }
+
+  if (auto changed = apply_changes(ready_root, pin.changes, staging); !changed) {
+    return std::unexpected(changed.error());
   }
 
   rename_path(ready_root, dest, error);

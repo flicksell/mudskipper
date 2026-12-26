@@ -24,7 +24,6 @@ These files are the seams between workstreams. Work on the modules happens in pa
 | [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Implemented (M1) |
 | [index.md](index.md) | The built-in library index and the name map | Implemented (M1) |
 | [backends.md](backends.md) | Building libraries without a CMake build: `sources` and `commands` | Implemented (M2) |
-| recipe.md | Recipe and registry format. Replaces index.md | Written at start of M3 |
 
 The milestone 1 contracts were written from the interception spike ([`spikes/interception/REPORT.md`](../../spikes/interception/REPORT.md)). Where they say "to be proven in milestone 1", the spike did not run that rule.
 
@@ -89,6 +88,6 @@ Nothing includes `cli`. `gen` may use the types in `toolchain/toolchain.hpp` but
 - An `Error` carries a one-line `message` and an optional `help` line saying what the user should do. Modules write the text; only `cli` prints it.
 - Vendored libraries live in `third_party/`, one folder each with its licence. Adding one is a contract change. TOML is read with toml++, JSON with nlohmann/json, zip and gzip with miniz, and bzip2, xz and zstd with their own decoders, so that `mud` unpacks archives without another program ([store.md](store.md), "Sources"). `third_party/README.md` says where each comes from.
 - The bootstrap build globs `src/**/*.cpp` and `tests/unit/**/*.cpp`, so adding a file never touches a shared build file.
-- **Embedded files.** The bootstrap build compiles every file under `registry/`, every `*.cmake` file under `src/` and every `*.txt` file under `docs/help/` (the pages of `mud help <topic>`, [cli.md](cli.md)) into the binary, byte for byte, each under its path relative to the repository root with `/` separators. Code reads them through `util/embedded.hpp`. The sets are globbed, so adding an index file, a CMake file or a help page touches no shared build file either.
+- **Embedded files.** The bootstrap build compiles the files of `index/` that `mud` reads ([index.md](index.md), "Layout"), every `*.cmake` file under `src/` and every `*.txt` file under `docs/help/` (the pages of `mud help <topic>`, [cli.md](cli.md)) into the binary, byte for byte, each under its path relative to the repository root with `/` separators. Code reads them through `util/embedded.hpp`. The sets are globbed, so adding an index file, a CMake file or a help page touches no shared build file either.
 - The bootstrap build gives the unit binary the `cmake` and `ninja` it was configured with, as `MUD_TEST_CMAKE` and `MUD_TEST_NINJA` ([testing.md](testing.md)).
 - Canonical JSON, wherever a hash is taken of it (profile key, build key): object keys sorted, no whitespace, UTF-8.

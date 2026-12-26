@@ -1,0 +1,5 @@
+name = "llhttp"
+description = "HTTP/1 parser of Node.js"
+licence = "MIT"
+categories = ["Web", "Networking"]
+git = "https://github.com/nodejs/llhttp"

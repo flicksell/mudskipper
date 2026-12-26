@@ -1,0 +1,7 @@
+name = "recastnavigation"
+description = "Builds navigation meshes and finds paths on them"
+licence = "Zlib"
+categories = ["Game development"]
+git = "https://github.com/recastnavigation/recastnavigation"
+
+targets = ["RecastNavigation::Recast", "RecastNavigation::Detour", "RecastNavigation::DetourCrowd", "RecastNavigation::DetourTileCache", "RecastNavigation::DebugUtils"]

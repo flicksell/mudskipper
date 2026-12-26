@@ -1,0 +1,9 @@
+name = "paho-mqtt-c"
+description = "MQTT client in C"
+licence = "EPL-2.0 OR BSD-3-Clause"
+categories = ["Networking"]
+git = "https://github.com/eclipse-paho/paho.mqtt.c"
+
+find = ["eclipse-paho-mqtt-c"]
+targets = ["eclipse-paho-mqtt-c::paho-mqtt3as-static"]
+options = { PAHO_WITH_SSL = true }

@@ -290,7 +290,7 @@ class MudProjectDependency(MudTestCase):
                 failed = self.mud("build", cwd=proj)
                 self.assertExit(failed, 2)
                 self.assertIn(
-                    "error: `basic-leaf` asks for version 2.0 or higher, but the index has 1.0.0",
+                    "error: `asks-two`: `basic-leaf` asks for version 2.0 or higher, but the index has 1.0.0",
                     failed.err,
                 )
 

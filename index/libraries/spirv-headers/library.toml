@@ -1,0 +1,5 @@
+name = "spirv-headers"
+description = "Headers and grammar files of the SPIR-V shader format"
+licence = "MIT"
+categories = ["Graphics"]
+git = "https://github.com/KhronosGroup/SPIRV-Headers"

@@ -1,0 +1,15 @@
+name = "arrow"
+description = "Columnar in-memory data format, with readers and computation (Apache Arrow)"
+licence = "Apache-2.0"
+categories = ["Serialization", "Databases"]
+git = "https://github.com/apache/arrow"
+
+subdir = "cpp"
+
+# Its options have no description, so `mud` does not take them for the library's own and leaves the
+# shared build on.
+[options]
+ARROW_BUILD_SHARED = false
+ARROW_DEPENDENCY_SOURCE = "SYSTEM"
+ARROW_DEPENDENCY_USE_SHARED = false
+ARROW_MIMALLOC = false

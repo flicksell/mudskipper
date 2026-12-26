@@ -1,0 +1,1 @@
+target = "mongo::mongocxx_static"

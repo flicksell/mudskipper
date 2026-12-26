@@ -1,0 +1,7 @@
+name = "scnlib"
+description = "Typed input for C++, a counterpart of std::format"
+licence = "Apache-2.0"
+categories = ["Text and formats"]
+git = "https://github.com/eliaskosunen/scnlib"
+
+find = ["scn"]
