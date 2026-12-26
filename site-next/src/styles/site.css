@@ -7,15 +7,16 @@
 	--sl-color-gray-3: #96a19d;
 	--sl-color-gray-4: #6d7975;
 	--sl-color-gray-5: #333b39;
-	--sl-color-gray-6: #1c2220;
+	--sl-color-gray-6: #1c201f;
 	--sl-color-black: #131716;
 	--sl-color-accent-low: #0f3a35;
 	--sl-color-accent: #2b8f82;
 	--sl-color-accent-high: #7fd1c4;
-	--line: #2f3735;
+	--control: #282d2c;
+	--line: #272c2b;
 	--good: #86cf9a;
 	--bad: #f2938c;
-	--shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+	--shadow: 0 8px 32px rgb(0 0 0 / 0.4);
 }
 :root[data-theme='light'] {
 	--sl-color-white: #141917;
@@ -24,19 +25,23 @@
 	--sl-color-gray-3: #56615d;
 	--sl-color-gray-4: #7c8884;
 	--sl-color-gray-5: #d3dad7;
-	--sl-color-gray-6: #f0f3f1;
+	--sl-color-gray-6: #f4f5f5;
 	--sl-color-gray-7: #f6f8f7;
 	--sl-color-black: #ffffff;
 	--sl-color-accent-low: #d5ece8;
 	--sl-color-accent: #0c6f63;
 	--sl-color-accent-high: #0c5f55;
-	--line: #d9dfdc;
+	--control: #e8eae9;
+	--line: #e7eae9;
 	--good: #1d6b34;
 	--bad: #a8291f;
 	--shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 :root,
 :root[data-theme='light'] {
+	/* Things are told apart by surface, not by outline: a thin line around a round corner looks
+	   uneven. From the page up: raised (code, cards, tables), control (what one can press or type
+	   in). `line` only divides, inside a table or a list. */
 	--raised: var(--sl-color-gray-6);
 
 	/* Corners: small things, controls, boxes, and the one large panel, the search. */
@@ -135,16 +140,15 @@ code:not(pre code) {
 	min-width: 13rem;
 	height: 2.25rem;
 	padding: 0 var(--space-3);
-	border: 1px solid var(--sl-color-gray-4);
+	border: 0;
 	border-radius: var(--radius-m);
-	background: transparent;
+	background: var(--control);
 	color: var(--sl-color-gray-2);
 	font: inherit;
 	font-size: 0.875rem;
 	cursor: pointer;
 }
 .search-open:hover {
-	border-color: var(--sl-color-gray-3);
 	color: var(--sl-color-white);
 }
 .search-open svg,
@@ -157,8 +161,8 @@ code:not(pre code) {
 }
 kbd {
 	padding: 0 var(--space-2);
-	border: 1px solid var(--line);
 	border-radius: var(--radius-s);
+	background: var(--sl-color-black);
 	font-family: var(--__sl-font-mono);
 	font-size: 0.75rem;
 }
@@ -170,9 +174,9 @@ button.sl-menu-button,
 :root[data-theme='light'] button.sl-menu-button {
 	width: 2.25rem;
 	height: 2.25rem;
-	border: 1px solid var(--sl-color-gray-4);
+	border: 0;
 	border-radius: var(--radius-m);
-	background: var(--sl-color-black);
+	background: var(--control);
 	color: var(--sl-color-gray-2);
 }
 @media (max-width: 50rem) {
@@ -204,13 +208,13 @@ button.sl-menu-button,
 	max-width: calc(var(--measure) + var(--space-5));
 }
 .sl-markdown-content code:not(pre code, .not-content *) {
-	background: var(--raised);
+	background: var(--control);
 }
 .sl-markdown-content table:not(.not-content *) {
 	width: fit-content;
 	max-width: 100%;
-	border: 1px solid var(--line);
 	border-radius: var(--radius-l);
+	background: var(--raised);
 	font-size: 0.9375rem;
 }
 .sl-markdown-content :is(th, td):not(.not-content *) {
@@ -237,11 +241,17 @@ button.sl-menu-button,
 	color: var(--sl-color-white);
 }
 .pagination-links a {
-	border-color: var(--line);
+	border: 0;
 	border-radius: var(--radius-l);
+	background: var(--raised);
+}
+.pagination-links a:hover {
+	background: var(--control);
 }
 mobile-starlight-toc :is(.toggle, .dropdown) {
+	border: 0;
 	border-radius: var(--radius-m);
+	background: var(--control);
 }
 
 /* -- The search box ------------------------------------------------------------ */
@@ -251,9 +261,9 @@ dialog.search {
 	max-height: min(40rem, calc(100dvh - 6rem));
 	margin: var(--space-7) auto auto;
 	padding: 0;
-	border: 1px solid var(--line);
+	border: 0;
 	border-radius: var(--radius-xl);
-	background: var(--sl-color-black);
+	background: var(--raised);
 	color: var(--sl-color-gray-2);
 	box-shadow: var(--shadow);
 }
@@ -275,9 +285,9 @@ dialog.search input {
 	min-width: 0;
 	height: 2.5rem;
 	padding: 0 var(--space-3);
-	border: 1px solid var(--sl-color-gray-4);
+	border: 0;
 	border-radius: var(--radius-m);
-	background: transparent;
+	background: var(--control);
 	color: var(--sl-color-white);
 	font: inherit;
 }
@@ -327,7 +337,7 @@ dialog.search form button {
 }
 #search-results a[aria-selected='true'],
 #search-results a:hover {
-	background: var(--raised);
+	background: var(--control);
 }
 #search-results strong {
 	color: var(--sl-color-white);
@@ -371,7 +381,7 @@ dialog.search form button {
 }
 :is(.landing, .index, .library) code:not(pre code) {
 	padding: 0.0625rem 0.3125rem;
-	background: var(--raised);
+	background: var(--control);
 	font-size: 0.875em;
 	overflow-wrap: anywhere;
 }
@@ -426,42 +436,45 @@ dialog.search form button {
 	background: none;
 }
 .expressive-code .frame.has-title:not(.is-terminal) .header {
-	border-bottom: 1px solid var(--line);
 	background: var(--raised);
+}
+.expressive-code .frame.has-title:not(.is-terminal) .title {
+	padding-bottom: 0;
+	color: var(--sl-color-gray-3);
 }
 
 /* A table in its box, which scrolls sideways when it has to. */
 .table {
 	overflow-x: auto;
-	border: 1px solid var(--line);
 	border-radius: var(--radius-l);
+	background: var(--raised);
 }
-.table table {
+:is(.table, .cards) table {
 	width: 100%;
 	border-collapse: collapse;
 	font-size: 0.9375rem;
 	line-height: 1.5;
 }
-.table :is(th, td) {
+:is(.table, .cards) :is(th, td) {
 	padding: var(--space-3) var(--space-4);
 	border-bottom: 1px solid var(--line);
 	text-align: start;
 	vertical-align: baseline;
 }
-.table tbody tr:last-child > * {
+:is(.table, .cards) tbody tr:last-child > * {
 	border-bottom: 0;
 }
-.table thead th {
+:is(.table, .cards) thead th {
 	padding-block: var(--space-2);
 	color: var(--sl-color-gray-3);
 	font-size: 0.8125rem;
 	font-weight: 400;
 }
-.table tbody th {
+:is(.table, .cards) tbody th {
 	color: var(--sl-color-white);
 	font-weight: 600;
 }
-.table .number {
+:is(.table, .cards) .number {
 	text-align: end;
 }
 .table small {
@@ -473,93 +486,334 @@ dialog.search form button {
 
 /* -- Landing -------------------------------------------------------------------- */
 
+html:has(.landing) {
+	--sl-content-width: 72rem;
+}
+.hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-6);
+	padding-top: var(--space-6);
+}
 .landing h1 {
-	max-width: 44rem;
-	font-size: clamp(2rem, 1.5rem + 2vw, 2.75rem);
-	line-height: 1.15;
-}
-.landing > header {
-	padding-top: var(--space-5);
-}
-.landing > section {
-	margin-top: var(--space-7);
+	font-size: clamp(2.375rem, 1rem + 4.7vw, 4rem);
+	font-weight: 750;
+	line-height: 1.04;
+	letter-spacing: -0.035em;
 }
 .landing h2 {
-	font-size: 1.625rem;
+	font-size: clamp(1.75rem, 1.25rem + 1.8vw, 2.5rem);
+	font-weight: 700;
+	line-height: 1.1;
+	letter-spacing: -0.025em;
+}
+.landing h2 code:not(pre code) {
+	padding: 0;
+	background: none;
+	font-size: 0.92em;
+	letter-spacing: -0.04em;
 }
 .landing h3 {
-	font-size: 1.125rem;
+	font-size: 1.1875rem;
+	letter-spacing: -0.01em;
+}
+.landing > section {
+	margin-top: clamp(4.5rem, 3rem + 5vw, 7.5rem);
+}
+.hero-line {
+	max-width: 26rem;
+	text-wrap: balance;
+	font-size: 1.3125rem;
+	line-height: 1.45;
 }
 .actions {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--space-3);
+	align-items: center;
+	gap: var(--space-3) var(--space-5);
 	margin-top: var(--space-5);
 }
 .actions a {
-	padding: var(--space-2) var(--space-4);
-	border: 1px solid var(--sl-color-gray-4);
 	border-radius: var(--radius-m);
-	color: var(--sl-color-white);
 	font-weight: 600;
-	text-decoration: none;
-}
-.actions a:hover {
-	border-color: var(--sl-color-gray-2);
 }
 .actions .primary {
-	border-color: var(--sl-color-accent-high);
+	padding: 0.625rem 1.125rem;
 	background: var(--sl-color-accent-high);
 	color: var(--sl-color-black);
+	text-decoration: none;
 }
-.landing .basis {
-	margin-top: var(--space-3);
+.actions .primary:hover {
+	background: var(--sl-color-white);
 }
-/* What is said on the left, what shows it on the right: one edge down the whole page. */
-.landing .row,
-.points > div {
-	display: grid;
-	align-items: start;
-	grid-template-columns: minmax(0, 1fr);
-	gap: var(--space-4) var(--space-6);
-	margin-top: var(--space-6);
+.actions .quiet {
+	color: var(--sl-color-white);
+	text-decoration-color: var(--sl-color-gray-4);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.3em;
 }
-.landing .row > div > p:not(.basis) {
-	margin-top: var(--space-2);
-}
-.points {
-	margin: var(--space-2) 0 0;
-}
-.points > div {
-	gap: var(--space-2) var(--space-6);
+.hero-say .basis {
 	margin-top: var(--space-5);
 }
-.points dt {
-	color: var(--sl-color-white);
-	font-size: 1.125rem;
-	font-weight: 600;
-	line-height: 1.4;
-}
-.points dd {
+/* The command is the largest thing after the headline; what it does follows in the same box. */
+.hero-shell {
 	min-width: 0;
+	overflow: hidden;
+	border-radius: var(--radius-xl);
+	background: var(--raised);
+}
+.hero-shell .command {
+	padding: var(--space-3) var(--space-3) 0;
+	border-radius: 0;
+	background: none;
+}
+.landing .hero-shell .command code:not(pre code) {
+	font-size: 1.4375rem;
+	font-weight: 600;
+	letter-spacing: -0.02em;
+}
+.hero-shell .command button {
+	height: 2.25rem;
+	border-radius: var(--radius-m);
+	font-size: 0.875rem;
+}
+.hero-shell .expressive-code {
+	padding-inline: var(--space-3);
+}
+.hero-shell pre.shiki,
+.hero-shell .expressive-code pre,
+.session-panels .expressive-code pre {
+	background: none !important;
+}
+.hero-shell .expressive-code .copy {
+	display: none;
+}
+.hero-shell > p {
+	padding: 0 1.75rem var(--space-4);
+	color: var(--sl-color-gray-3);
+	font-size: 0.8125rem;
+}
+.figures {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--space-5);
 	margin: 0;
 }
-.landing .points dd:has(.expressive-code) {
-	max-width: none;
+.figures > div {
+	display: flex;
+	flex-direction: column-reverse;
+	justify-content: flex-end;
 }
-.points dd .expressive-code {
+.figures dd {
+	margin: 0;
+	color: var(--sl-color-white);
+	font-size: 2.25rem;
+	font-variant-numeric: tabular-nums;
+	font-weight: 700;
+	line-height: 1.1;
+	letter-spacing: -0.03em;
+}
+.figures dt {
+	max-width: 15rem;
+	margin-top: var(--space-1);
+	color: var(--sl-color-gray-3);
+	font-size: 0.875rem;
+	font-weight: 400;
+	line-height: 1.4;
+}
+
+/* Three sessions, one shown at a time: radio buttons, so it works without scripts. */
+.sessions {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-4);
+	margin-top: var(--space-6);
+}
+.sessions fieldset {
+	display: grid;
+	gap: var(--space-1);
+	align-content: start;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.sessions label {
+	position: relative;
+	display: block;
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--radius-l);
+	cursor: pointer;
+}
+.sessions label:hover strong {
+	color: var(--sl-color-white);
+}
+.sessions label:has(:checked) {
+	background: var(--raised);
+}
+.sessions label:has(:focus-visible) {
+	outline: 2px solid var(--sl-color-text-accent);
+	outline-offset: 2px;
+}
+.sessions input {
+	position: absolute;
+	opacity: 0;
+}
+.sessions strong {
+	display: block;
+	color: var(--sl-color-gray-3);
+	font-weight: 600;
+}
+.sessions label:has(:checked) strong {
+	color: var(--sl-color-white);
+}
+.sessions label span {
+	color: var(--sl-color-gray-3);
+	font-size: 0.875rem;
+}
+.session-panels {
+	min-width: 0;
+	border-radius: var(--radius-l);
+	background: var(--raised);
+}
+.sessions:has(label:nth-of-type(1) :checked) .expressive-code:not(:nth-child(1)),
+.sessions:has(label:nth-of-type(2) :checked) .expressive-code:not(:nth-child(2)),
+.sessions:has(label:nth-of-type(3) :checked) .expressive-code:not(:nth-child(3)) {
+	display: none;
+}
+.landing > section > .basis {
 	margin-top: var(--space-4);
 }
-.landing .row > .panel > p:first-child {
-	margin-top: 0;
+
+.reasons {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-5) var(--space-6);
+	margin: var(--space-6) 0 0;
+	padding: 0;
+	list-style: none;
 }
-.landing tbody th code {
+.reasons h3 {
+	font-size: 1rem;
+}
+.reasons p {
+	margin-top: var(--space-2);
+	font-size: 0.9375rem;
+}
+
+.cards {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-4);
+	margin-top: var(--space-6);
+}
+.cards article {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: var(--space-5);
+	border-radius: var(--radius-l);
+	background: var(--raised);
+}
+.cards article > p,
+.cards article > div > p {
+	margin-top: var(--space-2);
+	font-size: 0.9375rem;
+}
+.cards article > :is(table, .expressive-code, .key) {
+	margin-block: var(--space-4) var(--space-3);
+}
+.cards article > .basis {
+	margin-top: auto;
+	padding-top: var(--space-2);
+	font-size: 0.875rem;
+}
+/* What lies in a card lies on the page's own ground. */
+.cards .expressive-code pre {
+	background: var(--sl-color-black) !important;
+}
+.cards :is(th, td) {
+	padding: var(--space-2) var(--space-4) var(--space-2) 0;
+}
+.cards tbody th {
 	white-space: nowrap;
 }
-@media (min-width: 60rem) {
-	.landing .row,
-	.points > div {
-		grid-template-columns: 21rem minmax(0, 1fr);
+.cards :is(th, td):last-child {
+	padding-inline-end: 0;
+}
+.key {
+	display: grid;
+	margin: 0;
+	padding: var(--space-3) var(--space-4);
+	border-radius: var(--radius-l);
+	background: var(--sl-color-black);
+	font-family: var(--__sl-font-mono);
+	font-size: 0.8125rem;
+	line-height: 1.9;
+	list-style: none;
+}
+.thirds h3 {
+	font-size: 1.0625rem;
+}
+
+.build {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--space-5);
+	align-items: center;
+}
+.build p {
+	margin-top: var(--space-3);
+}
+
+@media (min-width: 40rem) {
+	.figures {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	.reasons {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+@media (min-width: 62rem) {
+	.hero {
+		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+		align-items: center;
+	}
+	.hero > :is(h1, .figures) {
+		grid-column: 1 / -1;
+	}
+	.sessions {
+		grid-template-columns: 17rem minmax(0, 1fr);
+	}
+	/* As high as the longest session, so that nothing below moves. */
+	.session-panels {
+		min-height: 16.5rem;
+	}
+	.reasons {
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: var(--space-5);
+	}
+	.cards {
+		grid-template-columns: repeat(12, minmax(0, 1fr));
+	}
+	.cards article {
+		grid-column: span 5;
+	}
+	.cards .wide {
+		grid-column: span 7;
+	}
+	.cards .whole {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+		gap: var(--space-6);
+		align-items: center;
+	}
+	.cards.thirds article {
+		grid-column: span 4;
+	}
+	.build {
+		grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
 	}
 }
 
@@ -587,16 +841,21 @@ dialog.search form button {
 	width: 100%;
 	height: 2.5rem;
 	padding: 0 var(--space-3);
-	border: 1px solid var(--sl-color-gray-4);
+	border: 0;
 	border-radius: var(--radius-m);
-	background: var(--sl-color-black);
+	background: var(--control);
 	color: var(--sl-color-white);
 	font: inherit;
+}
+.index ::placeholder,
+.search ::placeholder {
+	color: var(--sl-color-gray-3);
+	opacity: 1;
 }
 .index select[name='category'] {
 	padding-inline-end: 2rem;
 	appearance: none;
-	background: var(--sl-color-black)
+	background: var(--control)
 		url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23808b87' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.500 4.500 3.500 3.500 3.500-3.500'/%3E%3C/svg%3E")
 		no-repeat right 0.75rem center / 0.75rem;
 }
@@ -621,13 +880,12 @@ dialog.search form button {
 	width: 1.25rem;
 	height: 1.25rem;
 	margin: 0;
-	border: 1px solid var(--sl-color-gray-4);
+	border: 0;
 	border-radius: var(--radius-s);
-	background: var(--sl-color-black);
+	background: var(--sl-color-gray-5);
 	appearance: none;
 }
 .index input[type='checkbox']:checked {
-	border-color: var(--sl-color-gray-1);
 	background: var(--sl-color-gray-1);
 }
 .index input[type='checkbox']:checked::before {
@@ -717,19 +975,18 @@ dialog.search form button {
 	max-width: var(--measure);
 	margin-top: var(--space-4);
 	padding: var(--space-2) var(--space-4);
-	border: 1px solid var(--bad);
 	border-radius: var(--radius-m);
+	background: color-mix(in srgb, var(--bad) 14%, var(--sl-color-black));
 	font-size: 0.9375rem;
 }
 .command {
 	display: flex;
 	align-items: center;
 	overflow: hidden;
-	border: 1px solid var(--line);
 	border-radius: var(--radius-l);
 	background: var(--raised);
 }
-.library .command code:not(pre code) {
+:is(.library, .landing) .command code:not(pre code) {
 	flex: 1;
 	min-width: 0;
 	padding: var(--space-3) var(--space-4);
@@ -746,10 +1003,10 @@ dialog.search form button {
 	height: 2rem;
 	margin-inline-end: var(--space-2);
 	padding: 0 var(--space-3);
-	border: 1px solid var(--sl-color-gray-4);
+	border: 0;
 	border-radius: var(--radius-s);
-	background: var(--sl-color-black);
-	color: var(--sl-color-gray-2);
+	background: var(--control);
+	color: var(--sl-color-gray-1);
 	font: inherit;
 	font-size: 0.8125rem;
 	cursor: pointer;
@@ -758,7 +1015,6 @@ dialog.search form button {
 	display: none;
 }
 .command button:hover {
-	border-color: var(--sl-color-gray-3);
 	color: var(--sl-color-white);
 }
 .facts {
@@ -912,15 +1168,14 @@ dialog.search form button {
 .library-body .chips a {
 	display: inline-block;
 	padding: var(--space-1) var(--space-3);
-	border: 1px solid var(--line);
 	border-radius: var(--radius-s);
+	background: var(--control);
 	color: var(--sl-color-text-accent);
 	font-size: 0.875rem;
 	line-height: 1.25rem;
 	text-decoration: none;
 }
 .library-body .chips a:hover {
-	border-color: var(--sl-color-gray-3);
 	color: var(--sl-color-white);
 }
 .install > p {
@@ -1042,7 +1297,8 @@ dialog.search form button {
 		--sl-color-gray-3: #56615d;
 		--sl-color-black: #ffffff;
 		--sl-color-text-accent: #0c5f55;
-		--raised: transparent;
+		--raised: #f4f5f5;
+		--control: #e8eae9;
 		--line: #b5bdb9;
 		--good: #1d6b34;
 		--bad: #a8291f;
@@ -1063,12 +1319,16 @@ dialog.search form button {
 	.expressive-code pre > code {
 		white-space: pre-wrap;
 	}
-	.library,
-	.landing .row,
-	.points > div {
+	.sessions .expressive-code.expressive-code {
+		display: block !important;
+		margin-bottom: var(--space-4);
+	}
+	.sessions fieldset {
+		display: none;
+	}
+	.library {
 		display: block;
 	}
-	.landing .row > * + *,
 	.library > * + * {
 		margin-top: var(--space-4);
 	}
@@ -1086,7 +1346,7 @@ dialog.search form button {
 		display: block;
 		content-visibility: visible;
 	}
-	:is(tr, .expressive-code, .command, .library-list li) {
+	:is(tr, .expressive-code, .command, .library-list li, .cards article) {
 		break-inside: avoid;
 	}
 	:is(h2, h3) {

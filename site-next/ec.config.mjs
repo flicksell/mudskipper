@@ -16,7 +16,7 @@ const sessionColours = {
 };
 
 /** The raised background of site.css, as the colour itself: contrast is worked out from it. */
-const raised = ({ theme }) => (theme.type === 'dark' ? '#1c2220' : '#f0f3f1');
+const raised = ({ theme }) => (theme.type === 'dark' ? '#1c201f' : '#f4f5f5');
 
 export default {
 	shiki: { langs: [session] },
@@ -32,7 +32,8 @@ export default {
 	},
 	styleOverrides: {
 		borderRadius: 'var(--radius-l)',
-		borderColor: 'var(--line)',
+		borderWidth: '0px',
+		borderColor: 'transparent',
 		codeBackground: raised,
 		codeFontSize: '0.8125rem',
 		codeLineHeight: '1.6',

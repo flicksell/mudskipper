@@ -211,7 +211,7 @@ def check_landing() -> list[str]:
     errors = []
     source = (SITE / "src" / "pages" / "index.astro").read_text(encoding="utf-8")
     documents = [
-        REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md",
+        REPO_ROOT / "README.md", REPO_ROOT / "docs" / "index.md", REPO_ROOT / "examples" / "existing-cmake" / "README.md",
         REPO_ROOT / "docs" / "examples.md", REPO_ROOT / "docs" / "getting-started.md",
     ]
     texts = [[line.removeprefix("$ ") for line in d.read_text(encoding="utf-8").splitlines()] for d in documents]
@@ -227,8 +227,8 @@ def check_landing() -> list[str]:
     for each in shown:
         if not any(inside(each, lines) for lines in texts):
             errors.append(f"the landing page's `{each.splitlines()[0]}` and what follows it are not in the documents")
-    if len(sessions) != 3:
-        errors.append(f"the landing page has {len(sessions)} sessions, not 3")
+    if len(sessions) != 4:
+        errors.append(f"the landing page has {len(sessions)} sessions, not the first and three more")
     markup = re.sub(r"\{[^{}]*\}", "", source.split("---", 2)[2])
     for text in re.findall(r">([^<>{}]+)<", markup):
         # C++23 is a name; `isolated but for 1` is what mud prints.
@@ -260,10 +260,10 @@ def check_pages(pages: dict[Path, Page]) -> list[str]:
     blocks = re.findall(r"^:root(?:\[data-theme='light'\])? \{\n(.*?)\n\}", css, re.S | re.M)[:2]
     for theme, block in zip(("dark", "light"), blocks, strict=True):
         colours = dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", block))
-        page_colour, raised = colours["sl-color-black"], colours["sl-color-gray-6"]
+        page_colour, raised, control = colours["sl-color-black"], colours["sl-color-gray-6"], colours["control"]
         text = ["sl-color-white", "sl-color-gray-1", "sl-color-gray-2", "sl-color-gray-3", "sl-color-accent-high", "good", "bad"]
-        pairs = [(t, colours[t], on, 4.5) for t in text for on in (page_colour, raised)]
-        pairs += [("text of the main button", page_colour, colours["sl-color-accent-high"], 4.5), ("edge of a control", colours["sl-color-gray-4"], page_colour, 3)]
+        pairs = [(t, colours[t], on, 4.5) for t in text for on in (page_colour, raised, control)]
+        pairs.append(("text of the main button", page_colour, colours["sl-color-accent-high"], 4.5))
         for name, front, back, least in pairs:
             light, dark = sorted((luminance(front), luminance(back)), reverse=True)
             ratio = (light + 0.05) / (dark + 0.05)
