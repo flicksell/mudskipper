@@ -13,7 +13,7 @@ With the word CMake has for it, on the library:
 fmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }
 ```
 
-There is no new key. `options` are CMake cache variables, `BUILD_SHARED_LIBS=OFF` is a documented default that `options` may change, and an entry that changed it was refused until now, so nothing that worked means something else. The option is an option in every other way as well: a system table may hold it (`[dependencies.libusb.linux]`), `[overrides]` may, `mud.toml` wins over the index.
+There is no new key. `options` are CMake cache variables, `BUILD_SHARED_LIBS=OFF` is a documented default that `options` may change, and an entry that changed it was refused until now, so nothing that worked means something else. The option is an option in every other way as well: a system table may hold it (`[dependencies.fmt.linux]`), `[overrides]` may, `mud.toml` wins over the index.
 
 `mud` reads it as "the shared one, however this library spells that". So:
 
@@ -21,7 +21,7 @@ There is no new key. `options` are CMake cache variables, `BUILD_SHARED_LIBS=OFF
 - `<Name>_USE_STATIC_LIBS`, which CMake's Find modules read, is turned off where the index has it on (zlib).
 - A library that installs no shared library all the same is an error. A user who asks for one for its licence must not get a static one without a word.
 
-**The whole build at once** is not offered. `BUILD_SHARED_LIBS` in `[cmake] options` stays what it is in CMake: how the project's own libraries are built. One switch for every library would ask for shared builds nobody has tried (195 entries), to save a line for each of the few libraries that need it.
+**The whole build at once** is not offered. `BUILD_SHARED_LIBS` in `[cmake] options` stays what it is in CMake: how the project's own libraries are built. One switch for every library would ask for shared builds that nobody has built yet, of hundreds of libraries, to save a line for each of the few that need it.
 
 **What an index entry says.** Of a library that is only ever shared: the same option in its `options`. Of one that is never shared: nothing. Asking for it ends in the error above, which is the truth about that version, where a mark in the index could be out of date.
 
