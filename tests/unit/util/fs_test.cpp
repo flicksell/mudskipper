@@ -206,6 +206,7 @@ TEST_CASE("an error about the per-user folder says how to choose another") {
             .find("set MUD_HOME to one that is") != std::string::npos);
   CHECK(mud::home_help("cannot open lock file " + folder + "/locks/x: Read-only file system") != "");
   CHECK(mud::home_help("cannot create folder /elsewhere: Permission denied") == "");
+  CHECK(mud::home_help("cannot write " + folder + "/x: No space left on device") == "");
   CHECK(mud::home_help("configuring failed, see " + folder + "/build/x.log") == "");
 }
 

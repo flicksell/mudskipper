@@ -246,7 +246,7 @@ Result<std::filesystem::path> home_dir() {
 std::string home_help(std::string_view message) {
   const auto has = [&](std::string_view text) { return message.find(text) != std::string_view::npos; };
   const auto home = home_dir();
-  if (!home || !has(home->string()) ||
+  if (!home || !has(home->string()) || has("No space left on device") ||
       !(has("cannot create") || has("cannot write") || has("cannot open lock file"))) {
     return {};
   }
