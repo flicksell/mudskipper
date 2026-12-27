@@ -33,9 +33,20 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Commit
+      # A tag that is not the version in CMakeLists.txt stops here, before an hour of tests.
+      - name: Version and commit
         shell: bash
-        run: echo "MUD_COMMIT=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+        run: |
+          version=$(sed -n 's/^project(mudskipper VERSION \([^ ]*\) .*/\1/p' CMakeLists.txt)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "the tag $GITHUB_REF_NAME does not match the version $version in CMakeLists.txt"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ ! -f "docs/notes/release-$version.md" ]; then
+            echo "docs/notes/release-$version.md, the text of the release, is missing"
+            exit 1
+          fi
+          echo "MUD_COMMIT=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
 
       # Linux: one fully static binary, linked against musl in Alpine, which runs on any
       # distribution and loads nothing at run time. Threads get glibc's 8 MiB stack, not
@@ -121,15 +132,17 @@ jobs:
           }
           out\mud.exe --version
 
-      # The archive holds the binary (and LICENSE, once the repository has one); the .sha256
-      # next to it is in the format of `sha256sum -c`.
+      # The archive holds the binary, LICENSE and the licences of what is compiled into it; the
+      # .sha256 next to it is in the format of `sha256sum -c`.
       - name: Package
         shell: bash
         env:
           COPYFILE_DISABLE: '1' # no AppleDouble ._ files in a macOS tar
         run: |
           mkdir -p dist
-          [ -f LICENSE ] && cp LICENSE out/
+          binary=$(ls out)
+          cp LICENSE out/
+          sh .github/release/licences.sh out/THIRD-PARTY-LICENSES "${ARCHIVE_BASE#mud-}"
           if [ "$RUNNER_OS" = Windows ]; then
             archive=$ARCHIVE_BASE.zip
             (cd out && 7z a -tzip "../dist/$archive" ./* > /dev/null)
@@ -140,7 +153,6 @@ jobs:
             hash=$( (sha256sum "dist/$archive" 2>/dev/null || shasum -a 256 "dist/$archive") | cut -d' ' -f1)
           fi
           echo "$hash  $archive" > "dist/$archive.sha256"
-          binary=$(ls out | grep -v LICENSE)
           {
             echo "| | bytes |"
             echo "|---|---|"
@@ -191,7 +203,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           PREPARE: ${{ matrix.prepare }}
         run: |
-          docker run --rm -v "$PWD:/work:ro" -e PREPARE "$IMAGE" sh -euc '
+          docker run --rm -v "$PWD:/work:ro" -e PREPARE -e GITHUB_SHA "$IMAGE" sh -euc '
             eval "$PREPARE"
             if command -v ldd > /dev/null; then ldd --version 2>&1 | head -1 || true; fi
             sh /work/.github/release/smoke.sh /work/dist'
@@ -236,6 +248,12 @@ jobs:
         shell: pwsh
         run: .github/release/smoke.ps1 -Dist dist
 
+  # What docs/continuous-integration.md tells users to do, with these archives.
+  ci-example:
+    name: The guide's workflow
+    needs: [build, smoke-linux] # not beside it: the repository's workflows share the machines
+    uses: ./.github/workflows/ci-example.yml
+
   # The sizes of every archive and, for a tag, the draft release. Never a published one: a
   # person reads the draft and publishes it (docs/notes/release.md).
   release:
@@ -259,7 +277,7 @@ jobs:
             echo "|---|---|---|"
             for archive in dist/*.tar.gz dist/*.zip; do
               case $archive in
-                *.zip) binary=$(unzip -Z -t "$archive" | grep -o '[0-9]* bytes uncompressed' | cut -d' ' -f1) ;;
+                *.zip) binary=$(unzip -p "$archive" mud.exe | wc -c) ;;
                 *) binary=$(tar -xzOf "$archive" ./mud | wc -c) ;;
               esac
               echo "| $(basename "$archive") | $(wc -c < "$archive") | $binary |"
@@ -271,10 +289,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/^project(mudskipper VERSION \([^ ]*\) .*/\1/p' CMakeLists.txt)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "the tag $GITHUB_REF_NAME does not match the version $version in CMakeLists.txt"
-            exit 1
-          fi
+          version=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "mud $version" --generate-notes dist/*
+            --title "mud $version" --notes-file "docs/notes/release-$version.md" dist/*

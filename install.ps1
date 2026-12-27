@@ -39,10 +39,15 @@ function Install-Mud {
 
     Expand-Archive -Path "$tmp\$archive" -DestinationPath "$tmp\unpacked"
     if (-not (Test-Path "$tmp\unpacked\mud.exe")) { throw "mud-install: $archive holds no mud.exe" }
+    # One that does not run here never takes the place of one that does.
+    $version = & "$tmp\unpacked\mud.exe" --version
+    if ($LASTEXITCODE -ne 0) { throw "mud-install: the mud.exe in $archive does not run on this machine" }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    Move-Item -Force "$tmp\unpacked\mud.exe" (Join-Path $dir 'mud.exe')
-    $version = & (Join-Path $dir 'mud.exe') --version
-    Write-Host "mud-install: installed $version to $(Join-Path $dir 'mud.exe')"
+    $program = Join-Path $dir 'mud.exe'
+    $before = ''
+    if (Test-Path $program) { $before = ", in place of $(& $program --version)" }
+    Move-Item -Force "$tmp\unpacked\mud.exe" $program
+    Write-Host "mud-install: installed $version to $program$before"
   } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   }
@@ -54,6 +59,14 @@ function Install-Mud {
     Write-Host "    [Environment]::SetEnvironmentVariable('Path', `"$dir;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
     Write-Host ""
   }
+
+  # Where mud keeps libraries and tools.
+  $mudHome = $env:MUD_HOME
+  if (-not $mudHome) { $mudHome = Join-Path $env:LOCALAPPDATA 'mud' }
+  Write-Host "mud-install: to uninstall mud and all it has built:"
+  Write-Host ""
+  Write-Host "    Remove-Item -Recurse -Force `"$mudHome`", `"$program`""
+  Write-Host ""
 }
 
 Install-Mud

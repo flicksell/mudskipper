@@ -23,7 +23,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `mud info <name>[@<version>]` | Shows one library of the index, and what the project pins for it. |
 | `mud index update` | Fetches the newest library index ([index.md](index.md), "Where it comes from"). |
 | `mud help [<command> \| <topic>]`, `mud help --all`, `mud --help`, `mud` | Usage, and the pages of the reference. |
-| `mud --version` | Prints `mud <version> (<commit> <target>)`, such as `mud 0.0.1 (9645c699ca8f x86_64-unknown-linux-musl)`: the commit, the first 12 characters, when it was built from a git checkout or given one; the target it was compiled for. |
+| `mud --version` | Prints `mud <version> (<commit> <target>)`, such as `mud 0.1.0 (9645c699ca8f x86_64-unknown-linux-musl)`: the commit, the first 12 characters, when it was built from a git checkout or given one; the target it was compiled for. |
 
 ### Flags
 

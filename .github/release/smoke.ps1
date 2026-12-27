@@ -10,6 +10,22 @@ function Step([string]$text) { Write-Host "`n=== $text" }
 function Fail([string]$text) { throw "smoke: FAILED: $text" }
 # After a program: fails when it exited with an error.
 function Check([string]$what) { if ($LASTEXITCODE -ne 0) { Fail "$what exited with $LASTEXITCODE" } }
+function Has([string]$text, [string]$part) { if (-not $text.Contains($part)) { Fail "``$part`` is not in: $text" } }
+# `mud <arguments>`, whose standard output holds the text.
+function Prints([string]$text, [string[]]$arguments) {
+  $out = (& mud @arguments) -join "`n"
+  Check "mud $arguments"
+  Write-Host $out
+  Has $out $text
+}
+# A second build in this folder finds everything done.
+function BuildsNothing {
+  $said = (& mud build 2>&1 | ForEach-Object { "$_" }) -join "`n"
+  Check 'the second build'
+  Write-Host $said
+  if ($said -match 'Building|Configuring|Fetching') { Fail 'the second build did something' }
+  Has $said 'Finished dev in'
+}
 
 # What the server serves: the scripts, the archives, and a copy of them with a wrong checksum.
 $www = "$work\www"
@@ -52,6 +68,12 @@ try {
   powershell -NoProfile -Command "irm $url/install.ps1 | iex"; Check 'install.ps1 in powershell'
   if (-not (Test-Path $installed)) { Fail "install.ps1 did not install $installed" }
 
+  Step 'install.ps1 again: it takes the place of what is there, and says how to uninstall'
+  $said = (powershell -NoProfile -Command "irm $url/install.ps1 | iex") -join "`n"; Check 'install.ps1 again'
+  Write-Host $said
+  Has $said "to $installed, in place of mud "
+  Has $said "Remove-Item -Recurse -Force `"$env:LOCALAPPDATA\mud`", `"$installed`""
+
   Step 'install.ps1 piped into PowerShell 7, into a given folder'
   $env:MUD_INSTALL_DIR = "$work\elsewhere"
   pwsh -NoProfile -Command "irm $url/install.ps1 | iex"; Check 'install.ps1 in pwsh'
@@ -69,8 +91,19 @@ $env:PATH = @(
 $env:MUD_HOME = "$work\mud-home"
 if (Get-Command cmake, ninja -ErrorAction SilentlyContinue) { Fail 'cmake or ninja is on PATH' }
 
+Step 'the licences in the archive'
+Expand-Archive -Path "$Dist\mud-x86_64-pc-windows-msvc.zip" -DestinationPath "$work\archive"
+$licence = Get-Content -Raw "$work\archive\LICENSE"
+Has $licence 'MIT License'
+$others = Get-Content -Raw "$work\archive\THIRD-PARTY-LICENSES"
+foreach ($name in 'bzip2', 'miniz', 'nlohmann', 'tomlplusplus', 'xz', 'zstd') { Has $others "= $name`n" }
+
 Step 'mud --version'
-mud --version; Check 'mud --version'
+$version = [regex]::Match((Get-Content -Raw "$repo\CMakeLists.txt"), '(?m)^project\(mudskipper VERSION (\S+)').Groups[1].Value
+$commit = if ($env:GITHUB_SHA) { $env:GITHUB_SHA.Substring(0, 12) } else { '' }
+Prints "mud $version ($commit" '--version'
+Prints ' x86_64-pc-windows-msvc)' '--version'
+
 Set-Location $work
 Step 'mud new hello'
 mud new hello; Check 'mud new'
@@ -78,19 +111,63 @@ Set-Location hello
 Step 'mud build'
 mud build; Check 'mud build'
 Step 'mud run'
-$out = (& mud run) -join "`n"
-if ($LASTEXITCODE -ne 0 -or $out -notmatch 'Hello from hello!') { Fail "mud run printed: $out" }
-Write-Host $out
+Prints 'Hello from hello!' 'run'
 
-Step 'mud add fmt'
-mud add fmt; Check 'mud add'
-Set-Content -Path src\main.cpp -Value @'
+Step 'an existing CMake project, unchanged'
+Copy-Item -Recurse "$repo\.github\release\packer" "$work\packer"
+Set-Location "$work\packer"
+Prints 'packer with' 'run' # or "without": the machine may have no zlib
+BuildsNothing
+$files = (Get-ChildItem -Force -Name | Sort-Object) -join ' '
+if ($files -ne '.mud CMakeLists.txt main.cpp') { Fail "mud build left files in the project: $files" }
+$machine = (& mud -q run) -join "`n"
+
+Step 'one library moved with mud add zlib'
+mud add zlib; Check 'mud add zlib'
+Prints 'packer with zlib' 'run'
+Prints 'mud store' 'status'
+BuildsNothing
+Step 'and moved back'
+mud remove zlib; Check 'mud remove zlib'
+Prints $machine 'run'
+BuildsNothing
+
+$main = @'
 #include <fmt/core.h>
 
 int main() { fmt::print("Hello from fmt {}!\n", FMT_VERSION); }
 '@
+Set-Location "$work\hello"
+Step 'mud add fmt'
+mud add fmt; Check 'mud add'
+Set-Content -Path src\main.cpp -Value $main
 Step 'mud run with fmt'
-$out = (& mud run) -join "`n"
-if ($LASTEXITCODE -ne 0 -or $out -notmatch 'Hello from fmt ') { Fail "mud run printed: $out" }
-Write-Host $out
+Prints 'Hello from fmt ' 'run'
+BuildsNothing
+
+Step 'two libraries in one mud add'
+Set-Location $work
+mud new two; Check 'mud new two'
+Set-Location two
+mud add fmt nlohmann-json; Check 'mud add fmt nlohmann-json'
+Set-Content -Path src\main.cpp -Value @'
+#include <fmt/core.h>
+#include <nlohmann/json.hpp>
+
+int main() { fmt::print("{}\n", nlohmann::json{{"libraries", 2}}.dump()); }
+'@
+Prints '{"libraries":2}' 'run'
+BuildsNothing
+
+Step 'a version that is not the newest'
+Set-Location $work
+mud new older; Check 'mud new older'
+Set-Location older
+mud add fmt@11.2.0; Check 'mud add fmt@11.2.0'
+Set-Content -Path src\main.cpp -Value $main
+Prints 'Hello from fmt 110200!' 'run'
+BuildsNothing
+
+Step 'mud doctor'
+mud doctor; Check 'mud doctor'
 Step 'passed'

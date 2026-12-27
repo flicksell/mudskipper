@@ -1,0 +1,187 @@
+name: The guide's workflow
+
+# The workflow that docs/continuous-integration.md shows, on examples/word-count, twice: the second
+# round has to find the libraries of the first in the cache and build none. Called by release.yml
+# with the archives it has built; run by hand, it installs the newest release.
+#
+# Between the two marks the steps are those of the page (tests/e2e/test_release.py compares them).
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  first:
+    name: First on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      MUD_VERSION: ${{ github.sha }}
+      MUD_DOWNLOAD_URL: ${{ github.workflow == 'Release' && 'http://127.0.0.1:8765' || 'https://github.com/flicksell/mudskipper/releases/latest/download' }}
+      MUD_HOME: ${{ github.workspace }}/mud-home
+    steps:
+      # In place of the page's first step, the checkout of the user's project.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: mudskipper
+      - name: The project
+        shell: bash
+        run: |
+          cp -R mudskipper/examples/word-count project
+          git init -q project
+          git -C project add --all
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: github.workflow == 'Release'
+        with:
+          pattern: mud-*
+          path: dist
+          merge-multiple: true
+      - name: Serve the archives
+        if: github.workflow == 'Release' && runner.os != 'Windows'
+        run: |
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory dist > server.log 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused -o listing.html http://127.0.0.1:8765/
+      - name: Serve the archives (Windows)
+        if: github.workflow == 'Release' && runner.os == 'Windows'
+        run: |
+          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'dist'
+          curl.exe -fsS --retry 10 --retry-connrefused -o listing.html http://127.0.0.1:8765/
+
+      # --- the page's steps
+      - name: Install mud
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/flicksell/mudskipper/$MUD_VERSION/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install mud (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          irm "https://raw.githubusercontent.com/flicksell/mudskipper/$env:MUD_VERSION/install.ps1" | iex
+          "$env:USERPROFILE\.local\bin" >> $env:GITHUB_PATH
+
+      - name: Restore the libraries
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            mud-home/store
+            mud-home/src
+            mud-home/tools
+            mud-home/pins
+            mud-home/resolved
+          key: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
+          restore-keys: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
+
+      - name: Test
+        working-directory: project
+        run: mud test
+
+      - name: Test the release build
+        working-directory: project
+        run: mud test --release
+
+      - name: mud.lock is complete
+        working-directory: project
+        run: git diff --exit-code mud.lock
+      # --- end of the page's steps
+
+      - name: The libraries were built here
+        shell: bash
+        run: |
+          ls mud-home/store
+          [ "$(ls -d mud-home/store/fmt-* | wc -l)" -eq 2 ]
+  second:
+    name: Second on ${{ matrix.os }}
+    needs: first
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      MUD_VERSION: ${{ github.sha }}
+      MUD_DOWNLOAD_URL: ${{ github.workflow == 'Release' && 'http://127.0.0.1:8765' || 'https://github.com/flicksell/mudskipper/releases/latest/download' }}
+      MUD_HOME: ${{ github.workspace }}/mud-home
+    steps:
+      # In place of the page's first step, the checkout of the user's project.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: mudskipper
+      - name: The project
+        shell: bash
+        run: |
+          cp -R mudskipper/examples/word-count project
+          git init -q project
+          git -C project add --all
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: github.workflow == 'Release'
+        with:
+          pattern: mud-*
+          path: dist
+          merge-multiple: true
+      - name: Serve the archives
+        if: github.workflow == 'Release' && runner.os != 'Windows'
+        run: |
+          nohup python3 -m http.server 8765 --bind 127.0.0.1 --directory dist > server.log 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused -o listing.html http://127.0.0.1:8765/
+      - name: Serve the archives (Windows)
+        if: github.workflow == 'Release' && runner.os == 'Windows'
+        run: |
+          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', 'dist'
+          curl.exe -fsS --retry 10 --retry-connrefused -o listing.html http://127.0.0.1:8765/
+
+      # --- the page's steps
+      - name: Install mud
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/flicksell/mudskipper/$MUD_VERSION/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install mud (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          irm "https://raw.githubusercontent.com/flicksell/mudskipper/$env:MUD_VERSION/install.ps1" | iex
+          "$env:USERPROFILE\.local\bin" >> $env:GITHUB_PATH
+
+      - name: Restore the libraries
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            mud-home/store
+            mud-home/src
+            mud-home/tools
+            mud-home/pins
+            mud-home/resolved
+          key: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
+          restore-keys: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
+
+      - name: Test
+        working-directory: project
+        run: mud test
+
+      - name: Test the release build
+        working-directory: project
+        run: mud test --release
+
+      - name: mud.lock is complete
+        working-directory: project
+        run: git diff --exit-code mud.lock
+      # --- end of the page's steps
+
+      - name: Every library came from the cache
+        shell: bash
+        run: |
+          ls -l mud-home/store
+          [ "$(ls -d mud-home/store/fmt-* | wc -l)" -eq 2 ]
+          # An entry built in this job is newer than the archives' folder, made at its start.
+          made=$(find mud-home/store -mindepth 1 -maxdepth 1 -newer project/.git/index)
+          if [ -n "$made" ]; then echo "built again: $made"; exit 1; fi

@@ -1,10 +1,10 @@
 # Continuous integration
 
-This guide builds and tests a `mud` project on GitHub Actions, on Linux, macOS and Windows. The same four steps work on any other service: build `mud`, restore its per-user folder, run `mud test`, save the folder.
+This guide builds and tests a `mud` project on GitHub Actions, on Linux, macOS and Windows. The same four steps work on any other service: install `mud`, restore its per-user folder, run `mud test`, save the folder.
 
 ## A GitHub Actions workflow
 
-Save this as `.github/workflows/ci.yml`. There is no released binary to download, so the workflow builds `mud` from source and keeps the result in a cache. Set `MUD_COMMIT` to the commit of `mudskipper` you want to use; `git ls-remote https://github.com/flicksell/mudskipper main` prints the newest.
+Save this as `.github/workflows/ci.yml`. `MUD_VERSION`, and the same version in the address below it, choose the [release](https://github.com/flicksell/mudskipper/releases) of `mud`: every run then uses that one until you change it.
 
 ```yaml
 name: CI
@@ -17,7 +17,8 @@ permissions:
   contents: read
 
 env:
-  MUD_COMMIT: "<40-character commit of mudskipper>"
+  MUD_VERSION: v0.1.0
+  MUD_DOWNLOAD_URL: https://github.com/flicksell/mudskipper/releases/download/v0.1.0
   MUD_HOME: ${{ github.workspace }}/mud-home
 
 jobs:
@@ -32,43 +33,20 @@ jobs:
         with:
           path: project
 
-      - name: Restore mud
-        id: mud
-        uses: actions/cache@v4
-        with:
-          path: mud-bin
-          key: mud-bin-${{ matrix.os }}-${{ env.MUD_COMMIT }}
-
-      - name: Get the source of mud
-        if: steps.mud.outputs.cache-hit != 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: flicksell/mudskipper
-          ref: ${{ env.MUD_COMMIT }}
-          path: mudskipper
-
-      - name: Build mud
-        if: steps.mud.outputs.cache-hit != 'true' && runner.os != 'Windows'
+      - name: Install mud
+        if: runner.os != 'Windows'
         run: |
-          command -v ninja || if [ "$RUNNER_OS" = macOS ]; then brew install ninja; else sudo apt-get update && sudo apt-get install -y ninja-build; fi
-          cmake -S mudskipper -B mudskipper/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build mudskipper/build --target mud
-          mkdir mud-bin && cp mudskipper/build/mud mud-bin/
+          curl -fsSL "https://raw.githubusercontent.com/flicksell/mudskipper/$MUD_VERSION/install.sh" | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Build mud (Windows)
-        if: steps.mud.outputs.cache-hit != 'true' && runner.os == 'Windows'
-        shell: pwsh
+      - name: Install mud (Windows)
+        if: runner.os == 'Windows'
         run: |
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S mudskipper -B mudskipper/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build mudskipper/build --target mud"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory mud-bin | Out-Null
-          Copy-Item mudskipper/build/mud.exe mud-bin/
+          irm "https://raw.githubusercontent.com/flicksell/mudskipper/$env:MUD_VERSION/install.ps1" | iex
+          "$env:USERPROFILE\.local\bin" >> $env:GITHUB_PATH
 
       - name: Restore the libraries
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             mud-home/store
@@ -76,19 +54,25 @@ jobs:
             mud-home/tools
             mud-home/pins
             mud-home/resolved
-          key: mud-home-${{ matrix.os }}-${{ env.MUD_COMMIT }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
-          restore-keys: mud-home-${{ matrix.os }}-${{ env.MUD_COMMIT }}-
+          key: mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
+          restore-keys: mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
 
       - name: Test
         working-directory: project
-        run: ../mud-bin/mud test
+        run: mud test
 
       - name: Test the release build
         working-directory: project
-        run: ../mud-bin/mud test --release
+        run: mud test --release
+
+      - name: mud.lock is complete
+        working-directory: project
+        run: git diff --exit-code mud.lock
 ```
 
-This workflow has not been run as a whole. The steps that build `mud` are the ones the repository's own [examples workflow](../.github/workflows/examples.yml) runs on these three systems.
+The runners have a compiler and git, and `mud` brings its own CMake and Ninja, so there is nothing else to install.
+
+`mud`'s own repository runs these steps on its [word-count example](../examples/word-count/), which has three libraries, [on the three systems](../.github/workflows/ci-example.yml). TIMES
 
 ## What to cache
 

@@ -15,6 +15,22 @@ mkdir -p "$HOME"
 installed="$HOME/.local/bin/mud"
 step() { printf '\n=== %s\n' "$1"; }
 fail() { printf 'smoke: FAILED: %s\n' "$1" >&2; exit 1; }
+has() { case $1 in *"$2"*) ;; *) fail "\`$2\` is not in: $1" ;; esac; }
+# prints <text> <command>...: the command's standard output holds the text.
+prints() {
+  text=$1
+  shift
+  out=$("$@") || fail "$* exited with $?"
+  echo "$out"
+  has "$out" "$text"
+}
+# A second build in this folder finds everything done.
+builds_nothing() {
+  said=$(mud build 2>&1) || fail "the second build: $said"
+  echo "$said"
+  case $said in *Building* | *Configuring* | *Fetching*) fail "the second build did something" ;; esac
+  has "$said" "Finished dev in"
+}
 
 step "a truncated install.sh runs nothing"
 size=$(wc -c <"$repo/install.sh")
@@ -34,9 +50,27 @@ step "install.sh piped from curl"
 curl -fsSL "file://$repo/install.sh" | MUD_DOWNLOAD_URL="file://$dist" sh
 [ -x "$installed" ] || fail "install.sh did not install $installed"
 
+step "install.sh again: it takes the place of what is there, and says how to uninstall"
+said=$(MUD_DOWNLOAD_URL="file://$dist" sh "$repo/install.sh")
+echo "$said"
+has "$said" "to $installed, in place of mud "
+has "$said" "rm -rf \"$HOME/.mud\" \"$installed\""
+[ "$(ls -A "$HOME/.local/bin")" = mud ] || fail "install.sh left files beside mud"
+
 step "install.sh into a given folder"
 MUD_DOWNLOAD_URL="file://$dist" MUD_INSTALL_DIR="$work/elsewhere" sh "$repo/install.sh"
 "$work/elsewhere/mud" --version
+
+step "the licences in the archive"
+mkdir "$work/archive"
+case $(uname -s) in
+  Darwin) target=universal-apple-darwin ;;
+  *) target=$(uname -m)-unknown-linux-musl ;;
+esac
+tar -xzf "$dist/mud-$target.tar.gz" -C "$work/archive"
+sh "$repo/.github/release/licences.sh" "$work/licences" "$target"
+cmp "$repo/LICENSE" "$work/archive/LICENSE"
+cmp "$work/licences" "$work/archive/THIRD-PARTY-LICENSES"
 
 # Only the system's folders and the installed mud: no CMake or Ninja from the machine.
 export PATH="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -45,7 +79,11 @@ if [ -z "${MUD_CMAKE:-}" ]; then
 fi
 
 step "mud --version"
-mud --version
+version=$(sed -n 's/^project(mudskipper VERSION \([^ ]*\) .*/\1/p' "$repo/CMakeLists.txt")
+said=$(mud --version)
+echo "$said"
+has "$said" "mud $version ($(printf %.12s "${GITHUB_SHA:-}")"
+case $said in *" $(uname -m | sed 's/arm64/aarch64/')-"*")") ;; *) fail "it names another machine" ;; esac
 
 cd "$work"
 step "mud new hello"
@@ -54,9 +92,15 @@ cd hello
 step "mud build"
 mud build
 step "mud run"
-out=$(mud run)
-echo "$out"
-case $out in *"Hello from hello!"*) ;; *) fail "mud run printed: $out" ;; esac
+prints "Hello from hello!" mud run
+
+step "an existing CMake project, unchanged"
+cp -R "$repo/.github/release/packer" "$work/packer"
+cd "$work/packer"
+prints "packer with" mud run # or "without": the machine may have no zlib
+builds_nothing
+[ "$(ls -A | tr '\n' ' ')" = ".mud CMakeLists.txt main.cpp " ] || fail "mud build left files in the project"
+machine=$(mud -q run)
 
 # On a musl distribution mud's leak check takes the C library's own headers in /usr/include
 # (stdbool.h) for a library from the machine, so dependencies do not build there yet.
@@ -65,6 +109,17 @@ if [ -n "${MUD_SMOKE_NO_DEPENDENCIES:-}" ]; then
   exit 0
 fi
 
+step "one library moved with mud add zlib"
+mud add zlib
+prints "packer with zlib" mud run
+has "$(mud status)" "mud store"
+builds_nothing
+step "and moved back"
+mud remove zlib
+prints "$machine" mud run
+builds_nothing
+
+cd "$work/hello"
 step "mud add fmt"
 mud add fmt
 cat >src/main.cpp <<'EOF'
@@ -73,7 +128,32 @@ cat >src/main.cpp <<'EOF'
 int main() { fmt::print("Hello from fmt {}!\n", FMT_VERSION); }
 EOF
 step "mud run with fmt"
-out=$(mud run)
-echo "$out"
-case $out in *"Hello from fmt "*) ;; *) fail "mud run printed: $out" ;; esac
+prints "Hello from fmt " mud run
+builds_nothing
+
+step "two libraries in one mud add"
+cd "$work"
+mud new two
+cd two
+mud add fmt nlohmann-json
+cat >src/main.cpp <<'EOF'
+#include <fmt/core.h>
+#include <nlohmann/json.hpp>
+
+int main() { fmt::print("{}\n", nlohmann::json{{"libraries", 2}}.dump()); }
+EOF
+prints '{"libraries":2}' mud run
+builds_nothing
+
+step "a version that is not the newest"
+cd "$work"
+mud new older
+cd older
+mud add fmt@11.2.0
+cp ../hello/src/main.cpp src/main.cpp
+prints "Hello from fmt 110200!" mud run
+builds_nothing
+
+step "mud doctor"
+mud doctor
 step "passed"

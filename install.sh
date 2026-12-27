@@ -64,11 +64,17 @@ main() {
   tar -xzf "$tmp/$archive" -C "$tmp/unpacked"
   [ -f "$tmp/unpacked/mud" ] || fail "$archive holds no mud"
   mkdir -p "$dir"
-  # Copied next to the target, then renamed over it: a mud that is running keeps working.
-  cp "$tmp/unpacked/mud" "$dir/.mud-install.$$"
-  chmod 755 "$dir/.mud-install.$$"
-  mv -f "$dir/.mud-install.$$" "$dir/mud"
-  say "installed $("$dir/mud" --version) to $dir/mud"
+  # Copied next to the target, then renamed over it: a mud that is running keeps working, and one
+  # that does not run here never takes the place of one that does.
+  new=$dir/.mud-install.$$
+  trap 'rm -rf "$tmp" "$new"' EXIT
+  cp "$tmp/unpacked/mud" "$new"
+  chmod 755 "$new"
+  version=$("$new" --version) || fail "the mud in $archive does not run on this machine"
+  before=
+  if [ -x "$dir/mud" ]; then before=$("$dir/mud" --version 2>/dev/null) || before="another mud"; fi
+  mv -f "$new" "$dir/mud"
+  say "installed $version to $dir/mud${before:+, in place of $before}"
 
   case ":$PATH:" in
     *":$dir:"*) ;;
@@ -82,6 +88,10 @@ main() {
       printf '\n    export PATH="%s:$PATH"\n\n' "$dir"
       ;;
   esac
+
+  # Where mud keeps libraries and tools; the sources there are read-only.
+  say "to uninstall mud and all it has built:"
+  printf '\n    chmod -R u+w "%s"; rm -rf "%s" "%s"\n\n' "${MUD_HOME:-$HOME/.mud}" "${MUD_HOME:-$HOME/.mud}" "$dir/mud"
 }
 
 main "$@"
