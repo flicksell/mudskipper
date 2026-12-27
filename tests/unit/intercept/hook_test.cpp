@@ -1767,6 +1767,12 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(run.requests[9].version == "2.1");
   CHECK(run.requests[9].components == std::vector<std::string>{"part"});
 
+  // Each line of the log is a file opened and closed, which a configure of thousands of lookups
+  // waits for: one line for a lookup left to CMake, and two for one that loads a store entry's
+  // files, which may stop the configure.
+  const std::string log = test::get(temp.path / "hook" / "requests.jsonl");
+  CHECK(std::ranges::count(log, '\n') == 11);
+
   // What CMake found, written when the configure is over.
   const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
   CHECK(found.open);

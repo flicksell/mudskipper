@@ -818,13 +818,23 @@ endfunction()
 
 # --- The request log --------------------------------------------------------------------------
 
+# JSON written with the character 1 for each of its quotes, so that one pass escapes every value
+# between them: a record of eight texts is written for each lookup.
+function(_mud_json_text out text)
+  string(REPLACE "\\" "\\\\" text "${text}")
+  string(REPLACE "\"" "\\\"" text "${text}")
+  string(REPLACE "\n" "\\n" text "${text}")
+  string(REPLACE "\r" "\\r" text "${text}")
+  string(REPLACE "\t" "\\t" text "${text}")
+  string(ASCII 1 q)
+  string(REPLACE "${q}" "\"" text "${text}")
+  set(${out} "${text}" PARENT_SCOPE)
+endfunction()
+
 function(_mud_json out value)
-  string(REPLACE "\\" "\\\\" value "${value}")
-  string(REPLACE "\"" "\\\"" value "${value}")
-  string(REPLACE "\n" "\\n" value "${value}")
-  string(REPLACE "\r" "\\r" value "${value}")
-  string(REPLACE "\t" "\\t" value "${value}")
-  set(${out} "\"${value}\"" PARENT_SCOPE)
+  string(ASCII 1 q)
+  _mud_json_text(text "${q}${value}${q}")
+  set(${out} "${text}" PARENT_SCOPE)
 endfunction()
 
 function(_mud_json_bool out value)
@@ -835,9 +845,10 @@ function(_mud_json_bool out value)
   endif()
 endfunction()
 
-# Adds record `i` to the log as it stands. A record is written when its lookup starts, since that
-# may stop the configure, and again when it ends: the last line of an index counts. Lines are
-# only ever added, because a large package makes thousands of lookups (Qt with its plugins).
+# Adds record `i` to the log as it stands. A record is written when its lookup ends, and before
+# that when it starts something that may stop the configure (_mud_log_start): the last line of an
+# index counts. Lines are only ever added, because a large package makes thousands of lookups (Qt
+# with its plugins), and each is a file opened and closed, so none is added that says nothing new.
 function(_mud_log_record i)
   get_property(log GLOBAL PROPERTY _MUD_LOG)
   get_property(head GLOBAL PROPERTY _MUD_REQUEST_${i}_HEAD)
@@ -847,24 +858,21 @@ function(_mud_log_record i)
   get_property(reason GLOBAL PROPERTY _MUD_REQUEST_${i}_REASON)
   get_property(where GLOBAL PROPERTY _MUD_REQUEST_${i}_WHERE)
   get_property(message GLOBAL PROPERTY _MUD_REQUEST_${i}_MESSAGE)
-  _mud_json(message "${message}")
-  _mud_json(answer "${answer}")
-  _mud_json(reason "${reason}")
-  _mud_json(where "${where}")
   _mud_json_bool(found "${found}")
+  string(ASCII 1 q)
   set(items "")
-  foreach(target IN LISTS targets)
-    _mud_json(target "${target}")
-    list(APPEND items "${target}")
-  endforeach()
-  list(JOIN items "," items)
-  file(APPEND "${log}" "{\"index\":${i},${head},\"answer\":${answer},\"found\":${found},\"targets\":[${items}],\"reason\":${reason},\"where\":${where},\"message\":${message}}\n")
+  if(NOT "${targets}" STREQUAL "")
+    list(JOIN targets "${q},${q}" items)
+    set(items "${q}${items}${q}")
+  endif()
+  _mud_json_text(rest "${q}answer${q}:${q}${answer}${q},${q}found${q}:${found},${q}targets${q}:[${items}],${q}reason${q}:${q}${reason}${q},${q}where${q}:${q}${where}${q},${q}message${q}:${q}${message}${q}")
+  file(APPEND "${log}" "{\"index\":${i},${head},${rest}}\n")
   _mud_write_found("")
 endfunction()
 
 # An open configure (below, "An open configure") does not see how CMake's own search ends: the
-# names CMake has recorded as found so far, one a line, are written beside the log instead, with
-# `end` after them: "." once the top-level directory is through.
+# names CMake has recorded as found so far, one a line, are written beside the log instead, when
+# they changed, with `end` after them: "." once the top-level directory is through.
 function(_mud_write_found end)
   get_property(open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
   if(open)
@@ -872,12 +880,17 @@ function(_mud_write_found end)
     get_filename_component(folder "${log}" DIRECTORY)
     get_property(found GLOBAL PROPERTY PACKAGES_FOUND)
     list(JOIN found "\n" found)
-    file(WRITE "${folder}/found.txt" "${found}\n${end}\n")
+    set(text "${found}\n${end}\n")
+    get_property(written GLOBAL PROPERTY _MUD_FOUND_WRITTEN)
+    if(NOT "${text}" STREQUAL "${written}")
+      file(WRITE "${folder}/found.txt" "${text}")
+      set_property(GLOBAL PROPERTY _MUD_FOUND_WRITTEN "${text}")
+    endif()
   endif()
 endfunction()
 
-# Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise:
-# a lookup that stops the configure is logged as it stood. Also starts the frame that collects
+# Starts the record of one lookup, with `answer` and not found until _mud_finish says otherwise.
+# It is in the log from then on, or from _mud_log_start. Also starts the frame that collects
 # the imported targets the lookup creates in this directory. Any further arguments are the
 # components the lookup requires, encoded.
 function(_mud_begin kind name answer required quiet mode version url ref from)
@@ -885,21 +898,18 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR count "${index} + 1")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_COUNT ${count})
-  foreach(field kind name mode version url ref from)
-    _mud_json(${field} "${${field}}")
-  endforeach()
   _mud_json_bool(required "${required}")
   _mud_json_bool(quiet "${quiet}")
+  string(ASCII 1 q)
   set(components "")
   set(separator "")
   foreach(component IN LISTS ARGN)
     _mud_decode(component "${component}")
-    _mud_json(component "${component}")
-    string(APPEND components "${separator}${component}")
+    string(APPEND components "${separator}${q}${component}${q}")
     set(separator ",")
   endforeach()
-  set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_HEAD
-    "\"depth\":${depth},\"kind\":${kind},\"name\":${name},\"required\":${required},\"quiet\":${quiet},\"mode\":${mode},\"version\":${version},\"components\":[${components}],\"url\":${url},\"ref\":${ref},\"from\":${from}")
+  _mud_json_text(head "${q}depth${q}:${depth},${q}kind${q}:${q}${kind}${q},${q}name${q}:${q}${name}${q},${q}required${q}:${required},${q}quiet${q}:${quiet},${q}mode${q}:${q}${mode}${q},${q}version${q}:${q}${version}${q},${q}components${q}:[${components}],${q}url${q}:${q}${url}${q},${q}ref${q}:${q}${ref}${q},${q}from${q}:${q}${from}${q}")
+  set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_HEAD "${head}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_ANSWER "${answer}")
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_FOUND FALSE)
   set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_TARGETS "")
@@ -924,12 +934,19 @@ function(_mud_begin kind name answer required quiet mode version url ref from)
   set_property(GLOBAL PROPERTY _MUD_FRAME_SAVED_${depth} FALSE)
   math(EXPR depth "${depth} + 1")
   set_property(GLOBAL PROPERTY _MUD_DEPTH ${depth})
+endfunction()
+
+# Logs the lookup just started as it stands: CMake's search, or a file it loads, comes next, and
+# may stop the configure.
+function(_mud_log_start)
+  get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
+  math(EXPR index "${index} - 1")
   _mud_log_record(${index})
 endfunction()
 
 # Adds to the record of the lookup just started the names after its NAMES, in ARGN, which it looks
 # for in place of its own: by one of them mud maps it to a package.
-function(_mud_log_names)
+function(_mud_add_names)
   if(NOT ARGN)
     return()
   endif()
@@ -942,7 +959,6 @@ function(_mud_log_names)
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR index "${index} - 1")
   set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"names\":[${names}]")
-  _mud_log_record(${index})
 endfunction()
 
 # The imported targets frame `depth` has created so far: `created_out` with those of the lookups
@@ -1846,7 +1862,7 @@ function(_mud_find_begin name)
   endif()
   if(answer STREQUAL "store" AND outside)
     _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
-    _mud_log_names(${names})
+    _mud_add_names(${names})
     _mud_write_stubs("${name}" "mud: ${outside}" ${ARGN})
     _mud_finish(targets store-rejected FALSE "${outside}")
     set(search FALSE)
@@ -1854,7 +1870,8 @@ function(_mud_find_begin name)
     # Until the search says otherwise: a REQUIRED search the store's copy fails stops the
     # configure inside it.
     _mud_begin(find_package "${name}" store-rejected ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
-    _mud_log_names(${names})
+    _mud_add_names(${names})
+    _mud_log_start()
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_KNOWN ${k})
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_ARGS "${ARGN}")
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_BY_MUD ${by_mud})
@@ -1908,7 +1925,7 @@ function(_mud_find_begin name)
     endif()
   elseif(answer STREQUAL "not-found")
     _mud_begin(find_package "${name}" not-found ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
-    _mud_log_names(${names})
+    _mud_add_names(${names})
     _mud_write_stubs("${name}" "mud: package ${name} is not a dependency of this build" ${ARGN})
     # CMake reads <name>_DIR before the redirects folder: one a lookup left to the machine set
     # (a nested lookup of a from-machine package), or the user gave, would find the machine's.
@@ -1925,7 +1942,8 @@ function(_mud_find_begin name)
       set(logged "${answer}")
     endif()
     _mud_begin(find_package "${name}" ${logged} ${required} ${quiet} "${mode}" "${version}" "" "" "${from}" ${components})
-    _mud_log_names(${names})
+    _mud_add_names(${names})
+    _mud_log_start()
     # A stub left by an earlier refusal of the name would win over what CMake's search finds.
     _mud_remove_stubs("${name}" ${ARGN})
     # Without a Find module of the caller's spelling, the allowlist's spelling is searched for, so
@@ -3076,6 +3094,7 @@ function(_mud_fetchcontent name)
   get_property(index GLOBAL PROPERTY _MUD_REQUEST_COUNT)
   math(EXPR index "${index} - 1")
   _mud_fetch_details(${index} ${git} "${hash}" "${MUD_PKG_${pkg}_NAME}")
+  _mud_log_start()
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
   math(EXPR depth "${depth} - 1")
   set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG ${pkg})
@@ -3268,11 +3287,12 @@ endfunction()
 # for such a lookup. One nested in a store package's own files stays that package's business; one
 # that a Find module of the project's makes does not, whatever the module answers.
 function(_mud_open_lookup out name)
-  _mud_state()
   set(${out} FALSE PARENT_SCOPE)
-  if(NOT MUD_OPEN)
+  get_property(open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
+  if(NOT open)
     return()
   endif()
+  get_property(MUD_NAMES_LOWER GLOBAL PROPERTY _MUD_STATE_MUD_NAMES_LOWER)
   _mud_keyword_values(names NAMES ${ARGN})
   _mud_known_name(k "${name}" ${names})
   if(k GREATER -1)
@@ -3310,7 +3330,7 @@ function(_mud_open_lookup out name)
   list(APPEND components ${required_components})
   _mud_begin(find_package "${name}" machine ${required} ${quiet} "${mode}" "${version}" "" ""
     "${CMAKE_CURRENT_LIST_FILE}" ${components})
-  _mud_log_names(${names})
+  _mud_add_names(${names})
   _mud_finish(targets machine FALSE)
 endfunction()
 
