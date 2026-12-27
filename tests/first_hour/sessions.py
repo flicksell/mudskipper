@@ -536,6 +536,20 @@ def faults(report):
     s.run("mud build", code=None, interrupt_at=str(work / "home-stopped/build/*/**/*.obj"), lacks=["error:"])
     s.run("mud run", has=["hello from fmt"])
 
+    ninja = next(Path(s.env["MUD_HOME"]).glob("tools/ninja-*/ninja.exe"))
+    for target in ("sleeps", "compiles"):
+        s.cwd = work / "stopped" / target
+        shutil.copytree(HERE / "fixtures/slow", s.cwd)
+        with open(s.cwd / "long.cpp", "w", encoding="utf-8") as out:
+            out.writelines(f"int f{i}(int a) {{ return a * {i} + 1; }}\n" for i in range(400_000))
+        s.env["SLOW"] = target
+        started = s.cwd / f".mud/build/dev/{target}.started"
+        s.note(f"Ctrl-C while a step {target}")
+        s.run("mud build", code=None, interrupt_at=str(started), lacks=["error:"], slow=25)
+        started.unlink(missing_ok=True)
+        s.note("the same with Ninja alone")
+        s.run(f'cd .mud\\build\\dev && "{ninja}" {target}', code="any", interrupt_at=str(started), slow=600)
+
     both = str(work / "home-both")
     sessions = []
     for name in ("one", "two"):
