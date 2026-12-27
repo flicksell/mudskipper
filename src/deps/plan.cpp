@@ -193,6 +193,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   spec.withdrawn = index->withdrawn;
   if (manifest != nullptr && manifest->version != "*") {
     spec.min_version = manifest->version;
+    spec.settled = settles_version(*manifest);
   }
   if (is_library_version(spec.min_version) &&
       compare_versions(index->version, spec.min_version) < 0) {
@@ -226,6 +227,10 @@ std::string withdrawn_text(const IndexEntry& entry) {
 }
 
 } // namespace
+
+bool settles_version(const ManifestDep& entry) {
+  return entry.settles && !entry.source && is_library_version(entry.version);
+}
 
 Minimums minimums_of(const std::vector<ManifestDep>& entries) {
   Minimums minimums;
@@ -267,6 +272,10 @@ Result<const IndexEntry*> choose_version(const Index& index, std::string_view na
     }
   }
   if (withdrawn == nullptr) {
+    if (is_prerelease(newest->version)) {
+      return fail("every version of " + ticked(name) + " that is left is a pre-release",
+                  "name the one to use: " + newest->version, exit_usage);
+    }
     return newest;
   }
   return fail(withdrawn_text(*withdrawn),

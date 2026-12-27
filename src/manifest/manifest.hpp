@@ -44,6 +44,8 @@ struct Dependency {
   // Index dependencies only: the lowest version accepted. Empty = any ("*").
   std::string version;
   Settings settings; // those that apply on one system: its `[<system>]` table laid over the rest
+  // In a workspace's combined manifest: the root's [overrides] entry, in place of the members'.
+  bool from_overrides = false;
 };
 
 enum class LibType { static_lib, shared_lib, header_only };
@@ -144,7 +146,7 @@ Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& pro
 // `file_name` is used in error messages only. Errors carry exit_usage. Every system's settings
 // of a dependency are checked; it holds those that apply on `system`.
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
-                                std::string_view system = host_system());
+                                std::string_view system = target_system());
 Result<Manifest> load_manifest(const std::filesystem::path& path);
 // `path`, of a file of the project, as messages name it: from the current folder when it is in it
 // or below, else whole.

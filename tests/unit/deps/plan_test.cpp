@@ -804,6 +804,7 @@ namespace {
 
 mud::deps::ManifestDep overriding(mud::deps::ManifestDep dep) {
   dep.is_override = true;
+  dep.settles = true;
   return dep;
 }
 
@@ -1281,6 +1282,16 @@ TEST_CASE("versions: the lowest one that is not lower than what is asked for, or
   CHECK(higher.error().exit_code == mud::exit_usage);
   CHECK(*mud::deps::choose_version(index, "nothing", "1") == nullptr);
 
+  // A pre-release is not taken for want of anything else: it has to be named.
+  mud::IndexEntry old = index_entry("early", "1.0");
+  old.withdrawn = "it breaks";
+  const mud::Index early = index_of({old, index_entry("early", "2.0-rc1")});
+  const auto unnamed = mud::deps::choose_version(early, "early", "");
+  REQUIRE_FALSE(unnamed);
+  CHECK(unnamed.error().message == "every version of `early` that is left is a pre-release");
+  CHECK(unnamed.error().help == "name the one to use: 2.0-rc1");
+  CHECK((*mud::deps::choose_version(early, "early", "2.0-rc1"))->version == "2.0-rc1");
+
   mud::IndexEntry only = index_entry("gone", "1.0");
   only.withdrawn = "it never worked";
   const mud::Index one = index_of({only});
@@ -1313,7 +1324,7 @@ TEST_CASE("versions: `add` takes the newest, or the version it names") {
 TEST_CASE("versions: a build takes one version of each library, and keeps what is pinned") {
   const mud::Index index = versions_index();
   const auto version = [&](const mud::deps::Minimums& minimums, const mud::Lockfile& lockfile) {
-    const auto selection = mud::deps::select_versions(index, minimums, lockfile, false);
+    const auto selection = mud::deps::select_versions(index, {}, minimums, lockfile, false);
     REQUIRE(selection);
     CHECK(selection->index.entries.size() == 2);
     return selection->index.find("foo")->version +
@@ -1346,13 +1357,64 @@ TEST_CASE("versions: a build takes one version of each library, and keeps what i
   recorded.packages[0].entry =
       "name = \"foo\"\nversion = \"2.5\"\ngit = \"https://example.com/foo\"\ntag = \"2.5\"\nrev = \"" +
       commit_a + "\"\n[options]\nOLD = true\n";
-  const auto selection = mud::deps::select_versions(index, {}, recorded, false);
+  const auto selection = mud::deps::select_versions(index, {}, {}, recorded, false);
   REQUIRE(selection);
   CHECK(selection->index.find("foo")->version == "2.5");
   CHECK(selection->index.find("foo")->settings.options.contains("OLD"));
   CHECK(selection->unproven.contains("foo"));
   // MUD_REGISTRY's folder answers instead of it.
-  CHECK(mud::deps::select_versions(index, {}, recorded, true)->index.find("foo")->version == "4.0");
+  CHECK(mud::deps::select_versions(index, {}, {}, recorded, true)->index.find("foo")->version == "4.0");
+}
+
+TEST_CASE("versions: [overrides] settles one, also below what is pinned") {
+  const mud::Index index = versions_index();
+  const auto version = [&](const std::string& asked, const std::string& pinned) {
+    mud::Lockfile lockfile;
+    lockfile.set(locked("foo", pinned, git("https://example.com/foo", "tag", pinned, commit_a)));
+    const std::vector<mud::deps::ManifestDep> entries{overriding(from_index("foo", asked))};
+    const auto selection = mud::deps::select_versions(
+        index, entries, mud::deps::minimums_of(entries), lockfile, false);
+    REQUIRE(selection);
+    const mud::IndexEntry* used = selection->index.find("foo");
+    // The pin follows the version that was selected.
+    const auto spec = mud::deps::combine("foo", &entries[0], used);
+    REQUIRE(spec);
+    const auto plan = mud::deps::plan_pin(*spec, &lockfile.packages[0]);
+    REQUIRE(plan);
+    CHECK(plan->warning.empty());
+    CHECK(plan->package.version == used->version);
+    return used->version + (selection->kept.contains("foo") ? " kept" : "");
+  };
+  CHECK(version("1.0", "2.0") == "1.0");
+  CHECK(version("1", "1.0") == "1.0 kept");
+  CHECK(version("4.0", "2.0") == "4.0");
+  // One the index does not have, or has withdrawn, is a lowest version like any other.
+  CHECK(version("1.5", "4.0") == "4.0 kept");
+  CHECK(version("3.0", "4.0") == "4.0 kept");
+  CHECK(version("3.0", "3.0") == "3.0 kept");
+}
+
+TEST_CASE("versions: a pin of a source of its own says nothing of the version that replaces it") {
+  const mud::Index index = versions_index();
+  mud::Lockfile lockfile;
+  lockfile.set(locked("foo", "", git("https://example.com/fork", "tag", "v1", commit_b)));
+  lockfile.packages[0].entry =
+      "name = \"foo\"\nversion = \"2.0\"\ngit = \"https://example.com/foo\"\ntag = \"2.0\"\nrev = \"" +
+      commit_a + "\"\n";
+  const auto version = [&](const std::vector<mud::deps::ManifestDep>& entries) {
+    const auto selection = mud::deps::select_versions(
+        index, entries, mud::deps::minimums_of(entries), lockfile, false);
+    REQUIRE(selection);
+    return selection->index.find("foo")->version +
+           (selection->settings_only.contains("foo") ? " settings" : "");
+  };
+  // Its settings go with that source, and with no other.
+  CHECK(version({with_source("foo", git("https://example.com/fork", "tag", "v1"))}) == "2.0");
+  CHECK(version({from_index("foo", "1.0")}) == "1.0");
+  CHECK(version({from_index("foo", "4.0")}) == "4.0");
+  CHECK(version({from_index("foo")}) == "4.0");
+  // What a library of the graph says is not known yet.
+  CHECK(version({}) == "2.0 settings");
 }
 
 TEST_CASE("versions: only the project's entries from the index ask for one") {

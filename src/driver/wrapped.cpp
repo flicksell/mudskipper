@@ -988,7 +988,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
     return Error{self + (failed->kind == Request::Kind::fetch_content ? " fetches " : " requires ") +
                      ticked(failed->name) + ", and the index builds " + ticked(*mapped) + " on " +
                      systems + " only",
-                 "switch off what needs it on " + std::string(host_system()) +
+                 "switch off what needs it on " + std::string(target_system()) +
                      ", or look it up only on " + systems,
                  exit_failure};
   }

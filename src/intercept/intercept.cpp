@@ -456,14 +456,14 @@ Result<Request> parse_request(const nlohmann::json& json) {
 }
 } // namespace
 
-std::vector<std::string> system_allowlist(Os os) {
+std::vector<std::string> system_allowlist(std::optional<Os> os) {
   // Iconv, Intl and Backtrace are answered by CMake's own modules from the C library first
   // (glibc has all three; the macOS SDK has iconv).
   std::vector<std::string> names = {"Threads", "OpenGL", "OpenMP", "Iconv", "Intl", "Backtrace",
                                     "Vulkan"};
   // UUID is in the C library on macOS and is util-linux's libuuid on Linux, which every
   // distribution ships and which has no CMake build for mud to make.
-  if (os != Os::windows) {
+  if (os && os != Os::windows) {
     names.push_back("UUID");
   }
   if (os == Os::linux_os) {
@@ -962,7 +962,8 @@ std::string pkg_config_value(const fs::path& program) {
 }
 
 Result<std::map<std::string, std::string>>
-hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_dirs) {
+hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_dirs,
+                 [[maybe_unused]] bool of_this_machine) {
 #ifdef _WIN32
   constexpr std::string_view separator = ";";
 #else
@@ -974,12 +975,14 @@ hook_environment(const fs::path& home, const std::vector<fs::path>& pkgconfig_di
   }
 #ifdef __linux__
   // The machine's .pc files of the system allowlist, and nothing else of the machine's.
-  const fs::path system = system_pc_dir(home);
-  if (auto linked = link_pc_files(system, system_pc_files(system_pc_folders(pkg_config_path())));
-      !linked) {
-    return std::unexpected(linked.error());
+  if (of_this_machine) {
+    const fs::path system = system_pc_dir(home);
+    if (auto linked = link_pc_files(system, system_pc_files(system_pc_folders(pkg_config_path())));
+        !linked) {
+      return std::unexpected(linked.error());
+    }
+    dirs.push_back(system.string());
   }
-  dirs.push_back(system.string());
 #endif
   if (dirs.empty()) {
     const fs::path empty = home / "pkgconfig" / "empty";

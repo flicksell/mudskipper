@@ -73,7 +73,7 @@ Loading the index never uses the network; only a refresh (below) does.
 | When | Refresh |
 |---|---|
 | `mud index update` ([cli.md](cli.md)) | Always. A failure is an error (exit 1) |
-| `mud add <name>` from the index; `mud update` of a package from the index | Always, before pinning |
+| `mud add <name>` from the index; `mud update` of a package from the index, one that only the graph needs included | Always, before pinning |
 | `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks or asks for a higher version than it has, or when `mud.lock` pins a version that the local copy lacks and the entry it records may not be used ([lockfile.md](lockfile.md), "Index entries") | Always |
 | `mud build`, `run`, `test`, when a library of the graph asks for a package that the local copy lacks or for a higher version than it has, by the `[dependencies]` of its `mud.toml` or a `find_package` it requires, and nothing in the project settles which is used | Always, once in a build. The graph is then resolved again. When the newest index does not have it either, the error says what the library asks for and the newest version the index has |
 | `mud build`, `run`, `test`, when a dependency from the index is not pinned in `mud.lock` yet | When the last refresh was tried 24 hours ago or more (`<home>/index/<key16>/attempted`) |
@@ -244,14 +244,14 @@ A library that changes the way it numbers, from `20190702` to `1.0`, would have 
 
 So `fmt = "11.2.0"` in `mud.toml` builds fmt 11.2.0, also when the index has 12.2.1, until something in the build needs a higher one. What a build uses does not depend on what the index gained since, nor on the order in which libraries are found.
 
-- An `[overrides]` entry with a version, or with a source, settles the package: what others ask for does not count.
+- An `[overrides]` entry with a version, or with a source, settles the package: what others ask for does not count, and a pin at another version is replaced when the index has the one it names. (A version that the index does not have, or has withdrawn, is a lowest version there as anywhere.)
 - A version that a library's CMake asks for, `find_package(fmt 12)`, does not take part: such numbers are often years old, and would pull a build down to a version nobody uses it with. It counts only when it is needed: when the lookup is `REQUIRED`, the package refuses the version in use, and what is asked for is higher, it joins the lowest versions.
 - When a lowest version is found after another version of the library was chosen, the build is resolved again with it, with the status line `Raising <name> <old> to <new>, which <library> asks for` (`Choosing <name> <new>, ...` when the new one is not higher, as when nothing had asked before). What was built stays in the store. Lowest versions are only ever added, so this ends.
 - A lowest version above every version of the index is an error (exit 2) that names both.
 
 `mud add <name>` takes the newest version and writes it into `mud.toml`; `mud add <name>@<version>` takes that one, which the index must have. `mud update` takes the newest; `mud update <name>@<version>` pins that one ([cli.md](cli.md)).
 
-**The newest** version is the highest one that is neither withdrawn nor a pre-release. A pre-release is used only when a lowest version names exactly it.
+**The newest** version is the highest one that is neither withdrawn nor a pre-release. A pre-release is used only when a lowest version names exactly it: a library with nothing else left is an error (exit 2) until one does.
 
 ### Withdrawn versions
 

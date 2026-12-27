@@ -222,7 +222,7 @@ from-machine = ["fmt", "nlohmann_json"]
 - **vcpkg:** set `VCPKG_ROOT`, with a `vcpkg.json` in the project.
 - **Conan:** run `conan install . --output-folder=build --build=missing -s build_type=Debug` first (`Release` for `mud build --release`). `mud init` finds `build/conan_toolchain.cmake`.
 
-`mud add fmt` then moves `fmt` alone. A toolchain file may set anything but the compiler: choose that with `CC` and `CXX`.
+`mud add fmt` then moves `fmt` alone. A file that also sets a compiler or a system is one that [says what to build for](cross-platform.md#build-for-another-system).
 
 ## Downloads during the configure
 
