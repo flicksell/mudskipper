@@ -186,8 +186,8 @@ Check git_check() {
   if (version.empty()) {
     std::string help = "install git again";
 #if defined(__APPLE__)
-    // /usr/bin/git runs the one of the selected developer tools.
-    if (command->program == "/usr/bin/git") {
+    // The one in /usr/bin runs that of the selected developer tools.
+    if (command->program.parent_path() == "/usr/bin") {
       auto said = capture(*command);
       help = developer_tools_help(said ? said->err : "");
     }
