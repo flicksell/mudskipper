@@ -22,7 +22,7 @@ What `mud` needs on each system, what it takes from the system instead of buildi
 | Arch | `sudo pacman -S base-devel git curl` |
 | Alpine | `apk add build-base git curl cmake ninja-build` |
 | NixOS, or Nix | `nix-shell -p gcc gnumake cmake ninja pkg-config zlib expat git curl` |
-| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools`, with the C++ workload, and `winget install Git.Git` |
+| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` and `winget install Git.Git` |
 
 A distribution that derives from one of these takes the same command. A container image that has a compiler, such as `gcc` or `silkeh/clang`, needs `git` and `curl` only. With `apt install --no-install-recommends`, as many images are built, add `ca-certificates`: without it nothing can be downloaded.
 

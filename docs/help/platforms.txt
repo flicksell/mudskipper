@@ -28,9 +28,12 @@ Linux
   pacman, or apk commands.
 
 Windows
-  Compiler: MSVC via vswhere and cached vcvarsall.bat (winget install
-  Microsoft.VisualStudio.2022.BuildTools, C++ workload), or clang-cl / Clang
-  targeting MSVC via CC and CXX. Git needs winget install Git.Git.
+  Compiler: MSVC via vswhere and cached vcvarsall.bat, so any terminal works
+  (Visual Studio with the workload "Desktop development with C++", or its Build
+  Tools: winget install Microsoft.VisualStudio.2022.BuildTools --override
+  "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools
+  --includeRecommended"), or clang-cl / Clang targeting MSVC via CC and CXX.
+  Git needs winget install Git.Git.
   dev builds both project and dependencies as Debug (MSVC cannot mix /MDd and
   /MD), dependencies without debug information; --release builds both Release.
   Set [build] msvc-runtime = "static" for

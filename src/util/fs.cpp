@@ -9,6 +9,7 @@
 #include <random>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #ifdef _WIN32
 #include <chrono>
@@ -48,7 +49,27 @@ std::string last_error() {
   return std::generic_category().message(errno);
 }
 
+// Of Windows, for a program that is not said to know longer ones, on a system that is not either.
+constexpr std::size_t longest_path = 259;
+constexpr std::size_t longest_folder = 247;
+
 } // namespace
+
+std::string long_path_help(const std::filesystem::path& path, std::size_t most) {
+#ifdef _WIN32
+  if (const std::size_t length = path.native().size(); length > most) {
+    return (length >= longest_folder
+                ? "the path has " + std::to_string(length) + " characters"
+                : "the folder's path has " + std::to_string(length) +
+                      " characters, and the files that CMake makes in it have about 100 more") +
+           ", but Windows' programs stop at 260: use a folder with a shorter path, such as one "
+           "below C:\\src";
+  }
+#endif
+  (void)path;
+  (void)most;
+  return {};
+}
 
 Result<std::string> read_file(const std::filesystem::path& path) {
   std::error_code ignored;
@@ -76,7 +97,8 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
   if (path.has_parent_path()) {
     std::filesystem::create_directories(path.parent_path(), error);
     if (error) {
-      return fail("cannot create folder " + path.parent_path().string() + ": " + os_message(error));
+      return fail("cannot create folder " + path.parent_path().string() + ": " + os_message(error),
+                  long_path_help(path.parent_path(), longest_folder));
     }
   }
 
@@ -101,7 +123,8 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
   if (!out) {
     const std::string reason = last_error();
     std::filesystem::remove(temporary, error);
-    return fail("cannot write " + path.string() + ": " + reason);
+    return fail("cannot write " + path.string() + ": " + reason,
+                long_path_help(temporary, longest_path));
   }
 
   rename_path(temporary, path, error);
@@ -430,22 +453,34 @@ std::optional<std::string> get_env(std::string_view name) {
 #endif
 }
 
+#ifdef _WIN32
+namespace {
+
+// A virus scanner or the search indexer that has just opened a file makes what is done to it fail
+// for a moment with one of these; so does a program that keeps it open, for longer.
+bool is_busy(const std::error_code& error) {
+  return error && error.category() == std::system_category() &&
+         (error.value() == ERROR_ACCESS_DENIED || error.value() == ERROR_SHARING_VIOLATION ||
+          error.value() == ERROR_LOCK_VIOLATION || error.value() == ERROR_DIR_NOT_EMPTY);
+}
+
+// Does `again`, which sets `error`, until it is not busy any more: for about a second in all.
+template <class Action> void try_again_while_busy(std::error_code& error, const Action& again) {
+  for (int attempt = 1; attempt <= 10 && is_busy(error); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20 * attempt));
+    error.clear();
+    again();
+  }
+}
+
+} // namespace
+#endif
+
 void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
                  std::error_code& error) {
   std::filesystem::rename(from, to, error);
 #ifdef _WIN32
-  // A virus scanner or the search indexer that has just opened the file makes the rename fail
-  // for a moment with one of these.
-  const auto busy = [&] {
-    return error && error.category() == std::system_category() &&
-           (error.value() == ERROR_ACCESS_DENIED || error.value() == ERROR_SHARING_VIOLATION ||
-            error.value() == ERROR_LOCK_VIOLATION);
-  };
-  for (int attempt = 1; attempt <= 10 && busy(); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20 * attempt)); // about 1s in all
-    error.clear();
-    std::filesystem::rename(from, to, error);
-  }
+  try_again_while_busy(error, [&] { std::filesystem::rename(from, to, error); });
 #endif
 }
 
@@ -606,7 +641,7 @@ Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem:
   return make_writable(to);
 }
 
-std::error_code remove_tree(const std::filesystem::path& path) {
+std::error_code remove_tree(const std::filesystem::path& path, std::filesystem::path* kept) {
   namespace fs = std::filesystem;
   std::error_code error;
   fs::remove_all(path, error);
@@ -633,7 +668,52 @@ std::error_code remove_tree(const std::filesystem::path& path) {
   }
   error.clear();
   fs::remove_all(path, error);
+#ifdef _WIN32
+  try_again_while_busy(error, [&] { fs::remove_all(path, error); });
+  if (error && kept != nullptr) {
+    *kept = path;
+    // The rest goes, so that what stays is what cannot.
+    std::error_code ignored;
+    std::vector<fs::path> files;
+    for (fs::recursive_directory_iterator it(path, ignored), end; !ignored && it != end;
+         it.increment(ignored)) {
+      if (it->symlink_status(status_error).type() != fs::file_type::directory) {
+        files.push_back(it->path());
+      }
+    }
+    bool found = false;
+    for (const fs::path& file : files) {
+      std::error_code failed;
+      fs::remove(file, failed);
+      if (failed && !found) {
+        found = true;
+        *kept = file;
+        error = failed;
+      }
+    }
+  }
+#else
+  if (error && kept != nullptr) {
+    *kept = path;
+  }
+#endif
   return error;
+}
+
+Result<void> remove_folder(const std::filesystem::path& path) {
+  std::filesystem::path kept;
+  const std::error_code error = remove_tree(path, &kept);
+  if (!error) {
+    return {};
+  }
+  std::string help;
+#ifdef _WIN32
+  if (is_busy(error)) {
+    help = "a program has it open: end it if it is one that you built and that still runs, close "
+           "the editor or the terminal that uses the folder, and try again";
+  }
+#endif
+  return fail("cannot remove " + kept.string() + ": " + os_message(error), help);
 }
 
 } // namespace mud

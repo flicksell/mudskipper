@@ -563,6 +563,41 @@ TEST_CASE("copy_tree keeps the modification times of files and makes the destina
   CHECK_FALSE(mud::is_read_only(copy / "sub" / "aclocal.m4"));
 }
 
+#ifdef _WIN32
+TEST_CASE("a file that another program has open is waited for, then named") {
+  test::TempDir temp;
+  const fs::path tree = temp.path / "tree";
+  test::put(tree / "a" / "gone.txt", "");
+  test::put(tree / "b" / "held.txt", "");
+  const auto hold = [&] { // as a scanner or an editor may: nobody can delete it
+    return CreateFileW((tree / "b" / "held.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                       OPEN_EXISTING, 0, nullptr);
+  };
+  HANDLE held = hold();
+  REQUIRE(held != INVALID_HANDLE_VALUE);
+  auto removed = mud::remove_folder(tree);
+  REQUIRE_FALSE(removed.has_value());
+  CHECK(removed.error().message.starts_with("cannot remove " + (tree / "b" / "held.txt").string() + ": "));
+  CHECK(removed.error().help.starts_with("a program has it open"));
+  CHECK_FALSE(fs::exists(tree / "a" / "gone.txt"));
+
+  std::thread closer([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    CloseHandle(held);
+  });
+  removed = mud::remove_folder(tree);
+  closer.join();
+  CHECK(removed.has_value());
+  CHECK_FALSE(fs::exists(tree));
+}
+
+TEST_CASE("what cannot be written for the length of its path says so") {
+  CHECK(mud::long_path_help("C:/short", 247).empty());
+  CHECK(mud::long_path_help("C:/" + std::string(300, 'a'), 247).starts_with("the path has 303 characters, but"));
+  CHECK(mud::long_path_help("C:/" + std::string(180, 'a'), 160).starts_with("the folder's path has 183 characters"));
+}
+#endif
+
 TEST_CASE("remove_tree removes read-only files and folders, and links without following them") {
   test::TempDir temp;
   const fs::path tree = temp.path / "tree";

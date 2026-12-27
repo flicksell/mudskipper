@@ -53,7 +53,8 @@ When no compiler is found the error's `help` gives the one install command for t
 | openSUSE, SLES | ``install one with `sudo zypper install gcc-c++` `` |
 | Arch | ``install one with `sudo pacman -S base-devel` `` |
 | Alpine | ``install one with `apk add build-base` `` |
-| Windows | ``install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the C++ workload`` |
+| Windows | ``install one with `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` ``: without the part after `--override`, the Build Tools have no compiler |
+| Windows, with a Visual Studio that lacks the C++ tools | ``open the Visual Studio Installer, choose Modify, and add the workload `Desktop development with C++` ``: `winget` changes nothing about a package that is there |
 
 A Linux distribution is recognised by `ID` in `/etc/os-release`, else by the first known word of `ID_LIKE`, so a derivative (Linux Mint, Rocky Linux, Manjaro) gets the command of what it derives from. Every help line that installs something on Linux (a compiler, git, curl, a tool, a system package) goes by this one rule (`src/util/distribution.hpp`); another distribution gets a sentence without a command.
 

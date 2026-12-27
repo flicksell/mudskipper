@@ -43,7 +43,7 @@ You also need a C++ compiler and git:
 | openSUSE | `sudo zypper install gcc-c++ make git curl tar gzip` |
 | Arch | `sudo pacman -S base-devel git curl` |
 | Alpine | `apk add build-base git curl cmake ninja-build` |
-| Windows | Visual Studio or its Build Tools with the C++ workload, and `winget install Git.Git` |
+| Windows | Visual Studio with the workload *Desktop development with C++*, or its [Build Tools](platforms.md#install-what-is-missing), and `winget install Git.Git` |
 
 [Supported compilers](compilers.md) lists the versions. `mud` brings its own CMake and Ninja, except [on Alpine and NixOS](platforms.md#linux), where it uses the system's.
 

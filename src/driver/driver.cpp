@@ -1910,9 +1910,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     }
   }
   if (reset_build) {
-    error = remove_tree(build_dir);
-    if (error) {
-      return fail("cannot remove " + build_dir.string() + ": " + os_message(error));
+    if (auto removed = remove_folder(build_dir); !removed) {
+      return std::unexpected(removed.error());
     }
     state.options[profile_name] = current_options;
     state.roots[profile_name] = root_path;
@@ -2158,6 +2157,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       std::string help = cause ? missing_help(missing.front()) : std::string();
       if (help.empty() && open && !graph.packages.empty()) {
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
+      }
+      if (help.empty()) {
+        // CMake tries the compiler on files whose paths are about 95 characters longer.
+        help = long_path_help(build_dir, 160);
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }
@@ -2827,6 +2830,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
               lacking_help(files, state.prefixes[profile_name], host_os_release());
           !lacking.empty()) {
         help += (help.empty() ? "" : "; ") + lacking;
+      }
+      if (help.empty()) {
+        help = in_use_help(built->out + built->err);
       }
       if (help.empty() && !is_wrapped(package)) {
         help = missing_dependency_help(built->out + built->err, project);
@@ -3600,19 +3606,21 @@ Result<void> clean(const std::filesystem::path& project_root) {
       removed_dir = std::string(names::project_dir) + "/";
       say_removed();
     }
-    std::sort(entries.begin(), entries.end());
+    // What says that a build folder is whole goes first: a program that has a file of it open
+    // stops the removal half-way on Windows, and the next build then starts from nothing.
+    std::ranges::sort(entries, {}, [&](const fs::path& entry) {
+      return std::pair(entry != state_path, entry);
+    });
     for (const fs::path& entry : entries) {
-      const std::error_code remove_error = remove_tree(entry);
-      if (remove_error) {
-        return fail("cannot remove " + entry.string() + ": " + os_message(remove_error));
+      if (auto removed = remove_folder(entry); !removed) {
+        return removed;
       }
     }
   } else if (fs::exists(mud_status)) {
     removed_dir = names::project_dir;
     say_removed();
-    const std::error_code remove_error = remove_tree(mud_dir);
-    if (remove_error) {
-      return fail("cannot remove " + mud_dir.string() + ": " + os_message(remove_error));
+    if (auto removed = remove_folder(mud_dir); !removed) {
+      return removed;
     }
   }
 

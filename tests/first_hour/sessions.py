@@ -1,0 +1,752 @@
+#!/usr/bin/env python3
+"""The first hour of a new user on Windows, played on a machine of the CI and written down.
+
+    python tests/first_hour/sessions.py --dist <folder of the archive> --out <folder> <part>...
+
+Each command is typed into a new console window of the shell it is for, and the transcript holds
+what that window showed, with the exit code and the time. A command that ends otherwise than it
+should, or shows what nobody should see (NEVER, below), is a problem; with one the run fails.
+
+It changes the machine (users, the registry, Visual Studio's list of installs): for a machine that is thrown
+away, never for one's own."""
+
+import argparse
+import base64
+import contextlib
+import ctypes
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import winreg
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "tests" / "e2e"))
+
+import windows_screen  # noqa: E402
+
+PORT = 8765
+SERVER = f"http://127.0.0.1:{PORT}"
+RAW = "https://raw.githubusercontent.com/flicksell/mudskipper/main"
+SHARED = Path("C:/first-hour")  # what both users read and write
+STRANGER = "José Núñez"
+
+# What no command may show, whatever it does.
+NEVER = {
+    "bytes shown in the wrong code page": re.compile("[├┬╬Γ]|Ã.|\ufffd"),
+    "an escape sequence shown as text": re.compile("\x1b|←\\[|\\[1;3[0-9]m"),
+}
+# A path of Windows with both kinds of slashes, in a line of mud's own.
+MIXED = re.compile(r"[A-Za-z]:\\[^\s`'\"<>|]*/|[A-Za-z]:/[^\s`'\"<>|]*\\")
+SLOW = 90
+
+
+def registry(root, path, name):
+    try:
+        with winreg.OpenKey(root, path) as key:
+            return winreg.QueryValueEx(key, name)[0]
+    except OSError:
+        return ""
+
+
+def new_window():
+    """The environment of a window opened now, on a machine that has Git and Visual Studio and
+    nothing else: the runner's own has CMake, Ninja, compilers and variables no user has."""
+    kept = ("SystemRoot SystemDrive windir ComSpec PATHEXT OS TEMP TMP USERPROFILE USERNAME USERDOMAIN HOMEDRIVE "
+            "HOMEPATH APPDATA LOCALAPPDATA ProgramData ALLUSERSPROFILE PUBLIC ProgramFiles ProgramFiles(x86) "
+            "ProgramW6432 CommonProgramFiles CommonProgramFiles(x86) CommonProgramW6432 NUMBER_OF_PROCESSORS "
+            "PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER PROCESSOR_LEVEL PROCESSOR_REVISION COMPUTERNAME").upper().split()
+    env = {name: value for name, value in os.environ.items() if name.upper() in kept}
+    root = env.get("SYSTEMROOT", "C:\\Windows")
+    folders = [f"{root}\\System32", root, f"{root}\\System32\\Wbem", f"{root}\\System32\\WindowsPowerShell\\v1.0",
+               "C:\\Program Files\\Git\\cmd"]
+    user = os.path.expandvars(registry(winreg.HKEY_CURRENT_USER, "Environment", "Path"))
+    folders += [folder for folder in user.split(";") if ".local" in folder or "WindowsApps" in folder]
+    env["PATH"] = ";".join(folders)
+    return env
+
+
+def vswhere(*arguments):
+    finder = "C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+    return subprocess.run([finder, "-nologo", *arguments], capture_output=True, text=True).stdout.strip()
+
+
+def studio():
+    return vswhere("-latest", "-products", "*", "-property", "installationPath")
+
+
+# ---------------------------------------------------------------- shells
+
+
+def powershell(line):
+    script = f"{line}\nif (-not $?) {{ if ($LASTEXITCODE) {{ exit $LASTEXITCODE }} else {{ exit 1 }} }}\n"
+    coded = base64.b64encode(script.encode("utf-16-le")).decode()
+    return ["powershell.exe", "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", coded]
+
+
+def developer_powershell(line):
+    # As the entry of the Start menu opens it: its default is a compiler for x86.
+    start = f"& '{studio()}\\Common7\\Tools\\Launch-VsDevShell.ps1' -SkipAutomaticLocation | Out-Null"
+    return powershell(f"{start}\n{line}")
+
+
+def cmd(line):
+    return f'cmd.exe /d /s /c "{line}"'
+
+
+def git_bash(line):
+    return ["C:\\Program Files\\Git\\bin\\bash.exe", "--login", "-c", line]
+
+
+SHELLS = {
+    "PowerShell": (powershell, "PS {}> "),
+    "Developer PowerShell": (developer_powershell, "Dev PS {}> "),
+    "cmd.exe": (cmd, "{}>"),
+    "Git Bash": (git_bash, "{} $ "),
+}
+
+
+# ---------------------------------------------------------------- transcripts
+
+
+class Report:
+    def __init__(self, out, title):
+        self.out = out
+        self.title = title
+        self.rows = []
+        self.problems = []
+        out.mkdir(parents=True, exist_ok=True)
+
+    def save(self):
+        (self.out / f"{self.title}.json").write_text(
+            json.dumps({"rows": self.rows, "problems": self.problems}, ensure_ascii=False), encoding="utf-8")
+
+
+class Session:
+    """Commands typed one after another: the folder, the variables and the shell are kept."""
+
+    def __init__(self, report, name, shell, cwd, **variables):
+        self.report = report
+        self.name = name
+        self.shell = shell
+        self.cwd = Path(cwd)
+        self.cwd.mkdir(parents=True, exist_ok=True)
+        self.env = {**new_window(), **variables}
+        self.file = report.out / f"{report.title} - {name}.txt"
+        self.start = time.monotonic()
+        self.say(f"===== {name}: {shell}, user {os.environ.get('USERNAME')}, in {self.cwd}")
+        for variable, value in variables.items():
+            self.say(f"      {variable}={value}")
+
+    def say(self, text):
+        with open(self.file, "a", encoding="utf-8") as out:
+            out.write(text.rstrip("\n") + "\n")
+
+    def problem(self, line, text):
+        self.say(f"!!!!! {text}")
+        self.report.problems.append(f"{self.name}: `{line}`: {text}")
+
+    def begin(self, line, timeout=420, interrupt_at=None):
+        argv, _ = SHELLS[self.shell]
+        return windows_screen.Screen(argv(line), cwd=self.cwd, env=self.env, timeout=timeout, interrupt_at=interrupt_at)
+
+    def end(self, line, screen, code=0, has=(), lacks=(), slow=SLOW):
+        """Writes down what `line` showed. `code`: the exit code, or None for any but 0."""
+        shown = screen.wait()
+        prompt = SHELLS[self.shell][1].format(self.cwd)
+        self.say(f"\n{prompt}{line}\n{shown.text.rstrip()}\n[exit {shown.code}, {shown.seconds} s]")
+        self.report.rows.append([self.name, line, shown.code, shown.seconds])
+        if shown.timed_out:
+            self.problem(line, "it did not end")
+        elif (shown.code == 0) if code is None else (shown.code != code and code != "any"):
+            self.problem(line, f"exit {shown.code}")
+        for part in has:
+            if part not in shown.text:
+                self.problem(line, f"does not say `{part}`")
+        for part in lacks:
+            if part in shown.text:
+                self.problem(line, f"says `{part}`")
+        for what, pattern in NEVER.items():
+            found = pattern.search(shown.text)
+            if found:
+                self.problem(line, f"{what}: {shown.text[max(0, found.start() - 30):found.end() + 30]!r}")
+        for text in shown.text.splitlines():
+            if MIXED.search(text) and "/showIncludes" not in text:
+                self.problem(line, f"a path with both slashes: {text.strip()[:200]}")
+                break
+        if shown.seconds > slow:
+            self.problem(line, f"took {shown.seconds} s")
+        return shown
+
+    def run(self, line, timeout=420, interrupt_at=None, **expected):
+        return self.end(line, self.begin(line, timeout, interrupt_at), **expected)
+
+    def cd(self, folder):
+        self.cwd = Path(os.path.normpath(self.cwd / folder))
+
+    def write(self, name, text):
+        path = self.cwd / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        self.say(f"\n(writes {name})")
+
+    def note(self, text):
+        self.say(f"\n----- {text}")
+
+
+@contextlib.contextmanager
+def held(path):
+    """The file open as a program that shares it with nobody holds it: it cannot be deleted."""
+    kernel = windows_screen._kernel()
+    handle = kernel.CreateFileW(str(path), 0x80000000, 1, None, 3, 0, None)
+    if handle in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+@contextlib.contextmanager
+def scanner(root, seconds=0.3):
+    """Opens each new file below `root` for a moment, as a virus scanner does."""
+    ended = threading.Event()
+    seen = set()
+
+    def look():
+        while not ended.is_set():
+            for folder, _, files in os.walk(root):
+                for name in files:
+                    path = os.path.join(folder, name)
+                    if path in seen or ended.is_set():
+                        continue
+                    seen.add(path)
+                    if name.endswith((".exe", ".lib", ".obj", ".h", ".zip", ".cmake")) and len(seen) % 7 == 0:
+                        threading.Thread(target=hold, args=(path,), daemon=True).start()
+            ended.wait(0.05)
+
+    def hold(path):
+        with contextlib.suppress(OSError):
+            with held(path):
+                time.sleep(seconds)
+
+    watcher = threading.Thread(target=look, daemon=True)
+    watcher.start()
+    try:
+        yield
+    finally:
+        ended.set()
+        watcher.join()
+
+
+FMT_MAIN = '#include <fmt/core.h>\n\nint main() { fmt::print("hello from fmt {}\\n", FMT_VERSION); }\n'
+TWO_MAIN = ('#include <fmt/core.h>\n#include <nlohmann/json.hpp>\n\n'
+            'int main() { fmt::print("{}\\n", nlohmann::json{{"libraries", 2}}.dump()); }\n')
+
+
+def home():
+    return Path(os.environ["USERPROFILE"])
+
+
+# ---------------------------------------------------------------- the parts
+
+
+def install(report):
+    s = Session(report, "01 install", "PowerShell", home(), MUD_DOWNLOAD_URL=SERVER)
+    shown = s.run(f"irm {SERVER}/install.ps1 | iex", has=["installed mud"])
+    told = re.search(r"^ +(\[Environment\]::SetEnvironmentVariable.*)$", shown.text, re.M)
+    if told:
+        s.run(told[1])
+    else:
+        s.problem("install.ps1", "no line that puts mud on PATH")
+    s.note("a new window")
+    s.env = new_window()
+    s.run("mud --version", has=["x86_64-pc-windows-msvc"])
+    s.run("mud", has=["Usage"])
+    s.run("mud doctor", has=["Visual Studio"])
+    s.note("the script again")
+    s.env["MUD_DOWNLOAD_URL"] = SERVER
+    s.run(f"irm {SERVER}/install.ps1 | iex", has=["in place of"], lacks=["is not on your PATH"])
+
+
+def first_project(report, number, shell, folder, name):
+    """A new project, a library, two, a test, a release build, and each of them again."""
+    s = Session(report, f"{number} first project, {shell}", shell, folder)
+    s.run(f"mud new {name}")
+    s.cd(name)
+    s.run("mud run", has=[f"Hello from {name}!"])
+    s.run("mud add fmt", has=["Adding fmt"])
+    s.write("src/main.cpp", FMT_MAIN)
+    s.run("mud run", has=["hello from fmt"])
+    s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
+    s.run("mud add fmt nlohmann-json", code=2, has=["already"])
+    s.run("mud add nlohmann-json")
+    s.write("src/main.cpp", TWO_MAIN)
+    s.write("tests/adds.cpp", "int main() { return 1 + 1 == 2 ? 0 : 1; }\n")
+    s.run("mud test", has=["100% tests passed"])
+    s.run("mud test", has=["100% tests passed"], lacks=["Building", "Configuring"])
+    s.run("mud build --release", has=["Finished release"])
+    s.run("mud build --release", has=["Finished release"], lacks=["Building", "Configuring"])
+    s.run("mud status")
+    return s
+
+
+def start(report):
+    install(report)
+    first_project(report, "02", "PowerShell", home() / "first", "hello")
+    for number, shell in (("03", "cmd.exe"), ("04", "Git Bash"), ("05", "Developer PowerShell")):
+        s = Session(report, f"{number} {shell}", shell, home() / shell.replace(" ", "-").lower())
+        s.run("mud doctor", has=["Visual Studio"])
+        s.run("mud new hello")
+        s.cd("hello")
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+        s.run("mud run", has=["hello from fmt"])
+        s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
+        s.run("mud run -- a b", has=["hello from fmt"])
+        s.run("mud test", code="any")
+        s.write("src/main.cpp", "int main() { return missing; }\n")
+        s.run("mud build", code=1, has=["missing"])
+        s.run("mud clean")
+
+
+def documents(report):
+    for number, page in (("10", "README.md"), ("11", "docs/getting-started.md"), ("12", "docs/compilers.md")):
+        s = Session(report, f"{number} {Path(page).name}", "PowerShell", home() / "docs" / Path(page).stem)
+        if page == "docs/compilers.md":  # which is about a project that is there
+            s.run("mud new any")
+            s.cd("any")
+        follow(s, (REPO / page).read_text(encoding="utf-8"))
+    troubleshooting(report)
+    older_toolset(report)
+
+
+def follow(s, text):
+    """Runs what a page shows for Windows: the lines after `$` in its transcripts, and its blocks
+    for PowerShell; and writes the files it shows under their names."""
+    file = None
+    for block in re.finditer(r"^```([\w-]*)\n(.*?)^```$|`([\w./-]+\.[ch]pp)`:$|^## Build `mud` from source$",
+                             text, re.M | re.S):
+        language, body = block[1], block[2]
+        if block[0].startswith("## Build"):
+            return
+        if language is None:
+            file = block[3]
+        elif language == "cpp" and file:
+            s.write(file, body)
+            file = None
+        elif language == "powershell":
+            if "install.ps1" in body:
+                s.env["MUD_DOWNLOAD_URL"] = SERVER
+                body = body.replace(RAW, SERVER)
+            elif body.startswith("scoop "):  # is not here, and has the released mud, not this one
+                s.note(f"not run: {body.strip()}")
+                continue
+            elif "MSVC" in body:
+                continue  # a path of one machine: older_toolset() below
+            shown = s.run(body.strip(), code="any" if "clang-cl" in body else 0)
+            # The CI's Clang may be older than its Visual Studio takes: a limit that the page names.
+            if shown.code != 0 and "STL1000" not in shown.text and "clang-cl" in body:
+                s.problem(body.strip(), f"exit {shown.code}")
+        elif language == "mud":
+            for line in re.findall(r"^\$ (.*)$", body, re.M):
+                if line.startswith("cd "):
+                    s.cd(line[3:])
+                else:
+                    s.run(line)
+
+
+def troubleshooting(report):
+    """The faults docs/troubleshooting.md starts from, and what it says to do about them."""
+    s = Session(report, "13 troubleshooting.md", "PowerShell", home() / "docs" / "troubleshooting")
+    s.run("mud build", code=2, has=["no mud.toml found"])
+    s.run("mud new hello")
+    s.run("mud -C hello build")
+    s.cd("hello")
+    s.run("mud add png", code=2, has=["libpng"])
+    s.run("mud search png", has=["libpng"])
+    s.run("mud add fmt --git https://github.com/fmtlib/fmt --tag 99.9", code="any", has=["not found"])
+    s.run("git init -q; git add --force .mud; mud build", code="any")
+    s.run("git rm -r -q --cached .mud; mud build")
+    s.write("src/bin/other.cpp", "int main() {}\n")
+    s.run("mud run", code="any", has=["--bin"])
+    s.run("mud run --bin other")
+    s.write("src/main.cpp", "#include <fmt/format.h>\nint main() {}\n")
+    s.run("mud build", code=1, has=["mud add fmt"])
+    s.run("mud build -v", code=1)
+    s.run("mud clean")
+    s.run("mud help platforms")
+
+
+def older_toolset(report):
+    tools = sorted(Path(studio(), "VC/Tools/MSVC").iterdir(), key=lambda path: path.name)
+    s = Session(report, "14 another compiler", "PowerShell", home() / "toolset")
+    s.note("the toolsets of this Visual Studio: " + ", ".join(path.name for path in tools))
+    cl = str(tools[0] / "bin/Hostx64/x64/cl.exe").replace("/", "\\")
+    s.run("mud new older")
+    s.cd("older")
+    s.run(f"$env:CC = '{cl}'; $env:CXX = $env:CC; mud doctor", has=[tools[0].name])
+    s.run(f"$env:CC = '{cl}'; $env:CXX = $env:CC; mud run", has=["Hello from older!"])
+    s.run("$env:CXX = 'cl'; mud build", code="any")
+    s.shell = "cmd.exe"
+    s.run("set CXX=g++&& mud build", code="any")
+    s.run(f"set CC={cl}&& set CXX={cl}&& mud build")
+
+
+# As the user whose name has a space and letters outside ASCII, who is no administrator.
+
+
+def stranger(report):
+    install(report)
+    s = first_project(report, "20", "PowerShell", home() / "Meine Projekte é", "hello")
+    s.run("mud tree")
+    s.run("mud clean")
+
+    s = Session(report, "21 a folder with spaces", "cmd.exe", home() / "Documents" / "My Gâme (new)")
+    s.run("mud init", code="any")
+    s.run("mud init --name my-game")
+    s.run("mud run")
+    s.write("src/main.cpp", "#include <nothing.h>\nint main() {}\n")
+    s.run("mud build", code=1, has=["nothing.h", "Gâme"])
+    s.run("mud build -v", code=1, has=["nothing.h"])
+    s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8") + "nope = 1\n")
+    s.run("mud build", code=2, has=["nope"])
+
+    for length, code, has in ((120, 0, ["hello from fmt"]), (150, "any", []), (180, "any", []), (205, 1, ["characters"])):
+        deep = home() / "deep"
+        while len(str(deep)) < length - 5:
+            deep /= "a-folder-with-a-long-name"[:length - 6 - len(str(deep))]
+        s = Session(report, f"22 a path of {length} characters", "PowerShell", deep)
+        s.run("mud new deep")
+        s.cd("deep")
+        s.note(f"the project's path has {len(str(s.cwd))} characters")
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+        s.run("mud run", code=code, has=has)
+
+    other = Path("D:/first-hour-d")
+    if Path("D:/").exists():
+        s = Session(report, "23 another drive", "PowerShell", other / "work")
+        s.run("mud new hello")
+        s.cd("hello")
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+        s.run("mud run", has=["hello from fmt"])
+        s = Session(report, "24 a junction", "cmd.exe", home() / "linked")
+        s.run(f'mklink /J work "{other / "work"}"')
+        s.cd("work/hello")
+        s.run("mud run", has=["hello from fmt"])
+        s.run("mud build --release")
+        s.run("mud clean")
+
+    for setting in ("true", "false"):
+        # With `true` the libraries are fetched again, as that setting would have git write them.
+        fresh = {"MUD_HOME": str(home() / "home-true")} if setting == "true" else {}
+        s = Session(report, f"25 core.autocrlf {setting}", "PowerShell", home() / f"autocrlf-{setting}", **fresh)
+        s.run(f"git config --global core.autocrlf {setting}")
+        s.run("git config --global user.name 'José Núñez'; git config --global user.email jose@example.com")
+        s.run("mud new hello")
+        s.cd("hello")
+        s.run("mud add fmt zlib")
+        s.write("src/main.cpp", FMT_MAIN)
+        s.run("mud run", has=["hello from fmt"])
+        s.run("git init -q; git add --all; git commit -q -m First")
+        s.cd("..")
+        s.run("git clone -q hello copy")
+        s.cd("copy")
+        s.run("mud run", has=["hello from fmt"], lacks=["Fetching"])
+        s.run("mud update")
+        s.run("git status --short", lacks=["mud.lock", "mud.toml"])
+        s.run("mud remove zlib")
+        s.run("git diff --stat")
+
+
+def existing(report):
+    vcpkg = os.environ.get("VCPKG_INSTALLATION_ROOT", "C:\\vcpkg")
+    for number, name, shell, said, variables in (
+            ("30", "vcpkg", "PowerShell", "packed with zlib", {"VCPKG_ROOT": vcpkg}),
+            ("31", "fetched", "cmd.exe", "fetched with", {})):
+        project = home() / "existing" / name
+        shutil.copytree(HERE / "fixtures" / name, project)
+        s = Session(report, f"{number} an existing project, {name}", shell, project, **variables)
+        s.run("mud build")
+        s.run("mud build", lacks=["Building", "Configuring"])
+        s.run("mud run", has=[said])
+        s.run("mud status")
+        s.run("mud add zlib")
+        s.run("mud run", has=[f"{name if name != 'vcpkg' else 'packed'} with zlib"])
+        s.run("mud status", has=["mud store"])
+        s.run("mud remove zlib")
+        s.run("mud run", has=[said])
+        s.run("dir")
+
+
+def faults(report):
+    install(report)
+    work = home() / "faults"
+    s = Session(report, "40 a refused network", "PowerShell", work / "network", HTTPS_PROXY="http://127.0.0.1:9",
+                HTTP_PROXY="http://127.0.0.1:9", MUD_HOME=str(work / "home-network"))
+    s.run("mud doctor", code="any")
+    s.run("mud new offline")
+    s.cd("offline")
+    s.run("mud add fmt", code="any")
+    s.run("mud build", code=1, has=["HTTPS_PROXY"])
+
+    s = Session(report, "41 files in use", "PowerShell", work / "used")
+    s.run("mud new busy")
+    s.cd("busy")
+    s.write("src/main.cpp", '#include <iostream>\n\nint main() { std::cout << "running" << std::endl; std::cin.get(); }\n')
+    s.run("mud build")
+    program = s.cwd / ".mud/build/dev/bin/busy.exe"
+    s.note("the program still runs in another window")
+    running = subprocess.Popen([str(program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    running.stdout.readline()
+    s.write("src/main.cpp", "int main() { return 0; }\n")
+    s.run("mud build", code=1, has=["LNK1168", "is in use"], lacks=["link.exe"])
+    s.run("mud clean", code=1, has=["busy.exe", "a program has it open"])
+    running.kill()
+    running.wait()
+    s.note("it has ended")
+    s.run("mud build", lacks=["CMake Error"])
+    s.note("an editor holds a file of the build folder")
+    with held(s.cwd / ".mud/build/dev/build.ninja"):
+        s.run("mud clean", code=1, has=["build.ninja"])
+    s.run("mud build", lacks=["CMake Error"])
+    s.run("mud clean")
+
+    fresh = work / "home-scanned"
+    fresh.mkdir(parents=True)
+    s = Session(report, "42 a virus scanner", "PowerShell", work / "scanned", MUD_HOME=str(fresh))
+    s.run("mud new scanned")
+    s.cd("scanned")
+    with scanner(fresh):
+        s.run("mud add fmt zlib nlohmann-json")
+        s.run("mud build")
+
+    s = Session(report, "43 Ctrl-C", "cmd.exe", work / "stopped", MUD_HOME=str(work / "home-stopped"))
+    s.run("mud new stopped")
+    s.cd("stopped")
+    s.run("mud add fmt")
+    s.write("src/main.cpp", FMT_MAIN)
+    s.run("mud build", code=None, interrupt_at=str(work / "home-stopped/build/*/**/*.obj"), lacks=["error:"])
+    s.run("mud run", has=["hello from fmt"])
+
+    ninja = next(Path(s.env["MUD_HOME"]).glob("tools/ninja-*/ninja.exe"))
+    for target in ("sleeps", "compiles"):
+        s.cwd = work / "stopped" / target
+        shutil.copytree(HERE / "fixtures/slow", s.cwd)
+        with open(s.cwd / "long.cpp", "w", encoding="utf-8") as out:
+            out.writelines(f"int f{i}(int a) {{ return a * {i} + 1; }}\n" for i in range(400_000))
+        s.env["SLOW"] = target
+        started = s.cwd / f".mud/build/dev/{target}.started"
+        s.note(f"Ctrl-C while a step {target}")
+        s.run("mud build", code=None, interrupt_at=str(started), lacks=["error:"], slow=25)
+        started.unlink(missing_ok=True)
+        s.note("the same with Ninja alone")
+        s.run(f'cd .mud\\build\\dev && "{ninja}" {target}', code="any", interrupt_at=str(started), slow=600)
+
+    both = str(work / "home-both")
+    sessions = []
+    for name in ("one", "two"):
+        s = Session(report, f"44 two at once, {name}", "PowerShell", work / "both", MUD_HOME=both)
+        s.run(f"mud new {name}")
+        s.cd(name)
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+        sessions.append(s)
+    screens = [(s, s.begin("mud run")) for s in sessions]
+    for s, screen in screens:
+        s.end("mud run", screen, has=["hello from fmt"])
+
+    s = Session(report, "45 a library that does not compile", "PowerShell", work / "broken")
+    shutil.copytree(HERE / "fixtures/broken", s.cwd / "broken")
+    s.run("mud new uses-broken")
+    s.cd("uses-broken")
+    s.run("mud add broken --path ../broken", code="any")
+    s.run("mud build", code=1, has=["missing"])
+
+
+# The machine without its Visual Studio, and then with what mud's advice installs.
+
+
+def tools(report):
+    install(report)
+    instances = Path("C:/ProgramData/Microsoft/VisualStudio/Packages/_Instances")
+    aside = SHARED / "instances"
+    s = Session(report, "50 no C++ tools", "PowerShell", home() / "none")
+    s.note(f"installs before: {vswhere('-all', '-products', '*', '-property', 'displayName')}")
+    shutil.move(instances, aside)
+    s.note("Visual Studio's installer is there, and no Visual Studio")
+    s.run("mud new hello")
+    s.cd("hello")
+    s.run("mud build", code=1, has=["winget"], lacks=["Downloading"])
+    s.run("mud doctor", code=1, has=["winget"])
+    installer = Path("C:/Program Files (x86)/Microsoft Visual Studio/Installer")
+    installer.rename(installer.with_name("Installer-aside"))
+    s.note("nor its installer: a new machine")
+    said = s.run("mud build", code=1, has=["winget"])
+    s.run("mud doctor", code=1, has=["winget"])
+    installer.with_name("Installer-aside").rename(installer)
+
+    s.note("what the message says to run")
+    s.env["PATH"] += ";" + os.path.expandvars("%LOCALAPPDATA%\\Microsoft\\WindowsApps")
+    s.run("Get-Command winget | Format-List Source, Version", code="any")
+    told = re.search(r"`(winget install [^`]*)`", said.text)
+    if told and shutil.which("winget"):
+        s.run(told[1] + " --accept-source-agreements --accept-package-agreements", timeout=1500, slow=600)
+    else:
+        s.note("there is no winget here: the installer of the Build Tools itself, with the same arguments")
+    if not vswhere("-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                   "-property", "installationPath"):
+        s.run("curl.exe -fsSLo vs.exe https://aka.ms/vs/17/release/vs_BuildTools.exe; "
+              "Start-Process -Wait .\\vs.exe '--quiet --wait --norestart --nocache "
+              "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'", timeout=1500, slow=600)
+    s.run("mud doctor", has=["BuildTools"])
+    s.run("mud run", has=["Hello from hello!"])
+    s.run("mud add fmt")
+    s.write("src/main.cpp", FMT_MAIN)
+    s.run("mud run", has=["hello from fmt"])
+
+
+PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, tools)}
+
+
+# ---------------------------------------------------------------- setting up
+
+
+class _Startup(ctypes.Structure):
+    _fields_ = [("cb", ctypes.c_uint32), ("reserved", ctypes.c_wchar_p), ("desktop", ctypes.c_wchar_p),
+                ("title", ctypes.c_wchar_p)] + [(f"n{i}", ctypes.c_uint32) for i in range(8)] + [
+                ("show", ctypes.c_uint16), ("size2", ctypes.c_uint16), ("reserved2", ctypes.c_void_p),
+                ("stdin", ctypes.c_void_p), ("stdout", ctypes.c_void_p), ("stderr", ctypes.c_void_p)]
+
+
+class _Process(ctypes.Structure):
+    _fields_ = [("process", ctypes.c_void_p), ("thread", ctypes.c_void_p), ("pid", ctypes.c_uint32),
+                ("tid", ctypes.c_uint32)]
+
+
+def as_stranger(arguments):
+    """Runs this file as a new user, with a profile of its own, who is no administrator."""
+    password = secrets.token_urlsafe(18) + "aA1!"
+    subprocess.run(["net", "user", STRANGER, password, "/add", "/y"], check=True, stdout=subprocess.DEVNULL)
+    line = ctypes.create_unicode_buffer(subprocess.list2cmdline([sys.executable, *arguments]))
+    startup = _Startup(cb=ctypes.sizeof(_Startup))
+    process = _Process()
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    with_profile, unicode_environment, new_console = 1, 0x400, 0x10
+    if not advapi.CreateProcessWithLogonW(STRANGER, ".", password, with_profile, None, line,
+                                          unicode_environment | new_console, None, str(SHARED),
+                                          ctypes.byref(startup), ctypes.byref(process)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.WaitForSingleObject(ctypes.c_void_p(process.process), 50 * 60 * 1000)
+    code = ctypes.c_uint32()
+    kernel.GetExitCodeProcess(ctypes.c_void_p(process.process), ctypes.byref(code))
+    print(f"the part of {STRANGER} ended with {code.value:#x}")
+
+
+def serve(dist):
+    www = SHARED / "www"
+    shutil.copytree(dist, www)
+    shutil.copy(REPO / "install.ps1", www)
+    return subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--bind", "127.0.0.1",
+                             "--directory", str(www)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def as_windows_is():
+    """What the CI's image changes, back as Windows and Git for Windows come."""
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem", 0,
+                        winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, "LongPathsEnabled", 0, winreg.REG_DWORD, 0)
+    subprocess.run(["git", "config", "--system", "core.longpaths", "false"], check=True)
+    subprocess.run(["git", "config", "--system", "core.autocrlf", "true"], check=True)
+    # A new console is a window of conhost, not a tab of Windows Terminal, which keeps no more of
+    # what was shown than its height and reads escape sequences unasked: the older of the two is
+    # where a program goes wrong.
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Console\%%Startup") as key:
+        for name in ("DelegationConsole", "DelegationTerminal"):
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dist", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("parts", nargs="+", choices=PARTS)
+    given = parser.parse_args()
+    for stream in (sys.stdout, sys.stderr):
+        if stream:
+            stream.reconfigure(encoding="utf-8")
+
+    if not given.dist:  # started by as_stranger(): one part, in its own console
+        play(given.parts, given.out)
+        return 0
+
+    SHARED.mkdir()
+    everyone = "*S-1-1-0:(OI)(CI)F"
+    subprocess.run(["icacls", str(SHARED), "/grant", everyone], check=True, stdout=subprocess.DEVNULL)
+    for part in ("tests/e2e/windows_screen.py", "tests/first_hour", "README.md", "docs"):
+        source, target = REPO / part, SHARED / "repo" / part
+        (shutil.copytree if source.is_dir() else shutil.copy)(source, (target.parent.mkdir(parents=True, exist_ok=True) or target))
+    if Path("D:/").exists():
+        Path("D:/first-hour-d").mkdir()
+        subprocess.run(["icacls", "D:/first-hour-d", "/grant", everyone], check=True, stdout=subprocess.DEVNULL)
+    as_windows_is()
+    server = serve(given.dist)
+    out = SHARED / "out"
+    try:
+        for part in given.parts:
+            if part == "stranger":
+                as_stranger(["-I", str(SHARED / "repo/tests/first_hour/sessions.py"), "--out", str(out), part])
+            else:
+                play([part], out)
+    finally:
+        server.terminate()
+        shutil.copytree(out, given.out, dirs_exist_ok=True)
+    return summary(given.out, given.parts)
+
+
+def play(parts, out):
+    for part in parts:
+        report = Report(out, part)
+        started = time.monotonic()
+        try:
+            PARTS[part](report)
+        except Exception:  # the other parts are still worth reading
+            report.problems.append(f"{part} stopped:\n{traceback.format_exc()}")
+        report.rows.append([part, "(the whole part)", 0, round(time.monotonic() - started)])
+        report.save()
+
+
+def summary(out, parts):
+    text = []
+    problems = []
+    for part in parts:
+        file = out / f"{part}.json"
+        if not file.exists():
+            problems.append(f"{part} left no report")
+            continue
+        report = json.loads(file.read_text(encoding="utf-8"))
+        problems += [f"{part}: {problem}" for problem in report["problems"]]
+        text += ["", f"### {part}", "", "| Session | Command | Exit | Seconds |", "|---|---|---|---|"]
+        text += ["| " + " | ".join(str(cell).replace("|", "\\|").replace("\n", " ") for cell in row) + " |"
+                 for row in report["rows"]]
+    head = ["## Problems", ""] + [f"- {problem}" for problem in problems] if problems else ["No problems."]
+    print("\n".join(head))
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as shown:
+            shown.write("\n".join(head + text) + "\n")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
