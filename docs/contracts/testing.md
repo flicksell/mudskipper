@@ -14,6 +14,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
 | Adoption | `tests/adoption/projects.py` | Python 3 standard library | Real projects moved to `mud` a step at a time, beside plain CMake ("Adoption workflow", below). Not part of `ctest`; needs the network |
 | Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
+| Speed | `tests/sweep/speed.py` | Python 3 standard library | What `mud` adds to the configure and the builds of a few of those projects, timed beside plain CMake (`speed.yml`, started by hand). Not part of `ctest`; needs the network. That a cost stays gone is a matter of the other suites, which count what it was made of (files read, folders gone through, configures) and time nothing |
 
 ## Running
 
