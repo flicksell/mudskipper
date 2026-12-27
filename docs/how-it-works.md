@@ -59,6 +59,8 @@ chmod -R u+w ~/.mud/src && rm -rf ~/.mud/src
 - **It is installed and read.** `mud` loads the installed CMake package and lists its targets. For a library that installs no CMake package, `mud` writes one from its `.pc` files or, without those, from its headers and its single static library.
 - **It is checked for leaks**, described below, and only then becomes visible in the store. A build that fails or is interrupted leaves no entry.
 
+You can stop `mud` at any moment and run it again: it goes on from there, and there is nothing to clean up. An entry that loses a file later is built again when it is needed.
+
 Two `mud` processes never build the same library twice at once: the second waits for the first.
 
 ## Isolation

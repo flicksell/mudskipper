@@ -212,6 +212,7 @@ All exit 2, and the lockfile is not changed:
 
 - a top-level `version` newer than this `mud` understands: the message asks the user to upgrade `mud`;
 - a file that is not valid TOML, has an unknown key, a duplicate name, a source string that does not parse, or keys that do not go together: `version` or `entry` with `declared` or `populate`, `in-tree` without `declared`, `url-hash` without `declared` or `populate`. The help says that deleting the file makes `mud` resolve again;
+- a file with the conflict markers of a merge: the message gives the line of the first, and the help says to take one side whole with `git checkout --ours mud.lock` or `--theirs` and build, which adds the pins that side lacks and keeps the others;
 - an entry that goes beyond what it may do, where the table above says so: the message names the entry, and the help says to delete it.
 
 ## Known gaps

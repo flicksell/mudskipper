@@ -9,8 +9,8 @@ Milestone 1 added: the SDK root, the search restrictions, the build environment,
 `mud` provides CMake and Ninja itself. The user installs neither.
 
 - Pinned versions and the SHA-256 of each platform's archive are compiled into `mud`.
-- On first use they are downloaded from the projects' official GitHub releases into `<home>/tools/<tool>-<version>/`, verified, and unpacked. A failed verification deletes the download and is an error. Both are fetched at the same time. The version of a managed CMake is its archive's; one named by `MUD_CMAKE` is asked, with `--version`, on every run.
-- Downloads use `curl`. `mud` unpacks archives in its own process ([store.md](store.md), "Sources").
+- On first use they are downloaded from the projects' official GitHub releases into `<home>/tools/<tool>-<version>/`, verified, and unpacked. A failed verification deletes the download and is an error. A folder that has lost its program is deleted and downloaded again. Both are fetched at the same time. The version of a managed CMake is its archive's; one named by `MUD_CMAKE` is asked, with `--version`, on every run.
+- Downloads use `curl`, which gives up on a server that it cannot connect to within 30 seconds, or that has sent nothing for 60 seconds; how long a download takes in all is not limited. The same holds for what `git` fetches over HTTP, but for the time to connect. `mud` unpacks archives in its own process ([store.md](store.md), "Sources").
 - Platforms: macOS (universal), Linux x86-64, Linux arm64, Windows x86-64, Windows arm64.
 
 Overrides, for tests, offline use and unusual machines:
