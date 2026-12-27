@@ -500,7 +500,8 @@ std::string with_optional_pdb(std::string_view script) {
     const std::size_t begin = script.find(call);
     // CMake writes the files last, each in quotes: on the line of the call, or one on a line.
     const std::size_t files = script.find(" FILES", begin);
-    const std::size_t end = script.find(")\n", files);
+    // Ends of lines as the system has them. A `)` in the name of a file ends none.
+    const std::size_t end = std::min(script.find(")\n", files), script.find(")\r\n", files));
     if (begin == std::string_view::npos || files == std::string_view::npos ||
         end == std::string_view::npos) {
       return out + std::string(script);

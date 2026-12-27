@@ -423,6 +423,8 @@ TEST_CASE("backends: a .pdb file that a library installs may be missing") {
   CHECK(with_optional_pdb(head + pdb) == head + " OPTIONAL" + pdb);
   const std::string list = " FILES\n    \"C:/b/a.dll\"\n    \"C:/b/a.pdb\"\n    )\nendif()\n";
   CHECK(with_optional_pdb(head + list) == head + " OPTIONAL" + list);
+  const std::string crlf = " FILES \"C:/b/glew32d.pdb\")\r\nendif()\r\n";
+  CHECK(with_optional_pdb(head + crlf) == head + " OPTIONAL" + crlf);
   // Any other call stays, before and after it too.
   for (const std::string& same :
        std::vector<std::string>{
