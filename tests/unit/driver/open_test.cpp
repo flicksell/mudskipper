@@ -4,7 +4,6 @@
 
 #include <filesystem>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "../util/test_support.hpp"
@@ -139,6 +138,7 @@ TEST_CASE("open: what reading a configure costs does not grow with its lookups")
   test::put(build / "CMakeCache.txt",
             "CMAKE_HOME_DIRECTORY:INTERNAL=" + root.generic_string() + "\n");
   test::put(build / ".mud-hook" / "found.txt", "Own\nOther\nThreads\n.\n");
+  const mud::PackageNamer namer;
   const auto cost = [&](int times) {
     std::string log;
     int index = 0;
@@ -153,16 +153,19 @@ TEST_CASE("open: what reading a configure costs does not grow with its lookups")
       }
     }
     test::put(build / ".mud-hook" / "requests.jsonl", log);
-    const auto before = mud::internal::disk_work();
-    const mud::Lookups lookups = mud::configured_lookups(build);
-    const auto after = mud::internal::disk_work();
+    const auto before = mud::internal::work_done();
+    const mud::Lookups lookups = mud::configured_lookups(build, namer);
+    const auto after = mud::internal::work_done();
     REQUIRE(lookups.requests.size() == static_cast<std::size_t>(index));
     CHECK(lookups.requests[0].where == (root / "cmake" / "FindOwn.cmake").generic_string());
     CHECK(lookups.requests[1].where.empty());
     CHECK(lookups.requests[1].found);
-    return std::pair(after.trees_walked - before.trees_walked, after.files_read - before.files_read);
+    return mud::internal::Work{after.files_read - before.files_read,
+                               after.trees_walked - before.trees_walked,
+                               after.indexes_read - before.indexes_read};
   };
   const auto once = cost(1);
-  CHECK(once.first == 1);
+  CHECK(once.trees_walked == 1);
+  CHECK(once.indexes_read == 0); // the caller's is used
   CHECK(cost(40) == once);
 }

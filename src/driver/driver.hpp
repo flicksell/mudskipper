@@ -18,6 +18,10 @@
 
 namespace mud {
 
+// uses.hpp: the index, for naming packages. Reading it takes a few hundredths of a second, so a
+// command makes one and hands it on.
+struct PackageNamer;
+
 struct BuildOptions {
   std::filesystem::path project_root;
   ProfileName profile = ProfileName::dev;
@@ -108,7 +112,8 @@ std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>&
 // The parts of a library that the project's failed find_package calls went without and that
 // another index package provides (interception.md, "A library split over several packages"):
 // `Qt6Svg`, qtsvg's, for find_package(Qt6 COMPONENTS Svg) with only qt.
-std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& requests);
+std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& requests,
+                                                 const PackageNamer& namer);
 
 // Ordered for the user: those CMake's error names first, then the required ones, then the rest,
 // each group with those that have a package first, and otherwise in the order the configure
@@ -268,11 +273,12 @@ Result<Observation> observe(const std::filesystem::path& project_root,
 std::string isolation_obstacle(const std::filesystem::path& project_root);
 
 // What the last configure into `build_dir` looked up.
-Lookups configured_lookups(const std::filesystem::path& build_dir);
+Lookups configured_lookups(const std::filesystem::path& build_dir, const PackageNamer& namer);
 
 // The last configure of the project's build folder (`dev`, else `release`), as `mud status`
 // reports it; nothing when neither was configured.
-std::optional<Lookups> last_configure(const std::filesystem::path& project_root);
+std::optional<Lookups> last_configure(const std::filesystem::path& project_root,
+                                      const PackageNamer& namer);
 
 // The store entries (install prefixes) the last build of `profile` used, as `.mud/state.json`
 // records them; nullopt when no build of that profile has recorded any. Reads only.

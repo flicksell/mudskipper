@@ -17,14 +17,18 @@ namespace mud {
 Result<std::string> read_file(const std::filesystem::path& path);
 
 namespace internal {
-// What this process has asked of the disk so far, for the tests of what a step costs: how many
-// files it read whole, and how many folder trees it went through for a project's CMake files.
-struct DiskWork {
+// What this process has done so far, for the tests of what a step costs: how many files it read
+// whole, how many folder trees it went through for a project's CMake files, and how many times it
+// read the whole index.
+struct Work {
   std::size_t files_read = 0;
   std::size_t trees_walked = 0;
+  std::size_t indexes_read = 0;
+  bool operator==(const Work&) const = default;
 };
-DiskWork disk_work();
+Work work_done();
 void count_tree_walk();
+void count_index_read();
 } // namespace internal
 
 // Writes atomically (temporary file, then rename), creating parent folders. A symbolic link at

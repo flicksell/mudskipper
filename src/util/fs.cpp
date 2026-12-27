@@ -54,11 +54,14 @@ std::string last_error() {
 namespace {
 std::atomic<std::size_t> files_read = 0;
 std::atomic<std::size_t> trees_walked = 0;
+std::atomic<std::size_t> indexes_read = 0;
 } // namespace
 
-internal::DiskWork internal::disk_work() { return {files_read, trees_walked}; }
+internal::Work internal::work_done() { return {files_read, trees_walked, indexes_read}; }
 
 void internal::count_tree_walk() { ++trees_walked; }
+
+void internal::count_index_read() { ++indexes_read; }
 
 Result<std::string> read_file(const std::filesystem::path& path) {
   ++files_read;

@@ -541,6 +541,7 @@ Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> lo
 }
 
 Result<Index> load_index() {
+  internal::count_index_read();
   auto used = used_index();
   if (!used) {
     return std::unexpected(used.error());

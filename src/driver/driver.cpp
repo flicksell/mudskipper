@@ -2814,12 +2814,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   if (unseen && (open || (is_wrapped(package) && has_dependencies))) {
     // Whether the project really took each library mud.toml gives it (wrapped.md, "Where a
     // package comes from").
-    const Lookups lookups = configured_lookups(build_dir);
+    const PackageNamer namer;
+    const Lookups lookups = configured_lookups(build_dir, namer);
     const std::vector<StoreLibrary> store =
         has_dependencies ? store_libraries(options.project_root, build_dir)
                          : std::vector<StoreLibrary>{};
     const std::vector<UsedPackage> used =
-        used_packages(options.project_root, lookups, store, PackageNamer{});
+        used_packages(options.project_root, lookups, store, namer);
     from_machine = static_cast<std::size_t>(std::ranges::count_if(
         used, [](const UsedPackage& one) { return !one.machine.empty(); }));
     downloaded = lookups.downloads.size();
