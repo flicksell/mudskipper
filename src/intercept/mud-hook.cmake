@@ -180,16 +180,25 @@ endif()
 # A dependency is built for the runtime library the project links, which mud's toolchain file sets
 # (toolchain.md, "MSVC runtime library"). A library may set the variable again to a choice of its
 # own that knows nothing of it (abseil: the DLL one, unless an option of its own is on), so each
-# target gets the runtime once all of them are made.
+# target gets the runtime once all of them are made. So too the debug information that the
+# toolchain file chose ("User-facing profiles"), where it chose any.
 if(NOT MUD_PROJECT AND NOT "${CMAKE_MSVC_RUNTIME_LIBRARY}" STREQUAL "")
   set_property(GLOBAL PROPERTY _MUD_MSVC_RUNTIME "${CMAKE_MSVC_RUNTIME_LIBRARY}")
+  if(DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+    set_property(GLOBAL PROPERTY _MUD_MSVC_DEBUG "${CMAKE_MSVC_DEBUG_INFORMATION_FORMAT}")
+  endif()
   function(_mud_set_msvc_runtime)
     get_property(runtime GLOBAL PROPERTY _MUD_MSVC_RUNTIME)
+    get_property(debug_set GLOBAL PROPERTY _MUD_MSVC_DEBUG SET)
+    get_property(debug GLOBAL PROPERTY _MUD_MSVC_DEBUG)
     _mud_directories(directories)
     foreach(dir IN LISTS directories)
       get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
       if(targets)
         set_property(TARGET ${targets} PROPERTY MSVC_RUNTIME_LIBRARY "${runtime}")
+        if(debug_set)
+          set_property(TARGET ${targets} PROPERTY MSVC_DEBUG_INFORMATION_FORMAT "${debug}")
+        endif()
       endif()
     endforeach()
   endfunction()

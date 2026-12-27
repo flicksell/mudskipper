@@ -57,6 +57,8 @@ struct DepsRequest {
   // The MSVC runtime library the project links, which its dependencies are built for
   // (toolchain.md, "MSVC runtime library"). Read only with that runtime.
   MsvcRuntime msvc_runtime = {};
+  // `[build] debug-dependencies` (toolchain.md, "User-facing profiles").
+  bool debug_dependencies = false;
   // Declared packages the project's configure showed the store's copy cannot stand in for,
   // each with why ("CMakeLists.txt:12 changes its target `gtest`"): it changes their targets as
   // its own. Each is built in the project's tree from then on.

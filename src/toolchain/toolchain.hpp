@@ -66,6 +66,9 @@ struct Profile {
   Compiler compiler;
   int cpp = 20;
   std::string build_type; // "Debug" | "Release" | "RelWithDebInfo"
+  // A dependency's: whether it is compiled with debug information, which its build type alone does
+  // not say. Not set for the project, whose build type does.
+  std::optional<bool> debug_info = {};
   std::string link = "static";
   std::vector<std::string> sanitizers; // sorted
   bool libstdcxx_debug = false;
@@ -124,9 +127,11 @@ Result<Compiler> detect_compiler(bool arguments = false);
 std::optional<Compiler> compiler_in_environment(const std::string& environment_id);
 
 // `for_dependency` selects the dependency column of the build-type table. `runtime` is the
-// MSVC runtime library, read only when the compiler uses that runtime.
+// MSVC runtime library, read only when the compiler uses that runtime. `debug_dependencies` is
+// `[build] debug-dependencies`, read only for a dependency.
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
-                     bool for_dependency, const MsvcRuntime& runtime = {});
+                     bool for_dependency, const MsvcRuntime& runtime = {},
+                     bool debug_dependencies = false);
 
 // Canonical JSON (sorted keys, no whitespace) and its SHA-256.
 std::string profile_json(const Profile& profile);

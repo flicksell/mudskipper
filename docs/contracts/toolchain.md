@@ -64,6 +64,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
   "stdlib": "libc++ | libstdc++ | msvc",
   "cpp": 23,
   "build_type": "Debug | Release | RelWithDebInfo",
+  "debug_info": false,
   "link": "static",
   "sanitizers": [],
   "libstdcxx_debug": false,
@@ -77,6 +78,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
 
 - Fields that do not apply to the platform are omitted.
 - The **profile key** is the SHA-256 of this object serialised as JSON with sorted keys and no whitespace.
+- `debug_info` is in a dependency's profile only ("User-facing profiles").
 - `cpp` is the root project's `package.cpp`. Dependencies are built with the same standard by default, because some libraries change their ABI with the standard. A dependency can override it with its `cpp` setting.
 - `macros` and `file` tell apart two compilers that report the same id and version; see "What identifies a compiler" below.
 - `macos_sdk` is the SDK's version, not its path: the SDK ships zlib, curl, sqlite and more, and a library may pick those up ([interception.md](interception.md), "Leak checks"), so two SDK versions are two profiles.
@@ -110,6 +112,14 @@ The key holds what changes the binaries a compiler makes, and nothing that only 
 
 Debug and release are not link-compatible with MSVC, so dependencies must match there. Elsewhere, optimised dependencies make a first debug build faster and debug sessions usable.
 
+**Dependencies have no debug information**, in either profile and on every system. It is most of what a large library takes on disk (a Qt module whose build peaked at 43 GB with it takes 14 GB), and few users step into a library. All else about the build type stays: its optimisation, `NDEBUG`, the MSVC runtime library.
+
+- `[build] debug-dependencies = true` in the project's `mud.toml` ([manifest.md](manifest.md)) builds them with it in `dev`. In a workspace one member that asks is enough: all share one set of libraries. A `release` build has none either way. `debug_info` in the profile says which, so the two are two entries.
+- `RelWithDebInfo`: the toolchain file gives CMake that build type's flags without `-g` (`CMAKE_<LANG>_FLAGS_RELWITHDEBINFO`, `-O2 -DNDEBUG`), as cache entries, which CMake's own do not replace. With `debug-dependencies` they are CMake's.
+- `Debug` with MSVC: `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT` is empty, and `Embedded` (`/Z7`) with `debug-dependencies`, since the `.pdb` file of `/Zi` stays in the build folder, which is deleted. Programs are linked with `/INCREMENTAL:NO` in place of `/debug /INCREMENTAL`, so that no build makes a `.pdb` file. The hook gives each target this format as it does the runtime.
+- The variables work only with the policies CMP0141 and CMP0091 set to `NEW`. A library that asks for an older CMake sets neither, and its `cmake_minimum_required` comes before the toolchain file is read: so the defaults for both (`CMAKE_POLICY_DEFAULT_CMP0141`, `CMAKE_POLICY_DEFAULT_CMP0091`) are on the configure's command line with MSVC, besides in the toolchain file for the builds that a build starts.
+- `sources` and `commands` recipes get the same flags ([backends.md](backends.md)). What a library or a recipe writes into its own flags stays: OpenSSL's own build for Visual C++ always compiles with `/Zi`.
+
 ### MSVC runtime library
 
 With `cl` and `clang-cl` every object is compiled for one of four C and C++ runtime libraries: the DLL one (`/MD`, `/MDd` for its debug variant) or the static one (`/MT`, `/MTd`). Objects of two of them never link together (`unresolved external symbol __imp_stricmp`, `LNK2038: mismatch detected for 'RuntimeLibrary'`), so a dependency is built for the runtime the project links, and `msvc_runtime` is in the profile and so in every build key. Elsewhere there is no such choice: the field is omitted and nothing below applies, so the keys of Linux and macOS are what they were.
@@ -140,7 +150,8 @@ It sets only:
 - `CMAKE_CXX_SCAN_FOR_MODULES OFF` as a default (`if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)`), because scanning C++20 sources for modules needs `clang-scan-deps`, which a plain Clang install lacks. Not with MSVC, which scans with `cl` itself: a library that uses modules there (openal-soft) needs the scan.
 - `CMAKE_POSITION_INDEPENDENT_CODE ON`.
 - On macOS and Linux, `CMAKE_AR` and `CMAKE_RANLIB`: the archiver and ranlib the real compiler would use. CMake looks for them only beside the compiler it is given, and finds none beside a wrapper script, Homebrew's LLVM and GCC, or GCC in `/usr/local`. `mud` takes CMake's names for them (`llvm-ar` and `llvm-ranlib` for Clang, with its major version first, `llvm-ar` not on macOS; `ar` and `ranlib` otherwise) and looks in the folder Clang reports as `InstalledDir` when identified with `-v` (the real compiler's, which a wrapper script does not change), then beside the compiler file links lead to, then beside the compiler named, then on the build environment's `PATH`. Neither is set when none is found.
-- `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows: the profile's runtime ("MSVC runtime library" above), with `CMAKE_POLICY_DEFAULT_CMP0091 NEW` so that a library that asks for a CMake older than 3.15 honours it. A dependency may set the variable again to a choice of its own (abseil: the DLL runtime, unless `ABSL_MSVC_STATIC_RUNTIME` is on), so the hook gives every target of a dependency's build this runtime (`MSVC_RUNTIME_LIBRARY`) at the end of its configure. A runtime a library writes into its compile options (`target_compile_options(... /MT)`) is not changed.
+- `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows: the profile's runtime ("MSVC runtime library" above), with `CMAKE_POLICY_DEFAULT_CMP0091 NEW` so that a library that asks for a CMake older than 3.15 honours it ("User-facing profiles"). A dependency may set the variable again to a choice of its own (abseil: the DLL runtime, unless `ABSL_MSVC_STATIC_RUNTIME` is on), so the hook gives every target of a dependency's build this runtime (`MSVC_RUNTIME_LIBRARY`) at the end of its configure. A runtime a library writes into its compile options (`target_compile_options(... /MT)`) is not changed.
+- A dependency's flags without debug information, or how MSVC writes it ("User-facing profiles").
 - `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS.
 - `CMAKE_OSX_SYSROOT` on macOS: the SDK path, as a cache entry. CMake 4 leaves it empty otherwise.
 - Sanitizer flags, when requested.

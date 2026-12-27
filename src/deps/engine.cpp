@@ -1419,7 +1419,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                           : project_cpp_;
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
-                   request_.msvc_runtime);
+                   request_.msvc_runtime, request_.debug_dependencies);
   const std::string profile_id = profile_key(profile);
   build.build_type = profile.build_type;
   build.profile = profile;
@@ -1773,6 +1773,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                           layout_.entry_dir(name, build.key).generic_string()};
     for (std::string& argument : hook_arguments(hook_file_, hook_dir, closure_prefixes)) {
       configure.args.push_back(std::move(argument));
+    }
+    if (compiler_.stdlib == "msvc") {
+      // The toolchain file says so too, but it is read by project(), after the library's
+      // cmake_minimum_required: too late for one that asks for a CMake older than the policy.
+      for (const char* policy : {"CMP0091", "CMP0141"}) {
+        configure.args.push_back(std::string("-DCMAKE_POLICY_DEFAULT_") + policy + "=NEW");
+      }
     }
     for (const auto& [vendored, dir] : vendor_dirs) {
       std::string upper = vendored;

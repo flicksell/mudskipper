@@ -68,7 +68,7 @@ The `[dependencies]` and `[dev-dependencies]` of all members, less those that ar
 - `MUD_DEP_TARGETS` of a member holds `<name>::<name>` for each member it uses, then the targets of its packages of the store and their closure. `MUD_DEV_DEP_TARGETS` is the same for `[dev-dependencies]`.
 - A member's library is the target `<name>` with the alias `<name>::<name>`, so what links it is written as for an installed one. Like an installed one it gives its users its language standard ([generated-cmake.md](generated-cmake.md), "A package built as a dependency", 5).
 - A test runs in its member's folder.
-- `[cmake] options` are cache variables of the one configure: those of all members together. Two members that give an option different values are an error. So are two members with different `msvc-runtime` settings, on every system: a program has one MSVC runtime library.
+- `[cmake] options` are cache variables of the one configure: those of all members together. Two members that give an option different values are an error. So are two members with different `msvc-runtime` settings, on every system: a program has one MSVC runtime library. `debug-dependencies` holds for all as soon as one member sets it.
 
 **Names are one namespace.** Programs of all members go into one `bin/`, and CTest knows tests by name. Two targets of different members with the same CMake target name or the same program file name, compared without regard to case, are an error that names both members, and both targets with the files of their `main`. It is the rule of one package ([manifest.md](manifest.md), "Layout conventions") over all members.
 

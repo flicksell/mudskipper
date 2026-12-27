@@ -109,11 +109,18 @@ Each kind of table replaces the automatic search for its own kind: with one `[[b
 | | `mud build` | `mud build --release` |
 |---|---|---|
 | Your code | No optimisation, debug information | Optimised |
-| Libraries, macOS and Linux | Optimised, with debug information | Optimised |
-| Libraries, Windows with MSVC | Debug | Optimised |
+| Libraries, macOS and Linux | Optimised | Optimised |
+| Libraries, Windows with MSVC | No optimisation, debug runtime | Optimised |
 | Folder | `.mud/build/dev/` | `.mud/build/release/` |
 
-MSVC cannot link debug and release code together, so there a library is always built like your own code.
+MSVC cannot link debug and release code together, so there a library is always built for the same runtime as your own code.
+
+Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for it in `mud.toml`; every library is then built once more:
+
+```toml
+[build]
+debug-dependencies = true
+```
 
 ## Custom CMake: `build.cmake`
 

@@ -110,6 +110,52 @@ TEST_CASE("make_profile follows the build-type table") {
   }
 }
 
+TEST_CASE("a dependency has debug information only when the project asks, in dev") {
+  mud::Compiler gnu_style;
+  gnu_style.stdlib = "libc++";
+  mud::Compiler msvc;
+  msvc.stdlib = "msvc";
+  msvc.frontend = "msvc";
+  const mud::Tools tools{"cmake", "ninja", "4.5.1", {}};
+  for (const mud::Compiler& compiler : {gnu_style, msvc}) {
+    const auto profile = [&](ProfileName name, bool dependency, bool asked) {
+      return mud::make_profile(compiler, tools, name, 23, dependency, {}, asked);
+    };
+    CHECK(profile(ProfileName::dev, true, false).debug_info == false);
+    CHECK(profile(ProfileName::dev, true, true).debug_info == true);
+    CHECK(profile(ProfileName::release, true, true).debug_info == false);
+    // The project's own flags are its build type's, whatever its dependencies have.
+    CHECK_FALSE(profile(ProfileName::dev, false, true).debug_info.has_value());
+    CHECK(mud::profile_key(profile(ProfileName::dev, true, false)) !=
+          mud::profile_key(profile(ProfileName::dev, true, true)));
+    CHECK(mud::profile_key(profile(ProfileName::release, true, false)) ==
+          mud::profile_key(profile(ProfileName::release, true, true)));
+  }
+}
+
+TEST_CASE("toolchain_file: debug information of a dependency") {
+  Profile gnu = linux_profile();
+  const std::string release = mud::toolchain_file(gnu);
+  gnu.debug_info = false;
+  CHECK(mud::toolchain_file(gnu) == release);
+  gnu.build_type = "RelWithDebInfo";
+  const std::string line = "set(CMAKE_CXX_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
+  CHECK(contains(mud::toolchain_file(gnu), line));
+  gnu.debug_info = true;
+  CHECK_FALSE(contains(mud::toolchain_file(gnu), "RELWITHDEBINFO"));
+
+  Profile msvc = windows_profile();
+  CHECK_FALSE(contains(mud::toolchain_file(msvc), "DEBUG_INFORMATION"));
+  msvc.debug_info = false;
+  CHECK(contains(mud::toolchain_file(msvc), "set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT \"\")\n"));
+  CHECK(contains(mud::toolchain_file(msvc),
+                 "set(CMAKE_EXE_LINKER_FLAGS_DEBUG \"/INCREMENTAL:NO\" CACHE STRING \"\")\n"));
+  msvc.debug_info = true;
+  CHECK(contains(mud::toolchain_file(msvc),
+                 "set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT \"Embedded\")\n"));
+  CHECK_FALSE(contains(mud::toolchain_file(msvc), "LINKER_FLAGS"));
+}
+
 TEST_CASE("make_profile describes this machine") {
   const mud::Compiler compiler{"/bin/cc", "/bin/c++", "Clang", "17.0.1", "gnu",
                                "libstdc++", "/sdk/MacOSX27.3.sdk", "27.3", "Clang", "17.0.1",

@@ -537,6 +537,8 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
                     "a program has one MSVC runtime library, and so has the workspace: write the "
                     "same `msvc-runtime` in [build] of every member");
     }
+    // One set of libraries for all members: with it, as soon as one member asks.
+    combined.debug_dependencies = combined.debug_dependencies || manifest.debug_dependencies;
     for (const auto& [name, value] : manifest.cmake_options) {
       const auto [it, added] = combined.cmake_options.emplace(name, value);
       if (added) {

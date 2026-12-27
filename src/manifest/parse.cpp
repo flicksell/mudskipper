@@ -600,7 +600,8 @@ void read_package(const Section& package, Manifest& manifest) {
 }
 
 void read_build(const Section& build, Manifest& manifest) {
-  build.check_keys({"defines", "warnings", "warnings-as-errors", "msvc-runtime"});
+  build.check_keys({"defines", "warnings", "warnings-as-errors", "msvc-runtime",
+                    "debug-dependencies"});
   manifest.defines = build.defines("defines");
   const auto warnings = build.choice<Warnings>(
       "warnings",
@@ -610,6 +611,7 @@ void read_build(const Section& build, Manifest& manifest) {
   if (auto runtime = build.choice<bool>("msvc-runtime", {{"dll", false}, {"static", true}})) {
     manifest.msvc_static_runtime = *runtime;
   }
+  if (auto debug = build.boolean("debug-dependencies")) manifest.debug_dependencies = *debug;
 }
 
 LibSpec read_lib(const Section& lib) {

@@ -2470,7 +2470,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
                       plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
-                      in_tree, open},
+                      package.manifest.debug_dependencies, in_tree, open},
           compiler, tools);
       if (!graph) {
         if (!declared.empty()) {

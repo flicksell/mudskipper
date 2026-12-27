@@ -406,6 +406,8 @@ TEST_CASE("backends: profile flags") {
         "-O2 -g -DNDEBUG -fPIC -fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
   CHECK(flags.cxxflags == flags.cflags + " -std=c++20");
   CHECK(flags.ldflags == "-fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
+  profile.debug_info = false;
+  CHECK(mud::deps::profile_flags(profile).cflags.starts_with("-O2 -DNDEBUG -fPIC"));
 
   mud::Profile linux_profile;
   linux_profile.os = mud::Os::linux_os;
@@ -425,6 +427,8 @@ TEST_CASE("backends: profile flags for cl") {
   CHECK(flags.cflags == "/Z7 /Ob0 /Od /RTC1 /MDd");
   CHECK(flags.cxxflags == "/Z7 /Ob0 /Od /RTC1 /MDd /EHsc /std:c++20");
   CHECK(flags.ldflags.empty());
+  profile.debug_info = false;
+  CHECK(mud::deps::profile_flags(profile).cflags == "/Ob0 /Od /RTC1 /MDd");
 
   profile.build_type = "Release";
   profile.msvc_runtime = "MT";

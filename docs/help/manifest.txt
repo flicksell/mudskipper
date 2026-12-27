@@ -15,8 +15,8 @@ description, license, authors, repository    metadata only
 defines = ["NAME", "NAME=VALUE"]
 warnings = "default"            "none" | "default" | "all"
 warnings-as-errors = false
-msvc-runtime = "dll"            "dll" | "static": MSVC /MD or /MT for project
-                                and dependencies (wrapped projects auto-detect)
+msvc-runtime = "dll"            "dll" | "static": /MD or /MT, libraries too
+debug-dependencies = false      true: debug information in dev's dependencies
 
 [lib]                           the library's settings
 type = "static"                 "static" | "shared" | "header-only"

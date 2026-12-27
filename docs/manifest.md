@@ -49,7 +49,7 @@ cpp = 23
 
 ## `[build]`
 
-Applies to the code of this package only.
+Applies to the code of this package only, but for the last two keys.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -57,6 +57,7 @@ Applies to the code of this package only.
 | `warnings` | string | `"default"` | `"none"`, `"default"` or `"all"` |
 | `warnings-as-errors` | boolean | `false` | Stop on a warning |
 | `msvc-runtime` | string | `"dll"` | `"dll"` (`/MD`) or `"static"` (`/MT`), for this package and every library. Windows with MSVC or `clang-cl` only |
+| `debug-dependencies` | boolean | `false` | Build every library with debug information, to step into it in a debugger. Only in the `dev` profile. A library's folder becomes several times larger |
 
 ```toml
 [build]

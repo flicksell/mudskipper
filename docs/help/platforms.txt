@@ -30,7 +30,8 @@ Windows
   Microsoft.VisualStudio.2022.BuildTools, C++ workload), or clang-cl / Clang
   targeting MSVC via CC and CXX. Git needs winget install Git.Git.
   dev builds both project and dependencies as Debug (MSVC cannot mix /MDd and
-  /MD); --release builds both Release. Set [build] msvc-runtime = "static" for
+  /MD), dependencies without debug information; --release builds both Release.
+  Set [build] msvc-runtime = "static" for
   /MT (wrapped projects follow their own CMake choice automatically).
   commands recipes run in Visual Studio's env with no shell and install into
   {prefix}. openssl needs Strawberry Perl (winget install

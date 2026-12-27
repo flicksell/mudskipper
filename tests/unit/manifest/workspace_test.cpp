@@ -213,6 +213,10 @@ TEST_CASE("workspace: settings of the one configure") {
   CHECK(workspace.manifest.cpp == 23);
   CHECK(workspace.manifest.c == 11);
   CHECK(workspace.manifest.cmake_options.size() == 2);
+  CHECK_FALSE(workspace.manifest.debug_dependencies);
+  // One member that asks for the libraries' debug information is enough.
+  tree.member("b", "[build]\ndebug-dependencies = true\n");
+  CHECK(tree.load().manifest.debug_dependencies);
   tree.member("b", "[cmake]\noptions = { X = 2 }\n");
   CHECK(has(tree.error().message, "`X` different values"));
   tree.member("b", "[build]\nmsvc-runtime = \"static\"\n");

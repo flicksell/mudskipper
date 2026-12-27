@@ -285,6 +285,8 @@ warnings-as-errors = true
 
   CHECK(parse_ok(package + "[build]\nmsvc-runtime = \"static\"\n").msvc_static_runtime);
   CHECK_FALSE(parse_ok(package + "[build]\nmsvc-runtime = \"dll\"\n").msvc_static_runtime);
+  CHECK_FALSE(empty.debug_dependencies);
+  CHECK(parse_ok(package + "[build]\ndebug-dependencies = true\n").debug_dependencies);
 }
 
 TEST_CASE("manifest: [build] errors") {

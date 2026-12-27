@@ -247,7 +247,7 @@ std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json) {
 }
 
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
-                     bool for_dependency, const MsvcRuntime& runtime) {
+                     bool for_dependency, const MsvcRuntime& runtime, bool debug_dependencies) {
   Profile profile;
   profile.os = internal::host_os();
   profile.arch = internal::host_arch();
@@ -261,6 +261,9 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
     profile.build_type = "RelWithDebInfo";
   } else {
     profile.build_type = "Debug";
+  }
+  if (for_dependency) {
+    profile.debug_info = debug_dependencies && name == ProfileName::dev;
   }
   if (profile.os == Os::macos) {
     profile.macos_deployment_target = default_macos_deployment_target();
@@ -298,6 +301,9 @@ std::string profile_json(const Profile& profile) {
       {"libstdcxx_debug", profile.libstdcxx_debug},
       {"cmake", profile.cmake_version},
   };
+  if (profile.debug_info) {
+    json["debug_info"] = *profile.debug_info;
+  }
   if (profile.msvc_runtime) {
     json["msvc_runtime"] = *profile.msvc_runtime;
   }
@@ -424,6 +430,29 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
             cmake_quoted(msvc_runtime_library(*profile.msvc_runtime)) + ")\n";
     // A library that asks for a CMake older than 3.15 would otherwise ignore the line above.
     text += "set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)\n";
+  }
+  if (profile.debug_info && profile.build_type == "Debug" && profile.compiler.stdlib == "msvc") {
+    // In each object when it is wanted: a .pdb file would stay in the build folder, which goes.
+    text += std::string("set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT \"") +
+            (*profile.debug_info ? "Embedded" : "") + "\")\n";
+    text += "set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)\n";
+    if (!*profile.debug_info) {
+      // CMake's for this build type are /debug, which writes a .pdb file for each program, and the
+      // incremental linking that goes with it.
+      const std::string flag =
+          profile.compiler.frontend == "msvc" ? "/INCREMENTAL:NO" : "-Xlinker /INCREMENTAL:NO";
+      for (const char* kind : {"EXE", "SHARED", "MODULE"}) {
+        text += "set(CMAKE_" + std::string(kind) + "_LINKER_FLAGS_DEBUG " + cmake_quoted(flag) +
+                " CACHE STRING \"\")\n";
+      }
+    }
+  } else if (profile.debug_info == false && profile.build_type == "RelWithDebInfo") {
+    // CMake's flags for this build type without their -g. A cache entry that is there before CMake
+    // makes its own is kept.
+    for (const char* language : {"C", "CXX", "OBJC", "OBJCXX", "ASM"}) {
+      text += "set(CMAKE_" + std::string(language) +
+              "_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
+    }
   }
   if (profile.os == Os::windows) {
     // The resource compiler and the manifest tool are in the Windows SDK, which no search

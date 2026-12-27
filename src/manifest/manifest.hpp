@@ -88,6 +88,7 @@ struct Manifest {
   // `msvc-runtime = "static"`: the project and its dependencies link MSVC's static runtime
   // library (/MT) rather than its DLL (/MD). Read only with that runtime.
   bool msvc_static_runtime = false;
+  bool debug_dependencies = false; // the dependencies of a `dev` build have debug information
 
   std::optional<LibSpec> lib;
   std::vector<ExeSpec> bins;  // in manifest order

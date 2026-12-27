@@ -32,7 +32,7 @@ The `<key>` in a folder's name is a hash of what the library was built from:
 - its source, by commit or by the archive's SHA-256
 - its options and settings, and the recipe if it has one
 - the compiler: version, file and predefined macros, for C and for C++
-- the C++ standard, the build type and, on Windows, the C runtime
+- the C++ standard, the build type, whether it has debug information and, on Windows, the C runtime
 - the SDK on macOS and Windows, and the CMake version
 - the keys of the libraries it was built against
 - on Linux, the system libraries it found
