@@ -78,11 +78,13 @@ The profile is the set of facts that decide whether two compiled libraries can b
   "macos_deployment_target": "15.0",
   "macos_sdk": "27.3",
   "windows_sdk": "10.0.26100.0",
-  "cmake": "4.5.1"
+  "cmake": "4.5.1",
+  "target": { "facts": {}, "files": [], "environment": {}, "options": {} }
 }
 ```
 
 - Fields that do not apply to the platform are omitted.
+- `target` is there only when the project's toolchain file names one ("A toolchain file that names a target" below). `os` and `arch` stay those of the machine that builds; the compilers are the target's.
 - The **profile key** is the SHA-256 of this object serialised as JSON with sorted keys and no whitespace.
 - `debug_info` is in a dependency's profile only ("User-facing profiles").
 - `cpp` is the root project's `package.cpp`. Dependencies are built with the same standard by default, because some libraries change their ABI with the standard. A dependency can override it with its `cpp` setting.
@@ -169,17 +171,69 @@ Not in the toolchain file: the build type, the generator, the Ninja path and `CM
 
 ### A chained toolchain file
 
-A wrapped project may keep its own toolchain file ([manifest.md](manifest.md), `[cmake] toolchain`): vcpkg's, Conan's `conan_toolchain.cmake`, or one of its own. Only the project's toolchain file chains it; a dependency's never does. It is included after the settings above and before the search restrictions, so:
+A project may keep its own toolchain file ([manifest.md](manifest.md), `[cmake] toolchain`): vcpkg's, Conan's `conan_toolchain.cmake`, or one of its own. One that names a target is the next section's. Of any other, only the project's toolchain file chains it; a dependency's never does. It is included after the settings above and before the search restrictions, so:
 
 | What | Who wins |
 |---|---|
 | Anything the file sets that `mud` does not (`CMAKE_PREFIX_PATH`, `CMAKE_FIND_ROOT_PATH`, `VCPKG_*`, flags, `CMAKE_MSVC_RUNTIME_LIBRARY`, `CMAKE_OSX_*`) | The file |
-| `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` | `mud`: the store's entries are built with its compiler. A bare name equal to the file name of `mud`'s compiler, ignoring case and extension (Conan writes `cl`), means `mud`'s and is replaced by its path. A file that sets another stops the configure (outside try-compiles) with ``the toolchain file `<file>` sets the compiler to `<what it set>`, and mud builds with `<mud's>` `` and help ``remove the line that sets the compiler from that file, or choose mud's compiler with the CC and CXX environment variables`` (exit 2), written to `mud-error.txt` as the toolchain check of [wrapped.md](wrapped.md) does |
+| `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` | `mud`: the store's entries are built with its compiler. A bare name equal to the file name of `mud`'s compiler, ignoring case and extension (Conan writes `cl`), means `mud`'s and is replaced by its path. A file that sets another names a target (below); on Windows it stops the configure (outside try-compiles) with ``the toolchain file `<file>` sets the compiler to `<what it set>`, and mud builds with `<mud's>` `` and help ``remove the line that sets the compiler from that file, or choose mud's compiler with the CC and CXX environment variables`` (exit 2), written to `mud-error.txt` as the toolchain check of [wrapped.md](wrapped.md) does |
 | The search restrictions below | `mud`: they are set after the file. A package the file's package manager provides reaches the project only through `[cmake] from-machine` ([interception.md](interception.md), "Left to the machine"), which lifts them for that lookup |
 
 While the file is read, `CMAKE_TOOLCHAIN_FILE` and `CMAKE_GENERATOR` are not in the environment; after it they have the values of "Build environment" below again. Those are for the nested builds of the project. What a package manager builds while its toolchain file is read (vcpkg's ports) has toolchain files of its own on its command lines, and CMake 4.5 checks a compiler with the one in the environment all the same.
 
 The path is resolved when the toolchain file is written: `$env{NAME}` at its start is the variable's value then, and a relative path is relative to the project root. A project with a chained toolchain file gets no offline variables in its configure and build: vcpkg's manifest mode installs its packages during the configure. Its dependencies' builds stay offline.
+
+### A toolchain file that names a target
+
+What the project is configured with, its libraries are built with. The reasons and what is left to do are in [cross-building.md](../notes/cross-building.md).
+
+**Which files.** `mud` configures an empty project with the file, before anything is built, in each build that has something to configure. The file names a target when, as CMake first reads it, it sets `CMAKE_SYSTEM_NAME`; or a C or C++ compiler that is neither the path of `mud`'s nor its bare name; or `CMAKE_OSX_ARCHITECTURES` to other than this machine's processor. No compiler is looked for before that is known, so a package manager's file costs one short CMake run. An open build without dependencies asks nothing, since nothing is built for it.
+
+When it names one, CMake goes on to its compiler checks, with the user's `PATH` after the build environment's. If they fail, or CMake cannot read a file whose text sets `CMAKE_SYSTEM_NAME` (a variable that names the SDK is not set), the error is ``the toolchain file `<file>` does not work: <CMake's first error>``.
+
+**What is read.** The compilers, their ids, versions and flags; the system, the processor, the pointer size, the library architecture and the target triples; sysroots, deployment target, architectures; the options and definitions the file adds to every target; the emulator; whether the system has shared libraries; and from CMake's File API every file it read but its own. `mud` runs each compiler for its predefined macros, with the target's flags, and for `--version`.
+
+**What it is told.** The text of those files is searched for two things, and the project is configured once more when an included file adds to them:
+
+| | |
+|---|---|
+| `ENV{NAME}` | The user's value of the variable is in the environment of that project, of every library's configure, build and install, and of an isolated project's. Not `PATH`, `HOME` and the others every build has, nor names that begin with `CMAKE_`, `MUD_`, `PKG_CONFIG`, `LD_` or `DYLD_` |
+| A name of `[cmake] options` | Set as a cache entry before the file is included, as `-D` gives it to the project |
+
+**In the key.** `target` in the profile: `facts` (what CMake reported, and the SHA-256 of what each compiler prints for `--version`), `files` (the SHA-256 of each file, sorted, without its path), `environment` and `options` (the two rows above, with their values). The compilers' `id`, `version`, `macros` and `file` are the target's.
+
+**The toolchain file** of the project and of its dependencies is then, in order: a comment that names the target and its hash, so that another target is another text; the settings above without the compilers, their archivers and the SDK, and without `CMAKE_POSITION_INDEPENDENT_CODE` on a system that has no shared libraries; the options; the user's file; and after it
+
+- a compiler that the file names without its folder, by its path. When it names no compiler and no other system, `mud`'s;
+- the emulator CMake reported, its program by its path;
+- on macOS, `CMAKE_OSX_ARCHITECTURES`, `CMAKE_OSX_SYSROOT` and `CMAKE_OSX_DEPLOYMENT_TARGET` as cache entries, when the file sets them: as ordinary variables they are lost in a library that asks for a CMake older than 3.21 (policy CMP0126). For `Darwin`, the deployment target and the SDK when the file sets none;
+- in a dependency's only, `unset` of `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_FRAMEWORK_PATH`, `CMAKE_APPBUNDLE_PATH`, `CMAKE_INSTALL_PREFIX`, `CMAKE_STAGING_PREFIX`, `CMAKE_BUILD_TYPE` and `BUILD_SHARED_LIBS`;
+- with a `CMAKE_FIND_ROOT_PATH` or a `CMAKE_SYSROOT`, `CMAKE_FIND_ROOT_PATH_MODE_INCLUDE`, `_LIBRARY` and `_PACKAGE` to `ONLY` where the file sets none. The hook then adds the store's folders to `CMAKE_FIND_ROOT_PATH`;
+- the search restrictions.
+
+An open project is configured with its own file alone, as always.
+
+**Another system than this one** is a target whose `CMAKE_SYSTEM_NAME` is not this machine's, and on Linux also one with another processor (x86 on x86-64 is not) or a `CMAKE_SYSROOT`. For it:
+
+- the platform roots are its sysroot, `CMAKE_FIND_ROOT_PATH` and the folders the compilers search by themselves, without `/`, `/usr`, `/lib` and the folders in them that hold the machine's own files. Everything below them is the platform's, as the SDK is on macOS;
+- the libraries of the platform a configure found are in `machine` ([store.md](store.md));
+- the machine's `.pc` files and its Vulkan SDK are not offered.
+
+**Settings by system** ([index.md](index.md)) are those of the target's: `linux`, `macos` or `windows`, and for any other system none but the ones at the top. A library whose `systems` leave it out is skipped, or an error where another library requires it, as on a system the index does not build it on.
+
+**Refused** (all name the target):
+
+| | Message |
+|---|---|
+| A `commands` recipe, or `autotools` or `meson`, unless its only tools are `cmake` and `ninja`, which read the toolchain file from the environment | `` `<name>` is built by its own build system, which mud cannot aim at <target> yet `` |
+| vcpkg's file with a target (`VCPKG_CHAINLOAD_TOOLCHAIN_FILE`) | ``the toolchain file `<file>` is vcpkg's and also names a target, and what it gives the project cannot be kept from the libraries mud builds`` |
+| `mud` on Windows, for a system other than Windows | ``the toolchain file `<file>` is for <system>, and mud on Windows builds libraries for Windows only`` |
+| A library whose build fails because this machine cannot start a program it built | The build's error, whose help begins `its build runs a program that it has just built, for <target>, which this machine cannot start` |
+| `[cmake] toolchain` in a package of a workspace | ``<file>: a package of a workspace cannot have `cmake.toolchain` `` |
+
+**What is said.** ``Using the toolchain file `<as written>`, for <target>`` with each configure and at the start of `mud status`, and `Finished <profile> for <target> in <time>`. `<target>` is CMake's name of the system (`macOS` for `Darwin`) and the processor its compiler compiles for. `mud run` starts the program through `CMAKE_CROSSCOMPILING_EMULATOR`; without one, and when the system cannot start it, the error is `` `<program>` is for <target>, and this machine cannot start it ``.
+
+**What notices a change.** `.mud/state.json` records what each file and each variable was, as it does what the libraries took from the machine: a build with nothing else to do compares them.
 
 ### Search restrictions
 

@@ -186,6 +186,17 @@ TEST_CASE("locked: a tag is a release's when it spells the whole version and not
        false},
       {"63", "r63", "https://e/inih", "58", "r58", true},
       {"9.1", "n9.1", "https://e/FFmpeg", "8.0.1", "n8.0.1", true},
+      // The letter and the pre-release are of the version.
+      {"1.1.1w", "OpenSSL_1_1_1w", "https://e/openssl", "1.1.1k", "OpenSSL_1_1_1k", true},
+      {"1.1.1w", "OpenSSL_1_1_1w", "https://e/openssl", "1.1.1k", "OpenSSL_1_1_1w", false},
+      {"1.1.1w", "OpenSSL_1_1_1w", "https://e/openssl", "1.1.1", "OpenSSL_1_1_1w", false},
+      {"1.1.1w", "OpenSSL_1_1_1w", "https://e/openssl", "1.1.1", "OpenSSL_1_1_1", true},
+      {"1.1.1w", "OpenSSL_1_1_1w", "https://e/openssl", "1.1.1b", "OpenSSL_1_1_1-beta", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.2.0-rc1", "v2.2.0-rc1", true},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.2-rc1", "v2.2.0-RC.1", true},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.2.0-rc1", "v2.2.0-rc10", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.2.0-rc1", "v2.2.0-rc2", false},
+      {"2.1.0", "v2.1.0", "https://e/tiny", "2.2.0-rc1", "v2.2.0", false},
   };
   for (const auto& row : rows) {
     CAPTURE(row.tag + " as " + row.version + ", the index has " + row.index_tag);

@@ -1,0 +1,231 @@
+"""A project's toolchain file that names a target: its libraries are built with it, in entries of
+their own (docs/contracts/toolchain.md, "A toolchain file that names a target").
+
+The targets here are this machine's own system, named by the toolchain file, and on a Mac its other
+processor, so that nothing has to be installed. test_cross.py builds for other systems."""
+
+import platform
+import subprocess
+import sys
+import unittest
+
+from mudtest import MudTestCase
+
+SYSTEM = platform.system()  # as CMAKE_SYSTEM_NAME has it
+ARCH = "arm64" if platform.machine() in ("arm64", "aarch64") else "x86_64"
+NAME = f"{'macOS' if SYSTEM == 'Darwin' else SYSTEM} {ARCH}"
+
+# On Linux by names without a folder, as the file of a cross compiler usually has them.
+COMPILERS = "" if SYSTEM == "Darwin" else "set(CMAKE_C_COMPILER gcc)\nset(CMAKE_CXX_COMPILER g++)\n"
+TOOLCHAIN = f"""set(CMAKE_SYSTEM_NAME {SYSTEM})
+{COMPILERS}include("${{CMAKE_CURRENT_LIST_DIR}}/flags.cmake")
+set(CMAKE_PREFIX_PATH /of-the-project)
+set(CMAKE_STAGING_PREFIX /of-the-project)
+"""
+MAIN = """#include <cstdio>
+#include "tc_flavour.hpp"
+#ifndef TC_FLAVOUR
+#define TC_FLAVOUR 0
+#endif
+int main() { std::printf("%d %d %s\\n", TC_FLAVOUR, tc_flavour(), tc_processor()); }
+"""
+CMAKELISTS = """cmake_minimum_required(VERSION 3.20)
+project(app LANGUAGES CXX)
+find_package(tc-flavour REQUIRED)
+add_executable(app main.cpp)
+target_link_libraries(app PRIVATE tc-flavour::tc-flavour)
+enable_testing()
+add_test(NAME runs COMMAND app)
+"""
+
+
+def flags(flavour):
+    return f'set(CMAKE_CXX_FLAGS_INIT "-DTC_FLAVOUR={flavour}")\n'
+
+
+def manifest(cmake="", deps='tc-flavour = "1"'):
+    return f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n{deps}\n\n[cmake]\n{cmake}'
+
+
+@unittest.skipIf(sys.platform == "win32", "refused on Windows")
+class ToolchainTarget(MudTestCase):
+    def setUp(self):
+        super().setUp()
+        url, rev = self.lib_repo("tc-flavour")
+        self.registry({"tc-flavour": {"version": "1.0.0", "git": url, "rev": rev}})
+
+    def app(self, cmake, name="app", **files):
+        contents = {
+            "CMakeLists.txt": CMAKELISTS,
+            "main.cpp": MAIN,
+            "mud.toml": manifest('root = "CMakeLists.txt"\n' + cmake),
+            "target.cmake": TOOLCHAIN,
+            "flags.cmake": flags(7),
+        }
+        contents.update({key.replace("__", "/").replace("_", "."): text for key, text in files.items()})
+        return self.make_project(name, contents)
+
+    def runs(self, proj, expected, **kwargs):
+        run = self.mud("run", cwd=proj, **kwargs)
+        self.assertOk(run)
+        self.assertEqual(run.out.split(), expected.split(), msg=repr(run))
+        return run
+
+    def test_libraries_are_built_with_the_toolchain_file_and_kept_apart(self):
+        plain = self.app("", "plain")
+        run = self.runs(plain, f"0 0 {ARCH}")
+        self.assertNotIn(" for ", run.err.split("Finished")[1].splitlines()[0])
+        (without,) = self.entries("tc-flavour")
+
+        proj = self.app('toolchain = "target.cmake"\n')
+        run = self.runs(proj, f"7 7 {ARCH}")
+        self.assertIn(f"Using the toolchain file `target.cmake`, for {NAME}", run.err)
+        self.assertRegex(run.err, rf"Finished dev for {NAME} in \S+, isolated")
+        self.assertEqual(len(self.entries("tc-flavour")), 2)
+        self.assertIn(without.path, [entry.path for entry in self.entries("tc-flavour")])
+
+        # Nothing to do: nothing is asked of the toolchain file, and the line says the same.
+        again = self.mud("-v", "build", cwd=proj)
+        self.assertOk(again)
+        self.assertRegex(again.err, rf"Finished dev for {NAME} in")
+        self.assertNotIn("mud_target", again.err)
+        self.assertNotIn("Configuring", again.err)
+        status = self.mud("status", cwd=proj)
+        self.assertOk(status)
+        self.assertIn(f"Using the toolchain file `target.cmake`, for {NAME}", status.err)
+
+        # An edit of a file it includes is another target; the old one comes back with its entry.
+        (proj / "flags.cmake").write_text(flags(8), encoding="utf-8")
+        self.runs(proj, f"8 8 {ARCH}")
+        self.assertEqual(len(self.entries("tc-flavour")), 3)
+        (proj / "flags.cmake").write_text(flags(7), encoding="utf-8")
+        back = self.runs(proj, f"7 7 {ARCH}")
+        self.assertEqual(len(self.entries("tc-flavour")), 3)
+        self.assertNotIn("Building tc-flavour", back.err)
+
+        # A copy of the project elsewhere has the same target; one without the file the same entry
+        # as ever.
+        self.runs(self.app('toolchain = "target.cmake"\n', "elsewhere"), f"7 7 {ARCH}")
+        self.runs(self.app("", "plain-again"), f"0 0 {ARCH}")
+        self.assertEqual(len(self.entries("tc-flavour")), 3)
+
+    def test_a_mud_toml_project(self):
+        proj = self.make_project("native", {
+            "mud.toml": manifest('toolchain = "cmake/target.cmake"\n'),
+            "src/main.cpp": MAIN,
+            "cmake/target.cmake": TOOLCHAIN,
+            "cmake/flags.cmake": flags(5) + 'set(CMAKE_EXECUTABLE_SUFFIX_CXX .prg)\n',
+        })
+        run = self.runs(proj, f"5 5 {ARCH}")
+        # The system's own ending of a program's file, as Emscripten's `.js`.
+        self.assertIn("Running .mud/build/dev/bin/app.prg\n", run.err)
+        self.assertRegex(run.err, rf"Finished dev for {NAME} in")
+
+    def test_an_open_build(self):
+        proj = self.app('from-machine = ["*"]\ntoolchain = "target.cmake"\n')
+        run = self.runs(proj, f"7 7 {ARCH}")
+        self.assertIn(f"Using the toolchain file `target.cmake`, for {NAME}", run.err)
+
+    def test_what_the_file_is_told(self):
+        # A variable of the environment and an option that the toolchain file reads reach the
+        # libraries, and a value of either is a target of its own.
+        text = TOOLCHAIN.replace("include(", 'if(NOT EXISTS "$ENV{TC_SDK}/sdk")\n'
+                                 '  message(FATAL_ERROR "no SDK in $ENV{TC_SDK}")\nendif()\ninclude(')
+        flavour = 'set(CMAKE_CXX_FLAGS_INIT "-DTC_FLAVOUR=${TC_LEVEL}")\n'
+        cmake = 'toolchain = "target.cmake"\n[cmake.options]\nTC_LEVEL = "%d"\n'
+        proj = self.app(cmake % 3, target_cmake=text, flags_cmake=flavour)
+        env = self.env()
+        for name in ("one", "two"):
+            (self.tmp / name).mkdir()
+            (self.tmp / name / "sdk").touch()
+        env["TC_SDK"] = str(self.tmp / "one")
+        self.runs(proj, f"3 3 {ARCH}", env=env)
+        self.assertEqual(len(self.entries("tc-flavour")), 1)
+        (proj / "mud.toml").write_text(manifest('root = "CMakeLists.txt"\n' + cmake % 4), encoding="utf-8")
+        self.runs(proj, f"4 4 {ARCH}", env=env)
+        self.assertEqual(len(self.entries("tc-flavour")), 2)
+        env["TC_SDK"] = str(self.tmp / "two")
+        self.runs(proj, f"4 4 {ARCH}", env=env)
+        self.assertEqual(len(self.entries("tc-flavour")), 3)
+        env["TC_SDK"] = str(self.tmp / "none")
+        failed = self.mud("build", cwd=proj, env=env)
+        self.assertExit(failed, 1)
+        self.assertIn("does not work: no SDK in ", failed.err)
+
+    def test_a_file_that_names_no_target_is_the_projects_alone(self):
+        self.runs(self.app("", "plain"), f"0 0 {ARCH}")
+        proj = self.app('toolchain = "target.cmake"\n', target_cmake=flags(7) +
+                        "set(CMAKE_PREFIX_PATH /of-the-project)\n")
+        run = self.runs(proj, f"7 0 {ARCH}")
+        self.assertRegex(run.err, r"Finished dev in \S+, isolated")
+        self.assertEqual(len(self.entries("tc-flavour")), 1)
+        # Until it does.
+        (proj / "target.cmake").write_text(TOOLCHAIN, encoding="utf-8")
+        self.runs(proj, f"7 7 {ARCH}")
+
+    def test_the_stores_folders_are_found_below_a_root(self):
+        # Many files let CMake look below the sysroot alone.
+        roots = "set(CMAKE_FIND_ROOT_PATH /nowhere)\n" + "".join(
+            f"set(CMAKE_FIND_ROOT_PATH_MODE_{kind} ONLY)\n" for kind in ("LIBRARY", "INCLUDE", "PACKAGE"))
+        lists = CMAKELISTS.replace("add_executable", """find_path(BARE NAMES tc_flavour.hpp REQUIRED)
+find_library(BARE_LIBRARY NAMES tc-flavour REQUIRED)
+add_executable""")
+        # A project whose file gives its own CMAKE_PREFIX_PATH keeps that one.
+        text = TOOLCHAIN.replace("set(CMAKE_PREFIX_PATH /of-the-project)\n", "")
+        proj = self.app('toolchain = "target.cmake"\n', target_cmake=text + roots,
+                        CMakeLists_txt=lists)
+        self.runs(proj, f"7 7 {ARCH}")
+
+    def test_programs_run_through_the_emulator(self):
+        proj = self.app('toolchain = "target.cmake"\n', target_cmake=TOOLCHAIN +
+                        'set(CMAKE_CROSSCOMPILING_EMULATOR "${CMAKE_CURRENT_LIST_DIR}/emulate;--with")\n')
+        emulator = proj / "emulate"
+        emulator.write_text(f'#!/bin/sh\necho "$1" >> "{self.tmp}/emulated"\nshift\nexec "$@"\n')
+        emulator.chmod(0o755)
+        self.runs(proj, f"7 7 {ARCH}")
+        self.assertOk(self.mud("test", cwd=proj))
+        self.assertEqual((self.tmp / "emulated").read_text(), "--with\n" * 2)
+
+    def test_a_library_with_its_own_build_system_is_refused(self):
+        url, rev = self.lib_repo("be-commands")
+        self.registry({"be-commands": {
+            "version": "1.0.0", "git": url, "rev": rev, "build": "commands",
+            "commands": {"tools": ["sh", "make"], "configure": [["sh", "{source}/configure"]],
+                         "build": [["make"]], "install": [["make", "install"]]}}})
+        proj = self.app('toolchain = "target.cmake"\n')
+        (proj / "mud.toml").write_text(
+            manifest('root = "CMakeLists.txt"\ntoolchain = "target.cmake"\n', 'be-commands = "1"'),
+            encoding="utf-8")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`be-commands` is built by its own build system, which mud cannot aim at "
+                      f"{NAME} yet", failed.err)
+        self.assertEqual(list((self.home / "src").glob("be-commands-*")), [])
+
+    @unittest.skipUnless(SYSTEM == "Darwin" and ARCH == "arm64", "needs a Mac with Apple silicon")
+    def test_the_other_processor_of_a_mac(self):
+        proj = self.app('toolchain = "target.cmake"\n',
+                        target_cmake="set(CMAKE_OSX_ARCHITECTURES x86_64)\n" + flags(7))
+        built = self.mud("build", cwd=proj)
+        self.assertOk(built)
+        self.assertRegex(built.err, r"Finished dev for macOS x86_64 in")
+        (entry,) = self.entries("tc-flavour")
+        for file in (entry.path / "lib" / "libtc-flavour.a", proj / ".mud/build/dev/app"):
+            archs = subprocess.run(["lipo", "-archs", str(file)], capture_output=True, text=True)
+            self.assertEqual(archs.stdout.strip(), "x86_64")
+
+    def test_a_workspace_has_none(self):
+        proj = self.make_project("ws", {
+            "mud.toml": '[workspace]\nmembers = ["a"]\n',
+            "a/mud.toml": '[package]\nname = "a"\nversion = "0.1.0"\n\n[cmake]\ntoolchain = "t.cmake"\n',
+            "a/src/main.cpp": "int main() {}\n",
+            "a/t.cmake": TOOLCHAIN,
+        })
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 2)
+        self.assertIn("a package of a workspace cannot have `cmake.toolchain`", failed.err)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -55,7 +55,7 @@ Some libraries of the index are built by programs you install yourself:
 | Library | Needs |
 |---|---|
 | `openssl`, `libpq` | Perl. On Windows, Strawberry Perl: `winget install StrawberryPerl.StrawberryPerl` |
-| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager. When that is too old, as on Debian 12 and RHEL 9, `pipx install meson` or `pip3 install --user meson` |
+| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager. When that is too old, as on Debian 12 and RHEL 9, `pipx install meson` or `pip3 install --user --upgrade meson` |
 | `fontconfig` | `gperf` |
 | `ffmpeg` | `nasm` |
 | `gmp` | `m4` |

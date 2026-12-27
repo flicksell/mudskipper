@@ -82,6 +82,40 @@ Os current_os() {
 #endif
 }
 
+// The system `compiler` builds for; not set when it is none of the three.
+std::optional<Os> system_built_for(const Compiler& compiler) {
+  if (!compiler.target) {
+    return current_os();
+  }
+  const std::string system = system_of(*compiler.target);
+  for (const Os os : {Os::linux_os, Os::macos, Os::windows}) {
+    if (system == to_string(os)) {
+      return os;
+    }
+  }
+  return std::nullopt;
+}
+
+// Whether the machine's own libraries are for another system than `compiler` builds for.
+bool foreign(const Compiler& compiler) { return compiler.target && compiler.target->foreign; }
+
+// The error of a library whose recipe runs a build system of its own when `compiler` builds for a
+// target: only CMake reads the target's toolchain file, which it finds in its environment.
+std::optional<Error> unreached_by_target(const std::string& name, const Settings& settings,
+                                         const Compiler& compiler) {
+  if (!compiler.target || !settings.commands || settings.build != "commands" ||
+      std::ranges::all_of(settings.commands->tools, [](const std::string& tool) {
+        return tool == "cmake" || tool == "ninja";
+      })) {
+    return std::nullopt;
+  }
+  return Error{ticked(name) + " is built by its own build system, which " +
+                   std::string(names::tool) + " cannot aim at " + compiler.target->name + " yet",
+               "switch off what needs it with `options`, or build it for that system yourself and "
+               "link it in the project's CMake",
+               exit_failure};
+}
+
 // The folders of the Vulkan SDK that VULKAN_SDK names: that one, and on macOS MoltenVK beside it,
 // where CMake's Find module looks too.
 std::vector<fs::path> vulkan_sdk_folders() {
@@ -100,11 +134,14 @@ std::vector<fs::path> vulkan_sdk_folders() {
 // found among `all`.
 HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
                           const std::map<std::string, const ResolvedPackage*>& all,
-                          bool python) {
+                          bool python, const Compiler& compiler) {
   HookState state;
   state.known = deps::known_packages(packages, all);
-  state.system_allowlist = system_allowlist(current_os());
+  state.system_allowlist = system_allowlist(system_built_for(compiler));
   state.tool_allowlist = tool_allowlist(python);
+  if (foreign(compiler)) {
+    return state; // the Vulkan SDK of this machine is for this machine
+  }
   // Vulkan's loader is searched on the machine, with the user's VULKAN_SDK (interception.md).
   state.system_machine = system_machine_allowlist();
   set_machine_environment(state, inherited_environment());
@@ -157,13 +194,22 @@ Result<Captured> run_logged(const Command& command, const fs::path& log, bool bu
 
 // The help of a configure, build or install that failed with `output`, of the package whose source
 // is in `source_dir`, or was built from `copy`, the private copy of it: the log, and that the disk
-// was full or which submodule was not fetched, when the output says so.
+// was full, which submodule was not fetched, or that a program built for the target of `compiler`
+// was started here, when the output says so.
 std::string failure_help(const fs::path& log, const Captured& output, const fs::path& source_dir,
-                         const fs::path& copy, const Pin& pin) {
+                         const fs::path& copy, const Pin& pin, const Compiler& compiler) {
   std::string help = "see " + log.string();
   const std::string text = output.out + "\n" + output.err;
   if (deps::disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
+  }
+  // The log is beside the build folder, under its name.
+  if (compiler.target &&
+      deps::foreign_program(text, read_file(fs::path(log).replace_extension() / "build.ninja")
+                                      .value_or(""))) {
+    return "its build runs a program that it has just built, for " + compiler.target->name +
+           ", which this machine cannot start: set CMAKE_CROSSCOMPILING_EMULATOR in " +
+           ticked(compiler.target->file.generic_string()) + " to a program that runs those; " + help;
   }
   if (pin.kind == Pin::Kind::git) {
     const std::vector<std::string> folders = unfetched_submodules(source_dir);
@@ -257,8 +303,10 @@ Error leaked(std::string_view name, const std::vector<Leak>& leaks, const fs::pa
 
 // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
 // The system .pc folder, refreshed here, holds what the platform's packages are.
-Result<std::optional<PlatformContents>> platform_contents(const fs::path& home) {
-  if (current_os() != Os::linux_os) {
+// Nothing for another system, whose platform is a sysroot: all of it, as an SDK is.
+Result<std::optional<PlatformContents>> platform_contents(const fs::path& home,
+                                                          const Compiler& compiler) {
+  if (current_os() != Os::linux_os || foreign(compiler)) {
     return std::nullopt;
   }
   if (auto refreshed = hook_environment(home, {}); !refreshed) {
@@ -372,6 +420,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   out.dev = dev;
   out.version = dep.version;
   out.settings = dep.settings;
+  out.settles = dep.from_overrides;
   if (!dep.source) {
     return out;
   }
@@ -414,6 +463,7 @@ std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   for (const Dependency& dep : manifest.overrides) {
     out.push_back(to_manifest_dep(dep, false));
     out.back().is_override = true;
+    out.back().settles = true;
   }
   std::sort(out.begin(), out.end(),
             [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
@@ -687,8 +737,7 @@ private:
   // whatever version a library asks for: an [overrides] entry with a version, or a source.
   bool settled(std::string_view name) const {
     const ManifestDep* own = entry(name);
-    return own != nullptr && (own->source || own->declared ||
-                              (own->is_override && is_library_version(own->version)));
+    return own != nullptr && (own->source || own->declared || deps::settles_version(*own));
   }
   // `library` asks for `version` of a package, or a higher one. When that means another version
   // than the one in use, an error, with chosen_again() set.
@@ -721,8 +770,11 @@ private:
   Result<LockedPackage> pin(const PackageSpec& spec);
   // For the help of a failed configure on Linux: what the index says that the machine needs first
   // for `name`, which the lockfile's copy of the entry leaves out; empty when it says nothing for
-  // this distribution.
+  // this distribution, or the build is for another system, whose packages are not this machine's.
   std::string needed_first(std::string_view name) const {
+    if (compiler_.target) {
+      return {};
+    }
     const Distribution distribution = distribution_of(host_os_release());
     constexpr PackageNames managers = {"apt", "dnf", "", "pacman", ""};
     const IndexEntry* indexed = index_entry(name) != nullptr ? available_.find(name) : nullptr;
@@ -895,6 +947,7 @@ private:
   Index index_;     // the one version of each library that this run uses
   deps::Minimums minimums_;
   std::set<std::string> kept_; // the packages whose version the lockfile gave
+  std::set<std::string> settings_only_; // deps::Selection's
   std::optional<std::string> chosen_again_;
   bool index_lacks_ = false;
   const Compiler& compiler_;
@@ -961,20 +1014,21 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     return std::unexpected(planned.error());
   }
   deps::PinPlan& plan = *planned;
-  if (!spec.withdrawn.empty() && plan.package.version == spec.index_version) {
-    const std::string why =
-        ticked(spec.name) + " " + spec.index_version + " is withdrawn: " + spec.withdrawn;
-    if (locked_version != spec.index_version) {
-      return fail(why, "no version of " + ticked(spec.name) + " is left to use", exit_usage);
+  if (spec.from_index && plan.package.version != locked_version) {
+    // A new use: not of a version that is withdrawn, nor of a pre-release that nobody named.
+    if (auto chosen = deps::choose_version(available_, spec.name, spec.min_version); !chosen) {
+      return std::unexpected(chosen.error());
     }
+  } else if (!spec.withdrawn.empty() && plan.package.version == spec.index_version) {
     // A lockfile that pins it still builds; the user is told once.
-    warn_once(why + " (`mud update " + spec.name + "` takes another version)");
+    warn_once(ticked(spec.name) + " " + spec.index_version + " is withdrawn: " + spec.withdrawn +
+              " (`mud update " + spec.name + "` takes another version)");
   }
   if (!plan.proven) {
     unproven_.insert(spec.name);
   }
   if (!plan.warning.empty()) {
-    warning(plan.warning);
+    warn_once(plan.warning);
   }
   if (plan.action == deps::PinPlan::Action::resolve) {
     const Pin& wanted = plan.package.source;
@@ -1058,11 +1112,17 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
   if (!first && compare_versions(version, minimum) <= 0) {
     return {};
   }
+  // What the lockfile pins is enough, also when the index in use lacks it or has withdrawn it.
+  if (const LockedPackage* locked = lockfile_.find(name);
+      kept_.contains(name) && compare_versions(locked->version, version) >= 0) {
+    minimum = version;
+    return {};
+  }
   auto chosen = deps::choose_version(available_, name, version);
   if (!chosen) {
     index_lacks_ = true;
     if (const IndexEntry* newest = available_.find(name);
-        compare_versions(newest->version, version) < 0) {
+        compare_versions(available_.versions(name).back()->version, version) < 0) {
       return fail(ticked(library) + " asks for " + ticked(name) + " " + version +
                       " or higher, but the index has " + newest->version,
                   "take that version from its repository in the project's mud.toml: " + name +
@@ -1072,9 +1132,6 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     return std::unexpected(about(library, chosen.error()));
   }
   minimum = version;
-  if (kept_.contains(name) && compare_versions(used->version, version) >= 0) {
-    return {};
-  }
   if (compare_versions((*chosen)->version, used->version) == 0) {
     return {};
   }
@@ -1102,7 +1159,7 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
   for (const auto& [name, package] : built_) {
     all[name] = &package;
   }
-  HookState state = make_hook_state(closure, all, !tools_.python.empty());
+  HookState state = make_hook_state(closure, all, !tools_.python.empty(), compiler_);
   // A dependency's entry is shared and its key does not hold the machine's programs, so what
   // only makes extras is not found unless the library requires it (interception.md, "Tools in a
   // dependency's build").
@@ -1128,7 +1185,12 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
       pc_dirs.push_back(package->prefix / dir);
     }
   }
-  auto hook_env = hook_environment(layout_.home, pc_dirs);
+  if (compiler_.target) {
+    for (const auto& [key, value] : compiler_.target->environment) {
+      env[key] = value;
+    }
+  }
+  auto hook_env = hook_environment(layout_.home, pc_dirs, !foreign(compiler_));
   if (!hook_env) {
     return std::unexpected(hook_env.error());
   }
@@ -1173,7 +1235,7 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
 // they leave out the one mud runs on (index.md, "Systems"); else empty.
 namespace {
 std::string built_elsewhere(const std::vector<std::string>& systems) {
-  if (systems.empty() || std::find(systems.begin(), systems.end(), host_system()) != systems.end()) {
+  if (systems.empty() || std::find(systems.begin(), systems.end(), target_system()) != systems.end()) {
     return {};
   }
   std::string text;
@@ -1188,6 +1250,20 @@ std::string built_elsewhere(const PackageSpec& spec) { return built_elsewhere(sp
 Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (const auto it = built_.find(name); it != built_.end()) {
     return &it->second;
+  }
+  // The lockfile pins a source that nothing gives any more: the version is chosen as for a package
+  // without a pin.
+  if (const auto library = library_entries_.find(name);
+      settings_only_.contains(name) &&
+      (library == library_entries_.end() || !library->second.dep.source)) {
+    settings_only_.erase(name);
+    const auto minimum = minimums_.find(name);
+    const auto chosen = deps::choose_version(
+        available_, name, minimum == minimums_.end() ? std::string() : minimum->second);
+    const auto used = std::ranges::find(index_.entries, name, &IndexEntry::name);
+    if (chosen && *chosen != nullptr && used != index_.entries.end()) {
+      *used = **chosen;
+    }
   }
   auto spec = spec_for(name);
   if (!spec) {
@@ -1204,9 +1280,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
          spec->settings.build == "commands")));
   if (const std::string systems = built_elsewhere(*spec); !systems.empty() && !only_fetched) {
     return fail(ticked(name) + " is built on " + systems + " only, not on " +
-                    std::string(host_system()),
+                    std::string(target_system()),
                 "its index entry's `systems` says where it is built; on " +
-                    std::string(host_system()) + ", switch off what needs it with `options`");
+                    std::string(target_system()) + ", switch off what needs it with `options`");
+  }
+  if (!only_fetched) {
+    if (auto refused = unreached_by_target(name, spec->settings, compiler_)) {
+      return std::unexpected(std::move(*refused));
+    }
   }
   auto locked = pin(*spec);
   if (!locked) {
@@ -1402,7 +1483,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // `sources`: the CMakeLists.txt mud writes, once its `deps` are built.
   std::optional<deps::SourcesLayout> sources_layout;
   if (backend == "sources") {
-    auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
+    auto layout = deps::expand_sources(name, build.version, *settings.sources, system_built_for(compiler_),
                                        build.work_dir, list_files(build.work_dir));
     if (!layout) {
       return std::unexpected(about(name, layout.error()));
@@ -1411,6 +1492,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
+    if (auto refused = unreached_by_target(name, settings, compiler_)) {
+      return std::unexpected(std::move(*refused)); // the library's own file has the recipe
+    }
     auto tools =
         find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir);
     if (!tools) {
@@ -1922,6 +2006,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     auto decision = deps::decide_pass(pass);
     if (!decision) {
       Error failed = decision.error();
+      // A newer index may have what it cannot do without and nothing here is.
+      index_lacks_ = index_lacks_ || std::ranges::any_of(pass.lookups, [](const deps::Lookup& lookup) {
+        const Request& asked = lookup.request;
+        return asked.kind == Request::Kind::find_package && asked.required && !lookup.package &&
+               asked.answer == Request::Answer::not_found;
+      });
       if (!newest.empty()) {
         failed.help = newest + (failed.help.empty() ? "" : "; " + failed.help);
       }
@@ -1978,7 +2068,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
           if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
             return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "
                             "builds " + ticked(addition.package) + " on " + systems + " only",
-                        "switch off what needs it on " + std::string(host_system()) +
+                        "switch off what needs it on " + std::string(target_system()) +
                             " with `options`");
           }
         }
@@ -2082,7 +2172,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       if (decision->configure_error) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
-                                 build.pin) +
+                                 build.pin, compiler_) +
                         needed_first(name));
       }
       return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
@@ -2317,7 +2407,8 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   const fs::path log = layout_.log_file(name, build.key);
   const fs::path prefix = layout_.entry_dir(name, build.key);
   const auto see_log = [&](const Captured& output) {
-    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin,
+                        compiler_);
   };
   status("Building", build.label);
 
@@ -2378,7 +2469,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
                                found.tools_used.end());
     findings.system_paths.insert(findings.system_paths.end(), found.system_paths.begin(),
                                  found.system_paths.end());
-    if (platform_) { // elsewhere the platform is an SDK, which the profile names
+    if (platform_ || foreign(compiler_)) { // elsewhere it is an SDK, which the profile names
       for (const PathNote& note : found.system_paths) {
         nested_machine[note.path] = file_identity(note.path);
       }
@@ -2525,7 +2616,7 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
       continue;
     }
     // By the allowlist's spelling, so that one package has one name here.
-    for (const std::string& allowed : system_allowlist(current_os())) {
+    for (const std::string& allowed : system_allowlist(system_built_for(compiler_))) {
       if (lower(allowed) != lower(request.name)) {
         continue;
       }
@@ -2542,7 +2633,9 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
   for (std::string& file : files_beside(build, layout_.build_dir(build.name, build.key))) {
     taken.insert(std::move(file));
   }
-  if (platform_) { // elsewhere the platform is an SDK, which the profile names
+  // Elsewhere the platform is an SDK, which the profile names; it names a sysroot by its path
+  // alone.
+  if (platform_ || foreign(compiler_)) {
     const std::string cache =
         read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or("");
     Roots roots = leak_roots(build);
@@ -2639,7 +2732,8 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const fs::path log = layout_.log_file(name, build.key);
   const auto see_log = [&](const Captured& output) {
     std::string help =
-        failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+        failure_help(log, output, build.source_dir, private_source_dir(build), build.pin,
+                     compiler_);
     const std::string home = layout_.home.string();
     if (home.find(' ') != std::string::npos) {
       // No link without a space helps: they write the prefix itself into their commands.
@@ -3427,7 +3521,7 @@ Result<Graph> Engine::run() {
     }
   }
   const auto registry = get_env(names::env_registry);
-  auto selection = deps::select_versions(available_, minimums_, lockfile_,
+  auto selection = deps::select_versions(available_, entries_, minimums_, lockfile_,
                                          registry && !registry->empty());
   if (!selection) {
     return std::unexpected(selection.error());
@@ -3438,6 +3532,7 @@ Result<Graph> Engine::run() {
   index_ = std::move(selection->index);
   kept_ = std::move(selection->kept);
   unproven_ = std::move(selection->unproven);
+  settings_only_ = std::move(selection->settings_only);
 
   // Everything that can be wrong with the manifest, found before anything is fetched.
   std::vector<NameSource> sources;
@@ -3514,7 +3609,7 @@ Result<Graph> Engine::run() {
     return std::unexpected(hook.error());
   }
   hook_file_ = *hook;
-  auto platform = platform_contents(layout_.home);
+  auto platform = platform_contents(layout_.home, compiler_);
   if (!platform) {
     return std::unexpected(platform.error());
   }
@@ -3844,13 +3939,13 @@ Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compi
     packages.push_back(&package);
     all[package.name] = &package;
   }
-  HookState state = make_hook_state(packages, all, !tools.python.empty());
+  HookState state = make_hook_state(packages, all, !tools.python.empty(), compiler);
   state.project = true;
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
   }
-  auto platform = platform_contents(*home);
+  auto platform = platform_contents(*home, compiler);
   if (!platform) {
     return std::unexpected(platform.error());
   }
@@ -3924,7 +4019,13 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
   // In a workspace the entry is one of several for its package, or means a member, which is not
   // pinned: what holds is what the manifests say together once this line is in.
   std::optional<ManifestDep> pinned_entry = dep;
+  bool shared = false; // another member has it already
   if (!request.member.empty()) {
+    if (const auto before = load_workspace(request.project_root); before) {
+      const std::vector<ManifestDep> others = manifest_deps(before->manifest);
+      const ManifestDep* other = deps::manifest_entry(others, dep.name);
+      shared = other != nullptr && !other->is_override;
+    }
     auto workspace = load_workspace(request.project_root, EditedManifest{request.member, text});
     if (!workspace) {
       return std::unexpected(workspace.error());
@@ -3940,14 +4041,30 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
     if (!entry && !pinned_entry->source) {
       return std::unexpected(entry.error());
     }
-    auto locked =
-        pin_afresh(&*pinned_entry, dep.name, entry ? *entry : index.find(dep.name), index);
-    if (!locked) {
-      return std::unexpected(deps::qualify_dep_error(dep.name, locked.error()));
+    // What the other members of a workspace use stays as it is pinned while it is what this one
+    // asks for too.
+    const LockedPackage* kept = shared ? edits.lockfile.find(dep.name) : nullptr;
+    if (kept != nullptr) {
+      const IndexEntry* own = kept->version.empty() ? nullptr : index.find(dep.name, kept->version);
+      auto spec = deps::combine(dep.name, &*pinned_entry, own != nullptr ? own : index.find(dep.name));
+      auto answer = spec ? deps::ask_lockfile(deps::LockQuestion{dep.name, &*spec}, *kept)
+                         : Result<deps::LockAnswer>(std::unexpected(spec.error()));
+      if (!answer || !answer->package) {
+        kept = nullptr;
+      }
     }
-    edits.lockfile.set(*locked);
-    edits.pinned = true;
-    label = deps::label(*locked);
+    if (kept != nullptr) {
+      label = deps::label(*kept);
+    } else {
+      auto locked =
+          pin_afresh(&*pinned_entry, dep.name, entry ? *entry : index.find(dep.name), index);
+      if (!locked) {
+        return std::unexpected(deps::qualify_dep_error(dep.name, locked.error()));
+      }
+      edits.lockfile.set(*locked);
+      edits.pinned = true;
+      label = deps::label(*locked);
+    }
     if (outside) {
       edits.warnings.push_back(*outside);
     }
@@ -4257,7 +4374,12 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
     const ManifestDep* dep = deps::manifest_entry(files->entries, name);
     return dep != nullptr && !dep->source;
   };
-  if (!versions.empty() || std::ranges::any_of(plan->repin, from_index)) {
+  // What is dropped is pinned again by the next build, from the copy of the index on hand then.
+  const auto dropped_from_index = [&](const std::string& name) {
+    return !lockfile->find(name)->version.empty();
+  };
+  if (!versions.empty() || std::ranges::any_of(plan->repin, from_index) ||
+      std::ranges::any_of(plan->drop, dropped_from_index)) {
     refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
@@ -4277,6 +4399,14 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
                     {}, exit_usage);
       }
       entry = *entry != nullptr ? deps::named_version(*index, name, wanted->second) : entry;
+      const IndexEntry* settled =
+          dep != nullptr && deps::settles_version(*dep) ? index->find(name, minimum) : nullptr;
+      if (entry && *entry != nullptr && settled != nullptr && settled->withdrawn.empty() &&
+          *entry != settled) {
+        return fail("[overrides] of " + std::string(names::manifest) + " says that " +
+                        ticked(name) + " is " + minimum,
+                    "change it there", exit_usage);
+      }
       if (entry && *entry != nullptr && is_library_version(minimum) &&
           compare_versions((*entry)->version, minimum) < 0) {
         return fail(std::string(names::manifest) + " asks for " + ticked(name) + " " + minimum +
@@ -4284,9 +4414,11 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
                     "lower it there first", exit_usage);
       }
     } else if (*entry != nullptr && (dep == nullptr || !dep->source)) {
-      // The newest, unless a pre-release that is higher is asked for by name.
+      // The newest, unless [overrides] settles another, or a pre-release is asked for by name that
+      // is higher or that only others like it are left beside.
       const bool low = is_library_version(minimum) &&
-                       compare_versions((*entry)->version, minimum) < 0;
+                       (deps::settles_version(*dep) || is_prerelease((*entry)->version) ||
+                        compare_versions((*entry)->version, minimum) < 0);
       entry = deps::choose_version(*index, name, low ? minimum : std::string());
       const LockedPackage* locked = lockfile->find(name);
       if (!entry && names.empty() && locked != nullptr && !locked->version.empty()) {

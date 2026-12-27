@@ -20,6 +20,34 @@ std::string_view to_string(Os os);
 std::string_view to_string(Arch arch);
 std::string_view to_string(ProfileName name); // "dev" | "release"
 
+// What a toolchain file that names a target says of it (toolchain.md, "A toolchain file that
+// names a target"): a system, a processor or a compiler other than those of this machine.
+struct ToolchainTarget {
+  std::filesystem::path file; // the toolchain file, absolute
+  std::string system;         // CMAKE_SYSTEM_NAME: "Linux", "Darwin", "Emscripten"
+  std::string name;           // for messages: "Linux arm64"
+  // Not this machine's system and processor, or with a sysroot: the machine's own libraries are
+  // of no use to it, and the platform is what lies under `platform`.
+  bool foreign = false;
+  std::vector<std::filesystem::path> platform;
+  bool shared_libraries = true; // whether the system has any, as CMake says
+  // The file names no compiler and no other system than this one: mud's compiler builds for it.
+  bool own_compiler = false;
+  // The file names the compiler without its folder: the toolchain file gives the one found.
+  bool resolve_cc = false;
+  bool resolve_cxx = false;
+  // CMAKE_CROSSCOMPILING_EMULATOR, its program by its path, which the toolchain file gives: a
+  // build's fixed PATH may not have it.
+  std::vector<std::string> emulator;
+  std::string suffix; // of a program's file: ".js" for Emscripten
+  // The variables of the user's environment, and the names of [cmake] options, that the file or
+  // one it includes mentions, with their values.
+  std::map<std::string, std::string> environment;
+  std::map<std::string, std::string> options;
+  std::map<std::string, std::string> files; // it and what it includes -> SHA-256
+  std::map<std::string, std::string> facts; // what CMake reported, for the build key
+};
+
 struct Compiler {
   std::filesystem::path cc;      // absolute
   std::filesystem::path cxx;     // absolute
@@ -51,6 +79,9 @@ struct Compiler {
   // Windows: names mud's copy of `environment` when that is just Visual Studio's
   // (compiler_in_environment). Empty otherwise.
   std::string environment_id = {};
+  // Set when the project's toolchain file names a target: the fields above are then those of the
+  // target's compilers.
+  std::optional<ToolchainTarget> target = {};
 };
 
 struct Tools {
@@ -124,6 +155,18 @@ Result<std::vector<ToolChoice>> tool_choices();
 // its program, and the arguments reach only the project, whose CMake reads the variables itself.
 Result<Compiler> detect_compiler(bool arguments = false);
 
+// What the toolchain file `file` of a project names, as CMake reports it after its compiler
+// checks: the target's compilers, with `target` set. Nothing when it names no target and is the
+// project's alone, as a package manager's is. `host` is mud's own compiler, or null when this
+// machine has none; `options` are the project's [cmake] options.
+Result<std::optional<Compiler>> target_compiler(const std::filesystem::path& file,
+                                                const std::map<std::string, std::string>& options,
+                                                const Compiler* host, const Tools& tools);
+
+// The system a target is, as the index names systems: "linux", "macos", "windows", or the lower
+// case of CMake's name for another.
+std::string system_of(const ToolchainTarget& target);
+
 // For a build folder that is configured, and so has its compiler: what runs it, without asking
 // Visual Studio or a compiler anything. Only `environment`, `stdlib`, `cc` and `cxx` (Visual
 // Studio's cl.exe) are set. Nothing when mud has no such copy, or its toolset is gone.
@@ -146,6 +189,9 @@ std::string profile_key(const Profile& profile);
 // after mud's settings and before the search restrictions: what it sets wins, except the
 // compilers, which must stay mud's (the configure stops, writing `error_file` when it is given),
 // and the search restrictions, which are set after it.
+//
+// For a profile whose compiler has a target, its toolchain file takes the place of `chained`, for
+// the project and for every dependency, and chooses the compilers.
 std::string toolchain_file(const Profile& profile, bool cxx_standard = true,
                            const std::filesystem::path& chained = {},
                            std::string_view error_file = {});

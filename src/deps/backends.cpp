@@ -332,7 +332,7 @@ bool glob_match(std::string_view glob, std::string_view path) {
 }
 
 Result<SourcesLayout> expand_sources(std::string_view name, std::string_view version,
-                                     const SourcesRecipe& recipe, Os os,
+                                     const SourcesRecipe& recipe, std::optional<Os> os,
                                      const std::filesystem::path& root,
                                      const std::vector<std::string>& files_on_disk) {
   SourcesLayout layout;
@@ -341,7 +341,7 @@ Result<SourcesLayout> expand_sources(std::string_view name, std::string_view ver
   layout.root = root;
 
   SourcesPart part = recipe.all;
-  const std::string os_name = os == Os::macos ? "macos" : os == Os::windows ? "windows" : "linux";
+  const std::string os_name = !os ? "" : std::string(to_string(*os));
   if (const auto it = recipe.platform.find(os_name); it != recipe.platform.end()) {
     const SourcesPart& extra = it->second;
     part.files.insert(part.files.end(), extra.files.begin(), extra.files.end());

@@ -1375,8 +1375,7 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
       manifest.conventions = *conventions;
     }
     for (const char* key :
-         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "environment",
-          "toolchain"}) {
+         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "environment"}) {
       if (cmake->has(key) && !manifest.root) {
         ctx.fail(cmake->at(key), "`cmake." + std::string(key) + "` needs `cmake.root`");
       }
@@ -1438,7 +1437,7 @@ Result<std::optional<WorkspaceSpec>> parse_workspace(std::string_view toml_text,
   try {
     const toml::table root = toml::parse(toml_text);
     if (!root.contains("workspace")) return std::nullopt;
-    Context ctx{file_name, std::nullopt, host_system()};
+    Context ctx{file_name, std::nullopt, target_system()};
     std::optional<WorkspaceSpec> spec;
     if (const auto workspace = Section{ctx, root, "", ""}.child("workspace")) {
       spec = read_workspace(*workspace);

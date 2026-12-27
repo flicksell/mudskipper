@@ -57,7 +57,7 @@ SYSTEMS = {
                        "sudo zypper install zlib-devel libexpat-devel pkgconf-pkg-config"),
     "rocky": System("rockylinux:9", "Rocky", RPM,
                     more="sudo dnf install dnf-plugins-core && sudo dnf config-manager --set-enabled crb",
-                    lacks=("mercurial",), new_meson=("sudo dnf install python3-pip", "pip3 install --user meson")),
+                    lacks=("mercurial",), new_meson=("sudo dnf install python3-pip", "pip3 install --user --upgrade meson")),
     "alpine": System("alpine:latest", "Alpine", "apk add zlib-dev expat-dev pkgconf"),
     "nix": System("nixos/nix", "NixOS", "", window=False),
     "gcc-image": System("gcc:latest", "", DEB, line="sudo apt install git curl"),
