@@ -72,7 +72,7 @@ Some libraries of the index are built by programs you install yourself:
 - [`msvc-runtime`](manifest.md#build) chooses between the DLL runtime and the static one.
 - `python` from the Microsoft Store's placeholder is skipped. `mud` uses the first other Python on `PATH`, or the one the `py` launcher starts.
 - `commands` recipes run without a shell; there is no `sh` or `make`, and no `autotools` build.
-- When a path becomes too long, set `MUD_HOME` to a short one, such as `C:\mud`.
+- Keep the path of a project under 145 characters. When a path in the store becomes too long, set `MUD_HOME` to a short folder, such as `C:\mud`. See [A path is too long on Windows](troubleshooting.md#a-path-is-too-long-on-windows).
 
 ### Windows limits
 

@@ -44,7 +44,8 @@ Windows
   Project find_program and tool modules search Visual Studio's PATH then your
   PATH, skipping MSYS2/Cygwin. Install tools with winget/choco (WinFlexBison,
   NASM, StrawberryPerl). PYTHONUTF8=1 is set automatically.
-  Keep MUD_HOME and projects in short paths if Windows long paths are off.
+  Keep a project's path under 145 characters, also where Windows allows long
+  paths: the compiler does not. For a library, set MUD_HOME to a short folder.
 
 Everywhere
   Cross-platform system allowlist: Threads, OpenGL, OpenMP, Iconv, Intl,

@@ -48,7 +48,7 @@ NEVER = {
 MIXED = re.compile(r"[A-Za-z]:\\[^\s`'\"<>|]*/|[A-Za-z]:/[^\s`'\"<>|]*\\")
 SLOW = 90
 # The characters that docs/troubleshooting.md says a project's path can have.
-PROJECT_PATH = 150
+PROJECT_PATH = 145
 
 
 def registry(root, path, name):

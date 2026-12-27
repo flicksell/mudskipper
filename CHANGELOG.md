@@ -6,6 +6,12 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 - **Building for another system** with a CMake toolchain file, on Linux and macOS: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)).
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+- `mud add fmt nlohmann-json` adds `nlohmann-json` when `fmt` is in `mud.toml` already, and says that `fmt` stays and at which version. It used to stop and add neither. When all are there already, it says so, changes nothing and succeeds.
+- `mud add fmt@11.2.0`, when another version of `fmt` is there, now says all that has to be done: change the version in `mud.toml`, then run `mud update fmt@11.2.0`. With the first alone, `mud.lock` kept the higher version.
+- `mud add ZLIB`, with a name as `find_package` writes it, says that the library is called `zlib`.
+- `fmt = 12` in `mud.toml` is still an error, and says that a version is written in quotes.
+- The documentation says how long the path of a project can be on Windows: under 145 characters, also where Windows is set to allow longer ones.
+- `mud clean` says so when there is nothing to remove.
 
 ## 0.1.0
 
