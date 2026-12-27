@@ -36,7 +36,7 @@ jobs:
           retention-days: 7
 
   test:
-    name: ${{ matrix.case }} from ${{ matrix.os }}
+    name: ${{ matrix.cases }} from ${{ matrix.os }}
     needs: mud
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -44,14 +44,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { case: arm64, os: ubuntu-24.04 }
-          - { case: emscripten, os: ubuntu-24.04 }
-          - { case: android, os: ubuntu-24.04 }
-          - { case: emscripten, os: windows-2025 }
-          - { case: android, os: windows-2025 }
-          - { case: windows-arm64, os: windows-2025 }
+          - { cases: arm64, os: ubuntu-24.04 }
+          - { cases: protobuf, os: ubuntu-24.04 }
+          - { cases: emscripten android, os: ubuntu-24.04 }
+          - { cases: emscripten, os: windows-2025 }
+          - { cases: android windows-arm64, os: windows-2025 }
     env:
-      MUD_TEST_CROSS: ${{ matrix.case }}
+      MUD_TEST_CROSS: ${{ matrix.cases }}
       MUD_TEST_NETWORK: "1"
     defaults:
       run:
@@ -68,7 +67,7 @@ jobs:
       # Without qemu-user-binfmt, which would start arm64 programs unasked: one test is about a
       # machine that cannot.
       - name: The arm64 cross compiler and QEMU
-        if: matrix.case == 'arm64'
+        if: matrix.cases == 'arm64' || matrix.cases == 'protobuf'
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends g++-aarch64-linux-gnu qemu-user
@@ -77,7 +76,7 @@ jobs:
           ls /proc/sys/fs/binfmt_misc
 
       - name: Emscripten
-        if: matrix.case == 'emscripten'
+        if: contains(matrix.cases, 'emscripten')
         run: |
           python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
           sdk="$("$python" -c 'import pathlib; print((pathlib.Path.home() / "emsdk").as_posix())')"
@@ -89,7 +88,7 @@ jobs:
 
       # Of the runner's image, as ANDROID_NDK_HOME says.
       - name: The Android NDK
-        if: matrix.case == 'android'
+        if: contains(matrix.cases, 'android')
         run: |
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME ANDROID_NDK_LATEST_HOME=$ANDROID_NDK_LATEST_HOME"
           cat "$ANDROID_NDK_HOME/source.properties"

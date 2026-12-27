@@ -17,10 +17,10 @@ A private SDK gets no code in `mud`, and nobody has to tell us that they have on
 | `mud.toml` | `[cmake] toolchain = "cmake/arm64.cmake"`, the key that already exists: a path, or `$env{NAME}/...` for an SDK outside the project. In every project, with a `CMakeLists.txt` of its own or not | Works |
 | A CMake project without `mud.toml` | `CMAKE_TOOLCHAIN_FILE` in the environment, which CMake itself reads. `mud init` writes it into `mud.toml` | Works |
 | What a toolchain file is told with `-D` (`ANDROID_ABI`) | `[cmake] options`, as for the project | Works |
-| The command line | `mud build --toolchain cmake/arm64.cmake`, as `cmake --toolchain`, over the key | Next |
+| The command line | `mud build --toolchain cmake/arm64.cmake`, as `cmake --toolchain`, over the key; `run` and `test` too | Works |
 | Configure presets | `mud` applies none. A preset that names a toolchain file counts only when that file is a package manager's, as before | Not planned |
 
-With the key alone a project has one target at a time, and changing it starts the build folder afresh. `--toolchain` is for a project with several: each file then has its own build folder, `.mud/build/<profile>-<name of the file>`. The libraries need nothing for that: their entries stand side by side already.
+With the key alone a project has one target at a time, and changing it starts the build folder afresh. `--toolchain` is for a project with several: each file then has a folder of its own, `.mud/targets/<name of the file>/`, with all that `.mud` holds for a build: the build folder, the generated files, the toolchain file and the state. A build folder alone, which was the first plan, would not have been enough: the generated files differ where the index builds a library on one system only, and the state says what the last build read, so each switch would have configured again. As it is, a switch costs what a build with nothing to do costs. The libraries need nothing for that: their entries stand side by side already.
 
 ## Which toolchain files name a target
 
@@ -83,18 +83,30 @@ When the target is this machine's own system and processor and there is no sysro
 
 Settings of a library by system (`[linux]`, `[windows]`, `systems`) are read for the target's system. One that has no table, such as Emscripten, gets the settings at the top, and a library whose entry lists `systems` is left out, as it is on a system it is not built on.
 
-## Host tools for target libraries
+## Windows as the machine that builds
 
-Some libraries run a program they have just built: protobuf's `protoc` in its own tests and in every library that has `.proto` files, Qt's `moc`, LLVM's `llvm-tblgen`. Built for the target, it does not start.
+There a compiler needs an environment, and `mud` captures Visual Studio's for its own. It is set up for one processor, and forcing it onto the NDK's Clang or a console's compiler would give those the headers and libraries of Windows. So the file is read twice: first for what it names, then in the environment that goes with it. The table is in [toolchain.md](../contracts/toolchain.md), "A toolchain file that names a target". In short: `cl` and `clang-cl`, and Windows without a compiler, get `vcvarsall.bat` for the processor in `CMAKE_SYSTEM_PROCESSOR`; every other compiler gets none of it, but the user's `PATH`, since `emcc` is started by a Python that only `PATH` knows.
 
-Today: when the toolchain file sets `CMAKE_CROSSCOMPILING_EMULATOR`, CMake runs such a program through it, and it works, slowly for a large one. Otherwise the build stops, and the error says that the library runs a program it built, for which system, and what can be done.
+**Windows on ARM needs no setting of its own.** Plain CMake with Ninja has no switch for it either: one opens the prompt for `x64_arm64`. The two lines `CMAKE_SYSTEM_NAME Windows` and `CMAKE_SYSTEM_PROCESSOR ARM64` are how CMake itself has a cross build written down, so that is what a user writes, and `mud` does what the prompt does. A file with the second line alone names no target: CMake sets the processor of this machine over it.
 
-What it will be:
+A console's SDK is of the same two kinds: a Clang of the vendor's with a sysroot (as the NDK), or `cl` with other libraries, which the toolchain file adds (as Windows on ARM). Variables that only the compiler reads are the one thing nothing tells `mud`: they must be mentioned in the file, as `$ENV{NAME}`.
 
-- **The host build is the library's ordinary entry**, of the same version, built with this machine's compiler. It has the key it always had, so a machine that builds for itself too has it already.
-- **An index entry says that it needs it** by naming it: `{host}` in the value of an option stands for the prefix of that entry. The option is given in a table that applies when building for another system: `[cross] options = { QT_HOST_PATH = "{host}" }` for Qt, `LLVM_NATIVE_TOOL_DIR = "{host}/bin"` for LLVM. These are the libraries' own options, which is why no list of tools is needed.
-- **A user of the library gets the host's programs.** `protobuf::protoc` is an executable target of the package. In a build for another system, the hook gives each executable target of a store entry the file that the target of that name has in the host entry. A project's `add_custom_command(COMMAND protobuf::protoc ...)` then works unchanged.
-- The host entry's key is in the target entry's key.
+## Programs that run on this machine
+
+Some libraries run a program they have just built: protobuf's `protoc` in every library that has `.proto` files, Qt's `moc`, LLVM's `llvm-tblgen`. Built for the target, it does not start.
+
+**What such a build runs is read from its own commands.** After each configure, `ninja -t commands` lists them, and a program of a dependency or of the build itself is in plain sight there. Nothing has to be declared, and nothing is built for this machine that is not run: `curl` installs a program too, which no build needs.
+
+- **A program of a dependency** comes from the dependency's ordinary entry for this machine, of the same version. It has the key it always had, so a machine that builds for itself too has it already. The hook gives the imported executable the file of that entry, and a project's `add_custom_command(COMMAND protobuf::protoc ...)` works unchanged. The key of that entry is in the key of a library that was built with it.
+- **A program of the library's own build** is mostly not installed, so no entry has it. The library is configured for this machine and those programs alone are built. CMake writes the bare name of a target into the commands of a build for another system, so that one on `PATH` can stand in for it, and the path when the project asks for `$<TARGET_FILE:...>`. `mud` puts its own in the place of both, in the `build.ninja` of that build, which is thrown away with it. An emulator in the toolchain file goes first: CMake then writes it before the program itself.
+
+What this does not reach:
+
+| | |
+|---|---|
+| A library that runs a program while it is **configured** | The commands do not show it |
+| One that has an option for the folder of such programs and builds nothing else: `QT_HOST_PATH` of Qt, `LLVM_NATIVE_TOOL_DIR` of LLVM | Needs a key in the index: `{host}` in the value of an option, for the prefix of the entry for this machine, in a table that applies when building for another system. Not built: no library that works without it needs it |
+| A program the **project** builds and runs | The project would have to be configured for this machine too. Many have a way of their own |
 
 ## Recipes that can never cross-build as written
 
@@ -117,20 +129,19 @@ So a recipe needs placeholders (`{host-triple}`, `{target-triple}`, `{meson-cros
 
 The system is CMake's name for it and the processor is the one the compiler says it compiles for: Emscripten's file calls its processor `x86`. `mud status` begins with the first line while the last build was for a target. `mud run` starts the program through `CMAKE_CROSSCOMPILING_EMULATOR` when the file sets it, as CTest does for `mud test`; without one it tries, and when the system cannot start it says what the program is for and where it is.
 
-## What the first step covers
+## What is covered
 
 | | |
 |---|---|
-| Works, proven on GitHub's machines | Linux x86-64 to Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`; Emscripten, run under Node; a file that names this machine's system |
+| Works, proven on GitHub's machines | From Linux x86-64: Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`, with protobuf and a program that uses its messages; Android arm64 with the NDK; Emscripten, run under Node. From Windows x64: Android arm64; Emscripten, run under Node; Windows arm64 with `cl` and with `clang-cl`. A file that names this machine's system |
 | Works, tried on a Mac | macOS arm64 to x86-64 |
-| Should work, not tried | The NDK, iOS, bare metal, Conan's file for another system |
-| Refused, with an error that says so | `mud` running on Windows; recipes that run a build system of their own; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; a workspace |
-| Stops with an explanation | A library that runs a program it built, without an emulator |
-
-On Windows, Visual Studio's environment is set up for one target (`vcvarsall.bat x64`), so a file for ARM64 needs another one, and a console's toolset yet another. That is why it is refused and not guessed.
+| Should work, not tried | iOS, bare metal, Conan's file for another system, MinGW from Linux or Windows |
+| Refused, with an error that says so | Recipes that run a build system of their own; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; `[cmake] toolchain` in a member of a workspace (`--toolchain` works there) |
+| Stops with an explanation | A library that runs a program it built, on a machine without a compiler of its own and without an emulator |
 
 ## Next, in this order
 
-1. **`--toolchain`, with a build folder for each file**, and Windows as the machine that builds: with a toolchain file no Visual Studio environment, or `vcvarsall.bat x64_arm64` when the file's compiler is `cl`. A game for a console is built on Windows.
-2. **Host tools**, as above, with protobuf and Qt as the first two.
-3. **`commands` recipes**: Autoconf and Meson from what is known of the target, then openssl and ffmpeg by table.
+1. **`commands` recipes**: Autoconf and Meson from what is known of the target, then openssl and ffmpeg by table.
+2. **Programs the project builds and runs**, such as a generator of a game engine: the same as for a library, with a build folder of the project for this machine.
+3. **The key for Qt and LLVM**, as above.
+4. **For a console**: a trial with a real SDK, by someone who has one. What to look at first: the variables its compiler reads, `try_run` in libraries, which CMake cannot answer without a console, and libraries that need its system's name in the index's settings.

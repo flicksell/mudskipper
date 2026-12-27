@@ -170,7 +170,7 @@ A project may keep its own toolchain file ([manifest.md](manifest.md), `[cmake] 
 | What | Who wins |
 |---|---|
 | Anything the file sets that `mud` does not (`CMAKE_PREFIX_PATH`, `CMAKE_FIND_ROOT_PATH`, `VCPKG_*`, flags, `CMAKE_MSVC_RUNTIME_LIBRARY`, `CMAKE_OSX_*`) | The file |
-| `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` | `mud`: the store's entries are built with its compiler. A bare name equal to the file name of `mud`'s compiler, ignoring case and extension (Conan writes `cl`), means `mud`'s and is replaced by its path. A file that sets another names a target (below); on Windows it stops the configure (outside try-compiles) with ``the toolchain file `<file>` sets the compiler to `<what it set>`, and mud builds with `<mud's>` `` and help ``remove the line that sets the compiler from that file, or choose mud's compiler with the CC and CXX environment variables`` (exit 2), written to `mud-error.txt` as the toolchain check of [wrapped.md](wrapped.md) does |
+| `CMAKE_C_COMPILER` and `CMAKE_CXX_COMPILER` | `mud`: the store's entries are built with its compiler. A bare name equal to the file name of `mud`'s compiler, ignoring case and extension (Conan writes `cl`), means `mud`'s and is replaced by its path. A file that sets another names a target (below). One that sets it only while the project is configured stops the configure (outside try-compiles) with ``the toolchain file `<file>` sets the compiler to `<what it set>`, and mud builds with `<mud's>` `` and help ``remove the line that sets the compiler from that file, or choose mud's compiler with the CC and CXX environment variables`` (exit 2), written to `mud-error.txt` as the toolchain check of [wrapped.md](wrapped.md) does |
 | The search restrictions below | `mud`: they are set after the file. A package the file's package manager provides reaches the project only through `[cmake] from-machine` ([interception.md](interception.md), "Left to the machine"), which lifts them for that lookup |
 
 While the file is read, `CMAKE_TOOLCHAIN_FILE` and `CMAKE_GENERATOR` are not in the environment; after it they have the values of "Build environment" below again. Those are for the nested builds of the project. What a package manager builds while its toolchain file is read (vcpkg's ports) has toolchain files of its own on its command lines, and CMake 4.5 checks a compiler with the one in the environment all the same.
@@ -179,11 +179,22 @@ The path is resolved when the toolchain file is written: `$env{NAME}` at its sta
 
 ### A toolchain file that names a target
 
-What the project is configured with, its libraries are built with. The reasons and what is left to do are in [cross-building.md](../notes/cross-building.md).
+What the project is configured with, its libraries are built with. The reasons and what is left to do are in [cross-building.md](../notes/cross-building.md). The file is the one of `[cmake] toolchain`, or of `--toolchain` ([cli.md](cli.md), "Flags"), which gives it a build of its own ([generated-cmake.md](generated-cmake.md), "Files in the project").
 
-**Which files.** `mud` configures an empty project with the file, before anything is built, in each build that has something to configure. The file names a target when, as CMake first reads it, it sets `CMAKE_SYSTEM_NAME`; or a C or C++ compiler that is neither the path of `mud`'s nor its bare name; or `CMAKE_OSX_ARCHITECTURES` to other than this machine's processor. No compiler is looked for before that is known, so a package manager's file costs one short CMake run. An open build without dependencies asks nothing, since nothing is built for it.
+**Which files.** `mud` configures an empty project with the file, before anything is built, in each build that has something to configure. The file names a target when, as CMake first reads it, it sets `CMAKE_SYSTEM_NAME`; or a C or C++ compiler that is neither the path of `mud`'s nor its bare name; or `CMAKE_OSX_ARCHITECTURES` to other than this machine's processor. On Windows two compilers are the same whatever the case and the slashes of their paths. No compiler is looked for before that is known, so a package manager's file costs one short CMake run. An open build without dependencies asks nothing, since nothing is built for it, but on Windows, where the answer decides the environment.
 
 When it names one, CMake goes on to its compiler checks, with the user's `PATH` after the build environment's. If they fail, or CMake cannot read a file whose text sets `CMAKE_SYSTEM_NAME` (a variable that names the SDK is not set), the error is ``the toolchain file `<file>` does not work: <CMake's first error>``.
+
+**The environment on Windows.** Visual Studio's is set up for one processor, and is of no use to a compiler that is not its own. So there the project is configured twice: once for what the file names, without looking for a compiler, and then in the environment of what it names, which every build for the target also gets:
+
+| The file's compiler | Environment |
+|---|---|
+| `cl` or `clang-cl`, with a path or without | Visual Studio's, for the processor `CMAKE_SYSTEM_PROCESSOR` names: `vcvarsall.bat x64_arm64` for ARM64 on x64. Without that, for the processor of the `cl.exe` it names (`bin\Hostx64\arm64`), else this machine's. A `cl.exe` inside a Visual Studio install gets that install and toolset |
+| None, and the system is Windows | The same, and Visual Studio's `cl.exe` for that processor is the compiler. For this machine's own processor, `mud`'s compiler |
+| Another, for Windows, that uses MSVC's library (Clang's own driver) | The same, with the compiler's folder last on `PATH` |
+| Any other: MinGW's GCC, the NDK's Clang, `emcc`, a vendor's | The environment `vcvarsall.bat` is run in (`windows_base_environment`), with the compilers' folders and then the user's `PATH` after its own: a compiler may be a script (`emcc`), whose interpreter is installed where only `PATH` says. `find_program` does not search what is added |
+
+`CMAKE_SYSTEM_PROCESSOR` is read as `ARM64`, `aarch64`, `AMD64`, `x86_64`, `x64`, `x86`, `i386`, `i686` or `Win32`, in any case. Each environment is kept as that of this machine is ("Compiler detection"). `mud` asks `cl` and `clang-cl` for their macros itself, as it asks its own compiler. An open build gets Visual Studio's variables, or none of them, by the same table; `CC` and `CXX` are not set for it.
 
 **What is read.** The compilers, their ids, versions and flags; the system, the processor, the pointer size, the library architecture and the target triples; sysroots, deployment target, architectures; the options and definitions the file adds to every target; the emulator; whether the system has shared libraries; and from CMake's File API every file it read but its own. `mud` runs each compiler for its predefined macros, with the target's flags, and for `--version`.
 
@@ -202,16 +213,29 @@ When it names one, CMake goes on to its compiler checks, with the user's `PATH` 
 - the emulator CMake reported, its program by its path;
 - on macOS, `CMAKE_OSX_ARCHITECTURES`, `CMAKE_OSX_SYSROOT` and `CMAKE_OSX_DEPLOYMENT_TARGET` as cache entries, when the file sets them: as ordinary variables they are lost in a library that asks for a CMake older than 3.21 (policy CMP0126). For `Darwin`, the deployment target and the SDK when the file sets none;
 - in a dependency's only, `unset` of `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_FRAMEWORK_PATH`, `CMAKE_APPBUNDLE_PATH`, `CMAKE_INSTALL_PREFIX`, `CMAKE_STAGING_PREFIX`, `CMAKE_BUILD_TYPE` and `BUILD_SHARED_LIBS`;
-- with a `CMAKE_FIND_ROOT_PATH` or a `CMAKE_SYSROOT`, `CMAKE_FIND_ROOT_PATH_MODE_INCLUDE`, `_LIBRARY` and `_PACKAGE` to `ONLY` where the file sets none. The hook then adds the store's folders to `CMAKE_FIND_ROOT_PATH`;
+- with a `CMAKE_FIND_ROOT_PATH` or a `CMAKE_SYSROOT`, `CMAKE_FIND_ROOT_PATH_MODE_INCLUDE`, `_LIBRARY` and `_PACKAGE` to `ONLY`, and `_PROGRAM` to `NEVER`, where the file sets none. The hook then adds the store's folders to `CMAKE_FIND_ROOT_PATH`;
 - the search restrictions.
 
 An open project is configured with its own file alone, as always.
 
-**Another system than this one** is a target whose `CMAKE_SYSTEM_NAME` is not this machine's, and on Linux also one with another processor (x86 on x86-64 is not) or a `CMAKE_SYSROOT`. For it:
+**Another system than this one** is a target whose `CMAKE_SYSTEM_NAME` is not this machine's, and on Linux and Windows also one with another processor (x86 on x86-64 is not) or a `CMAKE_SYSROOT`. For it:
 
-- the platform roots are its sysroot, `CMAKE_FIND_ROOT_PATH` and the folders the compilers search by themselves, without `/`, `/usr`, `/lib` and the folders in them that hold the machine's own files. Everything below them is the platform's, as the SDK is on macOS;
+- the platform roots are its sysroot, `CMAKE_FIND_ROOT_PATH` and the folders the compilers search by themselves, without `/`, a drive's root, `/usr`, `/lib` and the folders in them that hold the machine's own files; with Visual Studio's compiler also the platform roots of its environment (below, "Roots"). Everything below them is the platform's, as the SDK is on macOS;
 - the libraries of the platform a configure found are in `machine` ([store.md](store.md));
-- the machine's `.pc` files and its Vulkan SDK are not offered.
+- the machine's `.pc` files and its Vulkan SDK are not offered;
+- what the build runs on this machine is built for this machine (next).
+
+**Programs that run on this machine.** Libraries run programs they have just built, and programs of libraries they use: protobuf's `protoc` writes the sources of everything with `.proto` files. Built for another system, those do not start. After each configure for another system, of a library or of the project, `mud` reads the commands of the build (`ninja -t commands`), but those that copy files, and looks for two kinds:
+
+| The command names | Then |
+|---|---|
+| A file in a `bin`, `sbin`, `libexec` or `tools` folder of a dependency's entry | The dependency's **ordinary entry for this machine** is built, or found: the same version and settings, with this machine's compiler and its settings by system, under the key it has in a build for this machine. The configure then runs again, and the hook gives each imported executable of the entry, in `IMPORTED_LOCATION` and its variants, the file of that name in the entry for this machine. A `find_program` finds it there too: the target's `bin` is on `CMAKE_IGNORE_PATH`, and this machine's on `CMAKE_PROGRAM_PATH` |
+| A program of the library's own build, by its file or by the bare name CMake writes for a target in such a build | The library is configured for this machine as for an entry, and those programs alone are built, into `<home>/build/<name>-<key16>.host`. The commands of the `build.ninja` of the target then name them. Nothing of it is kept but the target's entry. Not when the toolchain file sets `CMAKE_CROSSCOMPILING_EMULATOR`: CMake then has the emulator run them |
+
+- The keys of the entries for this machine whose programs a library's build runs are in its key ([store.md](store.md), `host_programs`), and their names in its recorded resolution. The project's are in `.mud/state.json`.
+- What is built for this machine says so: `Building protobuf 37.0 for this machine`, `Building tc-writer of tc-tool 1.0.0 for this machine`. When that fails, the error ends ``; it is built for this machine because the build of `<name>` for <target> runs a program of it``.
+- A machine without a compiler of its own builds nothing for itself: the program for the target is started, and the error is that of the table below.
+- **Not covered:** a program that a configure runs, one that only a script knows of, and one that the project builds itself and runs: its CMake has to ask for a build for this machine.
 
 **Settings by system** ([index.md](index.md)) are those of the target's: `linux`, `macos` or `windows`, and for any other system none but the ones at the top. A library whose `systems` leave it out is skipped, or an error where another library requires it, as on a system the index does not build it on.
 
@@ -221,8 +245,9 @@ An open project is configured with its own file alone, as always.
 |---|---|
 | A `commands` recipe, or `autotools` or `meson`, unless its only tools are `cmake` and `ninja`, which read the toolchain file from the environment | `` `<name>` is built by its own build system, which mud cannot aim at <target> yet `` |
 | vcpkg's file with a target (`VCPKG_CHAINLOAD_TOOLCHAIN_FILE`) | ``the toolchain file `<file>` is vcpkg's and also names a target, and what it gives the project cannot be kept from the libraries mud builds`` |
-| `mud` on Windows, for a system other than Windows | ``the toolchain file `<file>` is for <system>, and mud on Windows builds libraries for Windows only`` |
-| A library whose build fails because this machine cannot start a program it built | The build's error, whose help begins `its build runs a program that it has just built, for <target>, which this machine cannot start` |
+| On Windows, a processor Visual Studio has no compiler for | ``the toolchain file `<file>` does not work: Visual Studio has no compiler for the processor <name>`` |
+| On Windows, no install with the tools for the processor | ``the toolchain file `<file>` does not work: no C++ compiler found: no Visual Studio install has the C++ tools for arm64`` |
+| A library whose build fails because this machine cannot start a program it built | The build's error, whose help begins `its build runs a program that it has just built, for <target>, which this machine cannot start, and mud could not put one for this machine in its place` |
 | `[cmake] toolchain` in a package of a workspace | ``<file>: a package of a workspace cannot have `cmake.toolchain` `` |
 
 **What is said.** ``Using the toolchain file `<as written>`, for <target>`` with each configure and at the start of `mud status`, and `Finished <profile> for <target> in <time>`. `<target>` is CMake's name of the system (`macOS` for `Darwin`) and the processor its compiler compiles for. `mud run` starts the program through `CMAKE_CROSSCOMPILING_EMULATOR`; without one, and when the system cannot start it, the error is `` `<program>` is for <target>, and this machine cannot start it ``.
