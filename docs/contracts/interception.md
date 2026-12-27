@@ -32,7 +32,8 @@ Before each configure `mud` writes, into the folder named by `-DMUD_HOOK_DIR=<fo
 
 - every package this configure may be answered from, dependencies first. For each: its CMake package names (when a `find` name differs from the package name only in case, the `find` spelling takes precedence, because CMake file names are case-sensitive on Linux); for each name the folder of its config file, if it has a usable one, and whether the name is Module-only; for a name whose package loads only with components, those components; the install prefix; `mud`'s source folder for it; the CMake package names of its closure, dependencies first; the normalised URLs that mean it, each with the tag prefix that tells it apart where index packages share it ([index.md](index.md), "Shared repositories"); the targets a project that depends on it links ("Default targets", below); its `aliases`; its `find-variables`; for a package built for a `FetchContent` declaration of the project ([wrapped.md](wrapped.md), "FetchContent declarations"), the URL, `GIT_TAG` and archive hash of that declaration, and whether it is built with the project (it has no store entry, and then no names and no prefix);
 - whether this is the project's own configure, and there the CMake package names its top-level `CMakeLists.txt` looks up, optionally, before `project()` ([wrapped.md](wrapped.md), "Checks before configuring"): `mud` passes `CMAKE_DISABLE_FIND_PACKAGE_<Name>=ON` for each so that they are not found there, and the hook, which loads at that `project()`, sets each `CMAKE_DISABLE_FIND_PACKAGE_<Name>` to `FALSE` in the top-level directory, so that the rest of the configure looks them up as any other;
-- the system allowlist and the tool allowlist.
+- the system allowlist and the tool allowlist;
+- in a build for another system, for each package whose programs this build runs, the prefix of its entry for this machine: the hook gives the package's imported executables the files of that entry, and `find_program` finds those ([toolchain.md](toolchain.md), "Programs that run on this machine").
 
 The top-level directory and its build folder are those CMake keeps (the directory properties `SOURCE_DIR`, `PARENT_DIRECTORY` and `BINARY_DIR`), because a project may give `CMAKE_SOURCE_DIR` and `CMAKE_BINARY_DIR` other values, before `project()` too: i2pd's `CMakeLists.txt` is in `build/`, and it sets the first to the folder above. Where this document says that something lies inside `CMAKE_SOURCE_DIR` or `CMAKE_BINARY_DIR`, the folder CMake keeps counts, and the variable's value as well.
 
@@ -394,7 +395,9 @@ Run by `mud`, outside CMake, for each package `D` it needs. `D`'s **dependency s
 
 An entry that exists under the key of a dependency set that is **not yet known to be final** proves nothing: it was built for a project whose root manifest did not name what this one names. Only step 6, or a valid recorded resolution, may stop the loop at an existing entry.
 
-Each pass adds at least one package or trimmed option, or ends, and there are finitely many of both, so the loop ends.
+In a build for another system there is one step between 5 and 6: when the commands of the configured build run programs of packages in the set, those packages are built for this machine too, and the loop goes back to step 2 with the hook told of them ([toolchain.md](toolchain.md), "Programs that run on this machine"). Their names are in the recorded resolution.
+
+Each pass adds at least one package, trimmed option or package whose programs are run, or ends, and there are finitely many of each, so the loop ends.
 
 - **One pass per missing required dependency.** A required lookup stops the configure, so the next one is not seen until the first is built. In the spike: 29 configurations took 1 pass, 8 took 2, 2 took 3, 1 took 5.
 - **A pass is usually under a second, but not always.** Libraries with many feature checks take 10 to 40 seconds a pass (SDL3, curl, libsndfile). Every pass uses a fresh build folder, because the key changes with the dependency set and because a configure that reuses the cache of a failed one is not the configure a clean machine would run.
