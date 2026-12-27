@@ -200,7 +200,7 @@ TEST_CASE("write_file_if_changed leaves an unchanged file untouched") {
 
 TEST_CASE("an error about the per-user folder says how to choose another") {
   test::TempDir temp;
-  ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
   const std::string folder = mud::home_dir()->string();
   CHECK(mud::home_help("cannot create folder " + folder + "/projects: Permission denied")
             .find("set MUD_HOME to one that is") != std::string::npos);
