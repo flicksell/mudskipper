@@ -2400,6 +2400,24 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   // 7 and 8. Install into a staging folder, then move it into place. On Windows, straight
   // into the entry's place: an install script that writes `$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}`
   // would join two drive paths there (store.md).
+  if (compiler_.stdlib == "msvc") {
+    std::error_code error;
+    for (fs::recursive_directory_iterator it(build_dir, error), end; !error && it != end;
+         it.increment(error)) {
+      if (it->path().filename() != "cmake_install.cmake") {
+        continue;
+      }
+      const auto script = read_file(it->path());
+      if (!script) {
+        return std::unexpected(script.error());
+      }
+      if (const std::string changed = deps::with_optional_pdb(*script); changed != *script) {
+        if (auto written = write_file(it->path(), changed); !written) {
+          return std::unexpected(written.error());
+        }
+      }
+    }
+  }
   Command install;
   install.program = tools_.cmake;
   install.base_env = *env;

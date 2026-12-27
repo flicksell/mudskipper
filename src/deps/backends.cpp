@@ -493,6 +493,29 @@ CompilerFlags msvc_flags(const Profile& profile) {
 
 } // namespace
 
+std::string with_optional_pdb(std::string_view script) {
+  constexpr std::string_view call = "file(INSTALL ";
+  std::string out;
+  while (true) {
+    const std::size_t begin = script.find(call);
+    // CMake writes the files last, each in quotes: on the line of the call, or one on a line.
+    const std::size_t files = script.find(" FILES", begin);
+    const std::size_t end = script.find(")\n", files);
+    if (begin == std::string_view::npos || files == std::string_view::npos ||
+        end == std::string_view::npos) {
+      return out + std::string(script);
+    }
+    const bool required = script.substr(begin, files - begin).find(" OPTIONAL") == std::string_view::npos;
+    const bool pdb = script.substr(files, end - files).find(".pdb\"") != std::string_view::npos;
+    out += script.substr(0, files);
+    if (required && pdb) {
+      out += " OPTIONAL";
+    }
+    out += script.substr(files, end - files);
+    script.remove_prefix(end);
+  }
+}
+
 CompilerFlags profile_flags(const Profile& profile) {
   if (profile.compiler.frontend == "msvc") {
     return msvc_flags(profile);

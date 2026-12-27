@@ -416,6 +416,24 @@ TEST_CASE("backends: profile flags") {
   CHECK(mud::deps::profile_flags(linux_profile).ldflags.empty());
 }
 
+TEST_CASE("backends: a .pdb file that a library installs may be missing") {
+  using mud::deps::with_optional_pdb;
+  const std::string head = "  file(INSTALL DESTINATION \"${CMAKE_INSTALL_PREFIX}/bin\" TYPE FILE";
+  const std::string pdb = " FILES \"C:/b/glew32d.pdb\")\nendif()\n";
+  CHECK(with_optional_pdb(head + pdb) == head + " OPTIONAL" + pdb);
+  const std::string list = " FILES\n    \"C:/b/a.dll\"\n    \"C:/b/a.pdb\"\n    )\nendif()\n";
+  CHECK(with_optional_pdb(head + list) == head + " OPTIONAL" + list);
+  // Any other call stays, before and after it too.
+  for (const std::string& same :
+       std::vector<std::string>{
+        head + " OPTIONAL" + pdb, head + " FILES \"C:/b/a.dll\")\n",
+        "  file(INSTALL DESTINATION \"x\" TYPE DIRECTORY FILES \"C:/b/a (1).pdb/\")\n",
+        "include(\"C:/b/a.pdb\")\n", ""}) {
+    CHECK(with_optional_pdb(same) == same);
+    CHECK(with_optional_pdb(same + head + pdb + same) == same + head + " OPTIONAL" + pdb + same);
+  }
+}
+
 TEST_CASE("backends: profile flags for cl") {
   mud::Profile profile;
   profile.os = mud::Os::windows;

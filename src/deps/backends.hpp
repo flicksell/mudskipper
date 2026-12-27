@@ -64,6 +64,11 @@ struct CompilerFlags {
 // The flags of backends.md, "Flags", for a GNU-style compiler.
 CompilerFlags profile_flags(const Profile& profile);
 
+// The text of a cmake_install.cmake in which each file(INSTALL) call that names a `.pdb` file is
+// OPTIONAL. A library may install the one it is used to MSVC writing for a debug build, and mud's
+// builds write none (toolchain.md, "User-facing profiles").
+std::string with_optional_pdb(std::string_view script);
+
 // `path` as a placeholder gives it to a command that runs `program`, the command's first word. With
 // `/` on Windows too, because a path may end up in CMake code or a C string, where `\` starts an
 // escape. But with `\` for cmd and the batch files it runs, whose own commands (`copy`, `md`)

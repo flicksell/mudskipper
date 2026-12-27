@@ -23,6 +23,9 @@ install(CODE "
   file(GLOB_RECURSE found \\"${CMAKE_BINARY_DIR}/*.pdb\\")
   file(WRITE \\"${CMAKE_BINARY_DIR}/pdb.txt\\" \\"\\${found}\\")")
 install(FILES ${CMAKE_BINARY_DIR}/pdb.txt DESTINATION share)
+if(MSVC) # as glew does
+  install(FILES $<TARGET_PDB_FILE:tool> DESTINATION bin CONFIGURATIONS Debug)
+endif()
 """
 SOURCE = """\
 #include "plain.hpp"
