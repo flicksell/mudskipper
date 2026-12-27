@@ -98,6 +98,7 @@ say(sysroot "${CMAKE_SYSROOT}")
 say(osx-sysroot "${CMAKE_OSX_SYSROOT}")
 say(osx-deployment-target "${CMAKE_OSX_DEPLOYMENT_TARGET}")
 say(emulator "${CMAKE_CROSSCOMPILING_EMULATOR}")
+say(suffix "${CMAKE_EXECUTABLE_SUFFIX}")
 say(link-flags "${CMAKE_EXE_LINKER_FLAGS}")
 foreach(property COMPILE_OPTIONS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES LINK_OPTIONS)
   get_directory_property(value ${property})
@@ -356,6 +357,7 @@ ToolchainTarget internal::parse_target(std::string_view report, std::string_view
   target.resolve_cc = bare(said["named-cc"]);
   target.resolve_cxx = bare(said["named-cxx"]);
   target.emulator = list_items(said["emulator"]);
+  target.suffix = said["suffix"];
   // What the rest of the key does not hold. The folders found from these are not in it: they
   // say where.
   for (const char* fact :
@@ -559,6 +561,11 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
   ToolchainTarget target = internal::parse_target(report, macros.empty() ? c_macros : macros, os,
                                          internal::host_arch());
   target.file = file;
+  if (!target.emulator.empty()) {
+    if (const auto program = find_program(target.emulator.front())) {
+      target.emulator.front() = program->generic_string();
+    }
+  }
   target.environment = std::move(environment);
   target.options = std::move(given);
   for (const fs::path& read : files) {

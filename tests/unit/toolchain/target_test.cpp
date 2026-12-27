@@ -153,6 +153,7 @@ TEST_CASE("target: the toolchain file of a dependency includes the project's") {
   CHECK(compiler < packages);
   CHECK(packages < restrictions);
   CHECK_FALSE(has(text, "set(CMAKE_CXX_COMPILER ")); // the file has it whole
+  CHECK(has(text, "set(CMAKE_CROSSCOMPILING_EMULATOR \"qemu-aarch64;-L;/usr/aarch64-linux-gnu\")"));
   CHECK(text.find("set(CMAKE_POSITION_INDEPENDENT_CODE ON)") < include);
 
   // The project's own keeps the folders of its packages.

@@ -36,7 +36,10 @@ struct ToolchainTarget {
   // The file names the compiler without its folder: the toolchain file gives the one found.
   bool resolve_cc = false;
   bool resolve_cxx = false;
-  std::vector<std::string> emulator; // CMAKE_CROSSCOMPILING_EMULATOR
+  // CMAKE_CROSSCOMPILING_EMULATOR, its program by its path, which the toolchain file gives: a
+  // build's fixed PATH may not have it.
+  std::vector<std::string> emulator;
+  std::string suffix; // of a program's file: ".js" for Emscripten
   // The variables of the user's environment, and the names of [cmake] options, that the file or
   // one it includes mentions, with their values.
   std::map<std::string, std::string> environment;

@@ -430,6 +430,13 @@ std::string target_text(const Profile& profile, const ToolchainTarget& target) {
   if (target.own_compiler || target.resolve_cxx) {
     text += "set(CMAKE_CXX_COMPILER " + cxx + ")\n";
   }
+  if (!target.emulator.empty()) {
+    std::string emulator;
+    for (const std::string& word : target.emulator) {
+      emulator += (emulator.empty() ? "" : ";") + word;
+    }
+    text += "set(CMAKE_CROSSCOMPILING_EMULATOR " + cmake_quoted(emulator) + ")\n";
+  }
   if (profile.os == Os::macos) {
     text += internal::apple_cache_entries;
   }

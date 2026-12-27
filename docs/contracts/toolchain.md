@@ -199,6 +199,7 @@ When it names one, CMake goes on to its compiler checks, with the user's `PATH` 
 **The toolchain file** of the project and of its dependencies is then, in order: a comment that names the target and its hash, so that another target is another text; the settings above without the compilers, their archivers and the SDK, and without `CMAKE_POSITION_INDEPENDENT_CODE` on a system that has no shared libraries; the options; the user's file; and after it
 
 - a compiler that the file names without its folder, by its path. When it names no compiler and no other system, `mud`'s;
+- the emulator CMake reported, its program by its path;
 - on macOS, `CMAKE_OSX_ARCHITECTURES`, `CMAKE_OSX_SYSROOT` and `CMAKE_OSX_DEPLOYMENT_TARGET` as cache entries, when the file sets them: as ordinary variables they are lost in a library that asks for a CMake older than 3.21 (policy CMP0126). For `Darwin`, the deployment target and the SDK when the file sets none;
 - in a dependency's only, `unset` of `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH`, `CMAKE_LIBRARY_PATH`, `CMAKE_FRAMEWORK_PATH`, `CMAKE_APPBUNDLE_PATH`, `CMAKE_INSTALL_PREFIX`, `CMAKE_STAGING_PREFIX`, `CMAKE_BUILD_TYPE` and `BUILD_SHARED_LIBS`;
 - with a `CMAKE_FIND_ROOT_PATH` or a `CMAKE_SYSROOT`, `CMAKE_FIND_ROOT_PATH_MODE_INCLUDE`, `_LIBRARY` and `_PACKAGE` to `ONLY` where the file sets none. The hook then adds the store's folders to `CMAKE_FIND_ROOT_PATH`;

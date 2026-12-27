@@ -174,6 +174,7 @@ struct BuiltFor {
   std::string file;                     // `[cmake] toolchain`, as written
   std::vector<std::string> environment; // the names of its variables
   std::vector<std::string> emulator;
+  std::string suffix; // of a program's file
 };
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
@@ -319,11 +320,17 @@ State read_state(const fs::path& path) {
   }
   if (const auto all = json.find("built_for"); all != json.end() && all->is_object()) {
     for (const auto& [profile, value] : all->items()) {
-      const std::map<std::string, nlohmann::json> single = {{"name", value.value("name", "")},
-                                                            {"file", value.value("file", "")}};
+      if (!value.is_object()) {
+        continue;
+      }
       BuiltFor& built_for = state.built_for[profile];
-      built_for.name = single.at("name").get<std::string>();
-      built_for.file = single.at("file").get<std::string>();
+      for (const auto& [key, text] : {std::pair{"name", &built_for.name},
+                                      std::pair{"file", &built_for.file},
+                                      std::pair{"suffix", &built_for.suffix}}) {
+        if (const auto found = value.find(key); found != value.end() && found->is_string()) {
+          *text = found->get<std::string>();
+        }
+      }
       std::map<std::string, std::vector<std::string>> lists;
       read_lists(nlohmann::json{{"lists", value}}, "lists", lists);
       built_for.environment = lists["environment"];
@@ -388,7 +395,8 @@ Result<void> write_state(const fs::path& path, const State& state) {
     json["built_for"][profile] = {{"name", target.name},
                                   {"file", target.file},
                                   {"environment", target.environment},
-                                  {"emulator", target.emulator}};
+                                  {"emulator", target.emulator},
+                                  {"suffix", target.suffix}};
   }
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
@@ -2287,7 +2295,8 @@ void record_toolchain(State& state, const BuildOptions& options, const Manifest&
   }
   if (compiler.target) {
     BuiltFor& built_for = state.built_for[profile];
-    built_for = {compiler.target->name, *manifest.toolchain, {}, compiler.target->emulator};
+    built_for = {compiler.target->name, *manifest.toolchain, {}, compiler.target->emulator,
+                 compiler.target->suffix};
     for (const auto& [file, hash] : compiler.target->files) {
       read.insert(file);
     }
@@ -3172,7 +3181,11 @@ Result<int> run_built(Command program, const BuildOptions& options) {
     detail(display(program));
     return run(program);
   }
-  const fs::path file = program.program;
+  fs::path file = program.program;
+  std::error_code error;
+  if (!known->second.suffix.empty() && !fs::exists(file, error)) {
+    file += known->second.suffix;
+  }
   const std::vector<std::string>& emulator = known->second.emulator;
   if (!emulator.empty()) {
     program.args.insert(program.args.begin(), file.string());

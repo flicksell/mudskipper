@@ -3,7 +3,6 @@ where they can be (docs/notes/cross-building.md). Run by .github/workflows/cross
 what each needs and names it in MUD_TEST_CROSS; elsewhere every test here is skipped."""
 
 import os
-import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -179,12 +178,10 @@ class Emscripten(Cross):
 
     def test_a_mud_toml_project_and_release(self):
         proj = self.app("app", self.TOOLCHAIN, wrapped=False)
-        built = self.mud("build", "--release", cwd=proj)
-        print(built.err)
-        self.assertOk(built)
-        program = next((proj / ".mud" / "build" / "release" / "bin").glob("app*"))
-        ran = subprocess.run([shutil.which("node"), str(program)], capture_output=True, text=True)
-        self.assertEqual(ran.stdout.split()[:1], ["wasm"], msg=ran.stderr)
+        run = self.mud("run", "--release", cwd=proj)
+        print(run.err)
+        self.assertOk(run)
+        self.assertEqual(run.out.split()[0], "wasm")
 
 
 if __name__ == "__main__":
