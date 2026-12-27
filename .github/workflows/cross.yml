@@ -5,10 +5,6 @@ name: Cross
 
 on:
   workflow_dispatch:
-  # Until this file is on the default branch, where a run can be started by hand.
-  push:
-    branches: [toolchains]
-    paths: [".github/workflows/cross.yml"]
 
 permissions:
   contents: read
