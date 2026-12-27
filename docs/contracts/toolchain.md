@@ -183,7 +183,7 @@ What the project is configured with, its libraries are built with. The reasons a
 
 **Which files.** `mud` configures an empty project with the file, before anything is built, in each build that has something to configure. The file names a target when, as CMake first reads it, it sets `CMAKE_SYSTEM_NAME`; or a C or C++ compiler that is neither the path of `mud`'s nor its bare name; or `CMAKE_OSX_ARCHITECTURES` to other than this machine's processor. No compiler is looked for before that is known, so a package manager's file costs one short CMake run. An open build without dependencies asks nothing, since nothing is built for it.
 
-When it names one, CMake goes on to its compiler checks, with the user's `PATH` after the build environment's. If they fail, or CMake cannot read the file at all (a variable that names the SDK is not set), the error is ``the toolchain file `<file>` does not work: <CMake's first error>``.
+When it names one, CMake goes on to its compiler checks, with the user's `PATH` after the build environment's. If they fail, or CMake cannot read a file whose text sets `CMAKE_SYSTEM_NAME` (a variable that names the SDK is not set), the error is ``the toolchain file `<file>` does not work: <CMake's first error>``.
 
 **What is read.** The compilers, their ids, versions and flags; the system, the processor, the pointer size, the library architecture and the target triples; sysroots, deployment target, architectures; the options and definitions the file adds to every target; the emulator; whether the system has shared libraries; and from CMake's File API every file it read but its own. `mud` runs each compiler for its predefined macros, with the target's flags, and for `--version`.
 

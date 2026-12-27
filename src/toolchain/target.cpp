@@ -4,6 +4,7 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -524,10 +525,12 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
   const std::string report = read_file(build / "target.txt").value_or("");
   std::map<std::string, std::string> said = report_lines(report);
   const std::string shown = "the toolchain file `" + file.generic_string() + "`";
-  // One that cannot be read for an empty project cannot be read for CMake's compiler checks
-  // either, which are such projects. vcpkg's leaves those out, and may need the project.
-  const bool unread = exit_code != 0 && !said.contains("target");
-  if (said["target"] != "TRUE" && (!unread || file.filename() == "vcpkg.cmake")) {
+  // One that cannot be read for an empty project may be a package manager's that needs the
+  // project. When its text sets the system, it is a target's, whose SDK is not found.
+  static const std::regex sets_system("\\bset\\s*\\(\\s*CMAKE_SYSTEM_NAME\\b", std::regex::icase);
+  const bool unread = exit_code != 0 && !said.contains("target") &&
+                      file.filename() != "vcpkg.cmake" && std::regex_search(text, sets_system);
+  if (said["target"] != "TRUE" && !unread) {
     return std::nullopt;
   }
   if (os == Os::windows && !unread) {

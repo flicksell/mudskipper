@@ -202,7 +202,12 @@ TEST_CASE("target: a file of a package manager names none") {
   const auto same = mud::target_compiler(file, {}, &host, tools);
   REQUIRE(same.has_value());
   CHECK_FALSE(same->has_value());
-  // One that cannot be read is an error, not a build for this machine.
+  // A package manager's may need the project; one that sets the system is a target's, and an
+  // error, not a build for this machine.
+  test::put(file, "message(FATAL_ERROR \"no project\")\n");
+  const auto manager = mud::target_compiler(file, {}, &host, tools);
+  REQUIRE(manager.has_value());
+  CHECK_FALSE(manager->has_value());
   test::put(file, "message(FATAL_ERROR \"no SDK\")\nset(CMAKE_SYSTEM_NAME Vendor)\n");
   const auto broken = mud::target_compiler(file, {}, &host, tools);
   REQUIRE_FALSE(broken.has_value());
