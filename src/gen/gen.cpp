@@ -712,7 +712,7 @@ function(_mud_shared_folders)
           endif()
           foreach(header IN LISTS headers_${i})
             if(EXISTS "${folder}/${header}")
-              list(APPEND first "${own}")
+              list(APPEND first "${own}/.") # so written, it is mud's doing and no sign of use
               list(APPEND shared "${folder}")
               break()
             endif()

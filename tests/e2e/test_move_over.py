@@ -279,6 +279,11 @@ class MoveOver(MudTestCase):
                 after = self.mud("run", cwd=project, env=env)
                 self.assertOk(after)
                 self.assertEqual(after.out, "66\n", msg=repr(after))
+                # The folder is no sign that the library is used.
+                (project / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
+                self.assertOk(self.mud("clean", cwd=project, env=env))
+                self.assertIn("nothing in the project's build uses it",
+                              self.mud("build", cwd=project, env=env).err)
 
     @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
     def test_a_library_only_the_store_needs(self):

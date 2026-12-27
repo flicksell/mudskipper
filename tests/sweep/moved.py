@@ -57,7 +57,9 @@ def linked(build: Path, store: Path, package: str) -> dict:
         output = block.split(":", 1)[0].split(" ")[0]
         values = dict(line[2:].split(" = ", 1) for line in block.splitlines()
                       if line.startswith("  ") and " = " in line)
-        result["headers"] |= any(f"{e}/" in values.get("INCLUDES", "") for e in entries)
+        # One that ends in `/.` mud put there itself.
+        result["headers"] |= any(word.startswith(f"{e}/") and not word.endswith("/.")
+                                 for e in entries for word in values.get("INCLUDES", "").split())
         words = values.get("LINK_LIBRARIES", "").split()
         folders = [w[2:] for w in (
             values.get("LINK_FLAGS", "") + " " + values.get("LINK_PATH", "")).split() + words if w[:2] == "-L"]
