@@ -434,11 +434,14 @@ std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& req
   return missing;
 }
 
-std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
-                                           const std::set<std::string>& dependencies) {
+namespace {
+
+// `requests` are the lookups of the last configure into `build_dir`.
+std::vector<MissingLookup> missing_among(const fs::path& build_dir,
+                                         const std::vector<Request>& requests,
+                                         const std::set<std::string>& dependencies) {
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<MissingLookup> missing;
-  const std::vector<Request> requests = configured_requests(build_dir);
   missing = project_lookups_not_found(requests, cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
   for (MissingLookup& part : split_parts_not_found(requests)) {
     add_missing(missing, std::move(part));
@@ -457,6 +460,13 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
   name_packages(missing, dependencies, output);
   for (MissingLookup& lookup : missing) lookup.open = open;
   return likely_first(std::move(missing));
+}
+
+} // namespace
+
+std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
+                                           const std::set<std::string>& dependencies) {
+  return missing_among(build_dir, configured_requests(build_dir), dependencies);
 }
 
 std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing) {
@@ -696,7 +706,7 @@ Lookups configured_lookups(const fs::path& build_dir) {
   lookups.downloads = recorded_downloads(build_dir / names::project_hook_dir);
   lookups.modules = found_modules(build_dir);
   lookups.variables = read_machine_variables(build_dir / names::project_hook_dir);
-  lookups.missing = missing_lookups(build_dir, {});
+  lookups.missing = missing_among(build_dir, lookups.requests, {});
   if (wrapped::has_reply(build_dir)) {
     if (auto subprojects = wrapped::subprojects(build_dir)) {
       lookups.subprojects = std::move(*subprojects);

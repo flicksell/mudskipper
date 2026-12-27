@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -50,7 +51,17 @@ std::string last_error() {
 
 } // namespace
 
+namespace {
+std::atomic<std::size_t> files_read = 0;
+std::atomic<std::size_t> trees_walked = 0;
+} // namespace
+
+internal::DiskWork internal::disk_work() { return {files_read, trees_walked}; }
+
+void internal::count_tree_walk() { ++trees_walked; }
+
 Result<std::string> read_file(const std::filesystem::path& path) {
+  ++files_read;
   std::error_code ignored;
   if (std::filesystem::is_directory(path, ignored)) {
     return fail("cannot read " + path.string() + ": it is a folder");

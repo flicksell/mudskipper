@@ -1,5 +1,6 @@
 // File helpers shared across modules.
 #pragma once
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -14,6 +15,17 @@
 namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
+
+namespace internal {
+// What this process has asked of the disk so far, for the tests of what a step costs: how many
+// files it read whole, and how many folder trees it went through for a project's CMake files.
+struct DiskWork {
+  std::size_t files_read = 0;
+  std::size_t trees_walked = 0;
+};
+DiskWork disk_work();
+void count_tree_walk();
+} // namespace internal
 
 // Writes atomically (temporary file, then rename), creating parent folders. A symbolic link at
 // `path` is replaced by the file, never written through.

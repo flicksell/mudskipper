@@ -4,12 +4,14 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../util/test_support.hpp"
 #include "driver/driver.hpp"
 #include "driver/uses.hpp"
 #include "intercept/intercept.hpp"
+#include "util/fs.hpp"
 
 namespace fs = std::filesystem;
 
@@ -124,4 +126,43 @@ TEST_CASE("open: a preset's toolchain file counts only through a variable the us
   const test::ScopedEnv root("MUD_TEST_VCPKG_ROOT", (temp.path / "vcpkg").generic_string());
   preset("$env{MUD_TEST_VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake");
   CHECK(mud::find_project_toolchain(temp.path, true));
+}
+
+TEST_CASE("open: what reading a configure costs does not grow with its lookups") {
+  test::TempDir temp;
+  const fs::path root = fs::weakly_canonical(temp.path) / "p";
+  const fs::path build = root / ".mud" / "build" / "dev";
+  test::put(root / "CMakeLists.txt", "");
+  // A module that looks for nothing, and one of the same kind of name that does.
+  test::put(root / "cmake" / "FindOwn.cmake", "# find_library\nset(Own_FOUND TRUE)\n");
+  test::put(root / "cmake" / "FindOther.cmake", "find_library(OTHER other)\n");
+  test::put(build / "CMakeCache.txt",
+            "CMAKE_HOME_DIRECTORY:INTERNAL=" + root.generic_string() + "\n");
+  test::put(build / ".mud-hook" / "found.txt", "Own\nOther\nThreads\n.\n");
+  const auto cost = [&](int times) {
+    std::string log;
+    int index = 0;
+    for (int i = 0; i < times; ++i) {
+      for (const char* name : {"Own", "Other", "Threads"}) { // found, and CMake says not where
+        log += R"({"index":)" + std::to_string(index++) + R"(,"depth":0,"kind":"find_package","name":")" +
+               name + R"(","required":false,"quiet":true,"mode":"default","version":"",)" +
+               R"("components":[],"url":"","ref":"","from":")" +
+               (root / "CMakeLists.txt").generic_string() +
+               R"(","answer":"machine","found":false,"targets":[],"reason":"","where":"","message":""})" +
+               "\n";
+      }
+    }
+    test::put(build / ".mud-hook" / "requests.jsonl", log);
+    const auto before = mud::internal::disk_work();
+    const mud::Lookups lookups = mud::configured_lookups(build);
+    const auto after = mud::internal::disk_work();
+    REQUIRE(lookups.requests.size() == static_cast<std::size_t>(index));
+    CHECK(lookups.requests[0].where == (root / "cmake" / "FindOwn.cmake").generic_string());
+    CHECK(lookups.requests[1].where.empty());
+    CHECK(lookups.requests[1].found);
+    return std::pair(after.trees_walked - before.trees_walked, after.files_read - before.files_read);
+  };
+  const auto once = cost(1);
+  CHECK(once.first == 1);
+  CHECK(cost(40) == once);
 }
