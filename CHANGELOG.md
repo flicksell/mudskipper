@@ -4,6 +4,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
+- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
 - **Building for another system** with a CMake toolchain file, on Linux and macOS: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)).
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
 

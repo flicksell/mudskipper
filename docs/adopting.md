@@ -101,7 +101,7 @@ $ mud build
 
 To leave `mud` altogether, delete `mud.toml`, `mud.lock` and `.mud/`. Your CMake files never depended on them.
 
-When a library from the store does not fit the project, the build stops, names the library, and gives this command. The usual reasons are that the project needs it as a shared library, or that a library left on the machine was built against the machine's copy. In the second case move both: for example `sdl2` together with `sdl2_mixer`.
+When a library from the store does not fit the project, the build stops, names the library, and gives this command. The usual reasons are that the project needs it as a shared library, or that a library left on the machine was built against the machine's copy. In the first case [ask for a shared one](dependencies.md#use-a-shared-library). In the second move both: for example `sdl2` together with `sdl2_mixer`.
 
 ## 4. Isolate the build
 

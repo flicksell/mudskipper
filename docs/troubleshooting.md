@@ -194,10 +194,10 @@ When a library fails to build, `mud` prints the output of the failing step, and 
 
 ```text
 error: `shlib` installs a shared library: lib/libshlib.dylib
-  help: set the library's own option that switches its shared build off, in `options`; dependencies are static
+  help: set the library's own option that switches its shared build off, in `options`; for the shared library itself, set `BUILD_SHARED_LIBS = true` there
 ```
 
-**Fix:** find the option in the library's `CMakeLists.txt` and set it in `options`. `mud` turns off options whose names end in `SHARED` by itself, so this one is called something else, or the library has none.
+**Fix:** find the option in the library's `CMakeLists.txt` and set it in `options`. `mud` turns off options whose names end in `SHARED` by itself, so this one is called something else, or the library has none. If the shared library is what you want, [ask for it](dependencies.md#use-a-shared-library).
 
 ### No default target to link
 

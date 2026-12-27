@@ -220,7 +220,7 @@ The settings are the combined ones, whichever layer wrote them: the library's ow
 |---|---|---|
 | The source | `source` | The source identity: commit or archive hash, the submodules fetched with it, a `path` source's fingerprint |
 | `subdir` | `settings` | |
-| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. An option the settings unset is not there. Empty for `commands`, which configures nothing with them |
+| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. `BUILD_SHARED_LIBS` among them: a shared library and a static one are two entries. An option the settings unset is not there. Empty for `commands`, which configures nothing with them |
 | `find`, `module-only`, `components`, `aliases`, `find-variables` | `settings` | Target discovery, which fills the entry's metadata, reads them; the first three sorted |
 | `build` | `settings` | `cmake` when not set |
 | `deps` of a CMake build | `settings`, sorted | And each package in `deps` |
@@ -284,7 +284,7 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
    - On Linux and macOS into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>`. The files land in `<staging folder>/<absolute final path>`.
    - On Windows straight into the final path, with `DESTDIR` unset. A `commands` recipe installs the same way there ([backends.md](backends.md), "Running").
 8. On Linux and macOS, move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. On Windows, read the build folder's `install_manifest.txt`. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``): a file in the staging folder but not under `<absolute final path>`, or on Windows a file the manifest names outside the final path.
-9. Installed-files check, shared-library check, target discovery ([interception.md](interception.md)).
+9. Installed-files check, shared-library checks, target discovery ([interception.md](interception.md)).
 10. Give every file of the entry the time of now: CMake installs files with their time cut to the second, and a program linked in that second with an entry that was deleted since would look newer than the one built again. Then write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
 11. Release the lock. Delete the build folder, the hook folder and the log.
 
