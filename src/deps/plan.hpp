@@ -37,6 +37,7 @@ struct ManifestDep {
   // `mud add --url` without --sha256 leaves empty until the archive is hashed). Unset: the index.
   std::optional<Pin> source;
   std::string version; // index entries only: the lowest version accepted; empty or "*" = any
+  std::vector<std::pair<std::string, std::string>> asked = {}; // Dependency::asked
   Settings settings;
   // Not in mud.toml: declared with FetchContent by the project's CMake. `source` is then the
   // complete pin, and the package is linked by the project, not by mud's targets.
@@ -94,14 +95,37 @@ bool settles_version(const ManifestDep& entry);
 Minimums minimums_of(const std::vector<ManifestDep>& entries);
 
 // The version of `name` to use when `minimum` is the lowest one asked for (empty: none is): the
-// newest without one, else the lowest that is not lower. A withdrawn version is passed over, and
-// so is a pre-release that `minimum` does not name. Null when the index has no such library.
-// Errors (exit_usage): every version is lower or withdrawn, or only pre-releases are left and
-// `minimum` names none. `passed_over`, when given, is set to
+// newest without one, else the lowest that is not lower and fits together with it
+// (compatible_versions). A withdrawn version is passed over, and so is a pre-release that
+// `minimum` does not name. Null when the index has no such library.
+// Errors (exit_usage): every version is lower, withdrawn or beyond a breaking release, or only
+// pre-releases are left and `minimum` names none. `passed_over`, when given, is set to
 // what to say when `minimum` names a withdrawn version that another one stands in for.
 Result<const IndexEntry*> choose_version(const Index& index, std::string_view name,
                                          std::string_view minimum,
                                          std::string* passed_over = nullptr);
+
+// The version that a library which is at `pinned`, or for which `minimum` is asked (either may be
+// empty), moves to when nobody names one: the newest that fits together with it. The pin counts
+// unless `minimum` is higher. Null and errors as for choose_version.
+Result<const IndexEntry*> updated_version(const Index& index, std::string_view name,
+                                          std::string_view pinned, std::string_view minimum);
+
+// The newest version of `name`, when it is higher than `version` and does not fit together with
+// it: what nobody gets without naming it. Null when there is none.
+const IndexEntry* version_beyond(const Index& index, std::string_view name,
+                                 std::string_view version);
+
+// The error (exit_usage) of two parts of a build that ask for versions of `name` that do not fit
+// together. Each is who asks, as messages name it, and the version. `named`: the project's own
+// [dependencies] have `name`.
+Error versions_apart(const Index& index, std::string_view name,
+                     std::pair<std::string, std::string> one,
+                     std::pair<std::string, std::string> other, bool named);
+
+// The same for the members of a workspace, of which one asks for the version of `entry` and
+// another for one that does not fit together with it; nullopt when they all agree.
+std::optional<Error> members_apart(const Index& index, const ManifestDep& entry);
 
 // "fmt@11.2.0" -> {"fmt", "11.2.0"}; the version is empty when there is no `@`.
 std::pair<std::string, std::string> name_and_version(std::string_view text);
@@ -222,9 +246,6 @@ const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name
 void put_locked(Lockfile& lockfile, LockedPackage package); // add or replace, sorted by name
 bool erase_locked(Lockfile& lockfile, std::string_view name);
 
-// Whether `now` is a higher version than `before` with another first number: 11.2.0 -> 12.0.0.
-bool new_first_number(std::string_view before, std::string_view now);
-
 // "fmt 12.2.1", "mylib v1.2", "other 4f1c2ab3d0", "arch" (cli.md, "Output").
 std::string label(const LockedPackage& package);
 
@@ -234,12 +255,14 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 // ---------------------------------------------------------------------------- add, remove, update
 
 // Checks what `mud add` is asked for and returns the entry to write in the mud.toml of `folder`. An
-// index entry comes back with the version `request` names, else the newest, and no source.
+// index entry comes back with the version `request` names, else the newest that fits together with
+// `beside`, the version the project has of it already (empty: none), and no source.
 // `url_owner` is the index package the request's URL belongs to, when it belongs to one. Errors
 // carry exit_usage.
 Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::path& folder,
                              const std::vector<ManifestDep>& manifest,
-                             const Index& index, const std::optional<std::string>& url_owner);
+                             const Index& index, const std::optional<std::string>& url_owner,
+                             std::string_view beside = {});
 
 // The table each name is removed from. An error (exit_usage) when any name is not a dependency.
 Result<std::vector<Removed>> plan_remove(const std::vector<std::string>& names,

@@ -423,6 +423,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   out.name = dep.name;
   out.dev = dev;
   out.version = dep.version;
+  out.asked = dep.asked;
   out.settings = dep.settings;
   out.settles = dep.from_overrides;
   if (!dep.source) {
@@ -690,9 +691,10 @@ class Engine {
 public:
   Engine(std::vector<ManifestDep> entries, Index index, const Compiler& compiler,
          const Tools& tools, const DepsRequest& request, int project_cpp,
-         std::string project_name, deps::Minimums minimums, std::set<std::string>& said)
+         std::string project_name, deps::Minimums minimums,
+         std::map<std::string, std::string> asked_by, std::set<std::string>& said)
       : entries_(std::move(entries)), available_(std::move(index)),
-        minimums_(std::move(minimums)), compiler_(compiler),
+        minimums_(std::move(minimums)), asked_by_(std::move(asked_by)), compiler_(compiler),
         tools_(tools), request_(request), project_cpp_(project_cpp),
         project_name_(std::move(project_name)), said_(said) {}
 
@@ -706,6 +708,7 @@ public:
   // lacks, which a newer index may have (index.md, "When it is refreshed").
   bool index_lacks() const { return index_lacks_; }
   const deps::Minimums& minimums() const { return minimums_; }
+  const std::map<std::string, std::string>& asked_by() const { return asked_by_; }
 
 private:
   const ManifestDep* entry(std::string_view name) const {
@@ -744,7 +747,9 @@ private:
     return own != nullptr && (own->source || own->declared || deps::settles_version(*own));
   }
   // `library` asks for `version` of a package, or a higher one. When that means another version
-  // than the one in use, an error, with chosen_again() set.
+  // than the one in use, an error, with chosen_again() set; when it does not fit together with
+  // what another part of the build asks for, the error that says so (index.md, "Which version a
+  // build uses").
   Result<void> ask_for(const std::string& name, const std::string& version,
                        const std::string& library);
   // Which library's file the `commands` recipe in `settings`, those `name` is built with, comes
@@ -930,9 +935,11 @@ private:
   Index available_; // every version there is
   Index index_;     // the one version of each library that this run uses
   deps::Minimums minimums_;
+  std::map<std::string, std::string> asked_by_; // package -> who asks for its minimum
   std::set<std::string> kept_; // the packages whose version the lockfile gave
   std::set<std::string> settings_only_; // deps::Selection's
   std::optional<std::string> chosen_again_;
+  bool apart_ = false; // two parts of the build ask for versions that do not fit together
   bool index_lacks_ = false;
   const Compiler& compiler_;
   const Tools& tools_;
@@ -1005,8 +1012,13 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     }
   } else if (!spec.withdrawn.empty() && plan.package.version == spec.index_version) {
     // A lockfile that pins it still builds; the user is told once.
+    const auto update =
+        deps::updated_version(available_, spec.name, spec.index_version, spec.min_version);
+    const IndexEntry* any = available_.newest(spec.name);
     warn_once(ticked(spec.name) + " " + spec.index_version + " is withdrawn: " + spec.withdrawn +
-              " (`mud update " + spec.name + "` takes another version)");
+              " (`mud update " + spec.name +
+              (!update && any != nullptr ? "@" + any->version : std::string()) +
+              "` takes another version)");
   }
   if (!plan.proven) {
     unproven_.insert(spec.name);
@@ -1092,14 +1104,31 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     return {};
   }
   std::string& minimum = minimums_[name];
+  std::string& asked_by = asked_by_[name];
   const bool first = minimum.empty();
-  if (!first && compare_versions(version, minimum) <= 0) {
-    return {};
-  }
+  const bool higher_minimum = first || compare_versions(version, minimum) > 0;
   // What the lockfile pins is enough, also when the index in use lacks it or has withdrawn it.
   if (const LockedPackage* locked = lockfile_.find(name);
       kept_.contains(name) && compare_versions(locked->version, version) >= 0) {
-    minimum = version;
+    if (!compatible_versions(version, locked->version, used->breaks_at)) {
+      warn_once(ticked(library) + " asks for " + ticked(name) + " " + version + ", and " +
+                locked->version + ", which " + std::string(names::lockfile) +
+                " pins, may not work with it");
+    }
+    if (higher_minimum) {
+      minimum = version;
+      asked_by = ticked(library);
+    }
+    return {};
+  }
+  if (!first && !compatible_versions(version, minimum, used->breaks_at)) {
+    apart_ = true;
+    const ManifestDep* own = deps::manifest_entry(entries_, name);
+    return std::unexpected(deps::versions_apart(available_, name, {asked_by, minimum},
+                                                {ticked(library), version},
+                                                own != nullptr && !own->is_override));
+  }
+  if (!higher_minimum) {
     return {};
   }
   auto chosen = deps::choose_version(available_, name, version);
@@ -1116,6 +1145,7 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     return std::unexpected(about(library, chosen.error()));
   }
   minimum = version;
+  asked_by = ticked(library);
   if (compare_versions((*chosen)->version, used->version) == 0) {
     return {};
   }
@@ -3501,6 +3531,9 @@ Result<Graph> Engine::run() {
     std::string& minimum = minimums_[name];
     if (minimum.empty() || compare_versions(version, minimum) > 0) {
       minimum = version;
+      const auto& asked = deps::manifest_entry(entries_, name)->asked;
+      const auto member = std::ranges::find(asked, version, &std::pair<std::string, std::string>::second);
+      asked_by_[name] = member != asked.end() ? ticked(member->first) : std::string(names::manifest);
     }
   }
   const auto registry = get_env(names::env_registry);
@@ -3516,6 +3549,11 @@ Result<Graph> Engine::run() {
   kept_ = std::move(selection->kept);
   unproven_ = std::move(selection->unproven);
   settings_only_ = std::move(selection->settings_only);
+  for (const ManifestDep& dep : entries_) {
+    if (auto apart = deps::members_apart(available_, dep); apart && !kept_.contains(dep.name)) {
+      return std::unexpected(std::move(*apart));
+    }
+  }
 
   // Everything that can be wrong with the manifest, found before anything is fetched.
   std::vector<NameSource> sources;
@@ -3660,7 +3698,7 @@ Result<Graph> Engine::run() {
     return {};
   };
   const Result<void> worked = work();
-  if (chosen_again_) {
+  if (chosen_again_ || apart_) {
     return std::unexpected(worked.error()); // what was pinned was pinned for another choice
   }
   auto saved = save_lockfile_at(lock_path_, lockfile_);
@@ -3838,16 +3876,18 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   // asked for only grows, and the index has a last version, so this ends; what was built is in the
   // store by then.
   deps::Minimums minimums;
+  std::map<std::string, std::string> asked_by;
   std::set<std::string> said;
   while (true) {
     Engine engine(entries, *index, compiler, tools, request, manifest.cpp, manifest.name, minimums,
-                  said);
+                  asked_by, said);
     auto graph = engine.run();
     if (graph) {
       return graph;
     }
     if (engine.chosen_again()) {
       minimums = engine.minimums();
+      asked_by = engine.asked_by();
       continue;
     }
     if (!engine.index_lacks() || refreshed) {
@@ -4018,7 +4058,16 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
     pinned_entry = entry != nullptr ? std::optional(*entry) : std::nullopt;
   }
   std::string label = dep.name + (dep.source ? " (" + dep.source->url + ")" : "");
+  std::optional<Held> held;
   if (pinned_entry) {
+    if (auto apart = deps::members_apart(index, *pinned_entry)) {
+      // A version that is pinned already, and that is no lower than any of these, was chosen.
+      const LockedPackage* locked = edits.lockfile.find(dep.name);
+      if (locked == nullptr || !is_library_version(locked->version) ||
+          compare_versions(locked->version, pinned_entry->version) < 0) {
+        return std::unexpected(std::move(*apart));
+      }
+    }
     // Another member of the workspace may ask for a higher version.
     auto entry = deps::choose_version(index, dep.name, pinned_entry->version);
     if (!entry && !pinned_entry->source) {
@@ -4047,6 +4096,13 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
       edits.lockfile.set(*locked);
       edits.pinned = true;
       label = deps::label(*locked);
+    }
+    if (!pinned_entry->source && !pinned_entry->settles &&
+        asked.name.find('@') == std::string::npos) {
+      const std::string& version = edits.lockfile.find(dep.name)->version;
+      if (const IndexEntry* beyond = deps::version_beyond(index, dep.name, version)) {
+        held = Held{dep.name, version, beyond->version};
+      }
     }
     if (outside) {
       edits.warnings.push_back(*outside);
@@ -4097,7 +4153,7 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
   }
   edits.text = std::move(text);
   return Added{dep.name, std::move(label), dep.dev ? "dev-dependencies" : "dependencies",
-               std::move(moved)};
+               std::move(moved), std::move(held)};
 }
 
 } // namespace
@@ -4139,6 +4195,29 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   if (!index) {
     return std::unexpected(index.error());
   }
+  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
+  const fs::path old_lockfile = lockfile_path(request.project_root);
+  auto lockfile = load_lockfile_at(old_lockfile);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  std::vector<ManifestDep> of_members;
+  if (!request.member.empty()) {
+    if (const auto workspace = load_workspace(request.project_root); workspace) {
+      of_members = manifest_deps(workspace->manifest);
+    }
+  }
+  // The version of `name` that the project has already: the pin, else what another member asks for.
+  const auto version_here = [&](const std::string& name) {
+    const LockedPackage* locked = lockfile->find(name);
+    if (locked != nullptr && is_library_version(locked->version)) {
+      return locked->version;
+    }
+    const ManifestDep* other = deps::manifest_entry(of_members, name);
+    return other != nullptr && !other->source && is_library_version(other->version)
+               ? other->version
+               : std::string();
+  };
   // Every name is checked before the first is pinned, which may take the network.
   std::vector<std::pair<const AddEntry*, ManifestDep>> planned;
   for (const AddEntry& entry : request.entries) {
@@ -4151,7 +4230,8 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
       url_owner = index_names->package_for_url(entry.git.empty() ? entry.url : entry.git,
                                                entry.ref, entry.name);
     }
-    auto dep = deps::plan_add(entry, folder_edited, files->entries, *index, url_owner);
+    auto dep = deps::plan_add(entry, folder_edited, files->entries, *index, url_owner,
+                              version_here(entry.name));
     if (!dep) {
       return std::unexpected(dep.error());
     }
@@ -4164,12 +4244,6 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
                       dep->version,
                   "name it once, with the version you want", exit_usage);
     }
-  }
-  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
-  const fs::path old_lockfile = lockfile_path(request.project_root);
-  auto lockfile = load_lockfile_at(old_lockfile);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
   }
   AddEdits edits{files->text, std::move(*lockfile)};
   for (auto& [entry, dep] : planned) {
@@ -4306,7 +4380,7 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   return removed;
 }
 
-Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& project_root,
+Result<UpdateResult> update_dependencies(const std::filesystem::path& project_root,
                                                  const std::vector<std::string>& given) {
   // Each name, and the version that `<name>@<version>` asks for.
   std::vector<std::string> names;
@@ -4370,6 +4444,26 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
     return std::unexpected(index.error());
   }
   const Lockfile before = *lockfile;
+  // The next build would pin what is dropped at the newest version. One for which that may break
+  // code stays, at the newest that does not.
+  for (const std::string& name : std::vector<std::string>(plan->drop)) {
+    const ManifestDep* dep = deps::manifest_entry(files->entries, name);
+    const std::string& pinned = lockfile->find(name)->version;
+    const IndexEntry* newest = index->newest(name);
+    if (is_library_version(pinned) && newest != nullptr &&
+        !compatible_versions(newest->version, pinned, newest->breaks_at) &&
+        (dep == nullptr || (!dep->source && !deps::settles_version(*dep)))) {
+      std::erase(plan->drop, name);
+      plan->repin.push_back(name);
+    }
+  }
+  UpdateResult result;
+  // Says that `name`, now at `version`, stays below a newer one.
+  const auto hold = [&](const std::string& name, const std::string& version) {
+    if (const IndexEntry* beyond = deps::version_beyond(*index, name, version)) {
+      result.held.push_back(Held{name, version, beyond->version});
+    }
+  };
   for (const std::string& name : plan->repin) {
     const ManifestDep* dep = deps::manifest_entry(files->entries, name);
     const std::string minimum = dep != nullptr ? dep->version : std::string();
@@ -4397,21 +4491,36 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
                     "lower it there first", exit_usage);
       }
     } else if (*entry != nullptr && (dep == nullptr || !dep->source)) {
-      // The newest, unless [overrides] settles another, or a pre-release is asked for by name that
-      // is higher or that only others like it are left beside.
-      const bool low = is_library_version(minimum) &&
-                       (deps::settles_version(*dep) || is_prerelease((*entry)->version) ||
-                        compare_versions((*entry)->version, minimum) < 0);
-      entry = deps::choose_version(*index, name, low ? minimum : std::string());
+      // The newest that fits together with what is pinned, unless [overrides] settles another.
       const LockedPackage* locked = lockfile->find(name);
+      entry = dep != nullptr && deps::settles_version(*dep)
+                  ? deps::choose_version(*index, name, minimum)
+                  : deps::updated_version(*index, name,
+                                          locked != nullptr ? locked->version : std::string(),
+                                          minimum);
       if (!entry && names.empty() && locked != nullptr && !locked->version.empty()) {
         // Withdrawn, with nothing as high to move to: what is pinned stands, and so does the update
         // of everything else.
         warning(entry.error().message + "; it stays pinned, since " + entry.error().help);
+        hold(name, locked->version);
         continue;
+      }
+      if (entry && (dep == nullptr || !deps::settles_version(*dep))) {
+        hold(name, (*entry)->version);
       }
     }
     if (!entry) {
+      const LockedPackage* locked = lockfile->find(name);
+      const IndexEntry* newest = index->newest(name);
+      if (wanted == versions.end() && newest != nullptr && locked != nullptr &&
+          is_library_version(locked->version) &&
+          (!is_library_version(minimum) || compare_versions(newest->version, minimum) >= 0)) {
+        return fail(entry.error().message,
+                    "mud update " + name + "@" + newest->version +
+                        " takes the newest version, which may break code written for " +
+                        locked->version,
+                    exit_usage);
+      }
       return std::unexpected(entry.error());
     }
     auto locked = pin_afresh(dep, name, *entry, *index);
@@ -4442,22 +4551,8 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());
   }
-  std::vector<Updated> updated = deps::describe_lock_updates(before, *lockfile);
-  for (Updated& entry : updated) {
-    const LockedPackage* old = before.find(entry.name);
-    const LockedPackage* now = lockfile->find(entry.name);
-    // One whose version was named goes where it was told to.
-    if (old == nullptr || now == nullptr || versions.contains(entry.name) ||
-        !deps::new_first_number(old->version, now->version)) {
-      continue;
-    }
-    entry.crossed = old->version;
-    const ManifestDep* dep = deps::manifest_entry(files->entries, entry.name);
-    entry.can_go_back = index->find(entry.name, old->version) != nullptr &&
-                        (dep == nullptr || !is_library_version(dep->version) ||
-                         compare_versions(old->version, dep->version) >= 0);
-  }
-  return updated;
+  result.changed = deps::describe_lock_updates(before, *lockfile);
+  return result;
 }
 
 } // namespace mud

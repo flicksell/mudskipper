@@ -59,6 +59,14 @@ std::string_view label_detail(std::string_view name, std::string_view label) {
   return label;
 }
 
+void say_held(const Held& held) {
+  status("Available", held.name + " " + held.beyond + ", which may break code written for " +
+                          held.version + ": " +
+                          ticked(std::string(names::tool) + " update " + held.name + "@" +
+                                 held.beyond) +
+                          " takes it");
+}
+
 std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
   return fail(std::move(message), std::move(help), exit_usage);
 }
@@ -373,8 +381,8 @@ std::string usage(std::string_view command) {
     return "Usage: " + tool + " update [<name>[@<version>]...]\n\n"
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries. A library\n"
-           "of the index gets its newest version, across a major release too, or the one named\n"
-           "after `@`.\n";
+           "of the index gets the newest version that does not break code written for the one it\n"
+           "has, or the one named after `@`.\n";
   }
   if (command == "index") {
     return "Usage: " + tool + " index update\n\n"
@@ -1182,6 +1190,9 @@ Result<int> execute(const Args& args) {
       for (const auto& [key, name] : one.moved_from_machine) {
         status("Removing", name + " from [cmake] " + key + ": " + one.name + " answers it now");
       }
+      if (one.held) {
+        say_held(*one.held);
+      }
     }
     return 0;
   }
@@ -1207,11 +1218,10 @@ Result<int> execute(const Args& args) {
     if (!updated) {
       return std::unexpected(updated.error());
     }
-    if (updated->empty()) {
+    if (updated->changed.empty()) {
       status("Updating", "nothing: " + lockfile_name + " is up to date");
-      return 0;
     }
-    for (const Updated& entry : *updated) {
+    for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
         status("Removing", entry.name + " from " + lockfile_name);
       } else if (entry.before.empty()) {
@@ -1220,15 +1230,11 @@ Result<int> execute(const Args& args) {
       } else {
         const std::string_view old = label_detail(entry.name, entry.before);
         const std::string_view now = label_detail(entry.name, entry.after);
-        std::string line = entry.name + " " + std::string(old) + " -> " + std::string(now);
-        if (!entry.crossed.empty()) {
-          line += ", a new major version: " +
-                  (entry.can_go_back
-                       ? ticked(tool + " update " + entry.name + "@" + entry.crossed) + " goes back"
-                       : "only the old " + lockfile_name + " goes back");
-        }
-        status("Updating", line);
+        status("Updating", entry.name + " " + std::string(old) + " -> " + std::string(now));
       }
+    }
+    for (const Held& one : updated->held) {
+      say_held(one);
     }
     return 0;
   }

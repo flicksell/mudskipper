@@ -954,17 +954,6 @@ TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's
   CHECK(other.package.entry.empty());
 }
 
-TEST_CASE("update: a higher first number is a new major version") {
-  using mud::deps::new_first_number;
-  CHECK(new_first_number("11.2.0", "12.0.0"));
-  CHECK(new_first_number("9.1", "10"));
-  CHECK(new_first_number("0.9.1", "1.0"));
-  CHECK_FALSE(new_first_number("12.0.0", "12.2.1"));
-  CHECK_FALSE(new_first_number("0.3.0", "0.4.0"));
-  CHECK_FALSE(new_first_number("12.0.0", "11.2.0"));
-  CHECK_FALSE(new_first_number("", "12.0.0"));
-}
-
 TEST_CASE("refresh: a build refreshes the index only for what the lockfile does not pin") {
   const mud::Index index{{index_entry("fmt", "12.2.1"), index_entry("zlib", "1.3.2")}};
   mud::Lockfile lockfile;
@@ -1263,7 +1252,10 @@ mud::Index versions_index() {
 } // namespace
 
 TEST_CASE("versions: the lowest one that is not lower than what is asked for, or the newest") {
-  const mud::Index index = versions_index();
+  mud::Index index = versions_index();
+  for (mud::IndexEntry& entry : index.entries) {
+    entry.breaks_at = 0;
+  }
   const auto chosen = [&](std::string_view minimum, std::string* passed_over = nullptr) {
     const auto entry = mud::deps::choose_version(index, "foo", minimum, passed_over);
     REQUIRE(entry);
@@ -1300,7 +1292,7 @@ TEST_CASE("versions: the lowest one that is not lower than what is asked for, or
   mud::IndexEntry only = index_entry("gone", "1.0");
   only.withdrawn = "it never worked";
   const mud::Index one = index_of({only});
-  for (const char* minimum : {"", "1.0", "0.9"}) {
+  for (const char* minimum : {"", "1.0", "1"}) {
     const auto none = mud::deps::choose_version(one, "gone", minimum);
     REQUIRE_FALSE(none);
     CHECK(none.error().message.find("it never worked") != std::string::npos);
@@ -1324,6 +1316,81 @@ TEST_CASE("versions: `add` takes the newest, or the version it names") {
   mud::AddEntry sourced = add_request("foo@1.0");
   sourced.git = "https://e/foo";
   CHECK_FALSE(mud::deps::plan_add(sourced, "/work/app", {}, index, std::nullopt));
+}
+
+TEST_CASE("versions: what fits together with a version, and what is beyond it") {
+  const auto version = [](const std::string& number, const std::string& withdrawn = {}) {
+    mud::IndexEntry entry = index_entry("lib", number);
+    entry.withdrawn = withdrawn;
+    return entry;
+  };
+  const mud::Index index = index_of({version("1.4"), version("1.6"), version("1.7", "it breaks"),
+                                     version("2.0"), version("2.1"), version("3.0-rc1")});
+  using mud::deps::choose_version;
+  using mud::deps::updated_version;
+  // A lowest version is not met by one beyond a breaking release.
+  CHECK((*choose_version(index, "lib", "1.5"))->version == "1.6");
+  CHECK((*choose_version(index, "lib", "1"))->version == "1.4");
+  const auto none = choose_version(index, "lib", "1.8");
+  REQUIRE_FALSE(none);
+  CHECK(none.error().message == "the index has no version of `lib` from 1.8 on that code written for "
+                                "it works with: the next one, 2.0, may break it");
+  CHECK(none.error().help == "it has 3.0-rc1, 2.1, 2.0, 1.7 (withdrawn), 1.6, 1.4; name the one to use "
+                             "in mud.toml");
+  CHECK(none.error().exit_code == mud::exit_usage);
+  CHECK(choose_version(index, "lib", "1.7").error().message == "`lib` 1.7 is withdrawn: it breaks");
+  CHECK(choose_version(index, "lib", "4").error().message ==
+        "`lib` asks for version 4 or higher, but the index has 2.1");
+
+  const auto updated = [&](const std::string& pinned, const std::string& minimum) {
+    const auto found = updated_version(index, "lib", pinned, minimum);
+    return found ? (*found)->version : found.error().message;
+  };
+  CHECK(updated("", "") == "2.1");
+  CHECK(updated("1.4", "") == "1.6");
+  CHECK(updated("", "1.4") == "1.6");
+  // The pin says where the project is, also beyond what mud.toml names; a raised mud.toml moves it.
+  CHECK(updated("2.0", "1.4") == "2.1");
+  CHECK(updated("1.4", "2.0") == "2.1");
+  CHECK(updated("1.7", "1.7") == "`lib` 1.7 is withdrawn: it breaks");
+  CHECK(updated("3.0-rc1", "") == "3.0-rc1");
+
+  CHECK(mud::deps::version_beyond(index, "lib", "1.6")->version == "2.1");
+  CHECK(mud::deps::version_beyond(index, "lib", "2.0") == nullptr);
+  CHECK(mud::deps::version_beyond(index, "lib", "3.0-rc1") == nullptr);
+}
+
+TEST_CASE("versions: `add` beside a pin stays with it") {
+  const mud::Index index = versions_index();
+  const auto add = [&](const std::string& name, const std::string& beside) {
+    return mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt, beside);
+  };
+  CHECK(add("foo", "2.0")->version == "2.0");
+  CHECK(add("foo@4.0", "2.0")->version == "4.0");
+  CHECK(add("foo", "")->version == "4.0");
+}
+
+TEST_CASE("versions: two parts of a build that ask for what does not fit together") {
+  const mud::Index index = versions_index();
+  const mud::Error one =
+      mud::deps::versions_apart(index, "foo", {"`b`", "2.0"}, {"mud.toml", "1.0"}, true);
+  CHECK(one.message == "mud.toml asks for `foo` 1.0 and `b` for 2.0, and code written for one may not "
+                       "work with the other");
+  CHECK(one.help == "a build has one version of a library: use versions of the two that go together, "
+                    "or build both with 2.0: mud update foo@2.0");
+  const mud::Error other =
+      mud::deps::versions_apart(index, "foo", {"`a`", "1.0"}, {"`b`", "2.0"}, false);
+  CHECK(other.help == "a build has one version of a library: use versions of the two that go "
+                      "together, or build both with 2.0: foo = \"2.0\" in [overrides] of mud.toml");
+
+  mud::deps::ManifestDep entry = from_index("foo", "2.0");
+  CHECK_FALSE(mud::deps::members_apart(index, entry));
+  entry.asked = {{"a", "2.0"}, {"b", "2"}};
+  CHECK_FALSE(mud::deps::members_apart(index, entry));
+  entry.asked.emplace_back("c", "1.0");
+  REQUIRE(mud::deps::members_apart(index, entry));
+  CHECK(mud::deps::members_apart(index, entry)->message.starts_with(
+      "`c` asks for `foo` 1.0 and `a` for 2.0, and"));
 }
 
 TEST_CASE("versions: a build takes one version of each library, and keeps what is pinned") {

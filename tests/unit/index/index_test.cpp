@@ -1786,6 +1786,10 @@ TEST_CASE("index: what a library's files may not say") {
            {common, version_toml("1.0", "patches = [\"a\"]\n"), "unknown key `patches`"},
            {common, version_toml("1.0", "targets = [1]\n"), "source.toml:3: `targets` must be an array"},
            {common, version_toml("1.0", "withdrawn = \"\"\n"), "`withdrawn` must not be empty"},
+           {common, version_toml("1.0", "breaks-at = 1\n"), "`breaks-at` is the same for every version"},
+           {common + "breaks-at = 5\n", version_toml("1.0"),
+            "library.toml:4: `breaks-at` must be a number from 0 to 4"},
+           {common + "breaks-at = \"2\"\n", version_toml("1.0"), "`breaks-at` must be a number from 0 to 4"},
            {common + "description = 1\n", version_toml("1.0"), "`description` must be a string"},
            {common + "subdir = \"../x\"\n", version_toml("1.0"), "library.toml:4: `subdir`"},
            {common + "nonsense = 1\n", version_toml("1.0"), "library.toml:4: unknown key `nonsense`"},
@@ -1813,6 +1817,24 @@ TEST_CASE("index: what a library's files may not say") {
                          {"libraries/b/versions/2/source.toml", version_toml("2")}});
   REQUIRE_FALSE(two.has_value());
   CHECK(two.error().message.find("another library is named `foo`") != std::string::npos);
+}
+
+TEST_CASE("index: `breaks-at` says which versions fit together, and is recorded nowhere") {
+  const auto index = read({
+      {"libraries/foo/library.toml",
+       library_toml("foo", "https://github.com/org/foo", "breaks-at = 2\n")},
+      {"libraries/foo/versions/1/source.toml", version_toml("1.4.0")},
+      {"libraries/foo/versions/2/source.toml", version_toml("1.4.2")},
+      {"libraries/foo/versions/3/source.toml", version_toml("1.5.0")},
+      {"libraries/foo/versions/4/source.toml", version_toml("1.4.3", "withdrawn = \"broken\"\n")},
+  });
+  REQUIRE_MESSAGE(index, (index ? std::string() : index.error().message));
+  CHECK(index->find("foo")->breaks_at == 2);
+  CHECK(index->find("foo")->text.find("breaks-at") == std::string::npos);
+  CHECK(index->newest("foo")->version == "1.5.0");
+  CHECK(index->newest("foo", "1.4.0")->version == "1.4.2");
+  CHECK(index->newest("foo", "1.3") == nullptr);
+  CHECK(index->newest("bar") == nullptr);
 }
 
 TEST_CASE("index: the newest version is neither withdrawn nor a pre-release") {
