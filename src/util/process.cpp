@@ -11,6 +11,7 @@
 #include <system_error>
 #include <utility>
 
+#include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 
@@ -200,9 +201,46 @@ std::string failure(const Command& command, const std::string& reason) {
   return message + ": " + reason;
 }
 
+// While this process holds a lock, what it runs works on what the lock is for, and must not go on
+// once the lock is gone with this process: Windows ends the child, and all it started, when the
+// last handle of their job is closed. After a child that ended by itself, what it left running (a
+// compiler's server) stays.
+class Keeper {
+public:
+  Keeper() {
+    if (!holds_lock()) {
+      return;
+    }
+    job_ = Handle(CreateJobObjectW(nullptr, nullptr));
+    if (job_.get() != nullptr && !set_limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)) {
+      job_.close();
+    }
+  }
+  ~Keeper() {
+    if (job_.get() != nullptr) {
+      set_limit(0);
+    }
+  }
+  Keeper(const Keeper&) = delete;
+  Keeper& operator=(const Keeper&) = delete;
+
+  HANDLE job() const { return job_.get(); } // null for none
+
+private:
+  bool set_limit(DWORD flags) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limit = {};
+    limit.BasicLimitInformation.LimitFlags = flags;
+    return SetInformationJobObject(job_.get(), JobObjectExtendedLimitInformation, &limit,
+                                   sizeof limit) != 0;
+  }
+
+  Handle job_;
+};
+
 // Starts the child with the given standard handles, which must be inheritable. They are the
-// only handles it inherits. Returns the process handle.
-Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) {
+// only handles it inherits. It is in `job` from its start, unless that is null. Returns the
+// process handle.
+Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err, HANDLE job) {
   const Environment environment = child_environment(command);
 
   // A bare name is looked up on the PATH the child will have.
@@ -258,14 +296,17 @@ Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) 
     }
   }
   SIZE_T size = 0;
-  InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+  const DWORD attribute_count = job != nullptr ? 2 : 1;
+  InitializeProcThreadAttributeList(nullptr, attribute_count, 0, &size);
   std::vector<char> storage(size);
   auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
-  if (!InitializeProcThreadAttributeList(attributes, 1, 0, &size)) {
+  if (!InitializeProcThreadAttributeList(attributes, attribute_count, 0, &size)) {
     return fail(failure(command, win32::error_text(GetLastError())));
   }
   if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited,
-                                 count * sizeof(HANDLE), nullptr, nullptr)) {
+                                 count * sizeof(HANDLE), nullptr, nullptr) ||
+      (job != nullptr && !UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                                    &job, sizeof job, nullptr, nullptr))) {
     const DWORD code = GetLastError();
     DeleteProcThreadAttributeList(attributes);
     return fail(failure(command, win32::error_text(code)));
@@ -387,7 +428,8 @@ Result<int> run(const Command& command) {
   const Handle out =
       standard_handle(command.stdout_to_stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
   const Handle err = standard_handle(STD_ERROR_HANDLE);
-  auto process = spawn(command, in.get(), out.get(), err.get());
+  const Keeper keeper;
+  auto process = spawn(command, in.get(), out.get(), err.get(), keeper.job());
   if (!process) {
     return std::unexpected(process.error());
   }
@@ -404,7 +446,8 @@ Result<Captured> capture(const Command& command) {
   }
   const InterruptGuard guard;
   const Handle in = command.share_stdin ? standard_handle(STD_INPUT_HANDLE) : null_device();
-  auto process = spawn(command, in.get(), out_write.get(), err_write.get());
+  std::optional<Keeper> keeper(std::in_place);
+  auto process = spawn(command, in.get(), out_write.get(), err_write.get(), keeper->job());
   // Only the child holds the write ends now, so the reads end when it does.
   out_write.close();
   err_write.close();
@@ -428,6 +471,7 @@ Result<Captured> capture(const Command& command) {
   err_reader.join();
 
   auto exit_code = wait_for(*process, command);
+  keeper.reset();
   if (!exit_code) {
     return std::unexpected(exit_code.error());
   }
@@ -482,6 +526,8 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
+#include <initializer_list>
+#include <optional>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -489,6 +535,9 @@ std::optional<std::filesystem::path> find_program(std::string_view name,
 #include <mach-o/dyld.h>
 #endif
 #include <sys/ioctl.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#endif
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
@@ -824,6 +873,83 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
   return pid;
 }
 
+// While this process holds a lock, what it runs works on what the lock is for. Should this process
+// be killed, the lock would be free at once, and the program would go on: a Ninja of the last build
+// would write its outputs over those of the next. So a copy of this process waits beside the child.
+// It has the locks too, since a lock belongs to the open file they share. When it finds this process
+// gone it ends the child, waits until it is gone, and ends, and only then the locks are free.
+//
+// The child itself does not get the locks: what it leaves running (a compiler cache's server) would
+// hold them for ever.
+class Keeper {
+public:
+  // `read_ends`: where this process reads what the child writes. The copy closes its own, so that a
+  // child whose reader is gone is told so instead of waiting for it.
+  explicit Keeper(pid_t child, std::initializer_list<int> read_ends = {}) {
+    if (!holds_lock()) {
+      return;
+    }
+    const pid_t parent = getpid();
+    pid_ = fork();
+    if (pid_ == 0) {
+      for (const int fd : read_ends) {
+        close(fd); // -1 is no error to mind
+      }
+      keep(parent, child);
+    }
+  }
+  ~Keeper() {
+    if (pid_ > 0) {
+      kill(pid_, SIGKILL);
+      while (waitpid(pid_, nullptr, 0) < 0 && errno == EINTR) {
+      }
+    }
+  }
+  Keeper(const Keeper&) = delete;
+  Keeper& operator=(const Keeper&) = delete;
+
+private:
+  // Only async-signal-safe calls: another thread may have held any lock of the C library.
+  [[noreturn]] static void keep(pid_t parent, pid_t child) {
+    // An interrupt, or the end of the terminal, is for the others to act on.
+    sigset_t all;
+    sigfillset(&all);
+    sigprocmask(SIG_BLOCK, &all, nullptr);
+    setpgid(0, 0);
+    // Nobody who reads what this process writes waits for the copy.
+    for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
+      close(fd);
+    }
+    // Names the child also once its number could be another's, and says when it has ended where
+    // nobody asks for its exit code (a container whose first process does not).
+    int handle = -1;
+#if defined(__linux__) && defined(SYS_pidfd_open)
+    handle = static_cast<int>(syscall(SYS_pidfd_open, child, 0));
+#endif
+    while (getppid() == parent) {
+      poll(nullptr, 0, 50);
+    }
+    kill(child, SIGTERM); // Ninja takes away what its steps left half-written
+    if (handle >= 0) {
+      pollfd ended = {handle, POLLIN, 0};
+      while (poll(&ended, 1, -1) < 0 && errno == EINTR) {
+      }
+      _exit(0);
+    }
+#ifdef __linux__
+    int left = 1000; // 10 s: without a handle, one that has ended may never seem to
+#else
+    int left = -1;
+#endif
+    while (left-- != 0 && kill(child, 0) == 0) {
+      poll(nullptr, 0, 10);
+    }
+    _exit(0);
+  }
+
+  pid_t pid_ = -1;
+};
+
 Result<int> wait_for(pid_t pid, const Command& command) {
   int status = 0;
   while (waitpid(pid, &status, 0) < 0) {
@@ -855,6 +981,7 @@ Result<int> run(const Command& command) {
   if (!pid) {
     return std::unexpected(pid.error());
   }
+  const Keeper keeper(*pid);
   return wait_for(*pid, command);
 }
 
@@ -885,6 +1012,9 @@ Result<Captured> capture(const Command& command) {
     }
     return std::unexpected(pid.error());
   }
+
+  std::optional<Keeper> keeper(std::in_place, *pid,
+                               std::initializer_list<int>{out_pipe[0], err_pipe[0]});
 
   // Both pipes are drained together: a child that fills one while we wait on the other would
   // otherwise block for ever.
@@ -930,6 +1060,7 @@ Result<Captured> capture(const Command& command) {
   }
 
   auto exit_code = wait_for(*pid, command);
+  keeper.reset();
   if (!exit_code) {
     return std::unexpected(exit_code.error());
   }

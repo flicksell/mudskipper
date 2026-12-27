@@ -51,6 +51,9 @@ struct Captured {
   std::string err;
 };
 
+// A child started while this process holds a lock (util/filelock.hpp) ends with this process, however
+// it ends, and the lock is free only then (store.md, "Locks").
+
 // Runs with the parent's stdin, stdout and stderr. Returns the exit code.
 // Fails only when the process could not be started.
 //
