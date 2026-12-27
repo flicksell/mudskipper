@@ -13,6 +13,14 @@ namespace mud::win32 {
 std::wstring wide(std::string_view utf8);
 std::string utf8(std::wstring_view wide);
 
+// `text` in UTF-8, where a line that is not is one of a program that wrote in the code page of a
+// console: that which Windows gives a new one.
+std::string text_of_tool(std::string_view text);
+
+// Has the console on stderr read escape sequences, which it shows as text until a program asks it
+// to. False when it cannot.
+bool read_escape_sequences();
+
 // The system's text for a GetLastError() code, on one line, without a trailing full stop.
 std::string error_text(unsigned long code);
 

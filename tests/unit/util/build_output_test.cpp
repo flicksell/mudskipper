@@ -127,6 +127,21 @@ TEST_CASE("Ninja's output: a file's name does nothing to the terminal, nor does 
   CHECK(shown("FAILED: x \nrun " + evil + "\n") == "BUILDING\nFAILED: x\nrun a.cpp.o\n");
 }
 
+TEST_CASE("the linker of Visual C++: its command is not shown, and a program that runs is named") {
+  const std::string_view text =
+      "FAILED: bin/app.exe \ncmd.exe /C \"cmake -E vs_link_exe\"\n"
+      "LINK Pass 1: command \"C:\\VS\\link.exe /out:bin\\app.exe\" failed (exit code 1168) with the "
+      "following output:\r\n"
+      "LINK : fatal error LNK1168: cannot open bin\\app.exe for writing\r\n";
+  CHECK(shown(text) == "BUILDING\nFAILED: bin/app.exe\n"
+                       "LINK : fatal error LNK1168: cannot open bin\\app.exe for writing\n");
+  const std::string help = "`bin\\app.exe` is in use: end it if it still runs, and build again";
+  CHECK(mud::in_use_help(text) == help);
+  CHECK(mud::in_use_help("LINK : fatal error LNK1104: cannot open file 'bin\\app.exe'\r\n") == help);
+  CHECK(mud::in_use_help("ld.exe: cannot open output file bin\\app.exe: Permission denied\n") == help);
+  CHECK(mud::in_use_help("LINK : fatal error LNK1104: cannot open file 'zlib.lib'\n").empty());
+}
+
 TEST_CASE("text without its colours") {
   CHECK(mud::without_colour("\x1b[31mFAILED: \x1b[0ma.o \x1b[01;31m\x1b[Kerror\x1b[m") ==
         "FAILED: a.o error");
@@ -144,6 +159,9 @@ TEST_CASE("the short name of a step") {
   CHECK(mud::short_step(
             "Building CXX object CMakeFiles\\bin_app.dir\\C_\\work\\app\\src\\a.cpp.obj",
             "C:/work/app") == "Building CXX object src\\a.cpp.obj");
+  // CMake writes `_` for a space.
+  CHECK(mud::short_step("CMakeFiles/bin_app.dir/C_/Users/Ada_L/my_app_(new)/src/a.cpp.obj",
+                        "C:\\Users\\Ada L\\my app (new)") == "src/a.cpp.obj");
   // A member of a workspace, built in a folder of its own from sources elsewhere.
   CHECK(mud::short_step(
             "[2/9] Building CXX object member-app/CMakeFiles/bin_app.dir/work/ws/apps/app/a.cpp.o",
