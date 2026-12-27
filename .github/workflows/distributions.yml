@@ -10,9 +10,6 @@ on:
         description: "Install the newest release, not an archive of this commit"
         type: boolean
         default: false
-  push:
-    branches: [fix-linux-distros]
-    paths: ['.github/distributions-run']
 
 permissions:
   contents: read
