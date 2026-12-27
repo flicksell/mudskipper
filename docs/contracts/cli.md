@@ -32,6 +32,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `--release` | `build`, `run`, `test` | Use the release profile. |
 | `-p <member>`, `--package <member>` | `build`, `run`, `test`, `add`, `remove` | In a workspace: the member it is about ([workspace.md](workspace.md), "Commands"). May be repeated for `build` and `test`. |
 | `-j <n>`, `--jobs <n>` | `build`, `run`, `test` | Parallel build jobs, 1 or more. Default: Ninja's default. |
+| `--toolchain <file>` | `build`, `run`, `test` | Build with this CMake toolchain file, in place of `[cmake] toolchain` and with `mud.toml` unchanged ([toolchain.md](toolchain.md), "A toolchain file that names a target"). A path from the current folder; one that is no file is a usage error. The build has a folder of its own for each file ([generated-cmake.md](generated-cmake.md), "Files in the project"), so going from one to another builds nothing again. In a workspace it is for all of it. |
 | `-v`, `--verbose` | all | Show the commands `mud` runs and full compiler command lines. |
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
 | `-C <dir>` | all | Act as if started in `<dir>`. |
@@ -161,6 +162,7 @@ mud status
 - A dependency the index builds on other systems only ([index.md](index.md), "Systems") says so: `not built here: the index builds it on windows only`.
 - Before any configure, lists what `mud.toml` says and prints `Note` ``mud build` shows what the project's CMake looks up as well``. With nothing to list, prints `Nothing ...`.
 - Builds, fetches and changes nothing. Works in a wrapped project without `mud.toml`.
+- It is about the last build: after one with `--toolchain`, that one's, and the first line names the file and the target. So is `mud tree`.
 
 ### `mud remove`
 

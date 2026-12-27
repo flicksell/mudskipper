@@ -40,6 +40,8 @@ const std::map<std::string, PathKind, std::less<>> made_by_mud = {
     {"observe", PathKind::folder},
     {"observe-plain", PathKind::folder},
     {"src", PathKind::folder},
+    {std::string(names::targets_dir), PathKind::folder},
+    {std::string(names::last_target), PathKind::file},
 };
 
 // Kept when .mud is started again: the lock, which is held; what git reads; and the lockfile of a
@@ -86,7 +88,10 @@ Result<void> check_entries(const fs::path& project_root) {
   for (fs::recursive_directory_iterator it(project_root / project_dir, error), end;
        !error && it != end; it.increment(error)) {
     const fs::path relative = it->path().lexically_relative(project_root / project_dir);
-    const std::vector<fs::path> parts(relative.begin(), relative.end());
+    std::vector<fs::path> parts(relative.begin(), relative.end());
+    if (parts.front() == names::targets_dir && parts.size() > 2) {
+      parts.erase(parts.begin(), parts.begin() + 2); // the same as in .mud itself
+    }
     if (parts.front() == "observe" || parts.front() == "observe-plain" || parts.front() == "src") {
       it.disable_recursion_pending();
     } else if (parts.front() == "build" && parts.size() == 3 &&

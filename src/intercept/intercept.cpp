@@ -125,6 +125,8 @@ Result<std::string> state_text(const HookState& state) {
     packages.push_back(lower(package.name));
     out.set(prefix + "NAME", package.name);
     out.set(prefix + "PREFIX", path_text(package.prefix));
+    out.set(prefix + "HOST_PREFIX",
+            package.host_prefix.empty() ? "" : path_text(package.host_prefix));
     out.set(prefix + "SOURCE", path_text(package.source_dir));
 
     std::vector<std::string> spelled;

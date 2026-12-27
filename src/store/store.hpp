@@ -97,6 +97,10 @@ struct KeyInput {
   // `package <name>`, a variable of the user's environment as `$<name>`. Found by configuring. An
   // empty identity is one that is not there, and does not change the key.
   std::map<std::string, std::string> machine;
+  // In a build for another system: the packages whose programs it runs on this machine, each with
+  // the build key of its entry for this machine (toolchain.md, "Programs that run on this
+  // machine"). Found by configuring.
+  std::map<std::string, std::string> host_programs = {};
 };
 
 // The key object as canonical JSON (sorted keys, no whitespace), and its SHA-256 in
@@ -104,8 +108,8 @@ struct KeyInput {
 std::string build_key_json(const KeyInput& input);
 std::string build_key(const KeyInput& input);
 
-// The same hash without what is found by configuring (`deps`, `given`, `trimmed`, `machine`; only
-// whether trimming is on): names what is known about a dependency before its own dependencies
+// The same hash without what is found by configuring (`deps`, `given`, `trimmed`, `machine`,
+// `host_programs`; only whether trimming is on): names what is known about a dependency before its own dependencies
 // are. The engine files a recorded resolution under it.
 std::string resolution_id(const KeyInput& input);
 

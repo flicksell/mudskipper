@@ -173,8 +173,33 @@ std::filesystem::path windows_kits();
 // Names the environment vcvarsall.bat leaves behind for `studio`, its `toolset` (empty: its
 // default) and the Windows SDKs `sdks`. An update of Visual Studio changes it, and so does an SDK
 // that is installed or removed: a build folder configured before keeps the environment it has.
+// `target` is what it builds for (msvc_target); empty for this machine.
 std::string msvc_environment_id(const VisualStudio& studio, const std::string& toolset,
-                                const std::vector<std::string>& sdks);
+                                const std::vector<std::string>& sdks,
+                                const std::string& target = {});
+
+// What Visual Studio calls `processor`, a CMAKE_SYSTEM_PROCESSOR: "x64", "x86" or "arm64". Empty
+// for any other.
+std::string msvc_target(std::string_view processor);
+
+// What a toolchain file names, as it wrote it: CMAKE_SYSTEM_NAME, CMAKE_SYSTEM_PROCESSOR and the
+// compilers. Empty where it sets none.
+struct NamedTarget {
+  std::string system;
+  std::string processor;
+  std::string cc;
+  std::string cxx;
+};
+
+// Windows. The environment the compilers of `named` run in: Visual Studio's, set up for the
+// processor, for `cl`, `clang-cl`, another compiler that uses its libraries, and Windows itself
+// with no compiler named; target_environment for any other. With Visual Studio's, `cc` and `cxx`
+// are its cl.exe, for a file that names none: those of `host`, mud's own, for this processor.
+Result<Compiler> windows_target_compiler(const NamedTarget& named, const Compiler* host);
+
+// Windows. macros_hash of what an MSVC-style compiler says it is, as its identification has it.
+Result<std::string> msvc_macros(const std::filesystem::path& compiler, bool cxx,
+                                const std::map<std::string, std::string>& environment);
 
 // UTF-16LE bytes, as `cmd /u` writes them, as UTF-8.
 std::string utf16le_to_utf8(std::string_view bytes);

@@ -11,6 +11,8 @@ inline constexpr std::string_view lockfile = "mud.lock";    // lockfile
 // A library's own settings, at the root of its source (index.md, "The library's own file").
 inline constexpr std::string_view package_file = "mud-package.toml";
 inline constexpr std::string_view project_dir = ".mud";     // generated files, inside the project
+inline constexpr std::string_view targets_dir = "targets";  // in it: a folder for each --toolchain
+inline constexpr std::string_view last_target = "last-target"; // in it: the one built last
 inline constexpr std::string_view home_dir = ".mud";        // per-user folder under $HOME
 inline constexpr std::string_view home_dir_windows = "mud"; // per-user folder under %LOCALAPPDATA%
 inline constexpr std::string_view default_script = "build.cmake";

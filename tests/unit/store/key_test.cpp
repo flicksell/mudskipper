@@ -154,7 +154,7 @@ TEST_CASE("build key: every field of a recipe is in it") {
 
 TEST_CASE("build key: every input is in it; the resolution id leaves out what configuring finds") {
   [[maybe_unused]] const auto& [name, source, settings, options, vendor, tools, generated, profile,
-                                deps, given, trimmed, machine] = KeyInput{};
+                                deps, given, trimmed, machine, host_programs] = KeyInput{};
   const std::vector<Field<KeyInput>> known = {
       {"name", [](KeyInput& in) { in.name = "png"; }},
       {"source", [](KeyInput& in) { in.source += "1"; }},
@@ -170,12 +170,13 @@ TEST_CASE("build key: every input is in it; the resolution id leaves out what co
       {"given", [](KeyInput& in) { in.given["zlib"] = R"({"targets":["ZLIB::ZLIB"]})"; }},
       {"trimmed", [](KeyInput& in) { in.trimmed.emplace()["PNG_TESTS"] = "OFF"; }},
       {"machine", [](KeyInput& in) { in.machine["/usr/lib/libm.so"] = "sha256:01"; }},
+      {"host_programs", [](KeyInput& in) { in.host_programs["protobuf"] = "<key>"; }},
   };
   std::vector<Field<KeyInput>> all = known;
   all.insert(all.end(), found.begin(), found.end());
   KeyInput base = sources_input();
   base.trimmed.emplace();
-  check_fields<KeyInput>(base, [](KeyInput& input) -> KeyInput& { return input; }, 12, all);
+  check_fields<KeyInput>(base, [](KeyInput& input) -> KeyInput& { return input; }, 13, all);
 
   const std::string id = mud::resolution_id(base);
   CHECK(id != mud::build_key(base));
@@ -195,7 +196,7 @@ TEST_CASE("build key: what a build is told about a package it sees") {
   using mud::ResolvedPackage;
   [[maybe_unused]] const auto& [name, label, pin, settings, key, prefix, source_dir, urls, meta,
                                 deps, link_targets, declared, url_hash, in_tree, populate,
-                                vulkan_sdk] = ResolvedPackage{};
+                                vulkan_sdk, host_prefix] = ResolvedPackage{};
   const ResolvedPackage base;
   const std::string text = mud::deps::given_json(base);
   const std::vector<Field<ResolvedPackage>> fields = {
@@ -216,8 +217,9 @@ TEST_CASE("build key: what a build is told about a package it sees") {
       {"in_tree", [](ResolvedPackage& p) { p.in_tree = true; }},
       {"populate", [](ResolvedPackage& p) { p.populate = "zlib"; }},
       {"vulkan_sdk", [](ResolvedPackage& p) { p.vulkan_sdk = true; }, "in its key"},
+      {"host_prefix", [](ResolvedPackage& p) { p.host_prefix = "/h"; }, "told to the project only"},
   };
-  CHECK(fields.size() == 16);
+  CHECK(fields.size() == 17);
   for (const Field<ResolvedPackage>& field : fields) {
     const std::string field_name = field.name;
     CAPTURE(field_name);
