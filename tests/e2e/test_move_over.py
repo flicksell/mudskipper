@@ -236,7 +236,7 @@ class MoveOver(MudTestCase):
         for way, cmake in (("target", f"target_include_directories(app PRIVATE {shared})\n"),
                            ("package", "add_library(Other::other INTERFACE IMPORTED)\nset_target_properties("
                                        f"Other::other PROPERTIES INTERFACE_INCLUDE_DIRECTORIES {shared})\n"
-                                       "target_link_libraries(app PRIVATE Other::other)\n"),
+                                       "add_library(plain INTERFACE)\ntarget_link_libraries(app PRIVATE plain Other::other)\n"),
                            ("library", f"add_library(mid INTERFACE)\ntarget_include_directories(mid "
                                        f"INTERFACE {shared})\ntarget_link_libraries(app PRIVATE mid)\n")):
             with self.subTest(way):
