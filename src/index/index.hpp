@@ -67,6 +67,8 @@ struct Index {
 struct IndexFile {
   std::string name;
   std::string text;
+
+  bool operator==(const IndexFile&) const = default;
 };
 
 // The files of one library's folder.
@@ -82,22 +84,33 @@ struct LibraryFiles {
 // Every version of one library, put together and checked, in the order of `files`. As for
 // parse_index_entry, every system's settings are checked and those of `system` kept.
 Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files,
-                                             std::string_view system = host_system());
+                                             std::string_view system = target_system());
 
 // The index in the files of a folder that holds `libraries/`, each by its path in that folder
 // with `/`; paths that are no file of an index are passed over (index_reads). `where` is put
 // before a path in errors.
 Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where = {},
-                         std::string_view system = host_system());
+                         std::string_view system = target_system());
+
+// The same for a copy fetched from the index source. When that names a host, a stranger may have
+// written it: a source it gives that names a folder or a file of this machine is an error.
+Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::string_view where = {});
+
+// Whether `url` names a host: a `<scheme>://` URL other than `file://`, or git's
+// `user@host:path`. Not a local path, and not a `<transport>::<address>` remote helper.
+bool names_host(std::string_view url);
 
 // Whether mud reads the file at `path` of an index: a library.toml, a source.toml, a patch or
 // file of a version, or measured/installs.txt.
 bool index_reads(std::string_view path);
-// The same as patterns of git's sparse checkout.
+// Whether `path` is one of these files, a folder on the way to one, or what stands in its place.
+bool index_leads_through(std::string_view path);
+// The files of index_reads as patterns of git's sparse checkout.
 std::vector<std::string> index_read_patterns();
 
 // The files of the index in the folder `dir` that mud reads, by path. An error when it is no
-// folder, which `what` names, or when one cannot be read or is a symbolic link.
+// folder, which `what` names, when one cannot be read, when one or a folder on the way to it is a
+// symbolic link, or when they are too large together.
 Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
                                               const std::string& what);
 
@@ -114,7 +127,7 @@ std::optional<PackageGuess> guess_package(const Index& index, std::string_view n
 // `file_name` is used in error messages. Every system's settings are checked; the entry holds
 // those that apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
-                                     std::string_view system = host_system());
+                                     std::string_view system = target_system());
 
 // parse_index_entry, keeping the text in `text` with each `\r\n` turned into `\n`.
 Result<IndexEntry> read_index_entry(std::string_view toml_text, std::string_view file_name);
@@ -131,7 +144,7 @@ struct PackageFile {
 // errors that name the key. `file_name` is used in error messages. As for an index file, every
 // system's table is checked and the result holds the settings that apply on `system`.
 Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_view file_name,
-                                       std::string_view system = host_system());
+                                       std::string_view system = target_system());
 
 // Sorts the entries and checks the rules that span files: no two with the same name and version,
 // and no two libraries with the same CMake package name (compared without regard to case), or

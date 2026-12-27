@@ -297,6 +297,7 @@ curl = { options = { CURL_ENABLE_SSL = false } }
 | `options` | table | `{}` | CMake cache variables for the project itself. Booleans become `ON` and `OFF` |
 | `script` | string | `"build.cmake"`, if it exists | A CMake file to include after `mud`'s targets |
 | `root` | string | | The `CMakeLists.txt` of an [existing CMake project](adopting.md) |
+| `toolchain` | string | | A CMake toolchain file, to [build for another system](cross-platform.md#build-for-another-system) or for [vcpkg or Conan](adopting.md#vcpkg-and-conan): a path, or `$env{NAME}/...` |
 
 The other keys need `root`:
 
@@ -306,7 +307,6 @@ The other keys need `root`:
 | `pkg-config-from-machine` | array of strings | `[]` | pkg-config modules taken from this machine |
 | `variables-from-machine` | array of strings | `[]` | Result variables of the project's own `find_library`, `find_path`, `find_file` and `find_program` calls that may search this machine |
 | `environment` | array of strings | `[]` | Environment variables passed to the project's build |
-| `toolchain` | string | | The project's own toolchain file: a path, or `$env{NAME}/...` |
 | `conventions` | boolean | `false` | Also find targets by [folder](new-project.md#where-files-go) |
 
 ```toml

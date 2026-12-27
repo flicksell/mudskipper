@@ -144,7 +144,8 @@ std::vector<std::string> machine_environment_names(
     const std::map<std::string, std::string>& environment);
 
 // Platform packages that are never built by mud, for `os`.
-std::vector<std::string> system_allowlist(Os os);
+// `os` is not set for a target that is none of the three (toolchain.md).
+std::vector<std::string> system_allowlist(std::optional<Os> os);
 
 // Those of the system allowlist that are searched as a lookup left to the machine is, with the
 // search restrictions lifted and the user's environment in place: Vulkan, whose loader is the
@@ -321,10 +322,12 @@ std::string pkg_config_value(const std::filesystem::path& program);
 // refreshed here: links to the machine's .pc files of the system allowlist and of what those
 // require. With no folder at all it names an empty folder under `home`, created here, so that
 // pkg-config finds nothing on the machine. On macOS, where no pkg-config is reachable, also
-// PKG_CONFIG, which CMake's FindPkgConfig takes as the program: own_pkg_config.
+// PKG_CONFIG, which CMake's FindPkgConfig takes as the program: own_pkg_config. Without
+// `of_this_machine`, for another system, the machine's are left out.
 Result<std::map<std::string, std::string>>
 hook_environment(const std::filesystem::path& home,
-                 const std::vector<std::filesystem::path>& pkgconfig_dirs);
+                 const std::vector<std::filesystem::path>& pkgconfig_dirs,
+                 bool of_this_machine = true);
 
 // `-L<folder>` for each lib folder of `prefixes`, quoted for a command line: as LDFLAGS, which
 // CMake, Meson and autotools read when they configure, it has a build that the hook does not reach

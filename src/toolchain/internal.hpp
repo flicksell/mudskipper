@@ -4,10 +4,12 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "nlohmann/json.hpp"
 #include "toolchain/toolchain.hpp"
 
 namespace mud::internal {
@@ -80,6 +82,37 @@ std::string macros_hash(std::string_view printed);
 // the file cannot be read.
 std::string compiler_file_hash(const std::filesystem::path& path,
                                const std::filesystem::path& cache_file);
+
+// Fills the hashes of the two compilers' files.
+void hash_compiler_files(Compiler& compiler);
+
+// The names in `text`, the text of toolchain files, of the environment variables it reads or
+// tests (`ENV{NAME}`), without those that every build has or that say where packages are.
+std::set<std::string> environment_names(std::string_view text);
+
+// Whether `name` stands in `text` as a word of its own.
+bool mentions(std::string_view text, std::string_view name);
+
+// The target in what the small project of target_compiler wrote: `name=value` lines. `host_os`
+// and `host_arch` are this machine's.
+ToolchainTarget parse_target(std::string_view report, std::string_view macros, Os os, Arch arch);
+
+// The lines that include the toolchain file `file` in one of mud's.
+std::string include_toolchain(const std::filesystem::path& file);
+
+// On a Mac, after a toolchain file: what it set of these as ordinary variables, as cache entries.
+// CMake makes entries of these names itself, and in a project that asks for a CMake older than
+// 3.21 that takes the variables away: a library would be compiled for another processor than the
+// project.
+inline constexpr std::string_view apple_cache_entries =
+    "foreach(_mud_name ARCHITECTURES SYSROOT DEPLOYMENT_TARGET)\n"
+    "  if(CMAKE_OSX_${_mud_name})\n"
+    "    set(CMAKE_OSX_${_mud_name} \"${CMAKE_OSX_${_mud_name}}\" CACHE STRING \"\" FORCE)\n"
+    "  endif()\n"
+    "endforeach()\n";
+
+// The profile's object for a target, for the key.
+nlohmann::json target_json(const ToolchainTarget& target);
 
 // What identification passes as MACOSX_DEPLOYMENT_TARGET: the profile's deployment target.
 // Nothing elsewhere.

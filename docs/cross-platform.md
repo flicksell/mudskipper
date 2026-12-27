@@ -71,6 +71,43 @@ Guard the code that uses it with `#ifdef _WIN32` and the like. In a project with
 
 There is no other way to name a dependency for one system only.
 
+## Build for another system
+
+`mud` builds for the machine it runs on. To build for another, name a CMake toolchain file: the one your SDK comes with, or your own. This one is for arm64 Linux, with the cross compiler of Debian and Ubuntu (`sudo apt install g++-aarch64-linux-gnu`):
+
+```cmake
+# cmake/arm64.cmake
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_C_COMPILER aarch64-linux-gnu-gcc)
+set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
+set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)
+```
+
+```toml
+[cmake]
+toolchain = "cmake/arm64.cmake"
+```
+
+Your code and every library are then built with that file. The libraries are kept beside those for other systems, so going back costs nothing.
+
+```mud
+$ mud build
+       Using the toolchain file `cmake/arm64.cmake`, for Linux arm64
+...
+    Finished dev for Linux arm64 in 4.82s, isolated
+```
+
+- **An SDK outside the project** is named through the environment: `toolchain = "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"`.
+- **What the file reads** reaches the libraries too: variables of your environment that it mentions as `$ENV{NAME}`, and `[cmake] options` that it mentions by name, such as `ANDROID_ABI`.
+- **A project without a `mud.toml`** uses the file that the environment variable `CMAKE_TOOLCHAIN_FILE` names, and `mud init` writes it down.
+- **`mud run` and `mud test`** start programs through `CMAKE_CROSSCOMPILING_EMULATOR`, when the file sets it: `set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-aarch64;-L;/usr/aarch64-linux-gnu")`.
+- **A library that runs a program it has just built**, as many that generate code do, needs that emulator as well.
+- **Libraries with a build system of their own**, such as `openssl` and `ffmpeg`, are refused.
+- **`mud` on Windows** builds for Windows only.
+
+A file that sets a compiler for this system, and no other system, works in the same way.
+
 ## Your own code
 
 Compile definitions and warnings in `[build]` apply on every system; `mud` translates `warnings` into the flags of your compiler. For flags or sources that one system needs, use `build.cmake`:

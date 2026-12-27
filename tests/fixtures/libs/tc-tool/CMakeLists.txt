@@ -1,0 +1,10 @@
+# Compiles a program and runs it to write a source file, as protobuf and Qt do.
+cmake_minimum_required(VERSION 3.20)
+project(tc-tool VERSION 1.0.0 LANGUAGES CXX)
+add_executable(tc-writer writer.cpp)
+add_custom_command(OUTPUT answer.cpp COMMAND tc-writer answer.cpp)
+add_library(tc-tool answer.cpp)
+target_include_directories(tc-tool PUBLIC $<INSTALL_INTERFACE:include>)
+install(TARGETS tc-tool EXPORT tc-tool ARCHIVE DESTINATION lib)
+install(FILES tc_tool.hpp DESTINATION include)
+install(EXPORT tc-tool NAMESPACE tc-tool:: FILE tc-tool-config.cmake DESTINATION lib/cmake/tc-tool)

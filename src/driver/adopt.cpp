@@ -869,6 +869,11 @@ Result<Observation> observe(const fs::path& project_root,
   auto tools = ensure_tools();
   if (!tools) return std::unexpected(tools.error());
   auto compiler = detect_compiler();
+  if (!chained.empty()) {
+    auto target = target_compiler(chained, {}, compiler ? &*compiler : nullptr, *tools);
+    if (!target) return std::unexpected(target.error());
+    if (*target) compiler = std::move(**target);
+  }
   if (!compiler) return std::unexpected(compiler.error());
   auto home = home_dir();
   if (!home) return std::unexpected(home.error());
@@ -930,6 +935,9 @@ Result<Observation> observe(const fs::path& project_root,
   // pkg-config as the user runs it: their program, their search path.
   std::map<std::string, std::string> env = build_environment(*compiler);
   add_user_programs(env);
+  if (compiler->target) {
+    for (const auto& [name, value] : compiler->target->environment) env[name] = value;
+  }
   for (const char* name : {"PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR"}) {
     if (const auto it = user.find(name); it != user.end()) env[name] = it->second;
   }
@@ -988,9 +996,11 @@ Result<Observation> observe(const fs::path& project_root,
   plain.args = {"-S", project_root.generic_string(), "-B", plain_dir.generic_string(),
                 "-G", "Ninja",
                 "-DCMAKE_MAKE_PROGRAM=" + tools->ninja.generic_string(),
-                "-DCMAKE_C_COMPILER=" + compiler->cc.generic_string(),
-                "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),
                 "-DCMAKE_BUILD_TYPE=" + profile.build_type};
+  if (!compiler->target) {
+    plain.args.push_back("-DCMAKE_C_COMPILER=" + compiler->cc.generic_string());
+    plain.args.push_back("-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string());
+  }
   if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.generic_string());
   if (observation.configured) {
     observation.obstacle =

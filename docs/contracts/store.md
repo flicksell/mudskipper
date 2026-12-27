@@ -115,7 +115,7 @@ Rules that follow:
 - allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
 - never waits for a password.
 
-`git apply` patches a source that is no repository: it runs in the staging folder with none named, and with the folders above it closed to the search (`GIT_CEILING_DIRECTORIES`), since inside a repository it would pass over the files that are not of that repository.
+`git apply` patches a source that is no repository: it runs in the staging folder with none named, since inside a repository it would pass over the files that are not of that repository. It gets `core.symlinks=false`, so that no patch can make a symbolic link.
 
 The user's own configuration, such as a credential helper or `core.sshCommand` in `~/.gitconfig`, applies as usual.
 
@@ -252,7 +252,7 @@ What is left out, and why that is safe:
 
 A dependency may take a library of the platform ([interception.md](interception.md), "Allowlists"): OpenGL, X11, ALSA, the C library's own `libm`, Vulkan's loader. On macOS and Windows these are the SDK's, and the SDK's version is in the profile. On Linux they are files under `/usr` that the distribution's packages replace, and Vulkan is searched with the user's `VULKAN_SDK` everywhere. So, after each configure, `mud` notes:
 
-- on Linux, every library, header and folder of the platform in the configure's cache (what the cache check records as `system_paths`), whatever found it: CMake's Find modules, the library's own, a bare `find_library`. Its identity is the first 16 characters of the SHA-256 of the file a link leads to (a folder is only `folder`);
+- on Linux, and for another system than this one ([toolchain.md](toolchain.md), "A toolchain file that names a target"), every library, header and folder of the platform in the configure's cache (what the cache check records as `system_paths`), whatever found it: CMake's Find modules, the library's own, a bare `find_library`. Its identity is the first 16 characters of the SHA-256 of the file a link leads to (a folder is only `folder`);
 - on Linux, each package of the allowlist it looked up, found or not, or of which its own files looked for a library in vain ([interception.md](interception.md), "What the platform lacks"), as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
 - `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value, and what is in the folder it names, since an SDK is updated in place, or by moving a link such as `current`. That is told by the content of its header `include/vulkan/vulkan_core.h`, which holds its version, and of its loader (`lib/libvulkan.dylib`, `lib/libvulkan.so`, `lib/vulkan-1.lib`), each as above; one that is not there adds nothing;
 - of a `path` source, each file its build starts from that the folder's fingerprint does not cover ("Path sources" above), by its content.

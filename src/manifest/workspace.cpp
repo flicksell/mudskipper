@@ -159,6 +159,10 @@ Result<Member> read_member(const fs::path& folder, const std::string& dir,
                        : "leave it out with `exclude = [\"" + dir +
                              "\"]` in the root's mud.toml, and name it as a `path` dependency");
   }
+  if (manifest->toolchain) {
+    return refuse(file + ": a package of a workspace cannot have `cmake.toolchain`",
+                  "the workspace is built for one system, the machine's own");
+  }
   for (std::vector<Dependency>* deps : {&manifest->dependencies, &manifest->dev_dependencies}) {
     for (Dependency& dep : *deps) {
       if (dep.source) {

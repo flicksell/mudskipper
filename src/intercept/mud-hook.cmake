@@ -298,6 +298,17 @@ unset(_mud_wanted)
 unset(_mud_text)
 unset(_mud_old)
 
+# A toolchain file for another system may let CMake look below its roots alone. The store's
+# folders are roots too, or no lookup reaches them (toolchain.md, "A toolchain file that names a
+# target").
+if(_mud_count GREATER_EQUAL 0 AND (CMAKE_FIND_ROOT_PATH OR CMAKE_SYSROOT))
+  foreach(_mud_p RANGE ${_mud_count})
+    if(NOT "${MUD_PKG_${_mud_p}_PREFIX}" STREQUAL "")
+      list(APPEND CMAKE_FIND_ROOT_PATH "${MUD_PKG_${_mud_p}_PREFIX}")
+    endif()
+  endforeach()
+endif()
+
 # What the hook was told is kept in global properties, out of reach of the library's variables
 # and of find-variables, and set again in the scope of each lookup by _mud_state.
 file(STRINGS "${MUD_HOOK_DIR}/state.cmake" _mud_lines REGEX "^set\\(MUD_[A-Za-z0-9_]+ ")

@@ -652,22 +652,6 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
 // neither, so a few settings are narrower there ("What it may hold").
 enum class FileKind { index, own };
 
-// Whether `url` names a host: a `<scheme>://` URL other than `file://`, or git's
-// `user@host:path`. Not a local path, and not a `<transport>::<address>` remote helper.
-bool names_host(std::string_view url) {
-  if (url.find("::") != std::string_view::npos) {
-    return false;
-  }
-  const std::size_t scheme = url.find("://");
-  if (scheme != std::string_view::npos) {
-    return scheme > 0 && ascii_lower(url.substr(0, scheme)) != "file";
-  }
-  const std::size_t at = url.find('@');
-  const std::size_t colon = url.find(':');
-  return at != std::string_view::npos && colon != std::string_view::npos && at < colon &&
-         url.find('/') > colon;
-}
-
 std::vector<std::string_view> split(std::string_view text, char separator) {
   std::vector<std::string_view> parts;
   while (true) {
@@ -1003,7 +987,8 @@ void refuse_unsets(Context& ctx, const toml::table& own, std::vector<std::string
 // is put together"). The values are moved, so that each still says which file and line it is from.
 void lay_over(Context& ctx, toml::table& common, toml::table& own, std::vector<std::string>& path) {
   // A source is one thing: another kind takes the whole place of the one that was there.
-  if (path.empty() || (path.size() == 2 && path[0] == "vendor")) {
+  if (path.empty() || (path.size() == 2 && path[0] == "vendor") ||
+      (path.size() == 3 && holds(system_names, path[0]) && path[1] == "vendor")) {
     if (own.contains("url")) {
       for (const std::string_view key : {"git", "tag", "rev"}) common.erase(key);
     } else if (own.contains("git")) {
@@ -1157,6 +1142,21 @@ void write_table(std::string& out, const toml::table& table, const std::string& 
 }
 
 } // namespace
+
+bool names_host(std::string_view url) {
+  if (url.find("::") != std::string_view::npos) {
+    return false;
+  }
+  if (const std::size_t end = url.find("://"); end != std::string_view::npos) {
+    const std::string scheme = ascii_lower(url.substr(0, end));
+    return !scheme.empty() && is_lower(scheme[0]) && scheme != "file" &&
+           all_of(scheme, [](char c) { return is_alnum(c) || c == '+' || c == '.' || c == '-'; });
+  }
+  const std::size_t at = url.find('@');
+  const std::size_t colon = url.find(':');
+  return at != std::string_view::npos && colon != std::string_view::npos && at < colon &&
+         url.find('/') > colon;
+}
 
 Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::string_view system) {
   std::vector<IndexEntry> versions;

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <iterator>
@@ -44,6 +45,10 @@ std::string ascii_lower(std::string_view text) {
 }
 
 constexpr std::string_view embedded_index = "index/"; // the copy inside the binary
+
+// What the files that mud reads of an index may hold together, some fifty times what they do: all
+// of them are read whenever an index is loaded.
+constexpr std::uintmax_t largest_index = 64 * 1024 * 1024;
 
 constexpr std::string_view archive_suffixes[] = {".tar",    ".tar.gz", ".tgz",    ".tar.bz2",
                                                   ".tar.xz", ".tar.zst", ".zip"};
@@ -135,7 +140,32 @@ struct UsedIndex {
   std::vector<IndexFile> files;
   std::string where; // before a path in errors
   bool fetched = false;
+  std::string unreadable = {}; // why the fetched copy, which there is, is not the one used
 };
+
+// Whether a stranger's index may name what it does: one that came from a host names no folder or
+// file of this machine as a source (index.md, "What an index may make mud do").
+Result<void> check_fetched_sources(const Index& index) {
+  for (const IndexEntry& entry : index.entries) {
+    const auto check = [&](const std::string& what, const Pin& pin) -> Result<void> {
+      if (names_host(pin.url)) {
+        return {};
+      }
+      return fail(ticked(entry.name) + " " + entry.version + ": " + what + " must name a host: " +
+                      ticked(pin.url),
+                  "only an index on this machine may name a local source");
+    };
+    if (auto checked = check("its source", entry.source); !checked) {
+      return checked;
+    }
+    for (const auto& [request, pin] : entry.settings.vendor) {
+      if (auto checked = check("`vendor." + request + "`", pin); !checked) {
+        return checked;
+      }
+    }
+  }
+  return {};
+}
 
 Result<UsedIndex> used_index() {
   if (const auto env = get_env(names::env_registry); env && !env->empty()) {
@@ -152,9 +182,12 @@ Result<UsedIndex> used_index() {
   }
   if (*source) {
     if (const auto dir = fetched_index_dir(**source)) {
-      if (auto files = read_index_dir(*dir, "the fetched index"); files) {
+      auto files = read_index_dir(*dir, "the fetched index");
+      if (files) {
         return UsedIndex{std::move(*files), dir->generic_string() + "/", true};
       }
+      return UsedIndex{embedded_index_files(), std::string(embedded_index), false,
+                       files.error().message};
     }
   }
   return UsedIndex{embedded_index_files(), std::string(embedded_index), false};
@@ -177,6 +210,29 @@ bool index_reads(std::string_view path) {
   return path == installs_file || index_path(path).kind != IndexPath::Kind::none;
 }
 
+bool index_leads_through(std::string_view path) {
+  std::vector<std::string_view> parts;
+  for (std::string_view rest = path;;) {
+    const std::size_t end = rest.find('/');
+    parts.push_back(rest.substr(0, end));
+    if (end == std::string_view::npos) {
+      break;
+    }
+    rest.remove_prefix(end + 1);
+  }
+  if (parts[0] != "libraries") {
+    return path == installs_file || installs_file.starts_with(std::string(path) + "/");
+  }
+  if (parts.size() < 3) {
+    return true;
+  }
+  if (parts[2] != "versions") {
+    return parts.size() == 3 && parts[2] == library_file;
+  }
+  return parts.size() < 5 || parts[4] == "patches" || parts[4] == "files" ||
+         (parts.size() == 5 && parts[4] == source_file);
+}
+
 std::vector<std::string> index_read_patterns() {
   const std::string version = "/libraries/*/versions/*/";
   return {"/libraries/*/" + std::string(library_file), version + std::string(source_file),
@@ -191,12 +247,30 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
     return fail(what + " is not a folder: " + dir.string());
   }
   std::vector<IndexFile> files;
+  std::uintmax_t total = 0;
+  // A link would have mud read, and put into a source, what is somewhere else on this machine.
+  const auto no_link = [&](const std::string& path) -> Result<fs::file_status> {
+    std::error_code error;
+    const fs::file_status status = fs::symlink_status(dir / path, error);
+    bool link = fs::is_symlink(status);
+#ifdef _MSC_VER
+    link = link || status.type() == fs::file_type::junction;
+#endif
+    if (link) {
+      return fail(what + " holds a symbolic link: " + (dir / path).string());
+    }
+    return status;
+  };
   const auto cannot = [&](const fs::path& path, const std::error_code& why) {
     return fail("cannot read " + what + " " + path.string() + ": " + os_message(why));
   };
   // Folder by folder, so that nothing is read of the notes, the examples and what else a clone
   // of the index holds.
-  const auto names_in = [&](const fs::path& folder) -> Result<std::vector<std::string>> {
+  const auto names_in = [&](const std::string& path) -> Result<std::vector<std::string>> {
+    if (auto checked = no_link(path); !checked) {
+      return std::unexpected(checked.error());
+    }
+    const fs::path folder = dir / path;
     std::vector<std::string> names;
     std::error_code error;
     for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
@@ -210,14 +284,23 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
     return names;
   };
   const auto take = [&](const std::string& path) -> Result<bool> {
-    std::error_code error;
-    const fs::file_status status = fs::symlink_status(dir / path, error);
-    if (fs::is_symlink(status)) {
-      return fail(what + " holds a symbolic link: " + (dir / path).string());
+    auto status = no_link(path);
+    if (!status) {
+      return std::unexpected(status.error());
     }
-    if (!fs::is_regular_file(status)) {
+    if (!fs::is_regular_file(*status)) {
       return false;
     }
+    std::error_code error;
+    const std::uintmax_t size = fs::file_size(dir / path, error);
+    if (error) {
+      return cannot(dir / path, error);
+    }
+    if (size > largest_index - total) {
+      return fail(what + " is larger than " + std::to_string(largest_index / (1024 * 1024)) +
+                  " MB with " + (dir / path).string());
+    }
+    total += size;
     auto text = read_file(dir / path);
     if (!text) {
       return std::unexpected(text.error());
@@ -227,7 +310,7 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
   };
   // Every file below `path`, at any depth.
   const auto take_tree = [&](const auto& self, const std::string& path) -> Result<void> {
-    auto names = names_in(dir / path);
+    auto names = names_in(path);
     if (!names) {
       return std::unexpected(names.error());
     }
@@ -245,12 +328,15 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
     }
     return {};
   };
-  auto libraries = names_in(dir / "libraries");
+  auto libraries = names_in("libraries");
   if (!libraries) {
     return std::unexpected(libraries.error());
   }
   for (const std::string& library : *libraries) {
     const std::string folder = "libraries/" + library + "/";
+    if (auto checked = no_link("libraries/" + library); !checked) {
+      return std::unexpected(checked.error());
+    }
     auto taken = take(folder + std::string(library_file));
     if (!taken) {
       return std::unexpected(taken.error());
@@ -258,12 +344,15 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
     if (!*taken) {
       continue;
     }
-    auto versions = names_in(dir / (folder + "versions"));
+    auto versions = names_in(folder + "versions");
     if (!versions) {
       return std::unexpected(versions.error());
     }
     for (const std::string& version : *versions) {
       const std::string below = folder + "versions/" + version + "/";
+      if (auto checked = no_link(folder + "versions/" + version); !checked) {
+        return std::unexpected(checked.error());
+      }
       auto source = take(below + std::string(source_file));
       if (!source) {
         return std::unexpected(source.error());
@@ -277,6 +366,10 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
         }
       }
     }
+  }
+  if (auto measured = no_link(std::string(installs_file.substr(0, installs_file.find('/'))));
+      !measured) {
+    return std::unexpected(measured.error());
   }
   if (auto installs = take(std::string(installs_file)); !installs) {
     return std::unexpected(installs.error());
@@ -540,18 +633,34 @@ Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> lo
   return make_index(std::move(entries));
 }
 
+Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::string_view where) {
+  auto index = read_index(files, where);
+  const auto source = index_source();
+  if (index && source && *source && names_host((*source)->url)) {
+    if (auto checked = check_fetched_sources(*index); !checked) {
+      return std::unexpected(checked.error());
+    }
+  }
+  return index;
+}
+
 Result<Index> load_index() {
   internal::count_index_read();
   auto used = used_index();
   if (!used) {
     return std::unexpected(used.error());
   }
-  auto index = read_index(used->files, used->where);
+  auto index = used->fetched ? read_fetched_index(used->files, used->where)
+                             : read_index(used->files, used->where);
   // A fetched copy that this mud cannot read, such as one written for a newer mud: the
   // built-in index answers.
+  const std::string why = !used->unreadable.empty() ? used->unreadable
+                          : !index && used->fetched ? index.error().message
+                                                    : std::string();
+  if (!why.empty()) {
+    warning("the fetched index does not load, so the built-in one is used: " + why);
+  }
   if (!index && used->fetched) {
-    warning("the fetched index does not load, so the built-in one is used: " +
-            index.error().message);
     return read_index(embedded_index_files(), embedded_index);
   }
   if (index) {
@@ -842,7 +951,7 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
       add_index_url(repo);
     }
     if (!entry.systems.empty() &&
-        std::ranges::find(entry.systems, host_system()) == entry.systems.end()) {
+        std::ranges::find(entry.systems, target_system()) == entry.systems.end()) {
       map.elsewhere[entry.name] = entry.systems;
     }
   }

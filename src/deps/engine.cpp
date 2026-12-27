@@ -81,6 +81,40 @@ Os current_os() {
 #endif
 }
 
+// The system `compiler` builds for; not set when it is none of the three.
+std::optional<Os> system_built_for(const Compiler& compiler) {
+  if (!compiler.target) {
+    return current_os();
+  }
+  const std::string system = system_of(*compiler.target);
+  for (const Os os : {Os::linux_os, Os::macos, Os::windows}) {
+    if (system == to_string(os)) {
+      return os;
+    }
+  }
+  return std::nullopt;
+}
+
+// Whether the machine's own libraries are for another system than `compiler` builds for.
+bool foreign(const Compiler& compiler) { return compiler.target && compiler.target->foreign; }
+
+// The error of a library whose recipe runs a build system of its own when `compiler` builds for a
+// target: only CMake reads the target's toolchain file, which it finds in its environment.
+std::optional<Error> unreached_by_target(const std::string& name, const Settings& settings,
+                                         const Compiler& compiler) {
+  if (!compiler.target || !settings.commands || settings.build != "commands" ||
+      std::ranges::all_of(settings.commands->tools, [](const std::string& tool) {
+        return tool == "cmake" || tool == "ninja";
+      })) {
+    return std::nullopt;
+  }
+  return Error{ticked(name) + " is built by its own build system, which " +
+                   std::string(names::tool) + " cannot aim at " + compiler.target->name + " yet",
+               "switch off what needs it with `options`, or build it for that system yourself and "
+               "link it in the project's CMake",
+               exit_failure};
+}
+
 // The folders of the Vulkan SDK that VULKAN_SDK names: that one, and on macOS MoltenVK beside it,
 // where CMake's Find module looks too.
 std::vector<fs::path> vulkan_sdk_folders() {
@@ -99,11 +133,14 @@ std::vector<fs::path> vulkan_sdk_folders() {
 // found among `all`.
 HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
                           const std::map<std::string, const ResolvedPackage*>& all,
-                          bool python) {
+                          bool python, const Compiler& compiler) {
   HookState state;
   state.known = deps::known_packages(packages, all);
-  state.system_allowlist = system_allowlist(current_os());
+  state.system_allowlist = system_allowlist(system_built_for(compiler));
   state.tool_allowlist = tool_allowlist(python);
+  if (foreign(compiler)) {
+    return state; // the Vulkan SDK of this machine is for this machine
+  }
   // Vulkan's loader is searched on the machine, with the user's VULKAN_SDK (interception.md).
   state.system_machine = system_machine_allowlist();
   set_machine_environment(state, inherited_environment());
@@ -156,13 +193,22 @@ Result<Captured> run_logged(const Command& command, const fs::path& log, bool bu
 
 // The help of a configure, build or install that failed with `output`, of the package whose source
 // is in `source_dir`, or was built from `copy`, the private copy of it: the log, and that the disk
-// was full or which submodule was not fetched, when the output says so.
+// was full, which submodule was not fetched, or that a program built for the target of `compiler`
+// was started here, when the output says so.
 std::string failure_help(const fs::path& log, const Captured& output, const fs::path& source_dir,
-                         const fs::path& copy, const Pin& pin) {
+                         const fs::path& copy, const Pin& pin, const Compiler& compiler) {
   std::string help = "see " + log.string();
   const std::string text = output.out + "\n" + output.err;
   if (deps::disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
+  }
+  // The log is beside the build folder, under its name.
+  if (compiler.target &&
+      deps::foreign_program(text, read_file(fs::path(log).replace_extension() / "build.ninja")
+                                      .value_or(""))) {
+    return "its build runs a program that it has just built, for " + compiler.target->name +
+           ", which this machine cannot start: set CMAKE_CROSSCOMPILING_EMULATOR in " +
+           ticked(compiler.target->file.generic_string()) + " to a program that runs those; " + help;
   }
   if (pin.kind == Pin::Kind::git) {
     const std::vector<std::string> folders = unfetched_submodules(source_dir);
@@ -256,8 +302,10 @@ Error leaked(std::string_view name, const std::vector<Leak>& leaks, const fs::pa
 
 // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
 // The system .pc folder, refreshed here, holds what the platform's packages are.
-Result<std::optional<PlatformContents>> platform_contents(const fs::path& home) {
-  if (current_os() != Os::linux_os) {
+// Nothing for another system, whose platform is a sysroot: all of it, as an SDK is.
+Result<std::optional<PlatformContents>> platform_contents(const fs::path& home,
+                                                          const Compiler& compiler) {
+  if (current_os() != Os::linux_os || foreign(compiler)) {
     return std::nullopt;
   }
   if (auto refreshed = hook_environment(home, {}); !refreshed) {
@@ -1089,7 +1137,7 @@ HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& clos
   for (const auto& [name, package] : built_) {
     all[name] = &package;
   }
-  HookState state = make_hook_state(closure, all, !tools_.python.empty());
+  HookState state = make_hook_state(closure, all, !tools_.python.empty(), compiler_);
   // A dependency's entry is shared and its key does not hold the machine's programs, so what
   // only makes extras is not found unless the library requires it (interception.md, "Tools in a
   // dependency's build").
@@ -1115,7 +1163,12 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
       pc_dirs.push_back(package->prefix / dir);
     }
   }
-  auto hook_env = hook_environment(layout_.home, pc_dirs);
+  if (compiler_.target) {
+    for (const auto& [key, value] : compiler_.target->environment) {
+      env[key] = value;
+    }
+  }
+  auto hook_env = hook_environment(layout_.home, pc_dirs, !foreign(compiler_));
   if (!hook_env) {
     return std::unexpected(hook_env.error());
   }
@@ -1160,7 +1213,7 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
 // they leave out the one mud runs on (index.md, "Systems"); else empty.
 namespace {
 std::string built_elsewhere(const std::vector<std::string>& systems) {
-  if (systems.empty() || std::find(systems.begin(), systems.end(), host_system()) != systems.end()) {
+  if (systems.empty() || std::find(systems.begin(), systems.end(), target_system()) != systems.end()) {
     return {};
   }
   std::string text;
@@ -1191,9 +1244,14 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
          spec->settings.build == "commands")));
   if (const std::string systems = built_elsewhere(*spec); !systems.empty() && !only_fetched) {
     return fail(ticked(name) + " is built on " + systems + " only, not on " +
-                    std::string(host_system()),
+                    std::string(target_system()),
                 "its index entry's `systems` says where it is built; on " +
-                    std::string(host_system()) + ", switch off what needs it with `options`");
+                    std::string(target_system()) + ", switch off what needs it with `options`");
+  }
+  if (!only_fetched) {
+    if (auto refused = unreached_by_target(name, spec->settings, compiler_)) {
+      return std::unexpected(std::move(*refused));
+    }
   }
   auto locked = pin(*spec);
   if (!locked) {
@@ -1389,7 +1447,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   // `sources`: the CMakeLists.txt mud writes, once its `deps` are built.
   std::optional<deps::SourcesLayout> sources_layout;
   if (backend == "sources") {
-    auto layout = deps::expand_sources(name, build.version, *settings.sources, current_os(),
+    auto layout = deps::expand_sources(name, build.version, *settings.sources, system_built_for(compiler_),
                                        build.work_dir, list_files(build.work_dir));
     if (!layout) {
       return std::unexpected(about(name, layout.error()));
@@ -1398,6 +1456,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
+    if (auto refused = unreached_by_target(name, settings, compiler_)) {
+      return std::unexpected(std::move(*refused)); // the library's own file has the recipe
+    }
     auto tools =
         find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir);
     if (!tools) {
@@ -1965,7 +2026,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
           if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
             return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "
                             "builds " + ticked(addition.package) + " on " + systems + " only",
-                        "switch off what needs it on " + std::string(host_system()) +
+                        "switch off what needs it on " + std::string(target_system()) +
                             " with `options`");
           }
         }
@@ -2069,7 +2130,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       if (decision->configure_error) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
-                                 build.pin));
+                                 build.pin, compiler_));
       }
       return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
                                  "found no source for",
@@ -2303,7 +2364,8 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   const fs::path log = layout_.log_file(name, build.key);
   const fs::path prefix = layout_.entry_dir(name, build.key);
   const auto see_log = [&](const Captured& output) {
-    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin,
+                        compiler_);
   };
   status("Building", build.label);
 
@@ -2364,7 +2426,7 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
                                found.tools_used.end());
     findings.system_paths.insert(findings.system_paths.end(), found.system_paths.begin(),
                                  found.system_paths.end());
-    if (platform_) { // elsewhere the platform is an SDK, which the profile names
+    if (platform_ || foreign(compiler_)) { // elsewhere it is an SDK, which the profile names
       for (const PathNote& note : found.system_paths) {
         nested_machine[note.path] = file_identity(note.path);
       }
@@ -2511,7 +2573,7 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
       continue;
     }
     // By the allowlist's spelling, so that one package has one name here.
-    for (const std::string& allowed : system_allowlist(current_os())) {
+    for (const std::string& allowed : system_allowlist(system_built_for(compiler_))) {
       if (lower(allowed) != lower(request.name)) {
         continue;
       }
@@ -2528,7 +2590,9 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
   for (std::string& file : files_beside(build, layout_.build_dir(build.name, build.key))) {
     taken.insert(std::move(file));
   }
-  if (platform_) { // elsewhere the platform is an SDK, which the profile names
+  // Elsewhere the platform is an SDK, which the profile names; it names a sysroot by its path
+  // alone.
+  if (platform_ || foreign(compiler_)) {
     const std::string cache =
         read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or("");
     Roots roots = leak_roots(build);
@@ -2625,7 +2689,8 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   const fs::path log = layout_.log_file(name, build.key);
   const auto see_log = [&](const Captured& output) {
     std::string help =
-        failure_help(log, output, build.source_dir, private_source_dir(build), build.pin);
+        failure_help(log, output, build.source_dir, private_source_dir(build), build.pin,
+                     compiler_);
     const std::string home = layout_.home.string();
     if (home.find(' ') != std::string::npos) {
       // No link without a space helps: they write the prefix itself into their commands.
@@ -3500,7 +3565,7 @@ Result<Graph> Engine::run() {
     return std::unexpected(hook.error());
   }
   hook_file_ = *hook;
-  auto platform = platform_contents(layout_.home);
+  auto platform = platform_contents(layout_.home, compiler_);
   if (!platform) {
     return std::unexpected(platform.error());
   }
@@ -3830,13 +3895,13 @@ Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compi
     packages.push_back(&package);
     all[package.name] = &package;
   }
-  HookState state = make_hook_state(packages, all, !tools.python.empty());
+  HookState state = make_hook_state(packages, all, !tools.python.empty(), compiler);
   state.project = true;
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
   }
-  auto platform = platform_contents(*home);
+  auto platform = platform_contents(*home, compiler);
   if (!platform) {
     return std::unexpected(platform.error());
   }

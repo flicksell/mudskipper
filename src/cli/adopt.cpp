@@ -318,6 +318,9 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
   } else {
     open = true;
   }
+  if (const auto target = recorded_target(project_root)) {
+    mud::status("Using", *target);
+  }
   const auto loaded = load_project_lockfile(project_root);
   if (!loaded) return std::unexpected(loaded.error());
   const Lockfile& lockfile = *loaded;

@@ -82,3 +82,17 @@ TEST_CASE("a failure that has nothing to do with submodules points at none") {
   CHECK_FALSE(points_at("could not find glm\n"));
   CHECK_FALSE(unfetched_submodule("git submodule update failed\n", {}, {}));
 }
+
+TEST_CASE("a program for another system that was started here") {
+  using mud::deps::foreign_program;
+  CHECK(foreign_program("/bin/sh: 1: ./tc-writer: Exec format error\n", ""));
+  CHECK(foreign_program("/bin/sh: ./protoc: cannot execute binary file\n", ""));
+  CHECK(foreign_program("/bin/sh: ./moc: Bad CPU type in executable\n", ""));
+  CHECK_FALSE(foreign_program("/bin/sh: ./moc: No such file or directory\n", ""));
+  // CMake's bare name for a program of the build, and a tool that the machine lacks.
+  const std::string ninja = "# Object build statements for EXECUTABLE target tc-writer\n";
+  CHECK(foreign_program("[3/5] a\n/bin/sh: 1: tc-writer: not found\nninja: stopped\n", ninja));
+  CHECK(foreign_program("/bin/sh: tc-writer: command not found\n", ninja));
+  CHECK_FALSE(foreign_program("/bin/sh: 1: perl: not found\n", ninja));
+  CHECK_FALSE(foreign_program("/bin/sh: 1: writer: not found\n", ninja));
+}
