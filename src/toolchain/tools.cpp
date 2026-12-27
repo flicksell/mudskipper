@@ -174,10 +174,24 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
 
   status("Downloading", archive.tool + " " + archive.version);
   // All work happens in a folder that belongs to this process, beside the final one so that
-  // the rename cannot cross file systems. Being interrupted leaves only this folder behind.
-  const fs::path staging = tools_dir / (name + ".tmp-" + std::to_string(process_id()));
+  // the rename cannot cross file systems. Being interrupted leaves only this folder behind, which
+  // the next download removes.
+  const std::string staging_prefix = name + ".tmp-";
+  const fs::path staging = tools_dir / (staging_prefix + std::to_string(process_id()));
   const fs::path unpacked = staging / "unpacked";
-  (void)remove_tree(staging); // left by an earlier process that had our id: the lock is ours
+  // The lock is ours: what is there was left by processes that were stopped. A folder without its
+  // program was damaged since, and would be in the way.
+  std::vector<fs::path> left = {folder};
+  std::error_code error;
+  for (fs::directory_iterator it(tools_dir, error), end; !error && it != end;
+       it.increment(error)) {
+    if (it->path().filename().string().starts_with(staging_prefix)) {
+      left.push_back(it->path());
+    }
+  }
+  for (const fs::path& path : left) {
+    (void)remove_tree(path);
+  }
   auto fetched = fetch(archive, staging, unpacked);
   std::error_code rename_error;
   if (fetched) {

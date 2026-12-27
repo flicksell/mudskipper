@@ -311,7 +311,19 @@ Result<FetchedIndex> update_index() {
   // reading the index meanwhile reads one copy or the other, whole.
   std::error_code error;
   const fs::path target = folder / *commit;
-  if (!fs::is_directory(target, error)) {
+  // A copy of this commit that is there already is used when it is what was fetched. One that was
+  // damaged since, or half removed, would else stay so until the index moves on.
+  const auto same = [](const std::vector<IndexFile>& a, const std::vector<IndexFile>& b) {
+    return std::ranges::equal(a, b, [](const IndexFile& x, const IndexFile& y) {
+      return x.name == y.name && x.text == y.text;
+    });
+  };
+  bool have = fs::is_directory(target, error);
+  if (have) {
+    const auto there = read_index_dir(target, "the index in use");
+    have = there && same(*there, *files);
+  }
+  if (!have) {
     const fs::path staging = folder / (*commit + ".tmp-" + random_suffix());
     for (const IndexFile& file : *files) {
       if (auto written = write_file(staging / file.name, file.text); !written) {
@@ -319,6 +331,7 @@ Result<FetchedIndex> update_index() {
         return fetch_failed(written.error());
       }
     }
+    (void)remove_tree(target);
     rename_path(staging, target, error);
     if (error) {
       fs::remove_all(staging, error);
