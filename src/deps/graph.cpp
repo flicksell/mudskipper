@@ -246,10 +246,9 @@ Result<std::vector<std::string>> link_targets(std::string_view name, const Setti
     }
     return settings.targets;
   }
-  // A package of CMake modules has nothing to link, which is no mistake.
-  const bool only_modules =
-      !meta.packages.empty() && exported.empty() && meta.broken_configs.empty();
-  if (!meta.default_targets.empty() || !root || only_modules) {
+  // A package of CMake modules or of programs has nothing to link, which is no mistake.
+  const bool no_library = exported.empty() && meta.broken_configs.empty();
+  if (!meta.default_targets.empty() || !root || no_library) {
     return meta.default_targets;
   }
   return fail("`" + std::string(name) + "` has no default target to link; it exports " + listed +

@@ -268,10 +268,8 @@ std::unexpected<Error> machine_dependency_error(std::string_view name, std::stri
 // usable CMake package, a package without targets, nothing), or mud cannot build it on its own,
 // where the project's settings do not reach it. A short reason ("it installs a shared library"),
 // or nullopt for any other error: one about another package, a source that cannot be fetched, a
-// leak. `patched`: the declaration has a PATCH_COMMAND, which mud runs in neither place, so a
-// build that fails without it is no reason.
-std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
-                                                 bool patched);
+// leak.
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error);
 
 // `written`, a FetchContent_Declare as the project's files write it, with what its variables give
 // when it is the declaration `locked` was pinned for; empty when it cannot be: another URL,

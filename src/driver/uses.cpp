@@ -13,6 +13,7 @@
 #include "intercept/intercept.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
+#include "util/project_dir.hpp"
 
 namespace mud {
 namespace {
@@ -677,6 +678,99 @@ std::string taken_text(const std::string& dependency, const Taken& taken) {
                      (taken.store ? "also" : "still") + " takes it from this machine through ";
   for (std::size_t i = 0; i < ways.size(); ++i) text += (i == 0 ? "" : ", ") + ways[i];
   return text;
+}
+
+namespace {
+
+// Whether the CMake package of this machine in the folder or file `where` links the targets of the
+// package `name` (`Qt6::Core`), or asks that all it is linked with agree on a property of it
+// (SDL2_mixer's INTERFACE_SDL2_SHARED).
+bool made_for(const fs::path& where, const std::string& name) {
+  std::error_code error;
+  const fs::path folder = fs::is_directory(where, error) ? where : where.parent_path();
+  for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+    if (it->path().extension() != ".cmake") continue;
+    const std::string text = read_file(it->path()).value_or("");
+    for (const std::string& sign : {name + "::", "INTERFACE_" + name + "_"}) {
+      for (std::size_t at = text.find(sign); at != std::string::npos; at = text.find(sign, at + 1)) {
+        const char before = at == 0 ? ' ' : text[at - 1];
+        if (!std::isalnum(static_cast<unsigned char>(before)) && before != '_') return true;
+      }
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+std::vector<MovesAlong> moves_along(const std::vector<Request>& requests, const NameMap& map,
+                                    const std::set<std::string>& added,
+                                    const std::set<std::string>& known) {
+  std::vector<MovesAlong> found;
+  std::set<std::string> moved = added;
+  const auto take = [&](const std::string& package, const std::string& with, std::string why) {
+    if (known.contains(package) || map.elsewhere.contains(package)) return;
+    if (moved.insert(package).second) found.push_back({package, with, std::move(why)});
+  };
+  // The names the project asks an added package by, with the package.
+  std::map<std::string, std::string> names;
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::find_package || !own_lookup(request)) continue;
+    const auto package = map.package_for_find(request.name, request.names);
+    if (!package || !added.contains(*package)) continue;
+    // The one of its names the package goes by: Qt6 of find_package(QT NAMES Qt6 Qt5).
+    std::string name = request.name;
+    if (!map.package_for_find(name)) {
+      name = *std::ranges::find_if(request.names, [&](const std::string& other) {
+        return map.package_for_find(other).has_value();
+      });
+    }
+    names.emplace(name, *package);
+    for (const std::string& part : request.components) {
+      const auto provider = map.package_for_find(name + part);
+      if (provider && *provider != *package) {
+        take(*provider, *package, "the project asks " + ticked(name) + " for " + ticked(part));
+      }
+    }
+  }
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::find_package || !own_lookup(request) || !request.found ||
+        request.answer != Request::Answer::machine || request.where.empty()) {
+      continue;
+    }
+    const auto package = map.package_for_find(request.name, request.names);
+    if (!package) continue;
+    for (const auto& [name, with] : names) {
+      if (request.name.size() > name.size() && request.name.starts_with(name) &&
+          made_for(request.where, name)) {
+        take(*package, with, "this machine's " + ticked(request.name) + " is made for its own " +
+                                 ticked(name));
+      }
+    }
+  }
+  return found;
+}
+
+std::vector<MovesAlong> packages_along(const fs::path& project_root,
+                                       const std::vector<std::string>& names) {
+  // Of a `.mud` that is not mud's own nothing is read.
+  if (const auto own = own_project_dir(project_root); !own || !*own) return {};
+  const auto last = last_configure(project_root);
+  const PackageNamer namer;
+  if (!last || !namer.map) return {};
+  std::set<std::string> added;
+  for (const std::string& name : names) added.insert(name.substr(0, name.find('@')));
+  std::set<std::string> known;
+  std::error_code error;
+  if (fs::is_regular_file(project_root / names::manifest, error)) {
+    const auto manifest = load_manifest(project_root / names::manifest);
+    if (!manifest) return {}; // the add says what is wrong with it
+    for (const auto* deps : {&manifest->dependencies, &manifest->dev_dependencies,
+                             &manifest->overrides}) {
+      for (const Dependency& dep : *deps) known.insert(dep.name);
+    }
+  }
+  return moves_along(last->requests, *namer.map, added, known);
 }
 
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer) {

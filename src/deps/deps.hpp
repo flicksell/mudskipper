@@ -31,8 +31,8 @@ struct Declaration {
   std::string ref;   // GIT_TAG as written, or empty
   std::string hash;  // URL_HASH as written ("SHA256=<hex>"), or empty
   std::string where; // "<file>:<line>" of its FetchContent_Declare, for messages; may be empty
-  // Its PATCH_COMMAND, words joined by spaces, or empty. mud does not run it: the source is
-  // built as fetched, and a failed build says so.
+  // Its PATCH_COMMAND, words joined by spaces, or empty. One with a patch is built with the
+  // project, where FetchContent runs the command (wrapped.md, "Built with the project").
   std::string patch = {};
   // Populated with FetchContent_Populate, not made available: only its source is wanted, given
   // to the configure as FETCHCONTENT_SOURCE_DIR_<NAME>.
@@ -191,6 +191,8 @@ struct AddEntry {
   std::string sha256;   // only with `url`; empty = download the archive and compute it
   // A folder: absolute, or relative to the current folder. Written relative to the project.
   std::filesystem::path path;
+  // The package of the same request that it was added for: removing that one removes it too.
+  std::string with = {};
 };
 
 struct AddRequest {
@@ -230,14 +232,18 @@ struct Removed {
   // The entries its add had taken off [cmake] from-machine and pkg-config-from-machine, which are
   // there again: each as the key and the name.
   std::vector<std::pair<std::string, std::string>> back_to_machine = {};
+  std::string with = {}; // not named itself: the named one that its add had brought it with
 };
 
-// Removes the named entries from the manifest and the lockfile. Nothing is changed when any
-// of the names is not a dependency.
+// Removes the named entries, and those an add brought along with them (AddEntry::with), from the
+// manifest and the lockfile. Nothing is changed when any of the names is not a dependency.
 // `member`: as in AddRequest.
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
                                                  const std::vector<std::string>& names,
                                                  const std::string& member = {});
+
+// The dependencies that an add brought along with another one, by name, with that one.
+std::map<std::string, std::string> added_along(const std::filesystem::path& project_root);
 
 struct Updated {
   std::string name;

@@ -22,6 +22,8 @@ Or isolate from the rest of the machine:
   mud init              observes configure and writes what it finds in
                         [cmake] from-machine; everything else is isolated
   mud init --isolated   lists nothing: every library must come from mud
+  mud init -DX=ON       mud init with an option of the project's CMake, which is
+                        kept in [cmake] options
 
   [package]
   name = "myproject"

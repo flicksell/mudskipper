@@ -2,9 +2,12 @@
 // Rules: docs/contracts/cli.md and docs/adopting.md.
 #pragma once
 #include <filesystem>
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "manifest/manifest.hpp"
 #include "manifest/workspace.hpp"
 #include "util/result.hpp"
 
@@ -22,11 +25,15 @@ struct Adoption {
   std::vector<Row> rows;
 };
 
-// Runs mud init's observing configure in `folder` and extends `manifest` (a wrapped manifest,
+// `text` as a TOML string.
+std::string toml_string(std::string_view text);
+
+// Runs mud init's observing configure in `folder`, with the project's own `options`, and extends `manifest` (a wrapped manifest,
 // ending in its [cmake] table) with what reproduces today's build. Prints the `Observing`
 // status line and, when the configure fails, CMake's output before the error.
 Result<Adoption> observe_project(const std::filesystem::path& folder, const std::string& name,
-                                 std::string manifest);
+                                 std::string manifest,
+                                 const std::map<std::string, OptionValue>& options = {});
 
 // `manifest` (a wrapped one, ending in its [cmake] table) for the first `mud add` in a project
 // built open: what [dependencies] does not name is still the machine's.

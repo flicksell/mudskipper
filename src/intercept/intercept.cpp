@@ -761,8 +761,30 @@ void add_reasons(std::vector<Request>& requests, std::string_view errors) {
       paragraphs.emplace_back();
     }
   }
-  for (std::size_t i = 0; i + 1 < paragraphs.size(); ++i) {
+  const auto give = [&](const std::string& name, std::string reason) {
+    for (std::size_t r = requests.size(); r-- > 0;) {
+      Request& request = requests[r];
+      if (request.name == name && request.required && !request.found && request.message.empty()) {
+        request.message = std::move(reason);
+        break;
+      }
+    }
+  };
+  for (std::size_t i = 0; i < paragraphs.size(); ++i) {
     const std::string& text = paragraphs[i];
+    // What a Find module says through find_package_handle_standard_args.
+    constexpr std::string_view module = "Could NOT find ";
+    if (const std::size_t at = text.find(module); at != std::string::npos) {
+      const std::size_t name = at + module.size();
+      const std::size_t end = std::min(text.find(" Call Stack ", at), text.size());
+      const std::size_t space = text.find(' ', name);
+      if (space < end) {
+        give(text.substr(name, space - name), text.substr(at, end - at));
+      }
+    }
+    if (i + 1 == paragraphs.size()) {
+      break;
+    }
     constexpr std::string_view before = "to FALSE so package \"";
     constexpr std::string_view after = "\" is considered to be NOT FOUND. Reason given by package:";
     const std::size_t start = text.find(before);
@@ -775,13 +797,7 @@ void add_reasons(std::vector<Request>& requests, std::string_view errors) {
     if (reason.ends_with('.')) {
       reason.pop_back();
     }
-    for (std::size_t r = requests.size(); r-- > 0;) {
-      Request& request = requests[r];
-      if (request.name == name && request.required && !request.found && request.message.empty()) {
-        request.message = std::move(reason);
-        break;
-      }
-    }
+    give(name, std::move(reason));
   }
 }
 

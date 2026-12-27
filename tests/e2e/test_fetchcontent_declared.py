@@ -368,49 +368,68 @@ class FetchContentDeclared(DeclaredTestCase):
         self.assertOk(self.mud("build", cwd=proj))
         self.assertFalse(lock.exists())
 
-    def test_a_declaration_with_a_patch_is_built_unpatched_and_the_error_says_so(self):
-        # userver declares Boost through CPM.cmake with PATCHES, behind a find_package of it:
-        # mud does not apply the patch, and when the source fails without it, the error says so
-        # and names the index's copy, which answers the find_package instead.
+    def test_a_declaration_with_a_patch_is_built_with_the_project_and_patched(self):
+        # userver declares Boost with a patch to its CMake file, which does not build without it.
         url, v1, _ = self.base_repo()
-        original = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
-        self.lib_commit(
-            "ix-base",
-            {"CMakeLists.txt": original + 'message(FATAL_ERROR "this source needs fix.patch")\n'},
-        )
-        self._git(self.tmp / "libs" / "ix-base", "tag", "v3")
-        self.registry(
-            {"ix-base": {"version": "1.2.0", "git": url, "tag": "v1", "rev": v1, "find": ["IxBase"]}}
-        )
-        proj = self.declaring_project(
-            "decl-patched",
-            [
-                "find_package(IxBase QUIET)",
-                "if(NOT IxBase_FOUND)",
-                f"  FetchContent_Declare(my_base GIT_REPOSITORY {url} GIT_TAG v3",
-                "    PATCH_COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/fix.patch)",
-                "  FetchContent_MakeAvailable(my_base)",
-                "endif()",
-            ],
-            "IxBase::ix-base",
-            extra=(),
-        )
-        (proj / "fix.patch").write_text("", encoding="utf-8")
-        self.isolate(proj)
-        failed = self.mud("build", cwd=proj)
-        self.assertExit(failed, 1)
-        self.assertIn("`ix-base` is declared with a patch (fix.patch), which mud does not apply",
-                      failed.err, msg=repr(failed))
-        message, help_line = self.assertErrorFormat(failed, require_help=True)
-        self.assertIn("configuring `ix-base` failed", message, msg=repr(failed))
-        self.assertIn("patches its source (fix.patch)", help_line, msg=repr(failed))
-        self.assertTrue(help_line.endswith(": mud add ix-base"), msg=repr(failed))
-
-        self.assertOk(self.mud("add", "ix-base", cwd=proj))
-        ran = self.mud("run", cwd=proj)
-        self.assertOk(ran)
-        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
-        self.assertNothingTaken(ran)
+        self.registry({})
+        source = self.tmp / "libs" / "ix-base"
+        cmake = (source / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.lib_commit("ix-base", {"CMakeLists.txt":
+                                    cmake + 'message(FATAL_ERROR "this source needs fix.patch")\n'})
+        self._git(source, "tag", "v3")
+        head = cmake.splitlines()[:3]
+        self.assertEqual(head[0], "cmake_minimum_required(VERSION 3.16)")
+        good = (f"--- a/CMakeLists.txt\n+++ b/CMakeLists.txt\n@@ -1,3 +1,3 @@\n-{head[0]}\n"
+                f"+cmake_minimum_required(VERSION 3.21)\n {head[1]}\n {head[2]}\n")
+        # It writes into a file that git left alone, too.
+        script = ('file(APPEND src/ix_base.cpp "// ${WHAT}\\n")\nfile(READ CMakeLists.txt text)\nstring(REGEX REPLACE "message.FATAL_ERROR[^\\n]*" "" '
+                  'text "${text}")\nfile(WRITE CMakeLists.txt "${text}\\nset(PATCHED ${WHAT})\\n")\n')
+        for minimum in ("3.24", "3.30"):  # a build of its own for the command, or this configure
+            with self.subTest(minimum):
+                # The project is in a repository, as projects are, and one step wants one in the copy.
+                proj = self.declaring_project(
+                    "decl-patched-" + minimum.replace(".", "-"),
+                    [
+                        f"FetchContent_Declare(my_base GIT_REPOSITORY {url} GIT_TAG v3",
+                        "  PATCH_COMMAND git reset -q --hard",
+                        "  COMMAND git apply ${CMAKE_CURRENT_SOURCE_DIR}/fix.patch",
+                        "  COMMAND ${CMAKE_COMMAND} -DWHAT=${WHAT} -P ${CMAKE_CURRENT_SOURCE_DIR}/fix.cmake)",
+                        "FetchContent_MakeAvailable(my_base)",
+                        'file(READ "${my_base_SOURCE_DIR}/CMakeLists.txt" text)',
+                        'string(REGEX MATCH "VERSION 3...|PATCHED [a-z0-9]+" first "${text}")',
+                        'string(REGEX MATCH "PATCHED [a-z0-9]+" last "${text}")',
+                        'message(STATUS "SEEN ${first} ${last}")',
+                    ],
+                    "IxBase::ix-base",
+                    extra=(),
+                )
+                text = (proj / "CMakeLists.txt").read_text(encoding="utf-8")
+                first = text.splitlines()[0]
+                (proj / "CMakeLists.txt").write_text(
+                    text.replace(first, f"cmake_minimum_required(VERSION {minimum})\nset(WHAT one)", 1),
+                    encoding="utf-8")
+                (proj / "fix.patch").write_bytes(good.encode())
+                (proj / "fix.cmake").write_text(script, encoding="utf-8")
+                self._git(proj, "init", "-q")
+                self.isolate(proj)
+                ran = self.mud("run", "-v", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out.splitlines()[-1], "base=202", msg=repr(ran))
+                self.assertIn("in the project's build (its declaration patches it: fix.patch)", ran.err)
+                self.assertIn("SEEN VERSION 3.21 PATCHED one", ran.out + ran.err, msg=repr(ran))
+                again = self.mud("run", cwd=proj)
+                self.assertOk(again)
+                self.assertNotIn("Configuring", again.err)
+                # Patched anew when the patch changes.
+                (proj / "fix.patch").write_bytes(good.replace("3.21", "3.22").encode())
+                ran = self.mud("run", "-v", cwd=proj)
+                self.assertOk(ran)
+                self.assertIn("SEEN VERSION 3.22 PATCHED one", ran.out + ran.err, msg=repr(ran))
+                # One that does not apply stops the build.
+                (proj / "fix.patch").write_bytes(good.replace("3.16", "3.15").encode())
+                failed = self.mud("build", cwd=proj)
+                self.assertExit(failed, 1)
+                self.assertIn("patch does not apply", failed.err)
 
     def test_declarations_of_earlier_configures_are_still_answered(self):
         # userver declares its libraries through CPM.cmake, so no FetchContent_Declare in its

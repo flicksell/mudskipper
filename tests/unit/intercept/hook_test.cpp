@@ -1109,13 +1109,16 @@ TEST_CASE("a store package's libraries without a folder are the store's files") 
   }
 }
 
-// On Windows zstd installs zstd_static.lib, and hiredis built for the dev profile hiredisd.lib.
-// A Find module that looks for zstd and hiredis finds them there.
+// On Windows zstd installs zstd_static.lib, SDL2 SDL2-static.lib, and hiredis built for the dev
+// profile hiredisd.lib. A Find module that looks for zstd, SDL2 and hiredis finds them there.
 TEST_CASE("a search confined to the store finds a static library by its name on other systems") {
+  std::string mark; // before "static"
+  SUBCASE("zstd") { mark = "_"; }
+  SUBCASE("SDL2") { mark = "-"; }
   test::TempDir temp;
   const fs::path prefix = temp.path / "store" / "squash";
   const fs::path library =
-      prefix / "lib" / (test::on_windows ? "squash_static.lib" : "libsquash.a");
+      prefix / "lib" / (test::on_windows ? "squash" + mark + "static.lib" : std::string("libsquash.a"));
   const fs::path extra =
       prefix / "lib" / (test::on_windows ? "squashextrad.lib" : "libsquashextra.a");
   test::put(library, "");

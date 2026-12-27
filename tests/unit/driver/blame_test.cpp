@@ -2,6 +2,7 @@
 // Rules: docs/contracts/wrapped.md, "When a library that was moved does not fit".
 #include "doctest/doctest.h"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -58,6 +59,17 @@ TEST_CASE("blame: the library a failure points at") {
   CHECK(store.pointed("-- Found LibUSB: " + store.failure.packages[0].prefix.generic_string() +
                       "/lib/libusb-1.0.a\nCMake Error at CMakeLists.txt:3 (message):\n  no\n")
             .empty());
+  // Visual C++: Boost's headers name the DLL's library, and the store has the static one.
+  store.add("boost", {}, {"lib/libboost_x-mt-1_93.lib"});
+  const std::string boost = "libzs.lib(crc32.c.obj) : warning LNK4099: PDB 'z.pdb' was not found with "
+                            "'libusb-1.0.a(a.obj)'\nLINK : fatal error LNK1104: cannot open file "
+                            "'boost_x-mt-1_93.lib'\n";
+  store.failure.output = "FAILED: app.exe\n" + boost;
+  CHECK(mud::pointed_at({"boost", "libusb"}, mud::Error{"building `app` failed", {}}, store.failure) ==
+        Names{"boost"});
+  CHECK(mud::wanted_shared(store.failure.packages.back(), boost) == "libboost_x-mt-1_93.lib");
+  CHECK(mud::wanted_shared(store.failure.packages.front(), boost).empty());
+  store.failure.packages.pop_back();
   // A library that one of them brought.
   CHECK(store.pointed("a.c:1:10: fatal error: 'SDL.h' file not found\n") == Names{"sdl2_mixer"});
 }
@@ -69,6 +81,14 @@ TEST_CASE("blame: the way back names one library, or those that may be meant") {
   const auto back = [&](const Names& now, std::optional<Names> before) {
     return mud::way_back(now, before, error, store.failure);
   };
+  // What came along with an add goes with it.
+  const std::map<std::string, std::string> along = {{"sdl2_mixer", "sdl2"}};
+  for (const char* output : {"", "a.c:2:10: fatal error: SDL_mixer.h: No such file or directory\n"}) {
+    store.failure.output = output;
+    CHECK(mud::way_back({"sdl2", "sdl2_mixer", "zlib"}, Names{"zlib"}, error, store.failure, along) ==
+          "the last build that worked was without `sdl2`: `mud remove sdl2` undoes the add");
+  }
+  store.failure.output.clear();
   CHECK(back({}, std::nullopt).empty());
   CHECK(back({"libusb"}, Names{"libusb"}).empty()); // it built with that
   CHECK(back({"libusb", "zlib"}, Names{"zlib"}) ==

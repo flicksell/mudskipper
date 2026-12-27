@@ -45,6 +45,7 @@ class MovedBack(MudTestCase):
         for name, find in (("gull", "Gull"), ("heron", "Heron")):
             url, rev = self.lib_repo("mv-" + name)
             entries[name] = {"version": "1.0.0", "git": url, "rev": rev, "find": [find]}
+        self.known = entries
         self.registry(entries)
 
     def machine(self, kind="STATIC"):
@@ -155,19 +156,125 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("build", cwd=project, env=env))
 
     @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
+    def machine_of(self, packages):
+        """The environment of a machine with these CMake packages: name -> its config file."""
+        prefix = self.make_project("packages", {
+            f"lib/cmake/{name}/{name}Config.cmake": text for name, text in packages.items()})
+        env = self.env()
+        env["CMAKE_PREFIX_PATH"] = str(prefix)
+        return env
+
+    def split_index(self):
+        """An index with Split in two packages, as Qt is, and with gull and heron."""
+        entries = {}
+        for name, find in (("split-base", ["Split", "Splitcore", "Splitgui"]),
+                           ("split-part", ["Splitpart"])):
+            url, rev = self.lib_repo(name)
+            entries[name] = {"version": "1.0.0", "git": url, "rev": rev, "find": find}
+        entries["split-base"]["targets"] = ["Split::gui"]
+        self.registry(entries)
+
+    def test_the_parts_a_project_asks_for_come_along(self):
+        # apkstudio asks Qt6 for Svg, which is a package of its own.
+        self.split_index()
+        env = self.machine_of({"Split": "set(Split_FOUND TRUE)\nset(SPLIT_IS_THE_MACHINES 1)\n"})
+        project = self.make_project("parts", {
+            "CMakeLists.txt": HEAD.replace("LANGUAGES C", "LANGUAGES CXX")
+                              + "find_package(Split REQUIRED COMPONENTS core part)\n"
+                              "if(SPLIT_IS_THE_MACHINES)\n  file(WRITE ${CMAKE_BINARY_DIR}/m.cpp "
+                              "\"int main() {}\")\n  add_executable(app ${CMAKE_BINARY_DIR}/m.cpp)\n"
+                              "else()\n  add_executable(app main.cpp)\n"
+                              "  target_link_libraries(app PRIVATE Split::part)\nendif()\n",
+            "main.cpp": '#include <cstdio>\n#include "split_part.hpp"\n'
+                        'int main() { std::printf("%d\\n", split_part_value()); }\n'})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        added = self.mud("add", "split-base", cwd=project, env=env)
+        self.assertOk(added)
+        self.assertIn("Adding split-part 1.0.0 to dependencies: the project asks `Split` for `part`",
+                      added.err)
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "142\n")
+        # The way back is one command, which removes both.
+        removed = self.mud("remove", "split-base", cwd=project, env=env)
+        self.assertOk(removed)
+        self.assertIn("Removing split-part from dependencies: it was added with split-base",
+                      removed.err)
+        self.assertNotIn("split", (project / "mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        # A part that was removed by itself is not looked for again.
+        self.assertOk(self.mud("add", "split-base", cwd=project, env=env))
+        self.assertOk(self.mud("remove", "split-part", cwd=project, env=env))
+        self.assertOk(self.mud("remove", "split-base", cwd=project, env=env))
+
+    def test_a_package_made_for_the_machines_copy_comes_along(self):
+        # fheroes2: SDL2_mixer's CMake package wants all it is linked with to agree on SDL2_SHARED.
+        self.split_index()
+        machine = {
+            "Split": "set(Split_FOUND TRUE)\n",
+            "Splitpart": "set(Splitpart_FOUND TRUE)\nadd_library(Splitpart::p INTERFACE IMPORTED)\n"
+                         "set_target_properties(Splitpart::p PROPERTIES INTERFACE_Split_SHARED 1)\n",
+            # Nothing of it is made for Split.
+            "Splitcore": "set(Splitcore_FOUND TRUE)\n"}
+        env = self.machine_of(machine)
+        project = self.make_project("together", {
+            "CMakeLists.txt": HEAD + "find_package(Split REQUIRED)\nfind_package(Splitpart REQUIRED)\n"
+                              "add_executable(app main.c)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        added = self.mud("add", "split-base", cwd=project, env=env)
+        self.assertOk(added)
+        self.assertIn("Adding split-part 1.0.0 to dependencies: this machine's `Splitpart` is made "
+                      "for its own `Split`", added.err)
+
+    def test_a_version_the_index_does_not_have(self):
+        # SimpleNES asks for SFML 2, and the index has 3. heron still moves.
+        env = self.machine_of({"Gull": "set(Gull_FOUND TRUE)\n",
+                               "Heron": "set(Heron_FOUND TRUE)\n"})
+        version = self.tmp / "packages" / "lib" / "cmake" / "Gull" / "GullConfigVersion.cmake"
+        version.write_text("set(PACKAGE_VERSION 0.4)\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n",
+                           encoding="utf-8")
+        files = {
+            "CMakeLists.txt": HEAD + "find_package(Heron REQUIRED)\nfind_package(Gull 0.4 REQUIRED)\n"
+                              "add_executable(app main.c)\n",
+            "main.c": "int main(void) { return 0; }\n"}
+        self.lib_commit("mv-gull", {"GullConfigVersion.cmake":
+                                    "set(PACKAGE_VERSION 1.0.0)\nif(PACKAGE_FIND_VERSION_MAJOR EQUAL 1)\n"
+                                    "  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n"})
+        text = (self.tmp / "libs" / "mv-gull" / "CMakeLists.txt").read_text(encoding="utf-8")
+        self.known["gull"]["rev"] = self.lib_commit("mv-gull", {"CMakeLists.txt": text +
+                              "install(FILES GullConfigVersion.cmake DESTINATION lib/cmake/Gull)\n"})
+        self.registry(self.known)
+        project = self.make_project("older", files)
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        self.assertOk(self.mud("add", "heron", "gull", cwd=project, env=env))
+        failed = self.mud("build", cwd=project, env=env)
+        self.assertExit(failed, 1)
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("requires `Gull` version 0.4", message)
+        self.assertIn("the index has no version 0 of `gull`: it can stay on this machine, and other "
+                      "libraries still move to mud", help_line)
+        self.assertIn(UNDO, help_line)
+        self.assertOk(self.mud("remove", "gull", cwd=project, env=env))
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        self.assertRegex(self.mud("status", cwd=project, env=env).out, r"(?m)^heron +mud store")
+
     def test_a_library_the_project_needs_shared(self):
         env = self.machine("SHARED")
-        project = self.make_project("shared", {"CMakeLists.txt": HEAD + IN_TREE})
+        project = self.make_project("shared", {
+            "CMakeLists.txt": HEAD + IN_TREE + "find_package(Heron)\n"})
         self.assertOk(self.mud("build", cwd=project, env=env))
-        self.assertOk(self.mud("add", "gull", cwd=project, env=env))
+        self.assertOk(self.mud("add", "heron", "gull", cwd=project, env=env))
         failed = self.mud("build", cwd=project, env=env)
         self.assertExit(failed, 1)
         _, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`gull` cannot come from mud, which builds static libraries, while this "
                       "project needs it as a shared one: " + UNDO, help_line)
         self.assertNotIn("Missing", failed.err)
+        # That one stays on the machine, and the other one stays moved.
         self.assertOk(self.mud("remove", "gull", cwd=project, env=env))
         self.assertOk(self.mud("build", cwd=project, env=env))
+        self.assertRegex(self.mud("status", cwd=project, env=env).out, r"(?m)^heron +mud store")
 
     def test_an_isolated_build_that_worked_before(self):
         project = self.make_project("isolated", {
@@ -211,6 +318,29 @@ class MovedBack(MudTestCase):
         self.assertIn("`heron` needs `meson` 1.4.0 or newer, and ", message)
         self.assertTrue(message.endswith("/meson is 1.3.2"), msg=message)
         self.assertIn("`mud remove heron` undoes the add", help_line)
+        # The index's is used where it has one, which installs a program and no library.
+        tool = self.make_project("tool", {"meson": '#!/bin/sh\nif [ "$1" = --version ]; then echo '
+                                          "1.5.0; exit; fi\necho this is of the index >&2; exit 3\n"})
+        run = [["sh", "-c", "mkdir -p {destdir}{prefix}/bin && cp {source}/meson {destdir}{prefix}/bin "
+                            "&& chmod +x {destdir}{prefix}/bin/meson"]]
+        self._git(tool, "init", "-q", "-b", "main")
+        self._git(tool, "add", "-A")
+        self._git(tool, "commit", "-q", "-m", "tool")
+        entries = {"heron": {
+            "version": "1.0.0", "git": (self.tmp / "libs" / "mv-heron").as_uri(), "rev": rev,
+            "build": "commands",
+            "commands": {"tools": ["meson"], "configure": step, "build": step, "install": step}}}
+        for version, used in (("1.3.9", False), ("1.5.0", True)):
+            self.registry(dict(entries, meson={
+                "version": version, "git": tool.as_uri(), "rev": self._git(tool, "rev-parse", "HEAD").strip(),
+                "build": "commands",
+                "commands": {"tools": ["sh"], "build": [["sh", "-c", "true"]], "install": run}}))
+            failed = self.mud("build", cwd=project, env=env)
+            self.assertExit(failed, 1)
+            said = "Using meson 1.5.0 from the index, which building `heron` needs: "
+            (self.assertIn if used else self.assertNotIn)(said, failed.err)
+            (self.assertIn if used else self.assertNotIn)("this is of the index", failed.err)
+        self.registry(entries)
         # A newer one is taken from behind it.
         env["PATH"] += os.pathsep + meson("new-tools", "1.4.1")
         failed = self.mud("build", cwd=project, env=env)

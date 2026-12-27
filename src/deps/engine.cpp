@@ -188,7 +188,7 @@ std::string failure_help(const fs::path& log, const Captured& output, const fs::
   return help;
 }
 
-// What a declared PATCH_COMMAND applies, for messages: the names of the patch files it names, or
+// What a declared PATCH_COMMAND applies, for a status line: the names of the patch files it names, or
 // the command itself when it names none.
 std::string patch_files(const std::string& command) {
   std::string files;
@@ -292,11 +292,16 @@ std::string os_release() {
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
 // environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's;
 // `own` holds mud's CMake and Ninja, for a machine without them, and the Python it chose. A Meson
-// older than the library's own meson.build, in `source`, asks for is passed over.
+// older than the library's own meson.build, in `source`, asks for is passed over. What the machine
+// lacks `from_index` may give: the program of the index's package of the tool's name, when there
+// is one, at the least version given (empty: any); an empty path when there is none.
 Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
                                                    const std::vector<std::string>& tools,
                                                    const Compiler& compiler, const Tools& own,
-                                                   const fs::path& source) {
+                                                   const fs::path& source,
+                                                   const std::function<Result<fs::path>(
+                                                       const std::string&, const std::string&,
+                                                       const std::string&)>& from_index) {
   const std::string paths[] = {build_environment(compiler)["PATH"],
                                get_env("PATH").value_or("")};
   std::map<std::string, fs::path> found;
@@ -350,6 +355,16 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     }
     if (!found.contains(tool) && (tool == "cmake" || tool == "ninja")) {
       found[tool] = tool == "cmake" ? own.cmake : own.ninja;
+    }
+    if (!found.contains(tool)) {
+      auto built = from_index(tool, needed, old);
+      if (!built) {
+        return std::unexpected(built.error());
+      }
+      if (!built->empty()) {
+        found[tool] = std::move(*built);
+        continue;
+      }
     }
     if (!found.contains(tool) && !needed.empty()) {
       return fail(ticked(name) + " needs " + ticked(tool) + " " + needed + " or newer" +
@@ -623,17 +638,6 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) 
   return project;
 }
 
-// A [cmake].options value as the text after `-D<NAME>=`.
-std::string option_text(const OptionValue& value) {
-  if (const auto* text = std::get_if<std::string>(&value)) {
-    return *text;
-  }
-  if (const auto* flag = std::get_if<bool>(&value)) {
-    return *flag ? "ON" : "OFF";
-  }
-  return std::to_string(std::get<std::int64_t>(value));
-}
-
 // ---------------------------------------------------------------------------- one run
 
 class Engine {
@@ -840,6 +844,11 @@ private:
   bool uses_vulkan_sdk(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
   Result<EntryMeta> build_commands(const Build& build);
+  // The program of the index's package `tool`, built for this machine, which has none that the
+  // recipe of `name` can use (`old`, "/usr/bin/meson is 1.3.2", when it has an older one than the
+  // `needed`). Empty when the index has no such package.
+  Result<fs::path> tool_from_index(const std::string& name, const std::string& tool,
+                                   const std::string& needed, const std::string& old);
   Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
                                   const Roots& roots, CacheFindings findings,
                                   std::map<std::string, std::string> nested_machine = {});
@@ -854,7 +863,6 @@ private:
   // FetchContent declarations of the project's CMake, pinned: those the lockfile records, and
   // those of `request_.declared`, which go into the lockfile once built.
   Result<void> pin_declarations(const NameMap& map);
-  Error declared_error(const std::string& name, Error error) const;
   // `locked` as mud.lock has it: a declared folder relative to the project.
   LockedPackage as_locked(LockedPackage locked) const {
     if (locked.declared && locked.source.kind == Pin::Kind::path) {
@@ -921,6 +929,7 @@ private:
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
   std::vector<std::string> stack_; // packages being resolved, outermost first
+  std::set<std::string> building_tools_; // the index's, for recipes: none is needed to build itself
   std::map<std::string, std::string> machine_; // machine_identity's answers
   // Set when a step of the build at hand failed because it writes into its read-only source,
   // and cleared by whoever starts the build again in a copy.
@@ -1399,7 +1408,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
     auto tools =
-        find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir);
+        find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir,
+                   [&](const std::string& tool, const std::string& needed, const std::string& old) {
+                     return tool_from_index(name, tool, needed, old);
+                   });
     if (!tools) {
       return std::unexpected(tools.error());
     }
@@ -2617,6 +2629,29 @@ bool Engine::uses_vulkan_sdk(const Build& build) const {
          });
 }
 
+Result<fs::path> Engine::tool_from_index(const std::string& name, const std::string& tool,
+                                         const std::string& needed, const std::string& old) {
+  const IndexEntry* entry = index_.find(tool);
+  if (entry == nullptr ||
+      (!entry->systems.empty() &&
+       std::ranges::find(entry->systems, host_system()) == entry->systems.end())) {
+    return fs::path();
+  }
+  if ((!needed.empty() && compare_versions(entry->version, needed) < 0) ||
+      !building_tools_.insert(tool).second) {
+    return fs::path();
+  }
+  status("Using", tool + " " + entry->version + " from the index, which building " + ticked(name) +
+                      " needs: " +
+                      (old.empty() ? "this machine has none" : old + ", older than " + needed));
+  auto package = ensure(tool);
+  building_tools_.erase(tool);
+  if (!package) {
+    return std::unexpected(package.error());
+  }
+  return find_program(tool, ((*package)->prefix / "bin").string()).value_or(fs::path());
+}
+
 // backends.md, "Running": the recipe's commands in the build folder, the install staged.
 Result<EntryMeta> Engine::build_commands(const Build& build) {
   const std::string& name = build.name;
@@ -2918,8 +2953,13 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   // An entry whose packages define no target gets one written by mud, which the probe then
   // reads like any other. One that installs a package and nothing of a library is a package of
   // CMake modules, and is complete as it is.
+  // So is one that installs programs alone, for the recipes that run them.
+  std::error_code no_folder;
+  const bool programs = discovery && discovery->broken.empty() && discovery->not_found.empty() &&
+                        discovery->packages.empty() && !installs_library(prefix) &&
+                        fs::directory_iterator(prefix / "bin", no_folder) != fs::directory_iterator();
   std::optional<GeneratedPackage> generated;
-  if (discovery && discovery->broken.empty() &&
+  if (discovery && !programs && discovery->broken.empty() &&
       (discovery->packages.empty() || !discovery->not_found.empty() || installs_library(prefix)) &&
       std::all_of(discovery->packages.begin(), discovery->packages.end(),
                   [](const ExportedPackage& package) { return package.targets.empty(); })) {
@@ -2978,7 +3018,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
       candidates.push_back(ExportedPackage{broken.find, false, {}, broken.targets});
     }
   }
-  if (candidates.empty()) {
+  if (candidates.empty() && !programs) {
     if (discovery->broken.empty()) {
       return discard(Error{ticked(name) + " installs no CMake package",
                            "mud links a dependency through the CMake package it installs",
@@ -3216,8 +3256,10 @@ Result<void> Engine::pin_declarations(const NameMap& map) {
   }
   for (auto& [name, locked] : declared_) {
     // A folder of this machine, the project's own most often, is built with the project.
+    // So is one whose source the project patches: FetchContent runs the PATCH_COMMAND there.
     locked.in_tree = locked.in_tree ||
-                     (locked.source.kind == Pin::Kind::path && locked.populate.empty());
+                     ((locked.source.kind == Pin::Kind::path || patches_.contains(name)) &&
+                      locked.populate.empty());
   }
   // The project's configure changes targets of these as its own: they are built in its tree.
   for (const auto& [name, why] : request_.in_tree) {
@@ -3381,21 +3423,6 @@ Result<std::string> Engine::populate_for(const std::string& dependency,
   return name;
 }
 
-// An error of a declared package. When its declaration patches its source, which mud does not do,
-// the way out is the index's copy.
-Error Engine::declared_error(const std::string& name, Error error) const {
-  if (const auto patch = patches_.find(name);
-      patch != patches_.end() && error.message.find(ticked(name)) != std::string::npos) {
-    error.help += (error.help.empty() ? "" : "; ") + ("its declaration patches its source (" +
-                  patch_files(patch->second) + "), which mud does not apply");
-    if (index_.find(name) != nullptr) {
-      error.help += "; the index's " + ticked(name) + " answers the project's own lookup of it "
-                    "instead: mud add " + name;
-    }
-  }
-  return error;
-}
-
 Result<Graph> Engine::run() {
   lock_path_ = lockfile_path(request_.project_root);
   auto lockfile = load_lockfile_at(lock_path_);
@@ -3531,8 +3558,8 @@ Result<Graph> Engine::run() {
         status("Using", deps::label(as_locked(declared_.at(dep.name))) + ", declared " +
                             (it->second.empty() ? "with FetchContent" : "at " + it->second));
         if (const auto patch = patches_.find(dep.name); patch != patches_.end()) {
-          warning(ticked(dep.name) + " is declared with a patch (" + patch_files(patch->second) +
-                  "), which mud does not apply: it is built as released");
+          status("Using", deps::label(declared_.at(dep.name)) + " in the project's build (its " +
+                              "declaration patches it: " + patch_files(patch->second) + ")");
         }
       }
       auto ensured = ensure(dep.name);
@@ -3540,8 +3567,7 @@ Result<Graph> Engine::run() {
       // own: FetchContent would have built it in the project's tree, where what it installs does
       // not matter and the project's settings reach it, and so does mud from now on.
       if (!ensured && dep.declared && !declared_.at(dep.name).in_tree) {
-        if (const auto why = deps::store_cannot_stand_in(dep.name, ensured.error(),
-                                                         patches_.contains(dep.name))) {
+        if (const auto why = deps::store_cannot_stand_in(dep.name, ensured.error())) {
           declared_.at(dep.name).in_tree = true;
           status("Using", deps::label(declared_.at(dep.name)) + " in the project's build (" +
                               *why + ")");
@@ -3549,8 +3575,7 @@ Result<Graph> Engine::run() {
         }
       }
       if (!ensured) {
-        return std::unexpected(dep.declared ? declared_error(dep.name, ensured.error())
-                                            : ensured.error());
+        return std::unexpected(ensured.error());
       }
       // Recorded once it is built, so that a declaration that cannot be built leaves nothing
       // behind once it is gone.
@@ -3854,7 +3879,8 @@ std::vector<Updated> describe_lock_updates(const Lockfile& before, const Lockfil
 namespace {
 
 // moved_file: by member of a workspace ("" for a project that is none) and dependency, the
-// [key, name] pairs its add took off the lists. What is not of that form is as if not there.
+// [key, name] pairs its add took off the lists, and ["with", name] for each dependency it brought
+// along. What is not of that form is as if not there.
 nlohmann::json read_moved(const fs::path& project_root) {
   const auto text = read_file(project_root / names::project_dir / names::moved_file);
   nlohmann::json json = nlohmann::json::parse(text.value_or(""), nullptr, false);
@@ -3871,6 +3897,21 @@ nlohmann::json read_moved(const fs::path& project_root) {
 
 Result<void> write_moved(const fs::path& project_root, const nlohmann::json& record) {
   return write_file(project_root / names::project_dir / names::moved_file, record.dump(2) + "\n");
+}
+
+// The dependencies that the add of `name` brought along, in the record of one member.
+std::vector<std::string> brought_along(const nlohmann::json& of_member, const std::string& name) {
+  std::vector<std::string> out;
+  const auto items = of_member.is_object() ? of_member.find(name) : of_member.end();
+  if (items == of_member.end() || !items->is_array()) {
+    return out;
+  }
+  for (const auto& item : *items) {
+    if (item.is_array() && item.size() == 2 && item[0] == "with" && item[1].is_string()) {
+      out.push_back(item[1].get<std::string>());
+    }
+  }
+  return out;
 }
 
 // What an add changes, to be written once every library of the command has its place in it.
@@ -4065,12 +4106,17 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
     }
     result.entries.push_back(std::move(*added));
   }
+  const auto along = [](const AddEntry& entry) { return !entry.with.empty(); };
   if (std::ranges::any_of(result.entries,
-                          [](const Added& added) { return !added.moved_from_machine.empty(); })) {
+                          [](const Added& added) { return !added.moved_from_machine.empty(); }) ||
+      std::ranges::any_of(request.entries, along)) {
     nlohmann::json record = read_moved(request.project_root);
     for (const Added& added : result.entries) {
-      if (!added.moved_from_machine.empty()) {
-        record[request.member][added.name] = added.moved_from_machine;
+      record[request.member][added.name] = added.moved_from_machine;
+    }
+    for (const AddEntry& entry : request.entries) {
+      if (along(entry)) {
+        record[request.member][entry.with].push_back(nlohmann::json::array({"with", entry.name}));
       }
     }
     if (auto written = write_moved(request.project_root, record); !written) {
@@ -4095,6 +4141,18 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   return result;
 }
 
+std::map<std::string, std::string> added_along(const fs::path& project_root) {
+  std::map<std::string, std::string> out;
+  for (const auto& [member, dependencies] : read_moved(project_root).items()) {
+    for (const auto& [name, items] : dependencies.items()) {
+      for (std::string& other : brought_along(dependencies, name)) {
+        out.emplace(std::move(other), name);
+      }
+    }
+  }
+  return out;
+}
+
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
                                                  const std::vector<std::string>& names,
                                                  const std::string& member) {
@@ -4107,7 +4165,19 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   if (!files) {
     return std::unexpected(files.error());
   }
-  auto removed = deps::plan_remove(names, files->entries);
+  nlohmann::json record = read_moved(project_root);
+  std::vector<std::string> all = names;
+  std::map<std::string, std::string> with;
+  for (const std::string& name : names) {
+    for (const std::string& other : brought_along(record[member], name)) {
+      const ManifestDep* entry = deps::manifest_entry(files->entries, other);
+      if (entry != nullptr && !entry->is_override && std::ranges::find(all, other) == all.end()) {
+        all.push_back(other);
+        with[other] = name;
+      }
+    }
+  }
+  auto removed = deps::plan_remove(all, files->entries);
   if (!removed) {
     return std::unexpected(removed.error());
   }
@@ -4116,7 +4186,8 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
     return std::unexpected(lockfile.error());
   }
   std::string text = files->text;
-  for (const Removed& entry : *removed) {
+  for (Removed& entry : *removed) {
+    entry.with = with[entry.name];
     auto edited = deps::edit_without_dependency(text, entry.name);
     if (!edited) {
       return std::unexpected(edited.error());
@@ -4125,7 +4196,6 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   }
   // What an add took off the lists of the machine's packages goes back on them, so that the project
   // builds as before it (wrapped.md, "When a library that was moved does not fit").
-  nlohmann::json record = read_moved(project_root);
   bool recorded = false;
   for (Removed& entry : *removed) {
     const auto of_member = record.find(member);

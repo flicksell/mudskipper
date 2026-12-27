@@ -854,6 +854,38 @@ bool looks_like_archive_url(std::string_view url) {
   return false;
 }
 
+// What to do when the version of `package` that the build has does not satisfy a lookup of version
+// `asked` ("2.5", or a range "1.2...2"): the index's version with the first number asked for, or
+// that it has none, which leaves the library to this machine.
+std::string version_help(const NameMap& map, const std::string& package, const std::string& asked) {
+  const auto known = map.versions.find(package);
+  const std::string least = asked.substr(0, asked.find("..."));
+  if (known != map.versions.end() && !least.empty()) {
+    const auto first = [](std::string_view version) {
+      return std::string(version.substr(0, version.find_first_of(".-+")));
+    };
+    const auto used = map.in_use.find(package);
+    const std::string in_use = used == map.in_use.end() ? known->second.back() : used->second;
+    std::string fits;
+    for (const std::string& version : known->second) { // oldest first
+      if (first(version) != first(least) || compare_versions(version, least) < 0) continue;
+      fits = version;
+      if (compare_versions(version, least) == 0) break; // as when asked for with EXACT
+    }
+    const std::string tool(names::tool);
+    if (!fits.empty() && fits != in_use) {
+      return "the index also has " + ticked(package) + " " + fits + ": " +
+             ticked(tool + " remove " + package) + ", then " +
+             ticked(tool + " add " + package + "@" + fits);
+    }
+    if (fits.empty() && first(in_use) != first(least)) {
+      return "the index has no version " + first(least) + " of " + ticked(package) +
+             ": it can stay on this machine, and other libraries still move to mud";
+    }
+  }
+  return "mud builds one version of each package; check the version or components required";
+}
+
 } // namespace
 
 std::optional<Error> diagnose_configure_failure(std::string_view project_name,
@@ -919,13 +951,12 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                    failed->reason, exit_failure};
     }
     const std::string why = not_found_chain(log, at);
-    std::string help =
-        "mud builds one version of each package; check the version or components required";
+    std::string help = version_help(map, mapped.value_or(""), failed->version);
     // Parts of it that other packages provide: qtsvg for the Svg of Qt6.
     if (const auto parts = deps::missing_parts(log, at, map); !parts.empty()) {
-      help = "add what it lacks with: ";
-      for (std::size_t i = 0; i < parts.size(); ++i) {
-        help += (i == 0 ? "" : ", then ") + tool + " add " + parts[i].package;
+      help = "add what it lacks with: " + tool + " add";
+      for (const deps::MissingPart& part : parts) {
+        help += " " + part.package;
       }
     }
     return Error{self + " requires " + what + ", which " + copy + " does not satisfy" +

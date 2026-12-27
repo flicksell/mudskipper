@@ -3,6 +3,7 @@
 #include "doctest/doctest.h"
 
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -301,4 +302,44 @@ TEST_CASE("uses: a header in a folder with a library's name is that library's") 
   CHECK(named("asio.hpp") == "asio");
   CHECK(named("trompeloeil/mock.hpp") == "trompeloeil");
   CHECK(named("gmock/gmock.h") == "googletest"); // a folder with no library's name: the table
+}
+
+TEST_CASE("uses: what moves along with a package") {
+  using Answer = mud::Request::Answer;
+  test::TempDir temp;
+  const fs::path cmake = temp.path / "lib" / "cmake";
+  test::put(cmake / "SDL2_mixer" / "targets.cmake",
+            "set_target_properties(SDL2_mixer::SDL2_mixer PROPERTIES INTERFACE_SDL2_SHARED ON)\n");
+  test::put(cmake / "SDL2_net" / "SDL2_netConfig.cmake", "# made for libSDL2::none\n");
+  test::put(cmake / "Qt6Tools" / "Qt6ToolsConfig.cmake", "target_link_libraries(x Qt6::Core)\n");
+  mud::NameMap map;
+  map.by_find = {{"qt6", "qt"},           {"qt6core", "qt"},        {"qt6svg", "qtsvg"},
+                 {"qt6tools", "qttools"}, {"qt6quick", "qtquick"},  {"sdl2", "sdl2"},
+                 {"sdl2_mixer", "sdl2_mixer"}, {"sdl2_net", "sdl2_net"}};
+  map.elsewhere = {{"qtquick", {"windows"}}};
+
+  std::vector<mud::Request> requests;
+  mud::Request qt = lookup("QT", Answer::machine, cmake / "Qt6");
+  qt.names = {"Qt6", "Qt5"};
+  qt.components = {"Core", "Svg", "Quick", "Unknown"};
+  requests.push_back(qt);
+  requests.push_back(lookup("Qt6Tools", Answer::machine, cmake / "Qt6Tools"));
+  requests.push_back(lookup("SDL2", Answer::machine, cmake / "SDL2"));
+  requests.push_back(lookup("SDL2_mixer", Answer::machine, cmake / "SDL2_mixer"));
+  requests.push_back(lookup("SDL2_net", Answer::machine, cmake / "SDL2_net"));
+
+  const auto moves = [&](const std::set<std::string>& added, const std::set<std::string>& known) {
+    std::vector<std::string> out;
+    for (const mud::MovesAlong& other : mud::moves_along(requests, map, added, known)) {
+      out.push_back(other.package + " with " + other.with + ": " + other.why);
+    }
+    return out;
+  };
+  CHECK(moves({"qt"}, {}) ==
+        Words{"qtsvg with qt: the project asks `Qt6` for `Svg`",
+              "qttools with qt: this machine's `Qt6Tools` is made for its own `Qt6`"});
+  CHECK(moves({"qt", "qtsvg"}, {"qttools"}).empty());
+  CHECK(moves({"sdl2"}, {}) ==
+        Words{"sdl2_mixer with sdl2: this machine's `SDL2_mixer` is made for its own `SDL2`"});
+  CHECK(moves({"sdl2_mixer"}, {}).empty());
 }

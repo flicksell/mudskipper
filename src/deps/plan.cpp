@@ -654,8 +654,7 @@ std::unexpected<Error> machine_dependency_error(std::string_view name, std::stri
               "name both in [dependencies] to have them built by " + std::string(names::tool));
 }
 
-std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
-                                                 bool patched) {
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error) {
   const std::string own = ticked(name);
   struct Refusal {
     std::string_view text;   // what follows the name in the error
@@ -681,9 +680,6 @@ std::optional<std::string> store_cannot_stand_in(std::string_view name, const Er
   if (message.starts_with(own + " requires ") &&
       message.ends_with(", which comes from this machine")) {
     return "it" + std::string(message.substr(own.size()));
-  }
-  if (patched) {
-    return std::nullopt;
   }
   const std::string alone = "mud cannot build it on its own: ";
   for (const std::string_view step : {"configuring", "building", "installing"}) {

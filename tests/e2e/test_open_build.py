@@ -419,18 +419,16 @@ class OpenFetchContent(MudTestCase):
         self.assertEqual(ran.out, "bar=42\n", msg=repr(ran))
 
     def test_a_library_mud_cannot_build_is_left_to_fetchcontent(self):
-        # Its patch is what makes the source build, and mud applies none.
+        # It builds only in a clone, and mud keeps a source without its history.
         url, _ = self.lib_repo("ix-base", tag="v1")
         source = self.tmp / "libs" / "ix-base"
         cmake = (source / "CMakeLists.txt").read_text(encoding="utf-8")
         self.lib_commit("ix-base", {
-            "CMakeLists.txt": cmake + '\nif(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/patched")\n'
-                                      '  message(FATAL_ERROR "needs its patch")\nendif()\n'})
+            "CMakeLists.txt": cmake + '\nif(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")\n'
+                                      '  message(FATAL_ERROR "needs its history")\nendif()\n'})
         self.registry({})
         proj = self.declaring(
-            "patched",
-            f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG main\n"
-            "  PATCH_COMMAND ${CMAKE_COMMAND} -E touch patched)")
+            "cloned", f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG main)")
         ran = self.mud("run", cwd=proj)
         self.assertFellBack(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
@@ -454,9 +452,10 @@ class OpenFetchContent(MudTestCase):
             '  string(REPLACE 101 202 text "${text}")\n  file(WRITE ${file} "${text}")\n'
             "endforeach()\n", encoding="utf-8")
         ran = self.mud("run", cwd=proj)
-        self.assertFellBack(ran)
+        self.assertOk(ran)
         self.assertEqual(ran.out, "base=202\n", msg=repr(ran))
-        self.assertIn("the project patches `mybase`", ran.err, msg=repr(ran))
+        self.assertIn("in the project's build (its declaration patches it: ", ran.err, msg=repr(ran))
+        self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
         self.assertRunsAgain(proj, "base=202\n")
 
     def test_a_library_that_requires_a_package_of_the_machine_is_built_with_the_project(self):

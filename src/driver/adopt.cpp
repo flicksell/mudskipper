@@ -732,9 +732,9 @@ std::string own_toolchain(const fs::path& project_root, const fs::path& build_di
 
 // Why an isolated build would not build a project whose observing configure in `build_dir` went
 // through: what its checks refuse (wrapped.md, "Checks before configuring" and "The toolchain and
-// hook checks"), and a declared library that only its patch may make build. Empty when nothing.
+// hook checks"). Empty when nothing.
 std::string isolated_build_obstacle(const fs::path& project_root, const Tools& tools,
-                                    const Lookups& lookups, const std::string& own_toolchain) {
+                                    const std::string& own_toolchain) {
   const std::string root = "CMakeLists.txt";
   const std::string text = read_file(project_root / root).value_or("");
   if (const auto checked = wrapped::check(text, root, tools.cmake_version,
@@ -744,13 +744,6 @@ std::string isolated_build_obstacle(const fs::path& project_root, const Tools& t
   }
   if (!own_toolchain.empty()) {
     return "it chooses the toolchain file `" + own_toolchain + "` itself";
-  }
-  const auto patched = std::ranges::find_if(lookups.requests, [](const Request& request) {
-    return own_lookup(request) && !request.patch.empty();
-  });
-  if (patched != lookups.requests.end()) {
-    return "it patches `" + patched->name + "`, which it declares with FetchContent, and mud "
-           "applies no patch";
   }
   return {};
 }
@@ -852,7 +845,8 @@ std::optional<ProjectToolchain> find_project_toolchain(const fs::path& project_r
 }
 
 Result<Observation> observe(const fs::path& project_root,
-                            const std::optional<std::string>& toolchain) {
+                            const std::optional<std::string>& toolchain,
+                            const std::map<std::string, OptionValue>& options) {
   fs::path chained;
   if (toolchain) {
     auto resolved = resolve_toolchain(project_root, *toolchain);
@@ -939,6 +933,9 @@ Result<Observation> observe(const fs::path& project_root,
                     "-DCMAKE_TOOLCHAIN_FILE=" + toolchain_path.generic_string(),
                     "-DCMAKE_BUILD_TYPE=" + profile.build_type,
                     "-DMUD_PROFILE=dev"};
+  std::vector<std::string> own_options;
+  for (const auto& [name, value] : options) own_options.push_back("-D" + name + "=" + option_text(value));
+  configure.args.insert(configure.args.begin() + 4, own_options.begin(), own_options.end());
   for (std::string& argument : hook_arguments(*hook_file, hook_dir, {})) {
     configure.args.push_back(std::move(argument));
   }
@@ -984,10 +981,11 @@ Result<Observation> observe(const fs::path& project_root,
                 "-DCMAKE_C_COMPILER=" + compiler->cc.generic_string(),
                 "-DCMAKE_CXX_COMPILER=" + compiler->cxx.generic_string(),
                 "-DCMAKE_BUILD_TYPE=" + profile.build_type};
+  plain.args.insert(plain.args.begin() + 4, own_options.begin(), own_options.end());
   if (!chained.empty()) plain.args.push_back("-DCMAKE_TOOLCHAIN_FILE=" + chained.generic_string());
   if (observation.configured) {
     observation.obstacle =
-        isolated_build_obstacle(project_root, *tools, observation.lookups,
+        isolated_build_obstacle(project_root, *tools,
                                 own_toolchain(project_root, build_dir, chained, plain));
     return observation;
   }
