@@ -102,7 +102,7 @@ class WindowsConsole(MudTestCase):
         })
         start = time.monotonic()
         shown = self.show("mud build", proj, interrupt_at=str(proj / ".mud/build/dev/started"))
-        self.assertLess(time.monotonic() - start, 25, msg=repr(shown))
+        self.assertLess(time.monotonic() - start, 25, msg=f"{self.env().get('MUD_NINJA')}: {shown!r}")
         self.assertNotEqual(shown.code, 0, msg=repr(shown))
         self.assertNotIn("error:", shown.text, msg=repr(shown))
         cmake = proj / "CMakeLists.txt"

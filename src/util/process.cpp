@@ -295,7 +295,7 @@ Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err,
     return fail(failure(command, win32::error_text(code)));
   }
   if (job != nullptr) {
-    // Where this is refused, an interrupt waits for what the child has started, as Ninja does.
+    // Where this is refused, an interrupt waits for the child and what it has started.
     AssignProcessToJobObject(job, process.hProcess);
     ResumeThread(process.hThread);
   }
@@ -358,10 +358,10 @@ BOOL WINAPI on_console_event(DWORD event) {
   if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
     return FALSE;
   }
-  // The child gets it as well, and ends first. Ninja tells its steps and then waits for them, but
-  // not every program of a step heeds it: those are ended after two seconds, which leaves Ninja
-  // to take away what they had half made, and Ninja itself three seconds later. A second Ctrl-C
-  // does not wait.
+  // The child gets it as well, and ends first: mud's own Ninja does at once, with its steps. With
+  // another Ninja (that of the CI's machines) a step was seen to run to its end. What a tool has
+  // started is ended after two seconds, which leaves Ninja to take away what was half made, and
+  // the tool itself three seconds later. A second Ctrl-C does not wait.
   if (interrupted_flag.exchange(true)) {
     end_tools(true);
     return TRUE;
