@@ -2313,8 +2313,8 @@ Result<Compiler> compiler_for(bool needed, bool open, const State& state,
 
 // compiler_for, for a project whose toolchain file may name a target (toolchain.md, "A toolchain
 // file that names a target"): then the target's compilers. An open build without dependencies has
-// CMake read the file alone, so nothing asks what it names, but on Windows, where that decides
-// the environment. `host` gets this machine's own compiler when the target's programs do not run
+// CMake read the file alone, so nothing asks what it names, but for one given with --toolchain,
+// and on Windows, where that decides the environment. `host` gets this machine's own compiler when the target's programs do not run
 // here, for what has to.
 Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
                                       const Manifest& manifest, const State& state,
@@ -2344,8 +2344,9 @@ Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
     }
     return own;
   }
-  if (!manifest.toolchain || (this_os() != Os::windows && open && manifest.dependencies.empty() &&
-                              manifest.dev_dependencies.empty())) {
+  if (!manifest.toolchain ||
+      (this_os() != Os::windows && !options.toolchain && open && manifest.dependencies.empty() &&
+       manifest.dev_dependencies.empty())) {
     return own;
   }
   auto file = resolve_toolchain(options.project_root, *manifest.toolchain);

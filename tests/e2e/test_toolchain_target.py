@@ -328,6 +328,15 @@ class ToolchainFlag(ToolchainCase):
                 self.quiet(self.mud("build", "--toolchain", "target.cmake", cwd=proj))
         self.assertEqual(len(self.entries("tc-flavour")), 2)
 
+    def test_a_project_without_dependencies_or_a_mud_toml(self):
+        proj = self.make_project("plain", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\nadd_executable(app main.cpp)\n",
+            "main.cpp": "int main() {}\n", "target.cmake": TOOLCHAIN, "flags.cmake": flags(5)})
+        for args in (("build",), ("run",), ("status",)):
+            ran = self.mud(*args, *(() if args == ("status",) else ("--toolchain", "target.cmake")), cwd=proj)
+            self.assertOk(ran)
+            self.assertIn(f"for {NAME}", ran.err)
+
     def test_a_file_that_is_not_there(self):
         proj = self.app("")
         failed = self.mud("build", "--toolchain", "no.cmake", cwd=proj)

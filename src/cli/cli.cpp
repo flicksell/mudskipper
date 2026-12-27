@@ -292,8 +292,9 @@ Result<Args> parse(int argc, char** argv) {
 std::string usage(std::string_view command) {
   const std::string build_flags = "      --release      Use the release profile\n"
                                   "  -j, --jobs <n>     Parallel build jobs, 1 or more\n"
-                                  "      --toolchain <file>  Build with this CMake toolchain file, for\n"
-                                  "                     the system it names, in a folder of its own\n";
+                                  "      --toolchain <file>\n"
+                                  "                     Build with this CMake toolchain file, for the\n"
+                                  "                     system it names, in a folder of its own\n";
   const std::string members_flag =
       "  -p, --package <m>  In a workspace: the member <m>; may be repeated\n";
   const std::string member_flag = "  -p, --package <m>  In a workspace: the member <m>\n";
