@@ -56,7 +56,7 @@ The profile's own fields for the compilers (id, version, predefined macros, SHA-
 
 A build with no such file has no `target` member, so **its keys are what they were**.
 
-Not in the key: the paths of the files and the compilers, as everywhere. A sysroot that is updated in place under the same path is noticed by the predefined macros (the C library's version) and by the files a library's configure found in it, which are in `machine` with their hashes; not by a header it only includes. That is a known gap.
+Not in the key: the paths of the files and the compilers, as everywhere. A sysroot that is updated in place under the same path is noticed by the predefined macros (the C library's version) and by the files a library's configure found in it, which are in `machine` with their hashes; not by a header it only includes. That is a known gap. So is a library whose build starts another build system by itself (`ExternalProject` with a `configure` script): nothing tells that one of the target, and its objects are for this machine. The link then fails; a check of each installed archive's processor would say so earlier.
 
 ## How a library's build gets it
 
@@ -70,6 +70,8 @@ A library is configured with a toolchain file of `mud`'s that includes the user'
 
 - A compiler named without a folder (`aarch64-linux-gnu-g++`) is looked for once, on the user's `PATH`, and written out: a library's build has a fixed `PATH`.
 - The environment of a library's build stays the fixed one, with the variables of the table above. A vendor's SDK is nearly always found through one.
+- The emulator is written out too, as CMake found it: Emscripten's file looks for Node, which a fixed `PATH` hides.
+- On a Mac, `CMAKE_OSX_ARCHITECTURES` and its kin become cache entries. A file that sets them as ordinary variables works for a new project and silently not for a library that asks for a CMake older than 3.21, which would be compiled for the wrong processor.
 - A file that sets `CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY` makes CMake look below the sysroot alone. The store's folders are added to `CMAKE_FIND_ROOT_PATH`, which is how CMake lets a prefix be found in such a build.
 - `[cmake] environment` stays the project's.
 
@@ -85,7 +87,7 @@ Settings of a library by system (`[linux]`, `[windows]`, `systems`) are read for
 
 Some libraries run a program they have just built: protobuf's `protoc` in its own tests and in every library that has `.proto` files, Qt's `moc`, LLVM's `llvm-tblgen`. Built for the target, it does not start.
 
-Today: when the toolchain file sets `CMAKE_CROSSCOMPILING_EMULATOR`, CMake runs such a program through it, and it works. Otherwise the build stops, and the error says that the library runs a program it built, for which system, and what can be done.
+Today: when the toolchain file sets `CMAKE_CROSSCOMPILING_EMULATOR`, CMake runs such a program through it, and it works, slowly for a large one. Otherwise the build stops, and the error says that the library runs a program it built, for which system, and what can be done.
 
 What it will be:
 
