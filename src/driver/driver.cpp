@@ -2514,9 +2514,12 @@ bool take_host_programs(State& state, const std::string& profile, const Graph& g
     packages.push_back(&package);
   }
   const std::set<std::string> used = programs_run(tools, build_dir, packages);
+  if (used.empty()) {
+    return false;
+  }
   std::vector<std::string>& known = state.host_programs[profile];
   known.insert(known.end(), used.begin(), used.end());
-  return !used.empty();
+  return true;
 }
 
 // `failure` is filled as far as the build gets.
@@ -2726,14 +2729,16 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         project = std::move(*again);
       }
       const bool plain_fetch = state.plain_fetch.contains(profile_name);
+      const auto runs = state.host_programs.find(profile_name);
       auto graph = ensure_dependencies(
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
                       plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
                       package.manifest.debug_dependencies, in_tree, open,
                       host ? &*host : nullptr, &host_manifest,
-                      {state.host_programs[profile_name].begin(),
-                       state.host_programs[profile_name].end()}},
+                      runs == state.host_programs.end()
+                          ? std::set<std::string>()
+                          : std::set<std::string>(runs->second.begin(), runs->second.end())},
           compiler, tools);
       if (!graph) {
         if (!declared.empty()) {
