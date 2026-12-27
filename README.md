@@ -73,3 +73,7 @@ The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on 
 ## Contributing
 
 To add a library to the index, see [Adding libraries to the index](docs/contributing-to-index.md). To work on `mud` itself, see [For contributors](docs/for-contributors.md).
+
+## Licence
+
+MIT: see [LICENSE](LICENSE). The sources of other projects that are compiled into `mud` keep their own licences, listed in [third_party](third_party/README.md).
