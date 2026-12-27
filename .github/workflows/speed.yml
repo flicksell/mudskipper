@@ -2,9 +2,6 @@ name: Speed
 
 # mud beside plain CMake on real projects, timed (tests/sweep/speed.py). Started by hand.
 on:
-  push:
-    branches: [fix-speed]
-    paths: [.github/workflows/speed.yml]
   workflow_dispatch:
     inputs:
       base:
