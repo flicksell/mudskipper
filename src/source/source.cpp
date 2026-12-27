@@ -423,9 +423,13 @@ bool is_local_url(std::string_view url) {
          url.starts_with("./") || url.starts_with("../") || drive;
 }
 
-// The gitlinks of the commit checked out at `dir`: path -> commit.
-Result<std::map<std::string, std::string>> list_gitlinks(const fs::path& dir,
-                                                        std::string_view url) {
+constexpr std::string_view gitlink = "160000 commit ";
+constexpr std::string_view symbolic_link = "120000 blob ";
+
+// What is of `kind` in the commit checked out at `dir`: path -> object.
+Result<std::map<std::string, std::string>> list_tree_entries(const fs::path& dir,
+                                                             std::string_view url,
+                                                             std::string_view kind) {
   auto listed = run_git({"ls-tree", "-r", "-z", "--full-tree", "HEAD"}, dir);
   if (!listed) {
     return fail("cannot fetch " + std::string(url) + ": " + listed.error().message);
@@ -442,10 +446,10 @@ Result<std::map<std::string, std::string>> list_gitlinks(const fs::path& dir,
     const std::string_view entry = rest.substr(0, end);
     rest.remove_prefix(std::min(end + 1, rest.size()));
     const std::size_t tab = entry.find('\t');
-    if (tab == std::string_view::npos || !entry.starts_with("160000 commit ")) {
+    if (tab == std::string_view::npos || !entry.starts_with(kind)) {
       continue;
     }
-    const std::string_view object = entry.substr(14, tab - 14);
+    const std::string_view object = entry.substr(kind.size(), tab - kind.size());
     if (is_hex(object, commit_length)) {
       links.emplace(std::string(entry.substr(tab + 1)), ascii_lower(object));
     }
@@ -501,7 +505,7 @@ std::map<std::string, std::string> read_gitmodules(const fs::path& dir) {
 // at its gitlink, and removes their `.git` folders. With `wanted.all`, also their submodules.
 Result<void> fetch_submodules(const fs::path& dir, std::string_view url,
                               std::string_view commit, const Submodules& wanted) {
-  auto links = list_gitlinks(dir, url);
+  auto links = list_tree_entries(dir, url, gitlink);
   if (!links) {
     return std::unexpected(links.error());
   }
@@ -1054,6 +1058,7 @@ void remember_pin(const Layout& layout, const std::string& claim) {
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
                                      const std::string& folder,
                                      const std::vector<std::string>& patterns,
+                                     const std::function<bool(std::string_view)>& no_link,
                                      const fs::path& dest) {
   if (auto git = need_git(url, "fetch"); !git) {
     return std::unexpected(git.error());
@@ -1085,6 +1090,21 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   }
   if (auto kept = fix_attributes(clone); !kept) {
     return failed(kept.error().message);
+  }
+  // Looked for in the commit: the patterns pass over a link in the place of a folder, and git
+  // writes one as a plain file on Windows.
+  auto links = list_tree_entries(clone, url, symbolic_link);
+  if (!links) {
+    remove_tree(clone);
+    return std::unexpected(links.error());
+  }
+  const std::string start = folder.empty() ? std::string() : folder + "/";
+  for (const auto& [path, object] : *links) {
+    // A link on the way to `folder`, or one in it.
+    if (start.starts_with(path + "/") ||
+        (path.starts_with(start) && no_link(std::string_view(path).substr(start.size())))) {
+      return failed("it holds a symbolic link: " + path);
+    }
   }
   // The file that `git sparse-checkout set --no-cone` writes, whose options differ between
   // versions of git.
@@ -1314,11 +1334,40 @@ std::vector<std::string> unfetched_submodules(const fs::path& dir) {
 
 namespace {
 
+// The first line of a patch that makes a symbolic link, or changes where one leads; empty when
+// there is none. Git writes a file's kind in its mode, in octal: `new file mode 120000`.
+std::string_view link_in_patch(std::string_view patch) {
+  while (!patch.empty()) {
+    const std::string_view line = patch.substr(0, patch.find('\n'));
+    patch.remove_prefix(std::min(line.size() + 1, patch.size()));
+    std::string_view mode;
+    for (const std::string_view start : {"new file mode ", "new mode "}) {
+      if (line.starts_with(start)) {
+        mode = line.substr(start.size());
+      }
+    }
+    if (line.starts_with("index ")) { // index <hash>..<hash> <mode>
+      const std::size_t space = line.find(' ', std::string_view("index ").size());
+      mode = space == std::string_view::npos ? std::string_view() : line.substr(space + 1);
+    }
+    mode.remove_prefix(std::min(mode.find_first_not_of(" \t0"), mode.size()));
+    if (mode.starts_with("12") && trim_line(mode).size() == 6) {
+      return trim_line(line);
+    }
+  }
+  return {};
+}
+
 // What the index changes in the source at `root` (index.md, "Patches and files"): its patches, in
 // their order, then its files. `beside` is a path next to which a patch may be written for git.
 Result<void> apply_changes(const fs::path& root, const SourceChanges& changes,
                            const fs::path& beside) {
   for (const SourceChange& patch : changes.patches) {
+    if (const std::string_view link = link_in_patch(patch.text); !link.empty()) {
+      return fail("the index's patch " + patch.path + " makes a symbolic link: " +
+                      std::string(link),
+                  "a patch changes plain files only");
+    }
     fs::path file = beside;
     file += ".patch";
     CleanupDir cleanup(file);
@@ -1327,9 +1376,11 @@ Result<void> apply_changes(const fs::path& root, const SourceChanges& changes,
     }
     // In no repository: inside one, git passes over the files that are not that repository's. It
     // applies a patch whole or not at all, and writes neither outside the folder it runs in nor
-    // through a symbolic link.
-    auto command = git_command({"-c", "apply.ignoreWhitespace=no", "apply", "-p1",
-                                "--whitespace=nowarn", "--", fs::absolute(file).string()});
+    // through a symbolic link. Without core.symlinks it can make no link either, whatever the
+    // patch says: a git before 2.39.2 wrote through one that the same patch made.
+    auto command = git_command({"-c", "apply.ignoreWhitespace=no", "-c", "core.symlinks=false",
+                                "apply", "-p1", "--whitespace=nowarn", "--",
+                                fs::absolute(file).string()});
     if (!command) {
       return fail("cannot apply the index's patch " + patch.path + ": git is not installed",
                   git_install_help());

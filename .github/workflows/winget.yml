@@ -1,0 +1,50 @@
+name: winget manifests
+
+# Checks the manifests that .github/release/winget/submit.sh proposes to winget, when they change:
+# winget's own validation, then an install from them and a first project.
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/release/winget/**", ".github/workflows/winget.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    name: Validate and install
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # The machine's own winget can be older than the schema of the manifests.
+      - name: The newest winget
+        run: |
+          Install-Module Microsoft.WinGet.Client -RequiredVersion 1.30.320 -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
+          winget --version
+      - name: Validate
+        run: |
+          $manifests = (Get-ChildItem .github\release\winget\manifests -Recurse -Filter *.installer.yaml).DirectoryName
+          "MANIFESTS=$manifests" >> $env:GITHUB_ENV
+          winget validate --manifest $manifests --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget validate: $LASTEXITCODE" }
+      - name: Install
+        run: |
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:MANIFESTS --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget install: $LASTEXITCODE" }
+      - name: First project
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          $PSNativeCommandUseErrorActionPreference = $true
+          # What a new terminal has.
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+          (Get-Command mud).Source
+          mud --version
+          mud new hello
+          Set-Location hello
+          mud run | Tee-Object -Variable shown
+          if ($shown -notcontains 'Hello from hello!') { throw 'the program did not say hello' }
