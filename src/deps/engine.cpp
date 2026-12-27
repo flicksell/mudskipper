@@ -2388,9 +2388,11 @@ Result<const ResolvedPackage*> Engine::host_entry(const std::string& name,
 }
 
 Result<void> Engine::give_host_programs(const Build& build) {
-  if (!builds_for_host() || !compiler_.target->emulator.empty()) {
-    return {}; // CMake has the emulator run them
+  if (!builds_for_host()) {
+    return {};
   }
+  const std::vector<std::string>& emulator = compiler_.target->emulator;
+  const std::string runner = emulator.empty() ? std::string() : emulator.front();
   const fs::path build_dir = layout_.build_dir(build.name, build.key);
   const std::string text = read_file(build_dir / "build.ninja").value_or("");
   const std::vector<deps::OwnProgram> programs = deps::own_programs(text);
@@ -2399,7 +2401,7 @@ Result<void> Engine::give_host_programs(const Build& build) {
   }
   Programs wanted{build.name,
                   deps::own_programs_used(commands_in(tools_, build_dir), programs,
-                                          build_dir.string()),
+                                          build_dir.string(), runner),
                   host_programs_dir(build)};
   if (wanted.targets.empty()) {
     return {};
@@ -2408,7 +2410,7 @@ Result<void> Engine::give_host_programs(const Build& build) {
     return std::unexpected(made.error());
   }
   return write_file(build_dir / "build.ninja",
-                    deps::with_programs(text, programs, build_dir.string(), wanted.made));
+                    deps::with_programs(text, programs, build_dir.string(), wanted.made, runner));
 }
 
 Result<EntryMeta> Engine::build_programs(const Build& build) {

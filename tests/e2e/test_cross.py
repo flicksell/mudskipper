@@ -202,7 +202,7 @@ class Protobuf(Cross):
         proj = self.tmp / "messages"
         shutil.copytree(REPO / "examples" / "protobuf-messages", proj)
         (proj / "arm64.cmake").write_text(ARM64 + EMULATOR, encoding="utf-8")
-        run = self.mud("run", "--toolchain", "arm64.cmake", cwd=proj)
+        run = self.mud("run", "--toolchain", "arm64.cmake", cwd=proj, timeout=1500)
         print(run.err, run.out)
         self.assertOk(run)
         self.assertRegex(run.err, r"Building protobuf \S+ for this machine")

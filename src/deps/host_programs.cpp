@@ -55,11 +55,16 @@ struct Place {
 
 // Where the command line `line`, with '/' in its paths, names `program`.
 std::vector<Place> places_of(const OwnProgram& program, std::string_view line,
-                             const std::string& build_dir) {
+                             const std::string& build_dir, const std::string& emulator) {
   std::vector<Place> places;
   const std::string file = build_dir + "/" + program.file;
   each_command(line, [&](std::size_t begin, std::size_t end) {
     const std::string_view part = line.substr(0, end);
+    const std::size_t first = begin + (part.substr(begin).starts_with('"') ? 1 : 0);
+    if (!emulator.empty() && part.substr(first).starts_with(emulator) &&
+        ends(part.substr(first + emulator.size()))) {
+      return;
+    }
     if (part.substr(begin).starts_with(program.target) &&
         ends(part.substr(begin + program.target.size()))) {
       places.push_back({begin, program.target.size(), true});
@@ -108,12 +113,12 @@ std::vector<OwnProgram> own_programs(std::string_view build_ninja) {
 
 std::set<std::string> own_programs_used(std::string_view commands,
                                         const std::vector<OwnProgram>& programs,
-                                        std::string_view build_dir) {
+                                        std::string_view build_dir, std::string_view emulator) {
   std::set<std::string> used;
   const std::string folder = slashed(build_dir);
   each_line(slashed(commands), [&](std::string_view line) {
     for (const OwnProgram& program : programs) {
-      if (!used.contains(program.target) && !places_of(program, line, folder).empty()) {
+      if (!used.contains(program.target) && !places_of(program, line, folder, slashed(emulator)).empty()) {
         used.insert(program.target);
       }
     }
@@ -151,7 +156,8 @@ std::set<std::string> programs_used_of(std::string_view commands, std::string_vi
 
 std::string with_programs(std::string_view build_ninja, const std::vector<OwnProgram>& programs,
                           std::string_view build_dir,
-                          const std::map<std::string, std::string>& made) {
+                          const std::map<std::string, std::string>& made,
+                          std::string_view emulator) {
   const std::string folder = slashed(build_dir);
   std::string out;
   out.reserve(build_ninja.size());
@@ -173,7 +179,7 @@ std::string with_programs(std::string_view build_ninja, const std::vector<OwnPro
         if (file == made.end()) {
           continue;
         }
-        for (const Place& place : places_of(program, plain, folder)) {
+        for (const Place& place : places_of(program, plain, folder, slashed(emulator))) {
           // A file with a space in its path is in quotes already, and a bare name is not.
           const bool quote = place.bare && file->second.find_first_of(" ()&;'") != npos;
           std::string text = quote ? '"' + file->second + '"' : file->second;

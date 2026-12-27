@@ -97,6 +97,13 @@ class HostPrograms(MudTestCase):
         again = self.runs(proj, "7 42 42", "--toolchain", "vendor.cmake")
         self.assertNotIn("tc-writer", again.err)
 
+    def test_with_an_emulator(self):
+        # CMake has it start what is named by its target, and leaves out what is named by its file.
+        proj = self.app("emulated", "tc-tool", "<tc_tool.hpp>", "tc_answer(), tc_second()", toolchain=VENDOR
+                        + 'set(CMAKE_CROSSCOMPILING_EMULATOR "/usr/bin/env;TC=1")\n')
+        run = self.runs(proj, "7 49 42", "--toolchain", "vendor.cmake")
+        self.assertIn("Building tc-second of tc-tool 1.0.0 for this machine", run.err)
+
     def test_programs_of_a_library_another_one_uses(self):
         proj = self.app("between", "tc-tool-user", "<tc_tool_user.hpp>", "tc_answer(), tc_user()")
         run = self.runs(proj, "7 42 42", "--toolchain", "vendor.cmake")

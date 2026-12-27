@@ -290,7 +290,7 @@ class MudTestCase(unittest.TestCase):
                     env[variable] = found
         return env
 
-    def mud(self, *args, cwd=None, env=None, stdin=None):
+    def mud(self, *args, cwd=None, env=None, stdin=None, timeout=600):
         """Runs the mud binary. Returns a Completed with code, out and err."""
         result = subprocess.run(
             [str(MUD_BINARY), *map(str, args)],
@@ -300,7 +300,7 @@ class MudTestCase(unittest.TestCase):
             capture_output=True,
             encoding="utf-8",  # what mud writes, on Windows too; a compiler may write another
             errors="replace",
-            timeout=600,
+            timeout=timeout,
         )
         return Completed(result.returncode, result.stdout, result.stderr)
 

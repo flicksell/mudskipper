@@ -59,6 +59,19 @@ TEST_CASE("host programs: what the commands of a build start") {
         Names{"gen", "tool"});
 }
 
+TEST_CASE("host programs: what an emulator starts stays its own") {
+  // CMake writes the emulator before a target's name, and not before $<TARGET_FILE:...>.
+  const std::string emulated = "cd /b/x && /usr/bin/qemu -L /r /b/x/bin/gen a.c";
+  const std::string both = emulated + " && /b/x/bin/gen b.c";
+  CHECK(mud::deps::own_programs_used(emulated, programs, "/b/x", "/usr/bin/qemu").empty());
+  CHECK(mud::deps::own_programs_used("cd /b/x && \"/my q/qemu\" /b/x/bin/gen", programs, "/b/x",
+                                     "/my q/qemu").empty());
+  CHECK(mud::deps::own_programs_used(both, programs, "/b/x", "/usr/bin/qemu") == Names{"gen"});
+  CHECK(mud::deps::with_programs("  COMMAND = " + both + "\n", programs, "/b/x", {{"gen", "/h/gen"}},
+                                 "/usr/bin/qemu") ==
+        "  COMMAND = " + emulated + " && /h/gen b.c\n");
+}
+
 TEST_CASE("host programs: what the commands start of a store entry") {
   const auto used = [](const std::string& commands) {
     return mud::deps::programs_used_of(commands, "/s/protobuf-1");
