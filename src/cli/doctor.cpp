@@ -137,13 +137,13 @@ Check visual_studio_check(const Result<Compiler>& compiler) {
 #endif
 
 Check tool_check(const ToolChoice& choice) {
-  if (choice.from_path && !choice.present) {
+  if (choice.from_system && !choice.present) {
     return {Status::fail, choice.tool, choice.missing.message, choice.missing.help};
   }
-  if (choice.overridden || choice.from_path) {
-    // "MUD_CMAKE is set to <value>", or that it is the one on PATH.
+  if (choice.overridden || choice.from_system) {
+    // "MUD_CMAKE is set to <value>", or that it is the system's.
     const std::string what = choice.overridden ? choice.variable + " is set to " + choice.value
-                                               : "PATH has " + choice.path.string();
+                                               : "the system's is " + choice.path.string();
     const std::string fix = "point " + choice.variable + " at a " + choice.tool + " executable" +
                             (choice.overridden ? ", or unset it" : "");
     if (!choice.present) {
@@ -162,7 +162,7 @@ Check tool_check(const ToolChoice& choice) {
               fix};
     }
     Check check{Status::ok, choice.tool,
-                version + ", from " + (choice.overridden ? choice.variable : "PATH") + ", " +
+                version + ", " + (choice.overridden ? "from " + choice.variable : "the system's") + ", " +
                     choice.path.string(),
                 ""};
     // The generated project, the hook and wrapped mode need CMake 3.28 (interception.md).

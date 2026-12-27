@@ -3,7 +3,7 @@ platforms: macOS, Linux and Windows
 mud runs on macOS and Linux (x86-64, arm64) and Windows (x86-64). On first
 use it downloads pinned CMake and Ninja into the per-user folder; set MUD_CMAKE
 and MUD_NINJA to use local copies. Without glibc (Alpine, NixOS) it uses the
-cmake and ninja on PATH. Store locations:
+system's cmake and ninja. Store locations:
 
   macOS, Linux    ~/.mud
   Windows         %LOCALAPPDATA%\mud

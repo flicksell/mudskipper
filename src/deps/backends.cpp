@@ -623,7 +623,7 @@ constexpr ToolPackage tool_packages[] = {
     {"svn", {"subversion", "subversion", "subversion", "subversion", "subversion"},
      "subversion", ""},
     {"java",
-     {"default-jdk", "java-latest-openjdk-devel", "java-devel", "jdk-openjdk", "openjdk21"},
+     {"default-jdk", "java-devel", "java-devel", "jdk-openjdk", "openjdk21"},
      "openjdk", ""},
     {"tclsh", {"tcl", "tcl", "tcl", "tcl", "tcl"}, "tcl-tk", ""},
     {"wish", {"tk", "tk", "tk", "tk", "tk"}, "tcl-tk", ""},

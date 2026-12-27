@@ -100,7 +100,7 @@ std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json);
 
 // Returns CMake and Ninja, downloading the pinned versions on first use unless
 // MUD_CMAKE / MUD_NINJA point at existing executables. On a system where the downloads cannot run
-// (toolchain.md, "Managed tools") they are the ones on PATH.
+// (toolchain.md, "Managed tools") they are the system's.
 Result<Tools> ensure_tools();
 
 // Where ensure_tools() would take one tool from, found without downloading or running anything.
@@ -109,8 +109,8 @@ struct ToolChoice {
   std::string variable;        // "MUD_CMAKE" | "MUD_NINJA"
   std::string managed_version; // the version mud pins and downloads
   bool overridden = false;     // the variable is set (not empty)
-  bool from_path = false;      // the downloads cannot run here: the one on PATH, if any
-  Error missing = {};          // of from_path: why there is none to use
+  bool from_system = false;    // the downloads cannot run here: the system's own, if any
+  Error missing = {};          // of from_system: why there is none to use
   std::string value;           // the variable's value, when overridden
   std::filesystem::path path;  // the executable: the variable's, or where the managed one goes
   bool present = false;        // `path` is an executable file

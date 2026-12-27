@@ -521,9 +521,10 @@ std::string configure_environment(const Manifest& manifest) {
   if (!manifest.from_machine.empty() || !manifest.variables_from_machine.empty() ||
       !manifest.pkg_config_from_machine.empty()) {
     for (const std::string& name : machine_environment_names(inherited_environment())) {
-      // Folders of the shell and of temporary files, which change from one terminal to the next.
+      // Folders of the shell and of temporary files, which change from one terminal to the next
+      // (TEMPDIR with each nix-shell).
       if (const auto value = get_env(name);
-          value && name != "TMPDIR" && !name.ends_with("ZDOTDIR")) {
+          value && name != "TMPDIR" && name != "TEMPDIR" && !name.ends_with("ZDOTDIR")) {
         text += name + "=" + *value + "\n";
       }
     }

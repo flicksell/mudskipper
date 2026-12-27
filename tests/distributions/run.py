@@ -36,6 +36,10 @@ class System:
     read_only: bool = False
     window: bool = True  # install the documented packages for windows; else those mud asks for
     more: str = ""  # documented for the packages that mud's advice may name
+    lacks: tuple = ()  # what mud's advice can name and no repository of the system has
+    # Where the distribution's Meson is too old for the library: what the documents say then, for
+    # root and for the user.
+    new_meson: tuple = ()
 
 
 DEB = "sudo apt install zlib1g-dev libexpat1-dev pkg-config"
@@ -45,13 +49,15 @@ SYSTEMS = {
                      ccache="/usr/lib64/ccache", ccache_line="sudo dnf install ccache"),
     "debian": System("debian:stable", "Debian", DEB, read_only=True,
                      ccache="/usr/lib/ccache", ccache_line="sudo apt install ccache"),
-    "debian-old": System("debian:oldstable", "Debian", DEB, window=False),
+    "debian-old": System("debian:oldstable", "Debian", DEB, window=False,
+                         new_meson=("sudo apt install pipx", "pipx install meson")),
     "arch": System("archlinux:latest", "Arch", "sudo pacman -S --needed zlib expat pkgconf",
                    ccache="/usr/lib/ccache/bin", ccache_line="sudo pacman -S ccache"),
     "opensuse": System("opensuse/tumbleweed", "openSUSE",
                        "sudo zypper install zlib-devel libexpat-devel pkgconf-pkg-config"),
     "rocky": System("rockylinux:9", "Rocky", RPM,
-                    more="sudo dnf install dnf-plugins-core && sudo dnf config-manager --set-enabled crb"),
+                    more="sudo dnf install dnf-plugins-core && sudo dnf config-manager --set-enabled crb",
+                    lacks=("mercurial",), new_meson=("sudo dnf install python3-pip", "pip3 install --user meson")),
     "alpine": System("alpine:latest", "Alpine", "apk add zlib-dev expat-dev pkgconf"),
     "nix": System("nixos/nix", "NixOS", "", window=False),
     "gcc-image": System("gcc:latest", "", DEB, line="sudo apt install git curl"),
@@ -65,7 +71,8 @@ sudo() {
   case $tool in
     apt) apt-get update -qq; DEBIAN_FRONTEND=noninteractive command apt-get -y -qq "$@" ;;
     dnf) command dnf -y -q "$@" ;;
-    zypper) command zypper --non-interactive --quiet "$@" ;;
+    zypper) [ -f /tmp/refreshed ] || command zypper --quiet refresh && : > /tmp/refreshed
+            command zypper --non-interactive --quiet --no-refresh "$@" ;;
     pacman) command pacman -Syu --noconfirm --noprogressbar > /dev/null; command pacman --noconfirm --noprogressbar --needed "$@" ;;
     apk) command apk --no-cache "$@" ;;
     *) echo "sudo $tool?" >&2; return 1 ;;
@@ -81,7 +88,7 @@ ADVICE = re.compile(r"(?:sudo (?:apt|dnf|zypper|pacman)|\bapk add)\b[^`;,()\n]*"
 EXISTS = {
     "apt": "apt-get install --simulate -qq $p",
     "dnf": 'test -n "$(dnf -q repoquery --whatprovides $p)"',
-    "zypper": "zypper --non-interactive install --dry-run $p",
+    "zypper": "zypper --non-interactive --no-refresh install --dry-run $p",
     "pacman": "pacman -Sp $p",
     "apk": "apk add --simulate $p",
 }
@@ -125,7 +132,6 @@ class Machine:
         self.box = f"mud-{name}-{os.getpid()}"
         self.log = open(out / f"{name}.txt", "w", encoding="utf-8")
         self.results = []  # (step, passed, note)
-        self.env = {}
         self.nix = ""
 
     def write(self, text):
@@ -146,7 +152,7 @@ class Machine:
         root = root or bool(self.nix)
         cwd = cwd or ("/root" if self.nix else None)
         home = "/root" if root else "/home/user"
-        given = {"HOME": home, "NO_COLOR": "1", **self.env, **(env or {})}
+        given = {"HOME": home, "NO_COLOR": "1", **(env or {})}
         args = ["exec", "-w", cwd or ("/" if root else home), "-u", "0:0" if root else "1000:1000"]
         for key, value in given.items():
             args += ["-e", f"{key}={value}"]
@@ -240,25 +246,27 @@ class Machine:
             return
         self.step("mud doctor", "mud doctor", "ok    compiler", "(?m)^(warn|fail)")
 
-        passed, _ = self.step("hello", "mud new hello && cd hello && mud run", "Hello from hello!", follow=True)
-        if not passed:
-            # The way around that the documents give.
-            _, found = self.run("command -v cmake; command -v ninja")
-            tools = [line for line in found.split() if line.startswith("/")]
-            if len(tools) == 2:
-                self.env.update(MUD_CMAKE=tools[0], MUD_NINJA=tools[1])
-                self.step("hello, with MUD_CMAKE and MUD_NINJA", "cd hello && mud run", "Hello from hello!")
+        self.step("hello", "mud new hello && cd hello && mud run", "Hello from hello!")
         if system.more:
             self.step("the documented repository", system.more, root=True)
         if family in EXISTS:
-            self.step("the packages of mud's advice exist", f"for p in {' '.join(advised(family))}; do\n"
+            names = " ".join(name for name in advised(family) if name not in system.lacks)
+            # All at once where the manager says so when one is missing, else each by itself.
+            once = "false" if family == "dnf" else f"p='{names}'; {EXISTS[family]} > /dev/null 2>&1"
+            self.step("the packages of mud's advice exist", f"{once} || for p in {names}; do\n"
                       f"{EXISTS[family]} > /dev/null 2>&1 || echo \"none: $p\"\ndone", lacks="none: .*", root=True)
         self.project("with-fmt", "fmt", FMT, r"fmt \d+")
-        self.project("autotools", "libev", EV, r"libev \d+", follow=True)
-        self.project("meson", "pixman", PIXMAN, r"pixman \d+", follow=True)
-        if system.window:
-            self.step("the documented line for windows", documented(system.row or "Debian", 1), root=True)
-        self.project("window", "glfw", GLFW, r"glfw \d+", follow=True)
+        if not self.nix:  # docs/platforms.md: these do not work there
+            self.project("autotools", "libev", EV, r"libev \d+", follow=True)
+            if system.new_meson:
+                self.step("meson: the distribution's is too old", "rm -rf old && mud new old && cd old && "
+                          "mud add pixman && mud build", "or newer, and .*meson is", follow=True, code=1)
+                self.run(system.new_meson[0], root=True)
+                self.run(system.new_meson[1])
+            self.project("meson", "pixman", PIXMAN, r"pixman \d+", follow=True)
+            if system.window:
+                self.step("the documented line for windows", documented(system.row or "Debian", 1), root=True)
+            self.project("window", "glfw", GLFW, r"glfw \d+", follow=True)
         self.existing()
 
         if not self.nix:
@@ -291,9 +299,11 @@ class Machine:
         self.step("existing: mud remove zlib", "mud remove zlib && mud build && mud run", re.escape(machine), **here)
         self.step("existing: a second build without it", "mud build", "Finished", nothing, **here)
         # Isolated but for what is named: the platform's folders and .pc files, by mud's own rules.
+        # In the folders of Nix nothing is the platform's, and mud init says that all stays the machine's.
+        named = r'from-machine = \["\*"\]' if self.nix else "isolated but for"
         self.step("existing: mud init", "rm -rf ../named && cp -R /work/tests/distributions/project ../named && "
                   "cd ../named && mud init && cat mud.toml && mud build && mud run && mud status",
-                  "(?s)isolated but for.*" + re.escape(machine), **here)
+                  "(?s)" + named + ".*" + re.escape(machine), **here)
 
     def read_only(self):
         """The same machine with a root that cannot be written, as hardened CI runs containers."""

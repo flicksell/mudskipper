@@ -20,7 +20,7 @@ What `mud` needs on each system, what it takes from the system instead of buildi
 | Fedora, RHEL, Rocky Linux, AlmaLinux | `sudo dnf install gcc-c++ git` |
 | openSUSE | `sudo zypper install gcc-c++ make git curl tar gzip` |
 | Arch | `sudo pacman -S base-devel git curl` |
-| Alpine | `apk add build-base git curl cmake ninja-is-really-ninja` |
+| Alpine | `apk add build-base git curl cmake ninja-build` |
 | NixOS, or Nix | `nix-shell -p gcc gnumake cmake ninja pkg-config zlib expat git curl` |
 | Windows | `winget install Microsoft.VisualStudio.2022.BuildTools`, with the C++ workload, and `winget install Git.Git` |
 
@@ -55,7 +55,7 @@ Some libraries of the index are built by programs you install yourself:
 | Library | Needs |
 |---|---|
 | `openssl`, `libpq` | Perl. On Windows, Strawberry Perl: `winget install StrawberryPerl.StrawberryPerl` |
-| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager or with `pip install meson` |
+| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager. When that is too old, as on Debian 12 and RHEL 9, `pipx install meson` or `pip3 install --user meson` |
 | `fontconfig` | `gperf` |
 | `ffmpeg` | `nasm` |
 | `gmp` | `m4` |
@@ -69,7 +69,7 @@ Some libraries of the index are built by programs you install yourself:
 
 - Libraries that open windows or play sound need the system's development packages: [below](#packages-for-programs-with-windows).
 - `drogon` needs the UUID library: `uuid-dev` on Debian and Ubuntu, `libuuid-devel` on Fedora.
-- **Alpine and other musl systems:** the CMake and Ninja that `mud` downloads need glibc, so `mud` uses the system's own, from your `PATH`. Alpine's default `ninja` is samurai, which does not work here; the command above installs Ninja itself.
+- **Alpine and other musl systems:** the CMake and Ninja that `mud` downloads need glibc, so `mud` uses the system's own, from your `PATH`. Alpine's default `ninja` is samurai, which does not work here. `ninja-build` is Ninja itself, and `mud` finds it where that package puts it.
 - **RHEL, Rocky Linux and AlmaLinux** keep some packages, such as `meson`, in a repository that is off by default. Turn it on with `sudo dnf install dnf-plugins-core` and `sudo dnf config-manager --set-enabled crb`.
 - **NixOS:** `mud` uses the CMake and Ninja on your `PATH`, so run it in a `nix-shell` that has them. An existing CMake project builds there with the libraries of that shell. Libraries built with CMake work in isolated builds too. Those with a configure script or a Meson build do not, because the base tools are not in `/usr/bin` and `/bin`.
 

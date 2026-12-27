@@ -6,7 +6,7 @@ The variables that change what `mud` does. A variable set to an empty string cou
 |---|---|---|
 | `CC`, `CXX` | the system's compiler | The C and the C++ compiler: a path or a name on `PATH` |
 | `MUD_HOME` | `~/.mud`; on Windows `%LOCALAPPDATA%\mud` | The per-user folder with the [store](how-it-works.md#the-store). Choose a path without spaces: the build scripts of some libraries cannot handle them |
-| `MUD_CMAKE` | downloaded; [on Alpine and NixOS](platforms.md#linux) the one on `PATH` | A `cmake` to use, 3.28 or newer, with `ctest` beside it |
+| `MUD_CMAKE` | downloaded; [on Alpine and NixOS](platforms.md#linux) the system's | A `cmake` to use, 3.28 or newer, with `ctest` beside it |
 | `MUD_NINJA` | the same | A `ninja` to use |
 | `MUD_INDEX` | `https://github.com/flicksell/mudskipper-index#main` | Where the library index is fetched from: `<git repository>#<branch>`, with `:<folder>` when `libraries/` is not at its top. `builtin` uses the copy inside `mud` and fetches nothing |
 | `MUD_REGISTRY` | | A folder that holds an index, such as a [clone of it](contributing-to-index.md), to use in its place |

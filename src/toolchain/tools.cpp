@@ -246,25 +246,32 @@ bool is_samurai(const fs::path& ninja) {
   return fs::weakly_canonical(ninja, error).filename() == "samu";
 }
 
-// The tool on the user's PATH, for a system where the downloaded one cannot run.
-Result<fs::path> on_path(const std::string& tool) {
+// Where Alpine's `ninja-build` puts Ninja: samurai, which its `meson` needs, has the name `ninja`.
+constexpr std::string_view alpine_ninja = "/usr/lib/ninja-build/bin/ninja";
+
+// The system's own tool, for a system where the downloaded one cannot run: the one on the user's
+// PATH.
+Result<fs::path> system_tool(const std::string& tool) {
   const auto found = find_program(tool);
-  if (found && !(tool == "ninja" && is_samurai(*found))) {
+  const bool samurai = found && tool == "ninja" && is_samurai(*found);
+  if (found && !samurai) {
     return *found;
   }
+  if (const auto ninja = find_program(std::string(alpine_ninja)); ninja && tool == "ninja") {
+    return *ninja;
+  }
   const std::string_view title = tool == "cmake" ? "CMake" : "Ninja";
-  const std::string why = found ? found->string() + " is samurai, which cannot take its place"
-                                : "there is no `" + tool + "` on PATH";
-  // Alpine's `ninja` packages are both named otherwise.
+  const std::string why = samurai ? found->string() + " is samurai, which cannot take its place"
+                                  : "there is no `" + tool + "` on PATH";
   const Distribution distribution = distribution_of(host_os_release());
   return fail("the " + std::string(title) + " that " + std::string(names::tool) +
                   " downloads needs glibc, which this system does not have, and " + why,
               distribution == Distribution::alpine
-                  ? install_command(distribution, "cmake ninja-is-really-ninja")
+                  ? install_command(distribution, "cmake ninja-build")
                   : "install CMake 3.28 or newer and Ninja with your system's package manager");
 }
 
-// The executable named by `variable` when it is set, else the managed one, or the one on PATH
+// The executable named by `variable` when it is set, else the managed one, or the system's
 // where that cannot run.
 Result<fs::path> provide(std::string_view variable, const internal::ToolArchive& archive,
                          bool downloads_run) {
@@ -279,7 +286,7 @@ Result<fs::path> provide(std::string_view variable, const internal::ToolArchive&
                     " download " + archive.tool);
   }
   if (!downloads_run) {
-    return on_path(archive.tool);
+    return system_tool(archive.tool);
   }
   auto home = home_dir();
   if (!home) {
@@ -475,8 +482,8 @@ Result<std::vector<ToolChoice>> tool_choices() {
         choice.present = true;
       }
     } else if (!internal::downloads_run(os, arch)) {
-      choice.from_path = true;
-      if (auto found = on_path(archive.tool)) {
+      choice.from_system = true;
+      if (auto found = system_tool(archive.tool)) {
         choice.path = *found;
         choice.present = true;
       } else {
