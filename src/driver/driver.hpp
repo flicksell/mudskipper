@@ -71,6 +71,8 @@ std::optional<ProjectToolchain> find_project_toolchain(const std::filesystem::pa
 struct FoundModule {
   std::string name;
   std::string prefix; // its `prefix` variable, or empty
+  // The store's library whose own CMake package asked for it; empty when the project did.
+  std::string library = {};
 };
 
 // A lookup of the project's own that mud answered "not found" (wrapped.md, "Lookups answered not

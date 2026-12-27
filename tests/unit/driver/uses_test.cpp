@@ -145,6 +145,14 @@ TEST_CASE("uses: the path decides, not how the project looked") {
         "pkg-config module `libtern`");
 }
 
+TEST_CASE("uses: a module that a library's own package asked for is not the project's") {
+  World world;
+  world.lookups.modules = {{"dbus-1", world.machine.generic_string(), "tern"}};
+  CHECK(world.used().empty());
+  world.lookups.modules = {{"dbus-1", world.machine.generic_string()}};
+  CHECK(world.used().size() == 1);
+}
+
 TEST_CASE("uses: what the build itself makes is not the machine's") {
   World world;
   const fs::path made = world.lookups.build_dir / "third" / "tern";

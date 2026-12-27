@@ -104,14 +104,26 @@ std::string tail(std::string_view text, std::size_t lines) {
   return std::string(text.substr(at));
 }
 
+std::vector<std::string> split(std::string_view text, char separator) {
+  std::vector<std::string> parts;
+  for (std::size_t at = 0; at <= text.size();) {
+    const std::size_t next = std::min(text.find(separator, at), text.size());
+    if (next > at) parts.emplace_back(text.substr(at, next - at));
+    at = next + 1;
+  }
+  return parts;
+}
+
 // The pkg-config modules a configure found, from its cache: FindPkgConfig keeps
-// `<prefix>_MODULE_NAME` and `<prefix>_PREFIX` for each module it found.
+// `<prefix>_MODULE_NAME` and `<prefix>_PREFIX` for each module it found, and the hook
+// `<prefix>=<module>=<package>` of those that a store entry's own package asked for.
 std::vector<FoundModule> found_modules(const fs::path& build_dir) {
   std::vector<FoundModule> found;
   const auto text = read_file(build_dir / "CMakeCache.txt");
   if (!text) return found;
   std::map<std::string, std::string> names;    // cache prefix -> module
   std::map<std::string, std::string> prefixes; // cache prefix -> its prefix variable
+  std::map<std::string, std::string> asked;    // "<cache prefix>=<module>" -> the store's package
   std::string_view rest = *text;
   while (!rest.empty()) {
     const std::size_t end = rest.find('\n');
@@ -122,6 +134,14 @@ std::vector<FoundModule> found_modules(const fs::path& build_dir) {
     if (colon == std::string_view::npos) continue;
     const std::string_view key = line.substr(0, colon);
     const std::string value(line.substr(colon + 10));
+    if (key == "MUD_LIBRARY_MODULES") {
+      for (const std::string& item : split(value, ';')) {
+        if (const std::size_t at = item.rfind('='); at != std::string::npos) {
+          asked[item.substr(0, at)] = item.substr(at + 1);
+        }
+      }
+      continue;
+    }
     for (const auto& [suffix, into] : {std::pair{std::string_view("_MODULE_NAME"), &names},
                                        std::pair{std::string_view("_PREFIX"), &prefixes}}) {
       if (key.ends_with(suffix) && key.size() > suffix.size()) {
@@ -132,13 +152,16 @@ std::vector<FoundModule> found_modules(const fs::path& build_dir) {
   for (const auto& [key, name] : names) {
     if (name.empty()) continue;
     const auto prefix = prefixes.find(key);
-    FoundModule module{name, prefix == prefixes.end() ? "" : prefix->second};
+    const auto library = asked.find(key + "=" + name);
+    FoundModule module{name, prefix == prefixes.end() ? "" : prefix->second,
+                       library == asked.end() ? "" : library->second};
     const auto same = std::ranges::find(found, name, &FoundModule::name);
     if (same == found.end()) {
       found.push_back(std::move(module));
-    } else if (same->prefix.empty()) {
-      same->prefix = module.prefix;
+      continue;
     }
+    if (same->prefix.empty()) same->prefix = module.prefix;
+    if (module.library.empty()) same->library.clear(); // the project asks for it too
   }
   std::ranges::sort(found, {}, &FoundModule::name);
   return found;
@@ -154,16 +177,6 @@ std::string lowered(std::string_view text) {
 std::string module_of(std::string_view spec) {
   const std::size_t op = spec.find_first_of("<>=! ");
   return std::string(spec.substr(0, op));
-}
-
-std::vector<std::string> split(std::string_view text, char separator) {
-  std::vector<std::string> parts;
-  for (std::size_t at = 0; at <= text.size();) {
-    const std::size_t next = std::min(text.find(separator, at), text.size());
-    if (next > at) parts.emplace_back(text.substr(at, next - at));
-    at = next + 1;
-  }
-  return parts;
 }
 
 void add_missing(std::vector<MissingLookup>& missing, MissingLookup lookup) {

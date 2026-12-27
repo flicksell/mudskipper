@@ -538,3 +538,54 @@ class MoveOver(MudTestCase):
         rows = self.rows(project, env)
         self.assertEqual(set(rows), {"tern"}, msg=rows)
         self.assertIn("this machine: ", rows["tern"])
+
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
+    @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
+    def test_what_a_librarys_own_package_looks_up_is_the_librarys(self):
+        # As fluidsynth's config file, whose find modules ask pkg-config for dbus-1.
+        source = self.tmp / "libs" / "synth"
+        files = {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(synth C)\n"
+                              "add_library(synth STATIC synth.c)\n"
+                              "install(TARGETS synth EXPORT synth-targets)\n"
+                              "install(EXPORT synth-targets NAMESPACE synth:: DESTINATION lib/cmake/synth)\n"
+                              "install(FILES synth-config.cmake FindBus.cmake DESTINATION lib/cmake/synth)\n",
+            "synth.c": "int synth(void) { return 1; }\n",
+            "synth-config.cmake": "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})\n"
+                                  "find_package(Bus QUIET)\n"
+                                  "include(${CMAKE_CURRENT_LIST_DIR}/synth-targets.cmake)\n",
+            "FindBus.cmake": "find_package(PkgConfig QUIET)\npkg_check_modules(PC_BUS QUIET libtern)\n"
+                             "set(Bus_FOUND TRUE)\n",
+        }
+        for name, text in files.items():
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(text, encoding="utf-8")
+        self._git(source, "init", "--quiet")
+        self._git(source, "add", "--all")
+        self._git(source, "commit", "--quiet", "--message", "synth")
+        self.registry({**self.index, "synth": {"version": "1.0.0", "git": source.as_uri(),
+                                               "rev": self._git(source, "rev-parse", "HEAD")}})
+        env = self.machine()
+        cmake = (HEAD + "find_package(synth CONFIG REQUIRED)\n" + APP +
+                 "target_link_libraries(app PRIVATE synth::synth)\n")
+        project = self.make_project("plays", {
+            "CMakeLists.txt": cmake, "main.cpp": 'extern "C" int synth(void);\nint main() { return synth() - 1; }\n'})
+        self.assertOk(self.mud("add", "synth", cwd=project, env=env))
+        for again in (False, True):
+            with self.subTest(again=again):
+                if again:  # the cache of the last configure has the module already
+                    (project / "CMakeLists.txt").write_text(cmake + "# changed\n", encoding="utf-8")
+                built = self.mud("build", cwd=project, env=env)
+                self.assertOk(built)
+                cache = (project / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
+                self.assertIn("PC_BUS_MODULE_NAME:INTERNAL=libtern", cache)
+                self.assertIn("Using no library from this machine", built.err, msg=repr(built))
+                self.assertEqual(set(self.rows(project, env)), {"synth"})
+        # The same module, asked for by the project as well, is the project's.
+        (project / "CMakeLists.txt").write_text(
+            cmake + "find_package(PkgConfig REQUIRED)\npkg_check_modules(MINE REQUIRED libtern)\n",
+            encoding="utf-8")
+        built = self.mud("build", cwd=project, env=env)
+        self.assertOk(built)
+        self.assertIn("Using 1 package from this machine", built.err, msg=repr(built))
+        self.assertEqual(set(self.rows(project, env)), {"synth", "libtern"})

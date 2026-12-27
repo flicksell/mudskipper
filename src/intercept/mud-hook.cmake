@@ -976,6 +976,42 @@ function(_mud_finish out answer found)
   set(${out} "${own}" PARENT_SCOPE)
 endfunction()
 
+# The pkg-config modules that a store entry's own config file finds (fluidsynth's asks for dbus-1)
+# are that library's lookups and not the project's. FindPkgConfig keeps each found module as a
+# cache entry, which does not say who asked, so the cache also holds `<prefix>=<module>=<package>`
+# of each in MUD_LIBRARY_MODULES, for as long (driver/adopt.cpp, found_modules). `out` is
+# `<prefix>=<module>=` of every module in the cache.
+function(_mud_cached_modules out)
+  get_cmake_property(entries CACHE_VARIABLES)
+  list(FILTER entries INCLUDE REGEX "._MODULE_NAME$")
+  set(modules "")
+  foreach(entry IN LISTS entries)
+    string(REGEX REPLACE "_MODULE_NAME$" "" prefix "${entry}")
+    list(APPEND modules "${prefix}=$CACHE{${entry}}=")
+  endforeach()
+  set(${out} "${modules}" PARENT_SCOPE)
+endfunction()
+
+# Notes the modules found since frame `depth` began, which loaded entry `pkg`. A frame nested in
+# another ends first, so each is the innermost package's.
+function(_mud_note_library_modules depth pkg)
+  get_property(before GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULES)
+  _mud_cached_modules(modules)
+  if(before)
+    list(REMOVE_ITEM modules ${before})
+  endif()
+  set(noted "${MUD_LIBRARY_MODULES}")
+  foreach(module IN LISTS modules)
+    string(FIND ";${noted}" ";${module}" at)
+    if(at EQUAL -1)
+      list(APPEND noted "${module}${MUD_PKG_${pkg}_NAME}")
+    endif()
+  endforeach()
+  if(NOT "${noted}" STREQUAL "${MUD_LIBRARY_MODULES}")
+    set(MUD_LIBRARY_MODULES "${noted}" CACHE INTERNAL "")
+  endif()
+endfunction()
+
 # --- Answers ----------------------------------------------------------------------------------
 
 # The "not found" answer: a config file in the redirects folder that sets <Name>_FOUND to FALSE,
@@ -1816,6 +1852,10 @@ function(_mud_find_begin name)
     list(GET MUD_NAME_PKG ${k} pkg)
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG ${pkg})
     _mud_store_lookup(lookup args module own_module "${name}" ${k} ${ARGN})
+    if(MUD_PROJECT AND NOT module)
+      _mud_cached_modules(modules)
+      set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULES "${modules}")
+    endif()
     _mud_load_threads()
     # The entry's own config file names its dependencies' targets, which must exist first. A Find
     # module of the library's makes its targets from the files it finds, and may define a
@@ -2054,9 +2094,12 @@ function(_mud_find_end name)
     get_property(k GLOBAL PROPERTY _MUD_FRAME_${depth}_KNOWN)
     list(GET MUD_NAME_PKG ${k} pkg)
     set(copy "the store's copy of ${MUD_PKG_${pkg}_NAME}")
+    get_property(module GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE)
+    if(MUD_PROJECT AND NOT module)
+      _mud_note_library_modules(${depth} ${pkg})
+    endif()
     if(found)
       _mud_frame_targets(own created ${depth})
-      get_property(module GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE)
       get_property(free GLOBAL PROPERTY _MUD_FRAME_${depth}_FREE)
       if(free)
         # What else the module found is the machine's to give; mud tells after the build when the

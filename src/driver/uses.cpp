@@ -407,6 +407,8 @@ public:
   }
 
   void add(const FoundModule& module) {
+    // As a find_package nested in the package's config file: the library's lookup.
+    if (!module.library.empty()) return;
     std::string package;
     if (const StoreLibrary* known = library_named({}, module.name)) {
       package = known->meta.name;
