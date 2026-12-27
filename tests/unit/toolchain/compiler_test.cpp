@@ -864,6 +864,29 @@ TEST_CASE("detect_compiler resolves the macOS SDK and rejects a missing one") {
     CHECK(contains(compiler.error().message, "no compiler found"));
     CHECK(compiler.error().help == "install one with `xcode-select --install`");
   }
+  SUBCASE("what xcrun says is in the error, with what to do about it") {
+    const auto error = [&](const std::string& says) {
+      script(bin / "xcrun", "echo '" + says + "' >&2; exit 1");
+      ScopedEnv path("PATH", bin.string());
+      ScopedEnv no_folder("DEVELOPER_DIR", std::nullopt);
+      const auto compiler = mud::detect_compiler();
+      REQUIRE_FALSE(compiler.has_value());
+      return compiler.error();
+    };
+    const auto gone = error("xcrun: error: invalid active developer path "
+                            "(/Applications/Xcode.app/Contents/Developer), missing xcrun");
+    CHECK(gone.message == "no C++ compiler found: invalid active developer path "
+                          "(/Applications/Xcode.app/Contents/Developer), missing xcrun");
+    if (fs::exists("/Library/Developer/CommandLineTools/usr/bin/clang")) {
+      CHECK(contains(gone.help, "sudo xcode-select --reset"));
+    } else {
+      CHECK(contains(gone.help, "xcode-select --install"));
+    }
+    CHECK(contains(error("You have not agreed to the Xcode license agreements.").help,
+                   "sudo xcodebuild -license"));
+    ScopedEnv folder("DEVELOPER_DIR", "/nowhere");
+    CHECK(contains(mud::developer_tools_help(""), "DEVELOPER_DIR is set to /nowhere"));
+  }
   SUBCASE("a hostile SDKROOT in the user's environment does not redirect detection") {
     ScopedEnv hostile_sdk("SDKROOT", (temp.path / "bogus.sdk").string());
     const auto compiler = mud::detect_compiler();

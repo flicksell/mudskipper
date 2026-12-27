@@ -425,7 +425,7 @@ What `mud build` says of it is in "Open and isolated builds". `mud status` ([cli
 
 **`mud build`** configures when needed, builds every target of the default `all`, and, with a manifest, copies `compile_commands.json` to the project root, as in native mode.
 
-With MSVC, the runtime library the project's compile commands use (`/MD`, `/MT` and their debug variants, however the project chose it) is read from that file after each configure, and the dependencies are built for it ([toolchain.md](toolchain.md), "MSVC runtime library").
+With MSVC, the runtime library the project's compile commands use (`/MD`, `/MT` and their debug variants, however the project chose it) is read from that file after each configure, and the dependencies are built for it ([toolchain.md](toolchain.md), "MSVC runtime library"). On macOS the same is done for the deployment target and the architectures ("macOS target" there).
 
 **`mud run`** builds, then runs one executable of the project, `mud`'s or the project's own:
 

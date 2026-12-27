@@ -1398,6 +1398,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
+    if (!request_.macos_target.architectures.empty()) {
+      std::string list;
+      for (const std::string& architecture : request_.macos_target.architectures) {
+        list += (list.empty() ? "" : " and ") + architecture;
+      }
+      return fail(ticked(name) + " is built by its own script, for this machine's processor alone, "
+                                 "and the project is built for " + list,
+                  "take CMAKE_OSX_ARCHITECTURES out of the project's settings");
+    }
     auto tools =
         find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir);
     if (!tools) {
@@ -1419,7 +1428,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                           : project_cpp_;
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
-                   request_.msvc_runtime, request_.debug_dependencies);
+                   request_.msvc_runtime, request_.debug_dependencies, request_.macos_target);
   const std::string profile_id = profile_key(profile);
   build.build_type = profile.build_type;
   build.profile = profile;

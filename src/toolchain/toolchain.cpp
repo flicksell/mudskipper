@@ -5,11 +5,14 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -189,65 +192,123 @@ std::optional<MsvcRuntime> parse_msvc_runtime(std::string_view flag) {
   return MsvcRuntime{flag.starts_with("MT"), flag.ends_with('d')};
 }
 
-std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json) {
-  std::map<std::string, std::size_t> counts;
+namespace {
+
+// Calls `command` with the words of each compile command of compile_commands.json's text `json`,
+// without the quotes around them. Text that does not parse has none.
+void each_compile_command(std::string_view json,
+                          const std::function<void(const std::vector<std::string>&)>& command) {
   const nlohmann::json commands = nlohmann::json::parse(json, nullptr, false);
   if (!commands.is_array()) {
-    return counts;
+    return;
   }
-  const auto runtime_of = [](std::string_view word) -> std::string {
-    // A word may still carry the quotes of a command line.
+  const auto unquoted = [](std::string_view word) {
     while (!word.empty() && (word.front() == '"' || word.front() == '\'')) {
       word.remove_prefix(1);
     }
     while (!word.empty() && (word.back() == '"' || word.back() == '\'')) {
       word.remove_suffix(1);
     }
-    if (word.size() < 3 || (word.front() != '/' && word.front() != '-')) {
-      return {};
-    }
-    word.remove_prefix(1);
-    return parse_msvc_runtime(word) ? std::string(word) : std::string();
+    return std::string(word);
   };
   for (const nlohmann::json& entry : commands) {
     if (!entry.is_object()) {
       continue;
     }
-    std::string last;
+    std::vector<std::string> words;
     if (const auto arguments = entry.find("arguments");
         arguments != entry.end() && arguments->is_array()) {
       for (const nlohmann::json& argument : *arguments) {
         if (argument.is_string()) {
-          if (std::string found = runtime_of(argument.get<std::string>()); !found.empty()) {
-            last = std::move(found);
-          }
+          words.push_back(unquoted(argument.get_ref<const std::string&>()));
         }
       }
-    } else if (const auto command = entry.find("command");
-               command != entry.end() && command->is_string()) {
-      const std::string& text = command->get_ref<const std::string&>();
+    } else if (const auto line = entry.find("command");
+               line != entry.end() && line->is_string()) {
+      const std::string_view text = line->get_ref<const std::string&>();
       std::size_t begin = 0;
       while (begin < text.size()) {
-        std::size_t end = text.find_first_of(" \t", begin);
-        if (end == std::string::npos) {
-          end = text.size();
-        }
-        if (std::string found = runtime_of(std::string_view(text).substr(begin, end - begin));
-            !found.empty()) {
-          last = std::move(found);
+        const std::size_t end = std::min(text.find_first_of(" \t", begin), text.size());
+        if (end > begin) {
+          words.push_back(unquoted(text.substr(begin, end - begin)));
         }
         begin = end + 1;
+      }
+    }
+    command(words);
+  }
+}
+
+// The major and the minor number of a macOS version, or nothing.
+std::optional<std::pair<int, int>> macos_version(std::string_view text) {
+  std::pair<int, int> version{0, 0};
+  const char* const end = text.data() + text.size();
+  const auto major = std::from_chars(text.data(), end, version.first);
+  if (major.ec != std::errc()) {
+    return std::nullopt;
+  }
+  if (major.ptr != end && *major.ptr == '.') {
+    (void)std::from_chars(major.ptr + 1, end, version.second);
+  }
+  return version;
+}
+
+} // namespace
+
+std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json) {
+  std::map<std::string, std::size_t> counts;
+  each_compile_command(json, [&](const std::vector<std::string>& words) {
+    std::string last;
+    for (const std::string& word : words) {
+      if (word.size() > 2 && (word.front() == '/' || word.front() == '-') &&
+          parse_msvc_runtime(std::string_view(word).substr(1))) {
+        last = word.substr(1);
       }
     }
     if (!last.empty()) {
       ++counts[last];
     }
-  }
+  });
   return counts;
 }
 
+MacosTarget internal::macos_target_used(std::string_view json, std::string_view deployment_target,
+                                        std::string_view architecture) {
+  MacosTarget target;
+  auto lowest = macos_version(deployment_target);
+  std::set<std::string> architectures;
+  each_compile_command(json, [&](const std::vector<std::string>& words) {
+    std::string_view version; // the last one counts, as for the compiler
+    for (std::size_t i = 0; i < words.size(); ++i) {
+      const std::string_view word = words[i];
+      for (const std::string_view flag : {"-mmacosx-version-min=", "-mmacos-version-min="}) {
+        if (word.starts_with(flag)) {
+          version = word.substr(flag.size());
+        }
+      }
+      if (word == "-arch" && i + 1 < words.size()) {
+        architectures.insert(words[i + 1]);
+      }
+    }
+    if (const auto parsed = macos_version(version); parsed && lowest && *parsed < *lowest) {
+      lowest = parsed;
+      target.deployment_target = version;
+    }
+  });
+  if (architectures != std::set<std::string>{std::string(architecture)}) {
+    target.architectures.assign(architectures.begin(), architectures.end());
+  }
+  return target;
+}
+
+MacosTarget macos_target_used(std::string_view json) {
+  return internal::macos_target_used(json, default_macos_deployment_target().value_or(""),
+                                     to_string(internal::host_arch()));
+}
+
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
-                     bool for_dependency, const MsvcRuntime& runtime, bool debug_dependencies) {
+                     bool for_dependency, const MsvcRuntime& runtime, bool debug_dependencies,
+                     const MacosTarget& macos) {
   Profile profile;
   profile.os = internal::host_os();
   profile.arch = internal::host_arch();
@@ -267,6 +328,12 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
   }
   if (profile.os == Os::macos) {
     profile.macos_deployment_target = default_macos_deployment_target();
+    if (for_dependency) {
+      if (!macos.deployment_target.empty()) {
+        profile.macos_deployment_target = macos.deployment_target;
+      }
+      profile.macos_architectures = macos.architectures;
+    }
     if (!compiler.sdk_version.empty()) {
       profile.macos_sdk = compiler.sdk_version;
     }
@@ -312,6 +379,9 @@ std::string profile_json(const Profile& profile) {
   }
   if (profile.macos_sdk) {
     json["macos_sdk"] = *profile.macos_sdk;
+  }
+  if (!profile.macos_architectures.empty()) {
+    json["macos_architectures"] = profile.macos_architectures;
   }
   if (profile.windows_sdk) {
     json["windows_sdk"] = *profile.windows_sdk;
@@ -473,8 +543,21 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
   if (profile.macos_deployment_target) {
     // A cache entry, as CMake's documentation asks: an ordinary variable can be dropped when
     // CMake creates its own cache entry of this name.
-    text += "set(CMAKE_OSX_DEPLOYMENT_TARGET " + cmake_quoted(*profile.macos_deployment_target) +
-            " CACHE STRING \"\" FORCE)\n";
+    const std::string set = "set(CMAKE_OSX_DEPLOYMENT_TARGET " +
+                            cmake_quoted(*profile.macos_deployment_target) + " CACHE STRING \"\"";
+    if (profile.debug_info) {
+      text += set + " FORCE)\n"; // a dependency: what the project is built for
+    } else {
+      // A project may name an older macOS for its programs, in its CMake or in [cmake] options.
+      text += "if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)\n  " + set + ")\nendif()\n";
+    }
+  }
+  if (!profile.macos_architectures.empty()) {
+    std::string list;
+    for (const std::string& architecture : profile.macos_architectures) {
+      list += (list.empty() ? "" : ";") + architecture;
+    }
+    text += "set(CMAKE_OSX_ARCHITECTURES " + cmake_quoted(list) + " CACHE STRING \"\" FORCE)\n";
   }
   if (profile.os == Os::macos && !profile.compiler.sysroot.empty()) {
     // CMake 4 leaves CMAKE_OSX_SYSROOT empty; without it, Apple's compilers search /usr/local

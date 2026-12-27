@@ -57,6 +57,9 @@ struct DepsRequest {
   // The MSVC runtime library the project links, which its dependencies are built for
   // (toolchain.md, "MSVC runtime library"). Read only with that runtime.
   MsvcRuntime msvc_runtime = {};
+  // The macOS release and the architectures the project is built for, which its dependencies are
+  // built for too (toolchain.md, "macOS target"). Read only on macOS.
+  MacosTarget macos_target = {};
   // `[build] debug-dependencies` (toolchain.md, "User-facing profiles").
   bool debug_dependencies = false;
   // Declared packages the project's configure showed the store's copy cannot stand in for,

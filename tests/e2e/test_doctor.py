@@ -2,6 +2,7 @@
 
 import shutil
 import sys
+import unittest
 
 from mudtest import MudTestCase
 
@@ -46,3 +47,22 @@ class DoctorTest(MudTestCase):
             self.assertRegex(
                 res.out, rf"(?m)^fail  {name}     .*, which does not answer `--version` like {tool};"
             )
+
+    @unittest.skipUnless(sys.platform == "darwin", "Xcode is macOS's")
+    def test_developer_tools_that_are_gone_are_not_ok(self):
+        # What is left selected when Xcode is deleted: `xcode-select -p` still prints it, and
+        # /usr/bin/git, which runs the git of the selected tools, fails.
+        gone = str(self.tmp / "Xcode.app/Contents/Developer")
+        env = self.env()
+        env.pop("CC", None), env.pop("CXX", None)
+        env["DEVELOPER_DIR"] = gone
+        env["PATH"] = "/usr/bin:/bin"
+        res = self.mud("doctor", env=env)
+        self.assertExit(res, 1)
+        fix = f"; fix: DEVELOPER_DIR is set to {gone}: unset it, or set it to an installed Xcode"
+        for check in (
+            f"fail  compiler  no C++ compiler found: missing DEVELOPER_DIR path: {gone}",
+            f"fail  xcode     {gone} is selected and does not exist",
+            "warn  git       /usr/bin/git does not run: needed for libraries with a git source",
+        ):
+            self.assertIn(check + fix, res.out)
