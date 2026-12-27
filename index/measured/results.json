@@ -37,8 +37,8 @@
     "51936453690": {"date": "2026-12-26T10:44:29Z", "commit": "cbc0f410b5fbc88b492b63de64c21c82d460f98f", "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}},
     "51947361398": {"date": "2026-12-26T12:25:02Z", "repository": "flicksell/mudskipper-index", "commit": "2f8366f41bae6df29cf260cb3f2fdeb6c2146e74", "mud": "29ce1c2e7e803de8bb846d4d2d96ddb7f0a8c566", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "51959108022": {"date": "2026-12-26T14:10:01Z", "repository": "flicksell/mudskipper-index", "commit": "1d2a475a597d0e73c9714348feec9abe9174209e", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "51967884333": {"date": "2026-12-26T15:47:31Z", "repository": "flicksell/mudskipper-index", "commit": "ead279afc320554a46666134c499bae83a02a78f", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "51970614053": {"date": "2026-12-26T16:09:20Z", "repository": "flicksell/mudskipper-index", "commit": "cd97850c672262b44bbf478b3cdf43fce3158b57", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "51970614053": {"date": "2026-12-26T16:09:20Z", "repository": "flicksell/mudskipper-index", "commit": "cd97850c672262b44bbf478b3cdf43fce3158b57", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "51976761792": {"date": "2026-12-26T17:08:37Z", "repository": "flicksell/mudskipper-index", "commit": "e550a06ba015ce010538bc999cbac66d4d103ace", "mud": "5cc74a22b75a6de21dd87bb8ca3730f62f858e34", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -619,9 +619,9 @@
         "windows": {"result": "pass", "run": "51970614053", "of": "73962a0c75c2", "seconds": 37.8, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
       },
       "12.2.1": {
-        "linux": {"result": "pass", "run": "51967884333", "of": "c2de04849f8a", "seconds": 8.0, "targets": ["fmt::fmt"], "disk_gib": [0.3, 0.2]},
+        "linux": {"result": "pass", "run": "51976761792", "of": "c2de04849f8a", "seconds": 8.9, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]},
         "macos": {"result": "pass", "run": "51650531970", "of": "c2de04849f8a", "seconds": 6.8, "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "51967884333", "of": "c2de04849f8a", "seconds": 31.6, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
+        "windows": {"result": "pass", "run": "51976761792", "of": "c2de04849f8a", "seconds": 44.1, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
       }
     },
     "folly": {
@@ -2317,9 +2317,9 @@
     },
     "stb": {
       "2026.12.11": {
-        "linux": {"result": "pass", "run": "51967884333", "of": "9094756c3e6d", "seconds": 2.0, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "51976761792", "of": "9094756c3e6d", "seconds": 2.2, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "51803399342", "of": "9094756c3e6d", "seconds": 3.6, "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "51967884333", "of": "9094756c3e6d", "seconds": 4.2, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "51976761792", "of": "9094756c3e6d", "seconds": 6.0, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]}
       }
     },
     "stduuid": {
