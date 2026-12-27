@@ -64,9 +64,9 @@ Loading the index never uses the network; only a refresh (below) does.
 
 **The index source** is one setting, so that a company can keep an index of its own. `MUD_INDEX` holds it, as `<git repository>[#[<branch>][:<folder>]]`: the repository, its branch (default: the remote's default branch) and the folder that holds `libraries/` (default: its root). Unset, it is `https://github.com/flicksell/mudskipper-index#main` (`names::default_index`). A relative path to a local repository (`./index`) is made absolute, from the current folder, before it is used, so the copy fetched from it, and what is noted with its name, belong to that one repository. `MUD_INDEX=builtin` means the built-in copy only: nothing is ever fetched. A value that does not parse is an error (exit 1) naming `MUD_INDEX`. There is no user configuration file; the variable is the only way to set it.
 
-**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the files `mud` reads (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of the repository holds far more than `mud` reads, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result, and fetches itself when that refresh failed.
+**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the files `mud` reads (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of the repository holds far more than `mud` reads, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. When the newest commit is the one the copy is of, the copy is compared with what was fetched and written again when it differs, so `mud index update` puts a damaged copy right. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result, and fetches itself when that refresh failed.
 
-**A fetched copy that does not load** (an older `mud` after a newer one fetched it) is not used: a warning says so and the built-in copy answers.
+**A fetched copy that does not load** (an older `mud` after a newer one fetched it, or a file of it that cannot be read) is not used: a warning says so and the built-in copy answers.
 
 ### When it is refreshed
 
@@ -190,7 +190,7 @@ The entry of a version is `library.toml` with its `source.toml` laid over it, ke
 - **A table is merged**, key by key and at every depth: `options`, `aliases`, `[sources]`, `[windows]` and the tables in them.
 - **Anything else replaces** what `library.toml` has: a string, a number, a boolean, and a list, which takes the place of the whole list.
 - **`{ unset = true }` removes** what `library.toml` has, a table or a single key: `targets = { unset = true }`, `options = { FOO = { unset = true } }`, `windows = { unset = true }`. Removing what is not there is an error. One place is different: among the `options` of a system's table, `FOO = { unset = true }` stays, with the meaning it has there: the option is not passed on that system ("Settings by system").
-- **A source is one thing.** A `source.toml` that gives `url` drops the `git` of `library.toml`. The same holds for the `git` with `rev`, and the `url` with `sha256`, of one request in `vendor`.
+- **A source is one thing.** A `source.toml` that gives `url` drops the `git` of `library.toml`. The same holds for the `git` with `rev`, and the `url` with `sha256`, of one request in `vendor`, a system's table's too.
 
 ```toml
 # library.toml                                  # source.toml of 1.9.0
@@ -272,7 +272,7 @@ A version that turned out to be broken or unsafe stays in the index and says why
 
 For a library that does not build as it was released. Both belong to one version, since they are written against one source.
 
-- **`patches/`** holds files that end in `.patch`, each what `git diff` or `git format-patch` writes. They are applied in the order of their names (compared byte by byte), at the top of the source, by `git apply` with its usual `-p1`. One that does not apply whole, or that would write outside the source or through a symbolic link, is an error that names it, and nothing is built. A folder or a file with another ending in `patches/` is an error.
+- **`patches/`** holds files that end in `.patch`, each what `git diff` or `git format-patch` writes. They are applied in the order of their names (compared byte by byte), at the top of the source, by `git apply` with its usual `-p1`. One that does not apply whole, that would write outside the source or through a symbolic link, or that makes a symbolic link or changes where one leads, is an error that names it, and nothing is built. Its lines end as those of the file in the source folder do: for a file with `\r\n` there, also one that only the source's `.gitattributes` gives them (`eol=crlf`), the patch's lines of that file end in `\r\n`. A patch may apply at other lines than it names (`git apply` says nothing of it), never to lines that differ. A folder or a file with another ending in `patches/` is an error.
 - **`files/`** is a tree of plain files, placed over the source after the patches: `files/CMakeLists.txt` becomes the `CMakeLists.txt` at its top. A file takes the place of one that is there. A symbolic link in `files/`, or a path that leads through one in the source, is an error. No file is executable: a recipe runs a script with its interpreter.
 
 They are applied when the source is fetched, before it is made read-only, so everything after that, the library's own `mud-package.toml` included, sees the changed source. The bytes are those of the index's commit.
@@ -282,6 +282,24 @@ They are applied when the source is fetched, before it is made read-only, so eve
 **They belong to the version they are in.** A manifest entry with a source of its own, a `FetchContent` declaration, and a version of the lockfile that the index does not have are built from their source as it is.
 
 **`mud.lock`** records the name and the SHA-256 of each, never the text ([lockfile.md](lockfile.md), "Index entries").
+
+## What an index may make `mud` do
+
+An index comes from a repository, which a stranger may write to or which a user was told to name in `MUD_INDEX`. Using an index is trusting it with what gets built: an entry chooses the source, and a `commands` recipe or the source's own build runs programs as the user. These rules do not make a hostile index safe to build from. They keep what is not a build from doing more than it says: reading an index, `mud info`, `mud search` and `mud index update` run nothing from it, and fetching a source writes that source and nothing else.
+
+**It may** name sources to fetch, change them with patches and files, set how they are built, and give the commands of a recipe, which run when the library is built ([backends.md](backends.md), "`commands`").
+
+**It may not** do any of these. Each is an error, and nothing is built:
+
+| What | Rule |
+|---|---|
+| Write outside the source it changes | A patch or a file whose path leaves the source, or leads through a symbolic link, is refused, and so is a patch that makes a link ("Patches and files"). The work is done in the source's staging folder, which is removed when anything fails ([store.md](store.md), "Sources") |
+| Bring in what is elsewhere on the machine | A symbolic link (on Windows also a junction) is refused wherever `mud` reads an index: `libraries/`, a library's or a version's folder, `versions/`, `patches/`, `files/`, `measured/`, a file in them, and the folder that `MUD_INDEX` names |
+| Name a source on the machine | In an index fetched from a host, each `git` and `url`, those of `vendor` included, names a host: a `<scheme>://` URL other than `file://`, or `user@host:path`. An index that is itself on the machine (`MUD_REGISTRY`, or a `MUD_INDEX` that is a path or a `file://` URL) may name local sources |
+| Run a program by a URL | `git` gets the protocols `file`, `git`, `http`, `https` and `ssh` only ([store.md](store.md), "Running git"), and a URL is never read as an option |
+| Choose a path in the home folder by a name | A folder's name in the index is part of no path but those of the copy of the index, and of no command. A package's `name` and a `version` are, and hold no `/`, no leading `.` or `-` and no character that a shell reads |
+| Fill the memory | The files `mud` reads of an index hold 64 MB together at most |
+| Write to the terminal | Control characters in its texts are written out ([cli.md](cli.md), "What reaches the terminal") |
 
 ## Examples
 

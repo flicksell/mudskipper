@@ -413,6 +413,10 @@ PATCH = ("Returns what it should.\nUpstream: https://example.org/1\n\n"
          "+int num(void) { return NUM; }\n")
 
 
+LINK = ("diff --git a/link b/link\nnew file mode 120000\n--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+%s\n"
+        "\\ No newline at end of file\n")
+
+
 class PatchesAndFiles(VersionsTestCase):
     def changed(self, value=11, patch=PATCH):
         """num 1.0 with a patch, and a header that the patched file needs."""
@@ -456,6 +460,9 @@ class PatchesAndFiles(VersionsTestCase):
              "the index's patch a.patch does not apply to the source: patch failed: num.c:1"),
             ("outside", {"patches": {"a.patch": PATCH.replace("a/num.c", "a/../num.c").replace("b/num.c", "b/../num.c")}},
              "the index's patch a.patch does not apply to the source: "),
+            # A link of the patch's own could lead anywhere, and is a file on Windows.
+            ("link", {"patches": {"a.patch": LINK % self.tmp}},
+             "the index's patch a.patch makes a symbolic link: new file mode 120000"),
             ("folder", {"patches": {}, "files": {"num.c/x": ""}}, "the index's file num.c/x has no place in the source"),
         ):
             with self.subTest(name):
