@@ -351,12 +351,15 @@ public:
     curl.args.insert(curl.args.end(), {"--dump-header", headers_.string()});
     std::string name = url.substr(0, url.find_first_of("?#"));
     name.erase(0, name.find_last_of('/') + 1);
-    watcher_ = std::thread([this, file, name] {
+    std::string host = url.substr(0, url.find('/', std::min(url.find("://"), url.size() - 1) + 3));
+    host.erase(0, host.find_last_of("/@") + 1);
+    watcher_ = std::thread([this, file, name, host] {
       std::unique_lock lock(mutex_);
       while (!ended_.wait_for(lock, std::chrono::milliseconds(250), [&] { return done_; })) {
         std::error_code error;
         const auto got = fs::file_size(file, error);
-        if (error) {
+        if (error || got == 0) {
+          progress(name + ": waiting for " + host);
           continue;
         }
         constexpr std::uintmax_t megabyte = 1'000'000;
@@ -423,6 +426,13 @@ std::string network_help(std::string_view reason) {
       return "check the network connection; if you use a proxy, check HTTPS_PROXY too";
     }
   }
+  for (const std::string_view sign :
+       {"Operation too slow", "transfer closed with", "Recv failure", "Connection reset",
+        "early EOF", "unexpected disconnect", "Empty reply from server"}) {
+    if (reason.find(sign) != std::string_view::npos) {
+      return "the connection broke off: check the network connection and try again";
+    }
+  }
   return {};
 }
 
@@ -454,8 +464,11 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
 
   Command curl;
   curl.program = "curl";
-  // Fail on HTTP errors, print nothing but errors, follow redirects.
-  curl.args = {"-fsSL", "--output", temporary.string(), "--url", url};
+  // Fail on HTTP errors, print nothing but errors, follow redirects. A server that does not answer,
+  // or sends nothing more, is given up on: a slow one may take as long as it needs.
+  curl.args = {"-fsSL",        "--connect-timeout", "30",         "--speed-limit",
+               "1",            "--speed-time",      "60",         "--output",
+               temporary.string(), "--url",         url};
   auto fetched = [&] {
     const DownloadProgress shown(url, temporary, curl);
     return capture(curl);
