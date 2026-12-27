@@ -74,12 +74,13 @@ std::string short_step(std::string_view text, std::string_view root) {
   std::size_t end = dir + std::string_view(".dir/").size();
   std::size_t start = files;
   // CMake names the object of a source outside its folder by the whole path: /home/me/app/a.cpp
-  // gives home/me/app/a.cpp.o, C:/app/a.cpp gives C_/app/a.cpp.obj.
+  // gives home/me/app/a.cpp.o, C:/my app/a.cpp gives C_/my_app/a.cpp.obj.
   std::string folder(root);
   std::ranges::replace(folder, '\\', '/');
   if (const std::size_t colon = folder.find(':'); colon != std::string::npos) {
     folder[colon] = '_';
   }
+  std::ranges::replace(folder, ' ', '_');
   folder.erase(0, folder.find_first_not_of('/'));
   if (!folder.empty() && slashed.compare(end, folder.size() + 1, folder + "/") == 0) {
     end += folder.size() + 1;

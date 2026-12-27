@@ -683,8 +683,8 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
       return std::string(known->windows);
     }
     if (name == "nmake" || name == "cl" || name == "lib" || name == "msbuild") {
-      return "it comes with Visual Studio's C++ tools: winget install "
-             "Microsoft.VisualStudio.2022.BuildTools, with the C++ workload";
+      return "it comes with Visual Studio's C++ tools: open the Visual Studio Installer, choose "
+             "Modify, and add the workload `Desktop development with C++`";
     }
     // A recipe written for Unix: what it needs is a recipe of its own for Windows.
     for (const std::string_view unix_tool :

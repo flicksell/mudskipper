@@ -144,6 +144,9 @@ TEST_CASE("the short name of a step") {
   CHECK(mud::short_step(
             "Building CXX object CMakeFiles\\bin_app.dir\\C_\\work\\app\\src\\a.cpp.obj",
             "C:/work/app") == "Building CXX object src\\a.cpp.obj");
+  // CMake writes `_` for a space.
+  CHECK(mud::short_step("CMakeFiles/bin_app.dir/C_/Users/Ada_L/my_app_(new)/src/a.cpp.obj",
+                        "C:\\Users\\Ada L\\my app (new)") == "src/a.cpp.obj");
   // A member of a workspace, built in a folder of its own from sources elsewhere.
   CHECK(mud::short_step(
             "[2/9] Building CXX object member-app/CMakeFiles/bin_app.dir/work/ws/apps/app/a.cpp.o",

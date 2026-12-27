@@ -5,10 +5,6 @@ name: First hour on Windows
 # machine. Started by hand before a release, with the tag of a release to test its archive, or
 # without one to test this branch. The transcripts are the artifacts: read them.
 on:
-  # Only until the workflow is on the main branch, from where it can be started by hand.
-  push:
-    branches: [fix-windows-first-hour]
-    paths: [.github/workflows/first-hour.yml]
   workflow_dispatch:
     inputs:
       release:

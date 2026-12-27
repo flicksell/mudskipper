@@ -305,7 +305,9 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - `Finished <profile> in <time>, <kind>`: the time includes downloading CMake and Ninja and everything done for dependencies, and not the wait for another `mud` process.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
 - `-q` hides status lines, and hides build-tool output unless the build fails.
-- Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it).
+- Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it). A console of Windows shows escape sequences as text until it is asked to read them, so `mud` asks; one that cannot gets no colour.
+- **The code page of a console on Windows** is UTF-8 while `mud` works, and what it was before when `mud` ends or is interrupted, and for the programs of `mud run` and `mud test`. The compiler writes in the console's code page, and Ninja keeps the paths of headers as the compiler writes them: in another one, no header in a folder such as `José` would be found again.
+- A fault of `mud`'s own (an exception that no module caught) is an error like any other, with where to report it as its help, and exit code 1.
 
 ### What reaches the terminal
 

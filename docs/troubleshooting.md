@@ -188,7 +188,7 @@ error: mud.toml:7: `dependencies.fmt.git` holds a user name or a password
 
 ## Building a library
 
-When a library fails to build, `mud` prints the output of the failing step, and `help` names the log file with all of it, `~/.mud/build/<name>-<key>.log`.
+When a library fails to build, `mud` prints the output of the failing step, and `help` names the log file with all of it, `~/.mud/build/<name>-<key>.log` (on Windows below `%LOCALAPPDATA%\mud`).
 
 ### Installs a shared library
 

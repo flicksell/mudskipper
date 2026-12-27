@@ -49,7 +49,8 @@ When no compiler is found the error's `help` gives the one install command for t
 | Debian, Ubuntu | ``install one with `sudo apt install build-essential` `` |
 | Fedora | ``install one with `sudo dnf install gcc-c++` `` |
 | Arch | ``install one with `sudo pacman -S base-devel` `` |
-| Windows | ``install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the C++ workload`` |
+| Windows | ``install one with `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` ``: without the part after `--override`, the Build Tools have no compiler |
+| Windows, with a Visual Studio that lacks the C++ tools | ``open the Visual Studio Installer, choose Modify, and add the workload `Desktop development with C++` ``: `winget` changes nothing about a package that is there |
 
 ## Build profile
 

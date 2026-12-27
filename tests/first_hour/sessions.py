@@ -287,7 +287,8 @@ def first_project(report, number, shell, folder, name):
     s.write("src/main.cpp", FMT_MAIN)
     s.run("mud run", has=["hello from fmt"])
     s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
-    s.run("mud add fmt nlohmann-json")
+    s.run("mud add fmt nlohmann-json", code=2, has=["already"])
+    s.run("mud add nlohmann-json")
     s.write("src/main.cpp", TWO_MAIN)
     s.write("tests/adds.cpp", "int main() { return 1 + 1 == 2 ? 0 : 1; }\n")
     s.run("mud test", has=["100% tests passed"])
@@ -458,6 +459,7 @@ def stranger(report):
 
 
 def existing(report):
+    install(report)
     vcpkg = os.environ.get("VCPKG_INSTALLATION_ROOT", "C:\\vcpkg")
     for number, name, shell, said, variables in (
             ("30", "vcpkg", "PowerShell", "packed with zlib", {"VCPKG_ROOT": vcpkg}),
@@ -656,6 +658,12 @@ def as_windows_is():
         winreg.SetValueEx(key, "LongPathsEnabled", 0, winreg.REG_DWORD, 0)
     subprocess.run(["git", "config", "--system", "core.longpaths", "false"], check=True)
     subprocess.run(["git", "config", "--system", "core.autocrlf", "true"], check=True)
+    # A new console is a window of conhost, not a tab of Windows Terminal, which keeps no more of
+    # what was shown than its height and reads escape sequences unasked: the older of the two is
+    # where a program goes wrong.
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Console\%%Startup") as key:
+        for name in ("DelegationConsole", "DelegationTerminal"):
+            winreg.SetValueEx(key, name, 0, winreg.REG_SZ, "{B23D10C0-E52E-411E-9D5B-C09FDF709C7D}")
 
 
 def main():

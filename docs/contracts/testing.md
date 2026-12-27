@@ -133,6 +133,7 @@ What a cloned project, an archive, a lockfile, a library or another user may mak
 | A library's own `mud-package.toml` ([index.md](index.md), "Trust") | `test_deps_own_file.py` |
 | What a build depends on and its key does not say ([store.md](store.md), "Build key") | `test_build_key.py` |
 | A pull request, for this repository's own workflows | `test_workflows.py` |
+| A console window of Windows, and folders whose names are not ASCII ([cli.md](cli.md), "Output"); `windows_screen.py` reads what such a window shows | `test_windows_console.py` |
 
 A test that needs what only one system has (junctions, device names, containers) is skipped elsewhere with the reason beside it. A test that needs to change the machine (another user's file, a container, a library in `/usr`) runs only on the CI's machines. A rule that does not hold yet is an expected failure with the cause in a comment.
 

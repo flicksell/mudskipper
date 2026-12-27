@@ -312,6 +312,36 @@ struct InterruptGuard {
   InterruptGuard& operator=(const InterruptGuard&) = delete;
 };
 
+// The code pages the console had, while it is in UTF-8; else 0.
+std::atomic<UINT> output_before = 0;
+std::atomic<UINT> input_before = 0;
+bool utf8_wanted = false; // a Utf8Console exists
+
+void console_in_utf8() {
+  // 0 without a console.
+  if (const UINT now = GetConsoleOutputCP(); now != 0 && now != CP_UTF8 && SetConsoleOutputCP(CP_UTF8)) {
+    output_before = now;
+  }
+  if (const UINT now = GetConsoleCP(); now != 0 && now != CP_UTF8 && SetConsoleCP(CP_UTF8)) {
+    input_before = now;
+  }
+}
+
+void console_as_it_was() {
+  if (const UINT before = output_before.exchange(0); before != 0) {
+    SetConsoleOutputCP(before);
+  }
+  if (const UINT before = input_before.exchange(0); before != 0) {
+    SetConsoleCP(before);
+  }
+}
+
+// An event that ends mud, which no InterruptGuard has kept from here.
+BOOL WINAPI on_end(DWORD) {
+  console_as_it_was();
+  return FALSE;
+}
+
 Result<int> wait_for(const Handle& process, const Command& command) {
   DWORD code = 0;
   if (WaitForSingleObject(process.get(), INFINITE) != WAIT_OBJECT_0 ||
@@ -374,8 +404,21 @@ bool open_pipe(Handle& read_end, Handle& write_end) {
 void end_if_interrupted() {
   if (interrupted_flag) {
     say_held_warnings();
+    console_as_it_was();
     ExitProcess(0xC000013A); // STATUS_CONTROL_C_EXIT
   }
+}
+
+Utf8Console::Utf8Console() {
+  utf8_wanted = true;
+  SetConsoleCtrlHandler(on_end, TRUE);
+  console_in_utf8();
+}
+
+Utf8Console::~Utf8Console() {
+  console_as_it_was();
+  SetConsoleCtrlHandler(on_end, FALSE);
+  utf8_wanted = false;
 }
 
 Result<int> run(const Command& command) {
@@ -387,11 +430,13 @@ Result<int> run(const Command& command) {
   const Handle out =
       standard_handle(command.stdout_to_stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
   const Handle err = standard_handle(STD_ERROR_HANDLE);
+  console_as_it_was();
   auto process = spawn(command, in.get(), out.get(), err.get());
-  if (!process) {
-    return std::unexpected(process.error());
+  auto code = process ? wait_for(*process, command) : std::unexpected(process.error());
+  if (utf8_wanted) {
+    console_in_utf8();
   }
-  return wait_for(*process, command);
+  return code;
 }
 
 Result<Captured> capture(const Command& command) {

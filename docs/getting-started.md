@@ -26,7 +26,7 @@ You also need a C++ compiler and git:
 | Debian, Ubuntu | `sudo apt install build-essential git curl` |
 | Fedora | `sudo dnf install gcc-c++ git curl` |
 | Arch | `sudo pacman -S base-devel git curl` |
-| Windows | Visual Studio or its Build Tools with the C++ workload, and `winget install Git.Git` |
+| Windows | Visual Studio with the workload *Desktop development with C++*, or its [Build Tools](platforms.md#install-what-is-missing), and `winget install Git.Git` |
 
 [Supported compilers](compilers.md) lists the versions. `mud` brings its own CMake and Ninja.
 

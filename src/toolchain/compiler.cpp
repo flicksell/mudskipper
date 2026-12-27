@@ -353,8 +353,18 @@ Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted) {
   }
   auto found = internal::parse_vswhere_all(printed->out);
   if (found.empty()) {
-    return fail("no C++ compiler found: no Visual Studio install has the C++ tools",
-                host_install_help());
+    // An install without them is added to: winget does nothing for a package that is there.
+    command.args = {"-latest", "-products", "*", "-format", "json", "-utf8", "-nologo"};
+    const auto any = capture(command);
+    if (any && any->exit_code == 0) {
+      if (const auto studio = internal::parse_vswhere(any->out)) {
+        return fail("no C++ compiler found: Visual Studio in " + studio->path.string() +
+                        " has no C++ tools",
+                    "open the Visual Studio Installer, choose Modify, and add the workload "
+                    "`Desktop development with C++`");
+      }
+    }
+    return fail("no C++ compiler found: Visual Studio is not installed", host_install_help());
   }
   if (wanted) {
     for (const internal::VisualStudio& studio : found) {
@@ -1008,8 +1018,9 @@ std::string internal::install_help(Os os, std::string_view os_release) {
     return "install one with `xcode-select --install`";
   }
   if (os == Os::windows) {
-    return "install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the "
-           "C++ workload";
+    return "install one with `winget install Microsoft.VisualStudio.2022.BuildTools --override "
+           "\"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools "
+           "--includeRecommended\"`";
   }
   // ID names the distribution and ID_LIKE the ones it derives from, e.g.
   //   ID=linuxmint
