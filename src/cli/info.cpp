@@ -2,8 +2,6 @@
 // Rules: docs/contracts/cli.md, `mud search` and `mud info`.
 #include "cli/commands.hpp"
 
-#include <algorithm>
-#include <cstddef>
 #include <map>
 #include <optional>
 #include <string>
@@ -43,7 +41,7 @@ std::string joined(const std::map<std::string, std::string>& items, std::string_
 // "  <label>  <value>": the label padded to one width, which `module-only` alone is too long for.
 void line(std::string& out, std::string_view label, std::string_view value) {
   std::string text = "  " + std::string(label);
-  text.resize(std::max<std::size_t>(12, text.size() + 2), ' ');
+  text.resize(text.size() < 12 ? 12 : text.size() + 2, ' ');
   out += text + std::string(value) + "\n";
 }
 
