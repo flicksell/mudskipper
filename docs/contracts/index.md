@@ -75,6 +75,7 @@ Loading the index never uses the network; only a refresh (below) does.
 | `mud index update` ([cli.md](cli.md)) | Always. A failure is an error (exit 1) |
 | `mud add <name>` from the index; `mud update` of a package from the index | Always, before pinning |
 | `mud build`, `run`, `test`, when a dependency from the index names a package the local copy lacks or asks for a higher version than it has, or when `mud.lock` pins a version that the local copy lacks and the entry it records may not be used ([lockfile.md](lockfile.md), "Index entries") | Always |
+| `mud build`, `run`, `test`, when a library of the graph asks for a package that the local copy lacks or for a higher version than it has, by the `[dependencies]` of its `mud.toml` or a `find_package` it requires, and nothing in the project settles which is used | Always, once in a build. The graph is then resolved again. When the newest index does not have it either, the error says what the library asks for and the newest version the index has |
 | `mud build`, `run`, `test`, when a dependency from the index is not pinned in `mud.lock` yet | When the last refresh was tried 24 hours ago or more (`<home>/index/<key16>/attempted`) |
 | Any other time, including every build whose `mud.lock` pins each dependency from the index | Never |
 

@@ -1,0 +1,46 @@
+name: Bug
+description: mud does something wrong, or says something wrong.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `mud --version` prints.
+      placeholder: mud 0.1.0 (9645c699ca8f x86_64-unknown-linux-musl)
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Ubuntu 24.04, macOS 15 on Apple Silicon, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      placeholder: mud build
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: The last lines of its output
+      description: From the first `error:` on, or the last 50 lines. With `-v` it says more.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: And the `mud.toml`, or a small project that shows it, when you have one.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `mud doctor`
+      render: text
+    validations:
+      required: true

@@ -49,18 +49,23 @@ Run `mud build` in the folder of the `CMakeLists.txt`. It builds the project as 
 
 `mud add zlib` then takes zlib from `mud` instead of the machine, and `mud remove zlib` goes back. [Existing CMake projects](docs/adopting.md) shows each step.
 
-## Building it from source
+## Install
 
-There is no released binary; you build `mud` with CMake. You need a C++23 compiler (GCC 13, Clang 19, Apple Clang 16 or MSVC 19.38, or newer), CMake 3.28 or newer, Ninja and git.
+Linux and macOS:
 
 ```sh
-git clone https://github.com/flicksell/mudskipper
-cd mudskipper
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target mud
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
 ```
 
-The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on your `PATH` and run `mud doctor`, which checks that your machine has what building needs. [Getting started](docs/getting-started.md) has the commands for each system.
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
+
+This puts one program into `~/.local/bin`; run it again to upgrade. You also need a C++ compiler and git. `mud doctor` says what is missing. [Getting started](docs/getting-started.md) has more, and how to build `mud` from source.
+
+This is a preview: see the [limits](docs/limits.md) and the [changelog](CHANGELOG.md).
 
 ## Documentation
 
@@ -72,7 +77,7 @@ The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on 
 
 ## Contributing
 
-To add a library to the index, see [Adding libraries to the index](docs/contributing-to-index.md). To work on `mud` itself, see [For contributors](docs/for-contributors.md).
+To add a library to the index, see [Adding libraries to the index](docs/contributing-to-index.md). To work on `mud` itself, see [For contributors](docs/for-contributors.md). To report a bug or a vulnerability, see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Licence
 

@@ -46,7 +46,7 @@ int main() {
 }
 ```
 
-**4. Try it.** You need Python 3.11 or newer and a [built `mud`](getting-started.md#install):
+**4. Try it.** You need Python 3.11 or newer and an [installed `mud`](getting-started.md#install):
 
 ```sh
 python3 tools/check.py

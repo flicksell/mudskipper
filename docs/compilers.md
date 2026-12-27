@@ -1,6 +1,6 @@
 # Supported compilers
 
-The compilers that build projects with `mud`, how to choose one, and what to know about some of them. The compiler that builds `mud` itself is another matter: see [Getting started](getting-started.md#install).
+The compilers that build projects with `mud`, how to choose one, and what to know about some of them. The compiler that builds `mud` itself is another matter: see [Getting started](getting-started.md#build-mud-from-source).
 
 ## Versions
 

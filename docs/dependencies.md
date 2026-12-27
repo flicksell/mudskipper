@@ -159,6 +159,12 @@ $ mud update
 
 A library of the index gets its newest version. To go to another, also an older one, name it: `mud update fmt@11.2.0`. It cannot be lower than what `mud.toml` asks for.
 
+The newest version may be a new major release, which can break your code. `mud` does not stop at one, but it says so, and how to go back:
+
+```text
+    Updating fmt 11.2.0 -> 12.2.1, a new major version: `mud update fmt@11.2.0` goes back
+```
+
 `mud update` changes `mud.lock` only. The next build fetches and builds.
 
 ### Withdrawn versions

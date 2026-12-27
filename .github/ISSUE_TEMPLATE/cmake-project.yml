@@ -1,0 +1,56 @@
+name: A CMake project that mud does not build
+description: It builds with CMake on your machine, and not with `mud build`.
+title: "Does not build: <project>"
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "`mud build` in the folder of a `CMakeLists.txt` is meant to build whatever CMake builds there. When it does not, that is a bug of mud's."
+  - type: input
+    id: project
+    attributes:
+      label: Project
+      placeholder: https://github.com/<owner>/<project>
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: What `git rev-parse HEAD` prints in it.
+    validations:
+      required: true
+  - type: textarea
+    id: cmake
+    attributes:
+      label: The commands that build it with CMake
+      value: |
+        cmake -S . -B build -G Ninja
+        cmake --build build
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: mud
+    attributes:
+      label: The mud command
+      description: And the `mud.toml`, when the project has one.
+      value: mud build
+      render: sh
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of the mud command
+      description: From the first `error:` on, or the last 50 lines.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `mud --version` and `mud doctor`
+      render: text
+    validations:
+      required: true

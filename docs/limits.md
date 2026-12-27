@@ -6,8 +6,10 @@ What `mud` does not do. Where another page says more, it is linked.
 
 - **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
 - **Static libraries only.** A dependency that installs a shared library is refused. Your own `[lib]` can be `type = "shared"`.
+- **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release).
 - **One version of a library in a build.** All parts of a project use the same one.
 - **Not every version is in the index.** `mud info <name>` lists those of a library. For another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
+- **`mud update` crosses major releases.** It takes the newest version there is, since `mud` does not know which versions of a library fit together. It says so when the first number rises, with the command that goes back. A library that only other libraries need is pinned again by the next build, without that line.
 - **No upper version limits.** `"12.2.1"` means that version, or a higher one when another library needs it; ranges such as `<13` do not exist. `[overrides]` settles the version of a library that others bring.
 - **No optional features of a library as such.** Use its CMake [`options`](dependencies.md#change-how-a-library-is-built).
 - **No dependency for one system only.** Settings can differ by system; the list of dependencies cannot. The index leaves out [libraries that a system cannot build](cross-platform.md#libraries-that-exist-on-some-systems).
@@ -43,4 +45,4 @@ What `mud` does not do. Where another page says more, it is linked.
 
 ## Disk space
 
-- **The store only grows.** `mud` does not delete old builds. You can [delete them](how-it-works.md#free-space) at any time.
+- **The store only grows.** `mud` does not delete old builds. You can [delete them](how-it-works.md#free-space) at any time. A new version of `mud` may build every library once more, beside the old builds.

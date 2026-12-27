@@ -6,7 +6,7 @@
 
 | You have | Read | What you will do |
 |---|---|---|
-| Nothing yet | [Getting started](getting-started.md) | Build `mud`, create a project, add a library and a test |
+| Nothing yet | [Getting started](getting-started.md) | Install `mud`, create a project, add a library and a test |
 | A project that builds with CMake | [Existing CMake projects](adopting.md) | Build it with no file changed, move one library to `mud`, and move it back |
 | A library you want to use | [Library index](../index/libraries/) | See which systems it works on and what to type |
 | Doubts | [Limits](limits.md) | See what `mud` does not do, before you spend time on it |
@@ -23,7 +23,7 @@
 
 ## Before you try it
 
-- There is no release yet. You build `mud` from source, which takes a few minutes.
+- It is a preview. What a project or a command means may still change between versions; the [changelog](../CHANGELOG.md) says how.
 - The first build of a library takes as long as compiling it: seconds for fmt, half an hour for Qt. After that, all your projects reuse it.
 - Libraries are static. `mud` offers no prebuilt binaries and no cross-compilation.
 

@@ -145,7 +145,13 @@ error: the URL given for `myfmt` belongs to the index package `fmt`
 error: `fmt` asks for version 99 or higher, but the index has 12.2.1
 ```
 
-**Fix:** run `mud index update`. If that does not help, take the version from git: `fmt = { git = "...", tag = "..." }`.
+```text
+error: `spdlog` asks for `fmt` 99 or higher, but the index has 12.2.1
+```
+
+**Cause:** your `mud.toml`, or a library you use, asks for a version that the index does not have. `mud` has fetched the newest index before it says so.
+
+**Fix:** take the version from git: `fmt = { git = "...", tag = "..." }`.
 
 ### Tag not found
 

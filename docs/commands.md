@@ -153,7 +153,7 @@ Deletes the entries from `mud.toml` and `mud.lock`. Names that `mud add` took of
 mud update [<name>...]
 ```
 
-Fetches the newest index, looks tags and branches up again, and rewrites `mud.lock`, for all libraries or those named. It builds nothing. [Lockfile](lockfile.md#when-it-changes) has the details.
+Fetches the newest index, looks tags and branches up again, and rewrites `mud.lock`, for all libraries or those named. It builds nothing. A library of the index gets its newest version, also across a major release, which the line about it then says. [Lockfile](lockfile.md#when-it-changes) has the details.
 
 ### `mud status`
 
@@ -198,7 +198,7 @@ Shows the index entry of a library and, in a project, what `mud.lock` pins for i
 
 ### `mud index update`
 
-Fetches the newest index. The other commands fetch it when they need to: `mud add` and `mud update` each time, and a build when a library is not pinned yet and the local copy is a day old or lacks it.
+Fetches the newest index. The other commands fetch it when they need to: `mud add` and `mud update` each time, and a build when a library is not pinned yet and the local copy is a day old or lacks it, or when a library asks for a version of another that the copy lacks.
 
 ## The tool
 

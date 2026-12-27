@@ -173,7 +173,7 @@ def _checked():
     """Every workflow and action of the repository: its path, and its name in a `uses:`."""
     files = {}
     for path in sorted(GITHUB.rglob("*")):
-        if path.suffix not in (".yml", ".yaml"):
+        if path.suffix not in (".yml", ".yaml") or path.parent.name == "ISSUE_TEMPLATE":
             continue
         place = path.relative_to(REPO).as_posix()
         files[path] = "./" + (place.rsplit("/", 1)[0] if path.stem == "action" else place)

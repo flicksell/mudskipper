@@ -1,61 +1,38 @@
 # Getting started
 
-This page takes you from nothing to a project with a library and a test. Building `mud` is the longest step; the rest takes a few minutes.
+This page takes you from nothing to a project with a library and a test. It takes a few minutes.
 
 ## Install
 
-There is no released binary: you build `mud` from source with a C++23 compiler, CMake 3.28 or newer, and Ninja. The compiler that builds `mud` must be GCC 13, Clang 19, Apple Clang 16 or MSVC 19.38, or newer. Your projects can use [older ones](compilers.md).
-
-### macOS
+`mud` is one program. On macOS and Linux:
 
 ```sh
-xcode-select --install
-brew install cmake ninja
-git clone https://github.com/flicksell/mudskipper
-cd mudskipper
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target mud
-mkdir -p ~/.local/bin
-cp build/mud ~/.local/bin/
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
 ```
 
-### Linux
+On Windows, in PowerShell:
 
-Install the tools with your distribution's package manager:
+```powershell
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
 
-| Distribution | Command |
+The script downloads the newest [release](https://github.com/flicksell/mudskipper/releases), checks its SHA-256 and puts `mud` into `~/.local/bin`. It changes no other file and needs no administrator. It prints the line that adds the folder to your `PATH`, when that is needed, and the one that uninstalls `mud`. Run it again to upgrade. `MUD_INSTALL_DIR` names another folder.
+
+You also need a C++ compiler and git:
+
+| System | Command |
 |---|---|
-| Debian 13, Ubuntu 24.04, or newer | `sudo apt install build-essential cmake ninja-build git curl` |
-| Fedora | `sudo dnf install gcc-c++ cmake ninja-build git curl` |
-| Arch | `sudo pacman -S base-devel cmake ninja git curl` |
+| macOS | `xcode-select --install` |
+| Debian, Ubuntu | `sudo apt install build-essential git curl` |
+| Fedora | `sudo dnf install gcc-c++ git curl` |
+| Arch | `sudo pacman -S base-devel git curl` |
+| Windows | Visual Studio or its Build Tools with the C++ workload, and `winget install Git.Git` |
 
-Then build and copy the program:
-
-```sh
-git clone https://github.com/flicksell/mudskipper
-cd mudskipper
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target mud
-mkdir -p ~/.local/bin
-cp build/mud ~/.local/bin/
-```
-
-### Windows
-
-Install Visual Studio or its Build Tools with the C++ workload, including *C++ CMake tools for Windows*, which brings CMake and Ninja. Install Git with `winget install Git.Git`. Then open **x64 Native Tools Command Prompt for VS**:
-
-```bat
-git clone https://github.com/flicksell/mudskipper
-cd mudskipper
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target mud
-```
-
-Copy `build\mud.exe` to a folder on your `PATH`. From then on any terminal works: `mud` finds Visual Studio by itself.
+[Supported compilers](compilers.md) lists the versions. `mud` brings its own CMake and Ninja.
 
 ### Check the installation
 
-If your shell does not find `mud`, add the folder to `PATH` in your shell's profile: `export PATH="$HOME/.local/bin:$PATH"`. Then let `mud` check the machine:
+Open a new terminal and let `mud` check the machine:
 
 ```mud
 $ mud doctor
@@ -235,6 +212,19 @@ $ mud build --release
 The optimised program is `.mud/build/release/bin/hello`. Without `--release`, `mud` builds with debug information and no optimisation.
 
 Commit `mud.toml` and `mud.lock` with your sources. Anyone who clones the project and runs `mud build` gets the same library versions.
+
+## Build `mud` from source
+
+You need a C++23 compiler (GCC 13, Clang 19, Apple Clang 16 or MSVC 19.38, or newer), CMake 3.28 or newer, Ninja and git. On Windows, work in **x64 Native Tools Command Prompt for VS**, whose Visual Studio has *C++ CMake tools for Windows*.
+
+```sh
+git clone https://github.com/flicksell/mudskipper
+cd mudskipper
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target mud
+```
+
+The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on your `PATH`.
 
 ## Next steps
 

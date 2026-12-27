@@ -102,13 +102,6 @@ builds_nothing
 [ "$(ls -A | tr '\n' ' ')" = ".mud CMakeLists.txt main.cpp " ] || fail "mud build left files in the project"
 machine=$(mud -q run)
 
-# On a musl distribution mud's leak check takes the C library's own headers in /usr/include
-# (stdbool.h) for a library from the machine, so dependencies do not build there yet.
-if [ -n "${MUD_SMOKE_NO_DEPENDENCIES:-}" ]; then
-  step "passed (without dependencies)"
-  exit 0
-fi
-
 step "one library moved with mud add zlib"
 mud add zlib
 prints "packer with zlib" mud run

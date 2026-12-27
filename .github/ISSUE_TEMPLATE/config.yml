@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A library is missing from the index, or does not build
+    url: https://github.com/flicksell/mudskipper-index/issues
+    about: The library index has a repository of its own.
+  - name: A vulnerability
+    url: https://github.com/flicksell/mudskipper/security/advisories/new
+    about: Report it in private.
