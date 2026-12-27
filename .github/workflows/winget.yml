@@ -19,9 +19,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # The machine's own winget can be older than the schema of the manifests.
+      - name: The newest winget
+        run: |
+          Install-Module Microsoft.WinGet.Client -RequiredVersion 1.30.320 -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
+          winget --version
       - name: Validate
         run: |
-          winget --version
           $manifests = (Get-ChildItem .github\release\winget\manifests -Recurse -Filter *.installer.yaml).DirectoryName
           "MANIFESTS=$manifests" >> $env:GITHUB_ENV
           winget validate --manifest $manifests --disable-interactivity
