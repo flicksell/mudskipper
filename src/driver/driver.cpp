@@ -186,6 +186,8 @@ struct State {
   // profile -> the store prefixes of the dependency graph, and their folders of .pc files
   std::map<std::string, std::vector<std::string>> prefixes;
   std::map<std::string, std::vector<std::string>> pkgconfig;
+  // profile -> the DLLs of the graph, which its programs need beside them. Windows only.
+  std::map<std::string, std::vector<std::string>> dlls;
   // profile -> the declared packages its last configure gave to FetchContent_Populate, by
   // FETCHCONTENT_SOURCE_DIR_<NAME>: made by that configure, though the hook did not see it.
   std::map<std::string, std::vector<std::string>> populated;
@@ -285,6 +287,7 @@ State read_state(const fs::path& path) {
   }
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
+  read_lists(json, "dlls", state.dlls);
   read_lists(json, "populated", state.populated);
   read_lists(json, "built_with", state.built_with);
   read_lists(json, "machine_lists", state.machine_lists);
@@ -357,6 +360,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["roots"] = state.roots;
   json["prefixes"] = state.prefixes;
   json["pkgconfig"] = state.pkgconfig;
+  if (!state.dlls.empty()) {
+    json["dlls"] = state.dlls;
+  }
   if (!state.populated.empty()) {
     json["populated"] = state.populated;
   }
@@ -674,6 +680,67 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
     texts.push_back(path.string());
   }
   return texts;
+}
+
+// The DLLs of the graph's shared libraries.
+std::vector<std::string> dlls_of(const Graph& graph) {
+  std::vector<std::string> dlls;
+  for (const ResolvedPackage& package : graph.packages) {
+    for (const fs::path& library : package.shared) {
+      if (same_path(library.extension().string(), ".dll")) {
+        dlls.push_back(library.string());
+      }
+    }
+  }
+  return dlls;
+}
+
+// Copies `dlls` into each folder of `build_dir` that holds a program of the build: Windows looks for
+// them there, also when the program is started by hand (interception.md, "Shared libraries"). All of
+// them, since one may be loaded while the program runs, which nothing in the build says.
+Result<void> place_dlls(const Package& package, const fs::path& build_dir,
+                        const std::vector<std::string>& dlls) {
+  if (dlls.empty()) {
+    return {};
+  }
+  std::set<fs::path> folders = {build_dir / "bin"}; // gen puts every program there
+  if (is_wrapped(package)) {
+    auto programs = wrapped::executables(build_dir);
+    if (!programs) {
+      return std::unexpected(programs.error());
+    }
+    folders.clear();
+    for (const wrapped::Executable& program : *programs) {
+      folders.insert(program.file.parent_path());
+    }
+  }
+  for (const fs::path& folder : folders) {
+    std::error_code error;
+    if (!fs::is_directory(folder, error)) {
+      continue; // its programs are not built yet
+    }
+    for (const fs::path dll : dlls) {
+      const fs::path copy = folder / dll.filename();
+      const auto time = fs::last_write_time(dll, error);
+      std::error_code none;
+      if (!error && fs::file_size(copy, none) == fs::file_size(dll, error) && !none &&
+          fs::last_write_time(copy, none) == time) {
+        continue;
+      }
+      if (!error) {
+        fs::copy_file(dll, copy, fs::copy_options::overwrite_existing, error);
+      }
+      if (!error) {
+        fs::last_write_time(copy, time, error);
+      }
+      if (error) {
+        return fail("cannot copy " + dll.string() + " to " + copy.string() + ": " +
+                        os_message(error),
+                    "a program that uses it may still be running");
+      }
+    }
+  }
+  return {};
 }
 
 // The whole environment of a CMake process for the project (toolchain.md, "Build
@@ -1720,6 +1787,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
 
   Command configure;
   configure.program = tools.cmake;
+  const std::vector<std::string> dlls = dlls_of(graph);
+  add_dll_folders(*env, {dlls.begin(), dlls.end()}); // for what it tries to run
   configure.base_env = *env;
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
   configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(),
@@ -2210,6 +2279,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   state.roots[profile_name] = root_path;
   state.prefixes[profile_name] = graph_prefixes;
   state.pkgconfig[profile_name] = graph_pkgconfig;
+  state.dlls.erase(profile_name);
+  if (!dlls.empty()) {
+    state.dlls[profile_name] = dlls;
+  }
   state.populated[profile_name] = populated_packages;
   state.machine_lists[profile_name] = machine_lists;
   state.modules[profile_name] = modules_stamp;
@@ -2699,6 +2772,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (!env) {
       return std::unexpected(env.error());
     }
+    std::vector<std::string> dlls; // `state` is read again after a configure
+    if (const auto recorded = state.dlls.find(profile_name); recorded != state.dlls.end()) {
+      dlls = recorded->second;
+    }
+    add_dll_folders(*env, {dlls.begin(), dlls.end()});
     std::vector<std::string> wanted;
     for (const std::string& member : project.selected) {
       // Everything in its folder of the build, and through Ninja what that needs.
@@ -2856,6 +2934,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       if (auto wrapped_error = read_wrapped_error(build_dir)) {
         return std::unexpected(std::move(*wrapped_error));
       }
+    }
+    if (auto placed = place_dlls(package, build_dir, dlls); !placed) {
+      return std::unexpected(placed.error());
     }
     const std::set<std::string> dependencies = dependency_names(package.manifest);
     std::vector<std::string> built_with(dependencies.begin(), dependencies.end());
@@ -3149,6 +3230,10 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   if (!env) {
     return std::unexpected(env.error());
   }
+  const auto recorded_dlls = state.dlls.find(std::string(to_string(options.profile)));
+  const std::vector<std::string> dlls =
+      recorded_dlls == state.dlls.end() ? std::vector<std::string>() : recorded_dlls->second;
+  add_dll_folders(*env, {dlls.begin(), dlls.end()});
   std::error_code ignored;
   fs::remove(built.build_dir / wrapped_error_file, ignored);
   auto ran = run_ninja(tools, built.build_dir, std::move(*env), options, {target},
@@ -3166,6 +3251,9 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
     return fail("building " + ticked(target) + " failed");
   }
   if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
+  if (auto placed = place_dlls(built.package, built.build_dir, dlls); !placed) {
+    return std::unexpected(placed.error());
+  }
   if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
     return std::unexpected(copied.error());
   }

@@ -134,6 +134,9 @@ struct HookState {
   // were no hook. Whether CMake found it is in read_found_packages. No command is replaced, but
   // for find_library, find_path and find_file when `known` has a prefix: they look there first.
   bool open = false;
+  // The folders of the shared libraries that what this configure builds may load, for the run
+  // path of each of its targets (interception.md, "Shared libraries").
+  std::vector<std::filesystem::path> run_paths = {};
 };
 
 // The names of the environment variables a lookup left to the machine sees as the user has
@@ -334,6 +337,11 @@ hook_environment(const std::filesystem::path& home,
 // take a library named alone (`-lz`) from there before the machine's (interception.md, "Libraries
 // linked by name"). Empty on Windows, whose linker searches no folder of the machine's by itself.
 std::string link_flags(const std::vector<std::filesystem::path>& prefixes);
+
+// Puts the folders of the DLLs among `libraries` first on PATH in `env`: Windows has no run path, and
+// a program that the build runs has no copies beside it yet. Nothing on other systems.
+void add_dll_folders(std::map<std::string, std::string>& env,
+                     const std::vector<std::filesystem::path>& libraries);
 
 // The system .pc folder under `home` that hook_environment keeps on Linux.
 std::filesystem::path system_pc_dir(const std::filesystem::path& home);

@@ -115,6 +115,31 @@ std::optional<Error> unreached_by_target(const std::string& name, const Settings
                exit_failure};
 }
 
+// Why a library whose settings ask for a shared one cannot be built so, when it cannot
+// (interception.md, "Shared libraries").
+std::optional<Error> shared_refused(const std::string& name, const Settings& settings,
+                                    bool mud_project, const Profile& profile) {
+  const std::string option(shared_option);
+  const auto refuse = [&](const std::string& why, std::string help) {
+    return Error{ticked(name) + " is asked for as a shared library (" + ticked(option) + "), " + why,
+                 std::move(help), exit_failure};
+  };
+  const std::string without = "remove " + ticked(option) + " from its entry for the static library";
+  if (mud_project) {
+    return refuse("and it is a mud project, which mud builds as a static one", without);
+  }
+  if (settings.build == "sources" || settings.build == "commands") {
+    return refuse("and it is built by a recipe, which makes a static one",
+                  without + "; only a library with a CMake build of its own can be a shared one");
+  }
+  if (profile.msvc_runtime && profile.msvc_runtime->starts_with("MT")) {
+    return refuse("and this project links the static MSVC runtime, of which each DLL would have a "
+                  "copy of its own",
+                  "use the DLL runtime, or " + without);
+  }
+  return std::nullopt;
+}
+
 // The folders of the Vulkan SDK that VULKAN_SDK names: that one, and on macOS MoltenVK beside it,
 // where CMake's Find module looks too.
 std::vector<fs::path> vulkan_sdk_folders() {
@@ -138,6 +163,14 @@ HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
   state.known = deps::known_packages(packages, all);
   state.system_allowlist = system_allowlist(system_built_for(compiler));
   state.tool_allowlist = tool_allowlist(python);
+  for (const ResolvedPackage* package : packages) {
+    for (const fs::path& library : package->shared) {
+      if (const fs::path folder = library.parent_path();
+          std::ranges::find(state.run_paths, folder) == state.run_paths.end()) {
+        state.run_paths.push_back(folder);
+      }
+    }
+  }
   if (foreign(compiler)) {
     return state; // the Vulkan SDK of this machine is for this machine
   }
@@ -1206,6 +1239,11 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   if (std::string flags = link_flags(prefixes); !flags.empty()) {
     env["LDFLAGS"] = std::move(flags);
   }
+  std::vector<fs::path> shared;
+  for (const ResolvedPackage* package : closure) {
+    shared.insert(shared.end(), package->shared.begin(), package->shared.end());
+  }
+  add_dll_folders(env, shared);
   return env;
 }
 
@@ -1481,6 +1519,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
                    request_.msvc_runtime, request_.debug_dependencies);
+  if (asks_for_shared(settings)) {
+    if (auto refused = shared_refused(name, settings, project && project->package, profile)) {
+      return std::unexpected(std::move(*refused));
+    }
+  }
   const std::string profile_id = profile_key(profile);
   build.build_type = profile.build_type;
   build.profile = profile;
@@ -1795,7 +1838,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       announced = true;
     }
     const auto closure = closure_of(build.deps);
-    if (auto written = write_hook_state(hook_dir, hook_state_for(closure)); !written) {
+    HookState told = hook_state_for(closure);
+    if (asks_for_shared(settings)) { // its libraries may load one another
+      told.run_paths.push_back(layout_.entry_dir(name, build.key) / "lib");
+    }
+    if (auto written = write_hook_state(hook_dir, told); !written) {
       return std::unexpected(written.error());
     }
     auto env = environment(closure, build);
@@ -2954,11 +3001,32 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (!shared) {
     return discard(shared.error());
   }
-  if (!shared->empty()) {
+  const bool asked_shared = asks_for_shared(build.spec.settings);
+  if (!asked_shared && !shared->empty()) {
     return discard(Error{ticked(name) + " installs a shared library: " + shared->front(),
                          "set the library's own option that switches its shared build off, in "
-                         "`options`; dependencies are static",
+                         "`options`; for the shared library itself, set " +
+                             ticked(std::string(shared_option) + " = true") + " there",
                          exit_failure});
+  }
+  if (asked_shared) {
+    std::vector<fs::path> prefixes = {prefix};
+    prefixes.insert(prefixes.end(), built_against.begin(), built_against.end());
+    auto leaks = check_shared_libraries(prefix, *shared, roots, prefixes);
+    if (!leaks) {
+      return discard(leaks.error());
+    }
+    if (!leaks->empty()) {
+      return discard(leak_error(*leaks));
+    }
+    if (compiler_.stdlib == "msvc" && !shared->empty() && !installs_import_library(prefix)) {
+      return discard(Error{ticked(name) + " installs " + shared->front() +
+                               ", which exports nothing that a program could link",
+                           "its sources mark nothing for export: set "
+                           "`CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true` in its `options` to export "
+                           "every function",
+                           exit_failure});
+    }
   }
   ProbeRequest probe;
   probe.tools = tools_;
@@ -3043,6 +3111,19 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
       candidates.push_back(ExportedPackage{broken.find, false, {}, broken.targets});
     }
   }
+  // Of a library that installs its static build too, the default is the kind that is asked for.
+  if (asked_shared) {
+    const auto is = [](std::string_view type) {
+      return [type](const ExportedTarget& target) { return target.type == type; };
+    };
+    if (std::ranges::any_of(candidates, [&](const ExportedPackage& package) {
+          return std::ranges::any_of(package.targets, is("SHARED_LIBRARY"));
+        })) {
+      for (ExportedPackage& package : candidates) {
+        std::erase_if(package.targets, is("STATIC_LIBRARY"));
+      }
+    }
+  }
   if (candidates.empty()) {
     if (discovery->broken.empty()) {
       return discard(Error{ticked(name) + " installs no CMake package",
@@ -3121,6 +3202,22 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.declared = is_declared(build.name);
   if (package.declared) {
     package.url_hash = declared_.at(build.name).url_hash;
+  }
+  // Here and not only where it is built: an entry of an older mud may have been built all the same.
+  if (asks_for_shared(package.settings)) {
+    auto shared = find_shared_libraries(package.prefix);
+    if (!shared) {
+      return std::unexpected(shared.error());
+    }
+    if (shared->empty()) {
+      return fail(ticked(build.name) + " is asked for as a shared library (" +
+                      ticked(shared_option) + "), and its build installs none",
+                  "set the library's own option for its shared build in `options`, if it has one; "
+                  "else remove " + ticked(shared_option) + " from its entry for the static library");
+    }
+    for (const std::string& library : *shared) {
+      package.shared.push_back(package.prefix / library);
+    }
   }
   const ManifestDep* own = entry(build.name);
   // A declared package is linked by the project's own CMake, by the names it chooses.

@@ -5,6 +5,7 @@
 #include "doctest/doctest.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <initializer_list>
 #include <string>
@@ -78,6 +79,86 @@ struct FakeUsr {
 };
 
 } // namespace
+
+namespace {
+
+// A 64-bit little-endian ELF file that asks the loader for `names`: its header, one segment that is
+// loaded at 0x10000 and holds all of it, and the dynamic segment, whose names follow it.
+std::string elf(const std::vector<std::string>& names) {
+  std::string out("\x7f" "ELF\x02\x01\x01", 7);
+  out.resize(64 + 2 * 56);
+  const auto put = [&](std::size_t at, std::uint64_t value, std::size_t size) {
+    if (out.size() < at + size) out.resize(at + size);
+    for (std::size_t i = 0; i < size; ++i) out[at + i] = static_cast<char>(value >> (8 * i));
+  };
+  constexpr std::uint64_t base = 0x10000;
+  const std::uint64_t dynamic = out.size();
+  const std::uint64_t dynamic_size = 16 * (names.size() + 2);
+  const std::uint64_t strings = dynamic + dynamic_size;
+  std::string text(1, '\0');
+  std::size_t at = dynamic;
+  for (const std::string& name : names) {
+    put(at, 1, 8); // DT_NEEDED
+    put(at + 8, text.size(), 8);
+    text += name + '\0';
+    at += 16;
+  }
+  put(at, 5, 8); // DT_STRTAB
+  put(at + 8, base + strings, 8);
+  put(at + 16, 0, 16);
+  out += text;
+  put(0x20, 64, 8);   // the segments
+  put(0x36, 56, 2);
+  put(0x38, 2, 2);
+  put(64, 1, 4);      // PT_LOAD
+  put(64 + 8, 0, 8);
+  put(64 + 16, base, 8);
+  put(64 + 32, out.size(), 8);
+  put(120, 2, 4);     // PT_DYNAMIC
+  put(120 + 8, dynamic, 8);
+  put(120 + 16, base + dynamic, 8);
+  put(120 + 32, dynamic_size, 8);
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("the names an ELF file asks the loader for") {
+  const std::vector<std::string> names = {"libz.so.1", "libc.so.6"};
+  const std::string file = elf(names);
+  CHECK(mud::needed_libraries(file) == names);
+  CHECK(mud::needed_libraries(elf({})).empty());
+  CHECK(mud::needed_libraries("not one").empty());
+  // A file cut short is read no further than it goes.
+  for (std::size_t size = 0; size < file.size(); ++size) {
+    CHECK(mud::needed_libraries(std::string_view(file).substr(0, size)).size() <= names.size());
+  }
+}
+
+TEST_CASE("a shared library may load what mud built and the platform's, and nothing else" *
+          test::unix_only) {
+  test::TempDir temp;
+  const FakeUsr usr(temp.path);
+  const fs::path prefix = temp.path / "store" / "foo";
+  const fs::path other = temp.path / "store" / "zstd";
+  test::put(other / "lib" / "libzstd.so.1", "elf");
+  test::put(prefix / "lib" / "parts" / "libpart.so.2", elf({"libc.so.6"}));
+  test::put(prefix / "lib" / "libfoo.so.1",
+            elf({"libzstd.so.1", "libpart.so.2", "libX11.so.6", "libstdc++.so.6",
+                 "ld-linux-x86-64.so.2", "libbrotlidec.so.1"}));
+  const std::vector<std::string> files = {"lib/libfoo.so.1", "lib/parts/libpart.so.2"};
+  const auto leaks = mud::check_shared_libraries(prefix, files, usr.roots, {prefix, other});
+  REQUIRE(leaks);
+  REQUIRE(leaks->size() == 1);
+  CHECK(leaked(*leaks, "lib/libfoo.so.1", "libbrotlidec.so.1"));
+
+  // Where everything under the platform's roots is the platform's, there is nothing to judge.
+  Roots sdk = usr.roots;
+  sdk.platform_contents.reset();
+  const auto none = mud::check_shared_libraries(prefix, files, sdk, {prefix, other});
+  REQUIRE(none);
+  CHECK(none->empty());
+}
 
 TEST_CASE("the header check notes what a program links of the machine and refuses no header of it") {
   test::TempDir temp;

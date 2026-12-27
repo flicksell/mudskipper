@@ -106,6 +106,8 @@ struct ResolvedPackage {
   // It, or something it was built against, looked Vulkan up on the machine, so that what is under
   // VULKAN_SDK may be in what it installs and compiles its users with.
   bool vulkan_sdk = false;
+  // Its shared libraries, when it was asked for as one (asks_for_shared); empty otherwise.
+  std::vector<std::filesystem::path> shared = {};
 };
 
 struct Graph {
