@@ -202,7 +202,10 @@ std::string failure_help(const fs::path& log, const Captured& output, const fs::
   if (deps::disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
   }
-  if (compiler.target && deps::foreign_program(text)) {
+  // The log is beside the build folder, under its name.
+  if (compiler.target &&
+      deps::foreign_program(text, read_file(fs::path(log).replace_extension() / "build.ninja")
+                                      .value_or(""))) {
     return "its build runs a program that it has just built, for " + compiler.target->name +
            ", which this machine cannot start: set CMAKE_CROSSCOMPILING_EMULATOR in " +
            ticked(compiler.target->file.generic_string()) + " to a program that runs those; " + help;

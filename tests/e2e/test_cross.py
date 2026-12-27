@@ -51,7 +51,7 @@ name = "app"
 version = "0.1.0"
 
 [dependencies]
-fmt = "11.0.0"
+fmt = "12.2.1"
 zlib = "1.3.1"
 
 [cmake]
