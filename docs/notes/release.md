@@ -61,7 +61,9 @@ The same run then does what [Continuous integration](../continuous-integration.m
 | macOS universal | `macos-15` (arm64 slice) and `macos-15-intel` (x86_64 slice), macOS 15 |
 | Windows x86-64 | `windows-2022` and `windows-2025` |
 
-Not tested: macOS 11 to 14 (no standard runners), Windows 10, Linux distributions older than Ubuntu 20.04.
+**Other Linux distributions** have a workflow of their own, [`distributions.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/distributions.yml), started by hand before a release (`gh workflow run distributions.yml`; with `-f released=true` it installs the newest release in place of building the commit). In containers of Fedora, Debian stable and oldstable, Arch, openSUSE Tumbleweed, Rocky Linux 9, Alpine, Nix, and the `gcc` and `silkeh/clang` images, and on arm64 of Fedora, Debian and Alpine, [`run.py`](https://github.com/flicksell/mudskipper/blob/main/tests/distributions/run.py) installs what [Supported systems](../platforms.md#install-what-is-missing) tells a user of that system to install and nothing more, then does what a first user does: a new project, a library built with CMake, one with a configure script, one with Meson and one that opens windows, and an existing CMake project with two libraries of the distribution, one of them moved to `mud` and back. When `mud` says what to install, it runs that command as it stands. It checks that every package `mud` can name exists there, and tries a user without an entry in the system, root, a home that cannot be written, a read-only root and `ccache` first on `PATH`. COST
+
+Not tested: macOS 11 to 14 (no standard runners), Windows 10, Linux distributions older than Ubuntu 20.04. SELinux: the runners have none, so no container is confined by it.
 
 ## What a release is built from
 
