@@ -269,7 +269,15 @@ def measure(project: dict, spec: dict, system: str, muds: dict[str, str], work: 
         return ran
 
     def afresh(one: Build) -> None:
-        sweep.remove_tree(one.build if one.mud is None else one.folder / ".mud")
+        folder = one.build if one.mud is None else one.folder / ".mud"
+        for left in range(30, -1, -1):
+            try:
+                sweep.remove_tree(folder)
+                return
+            except OSError:  # Windows: a program that was stopped just now still holds a file
+                if left == 0:
+                    raise
+                time.sleep(1)
 
     # Libraries first: what is timed is the project, with its libraries in the store, and with
     # what a package manager's toolchain file installs in its cache.
