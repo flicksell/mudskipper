@@ -114,9 +114,11 @@ class ToolchainTarget(MudTestCase):
             "mud.toml": manifest('toolchain = "cmake/target.cmake"\n'),
             "src/main.cpp": MAIN,
             "cmake/target.cmake": TOOLCHAIN,
-            "cmake/flags.cmake": flags(5),
+            "cmake/flags.cmake": flags(5) + 'set(CMAKE_EXECUTABLE_SUFFIX_CXX .prg)\n',
         })
         run = self.runs(proj, f"5 5 {ARCH}")
+        # The system's own ending of a program's file, as Emscripten's `.js`.
+        self.assertIn("Running .mud/build/dev/bin/app.prg\n", run.err)
         self.assertRegex(run.err, rf"Finished dev for {NAME} in")
 
     def test_an_open_build(self):

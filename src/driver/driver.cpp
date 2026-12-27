@@ -3172,19 +3172,22 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   return {};
 }
 
-// Runs a program of the build, for a target through the emulator its toolchain file names, as
+// Says what runs, and runs it: a program of the build, for a target through the emulator its toolchain file names, as
 // CTest does.
 Result<int> run_built(Command program, const BuildOptions& options) {
   const State state = read_state(options.project_root / names::project_dir / "state.json");
   const auto known = state.built_for.find(std::string(to_string(options.profile)));
+  fs::path file = program.program;
+  std::error_code error;
+  if (known != state.built_for.end() && !known->second.suffix.empty() &&
+      !fs::exists(file, error)) {
+    file += known->second.suffix;
+    program.program = file;
+  }
+  status("Running", generic_relative(file, options.project_root));
   if (known == state.built_for.end()) {
     detail(display(program));
     return run(program);
-  }
-  fs::path file = program.program;
-  std::error_code error;
-  if (!known->second.suffix.empty() && !fs::exists(file, error)) {
-    file += known->second.suffix;
   }
   const std::vector<std::string>& emulator = known->second.emulator;
   if (!emulator.empty()) {
@@ -3297,7 +3300,6 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
     program.program = chosen->file;
     program.args = args;
     program.cwd = cwd;
-    status("Running", generic_relative(program.program, options.project_root));
     return run_built(std::move(program), options);
   }
 
@@ -3337,7 +3339,6 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   program.program = built->build_dir / "bin" / name;
   program.args = args;
   program.cwd = cwd;
-  status("Running", generic_relative(program.program, options.project_root));
   return run_built(std::move(program), options);
 }
 
