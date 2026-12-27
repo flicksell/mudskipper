@@ -220,53 +220,56 @@ endif()
 # Every file is the same, so a stale one does no harm; those of names no longer wanted are
 # removed all the same.
 set(_mud_dir "${MUD_HOOK_DIR}/modules")
-set(_mud_not_modules
-  "^Find(PackageHandleStandardArgs|PackageMessage|osg_functions|Boost|CUDA|PythonInterp|PythonLibs)[.]cmake$")
-file(GLOB _mud_files LIST_DIRECTORIES false "${CMAKE_ROOT}/Modules/Find*.cmake")
-set(_mud_wanted "")
-foreach(_mud_file IN LISTS _mud_files)
-  get_filename_component(_mud_file "${_mud_file}" NAME)
-  if(NOT _mud_file MATCHES "${_mud_not_modules}")
-    list(APPEND _mud_wanted "${_mud_file}")
-  endif()
-endforeach()
-if(_mud_count GREATER_EQUAL 0)
-  foreach(_mud_p RANGE ${_mud_count})
-    foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
-      if(NOT "Find${_mud_name}.cmake" MATCHES "${_mud_not_modules}")
-        list(APPEND _mud_wanted "Find${_mud_name}.cmake")
-      endif()
+# Not made in the project's own configure, whose path the folder is not on.
+if(NOT MUD_PROJECT)
+  set(_mud_not_modules
+    "^Find(PackageHandleStandardArgs|PackageMessage|osg_functions|Boost|CUDA|PythonInterp|PythonLibs)[.]cmake$")
+  file(GLOB _mud_files LIST_DIRECTORIES false "${CMAKE_ROOT}/Modules/Find*.cmake")
+  set(_mud_wanted "")
+  foreach(_mud_file IN LISTS _mud_files)
+    get_filename_component(_mud_file "${_mud_file}" NAME)
+    if(NOT _mud_file MATCHES "${_mud_not_modules}")
+      list(APPEND _mud_wanted "${_mud_file}")
+    endif()
+  endforeach()
+  if(_mud_count GREATER_EQUAL 0)
+    foreach(_mud_p RANGE ${_mud_count})
+      foreach(_mud_name IN LISTS MUD_PKG_${_mud_p}_NAMES)
+        if(NOT "Find${_mud_name}.cmake" MATCHES "${_mud_not_modules}")
+          list(APPEND _mud_wanted "Find${_mud_name}.cmake")
+        endif()
+      endforeach()
     endforeach()
+  endif()
+  file(GLOB _mud_files LIST_DIRECTORIES false "${_mud_dir}/*")
+  foreach(_mud_file IN LISTS _mud_files)
+    get_filename_component(_mud_name "${_mud_file}" NAME)
+    if(NOT _mud_name IN_LIST _mud_wanted)
+      file(REMOVE "${_mud_file}")
+    endif()
+  endforeach()
+  string(CONCAT _mud_text
+    "# Written by mud's dependency hook: include(Find<Name>) is answered as find_package(<Name>).\n"
+    "# Nothing is read after the include or the lookup, which may run this file again here.\n"
+    "_mud_included_find(_mud_included_real _mud_included_args)\n"
+    "if(NOT _mud_included_real STREQUAL \"\")\n"
+    "  include(\"\${_mud_included_real}\")\n"
+    "elseif(DEFINED _mud_included_args)\n"
+    "  find_package(\${_mud_included_args})\n"
+    "endif()\n"
+    "unset(_mud_included_real)\n"
+    "unset(_mud_included_args)\n"
+    "unset(_mud_included_from)\n")
+  foreach(_mud_file IN LISTS _mud_wanted)
+    set(_mud_old "")
+    if(EXISTS "${_mud_dir}/${_mud_file}")
+      file(READ "${_mud_dir}/${_mud_file}" _mud_old)
+    endif()
+    if(NOT _mud_old STREQUAL _mud_text)
+      file(WRITE "${_mud_dir}/${_mud_file}" "${_mud_text}")
+    endif()
   endforeach()
 endif()
-file(GLOB _mud_files LIST_DIRECTORIES false "${_mud_dir}/*")
-foreach(_mud_file IN LISTS _mud_files)
-  get_filename_component(_mud_name "${_mud_file}" NAME)
-  if(NOT _mud_name IN_LIST _mud_wanted)
-    file(REMOVE "${_mud_file}")
-  endif()
-endforeach()
-string(CONCAT _mud_text
-  "# Written by mud's dependency hook: include(Find<Name>) is answered as find_package(<Name>).\n"
-  "# Nothing is read after the include or the lookup, which may run this file again here.\n"
-  "_mud_included_find(_mud_included_real _mud_included_args)\n"
-  "if(NOT _mud_included_real STREQUAL \"\")\n"
-  "  include(\"\${_mud_included_real}\")\n"
-  "elseif(DEFINED _mud_included_args)\n"
-  "  find_package(\${_mud_included_args})\n"
-  "endif()\n"
-  "unset(_mud_included_real)\n"
-  "unset(_mud_included_args)\n"
-  "unset(_mud_included_from)\n")
-foreach(_mud_file IN LISTS _mud_wanted)
-  set(_mud_old "")
-  if(EXISTS "${_mud_dir}/${_mud_file}")
-    file(READ "${_mud_dir}/${_mud_file}" _mud_old)
-  endif()
-  if(NOT _mud_old STREQUAL _mud_text)
-    file(WRITE "${_mud_dir}/${_mud_file}" "${_mud_text}")
-  endif()
-endforeach()
 # In a dependency's configure only, and appended there, not put first. The project's own
 # CMake reads the variable as it set it: stlink includes `${CMAKE_MODULE_PATH}/get_version.cmake`,
 # and ioquake3 hands the list on in one argument (`-DCMAKE_MODULE_PATH=${CMAKE_MODULE_PATH}` in
@@ -1576,9 +1579,9 @@ endfunction()
 # Whether find_package(<name>) is left to the machine: `name` is in MUD_MACHINE (a pattern that
 # ends in '*' stands for any ending, compared exactly), or the innermost lookup it is nested in
 # that is answered from the store or from the machine is one from the machine. A store answer in
-# between keeps what is nested in it the store's business.
+# between keeps what is nested in it the store's business. Called where _mud_state() has set the
+# state, which a function sees of its caller.
 function(_mud_machine_name out name)
-  _mud_state()
   set(${out} FALSE PARENT_SCOPE)
   foreach(pattern IN LISTS MUD_MACHINE)
     if(pattern MATCHES "^(.*)[*]$")
@@ -2082,13 +2085,13 @@ function(_mud_find_end name)
   if(NOT lookup STREQUAL name)
     string(LENGTH "${lookup}_" length)
     get_cmake_property(variables VARIABLES)
+    # Filtered by one command: a project has thousands of variables.
+    string(REGEX REPLACE "[.+]" "[\\0]" pattern "${lookup}")
+    list(FILTER variables INCLUDE REGEX "^${pattern}_")
     foreach(variable IN LISTS variables)
-      string(SUBSTRING "${variable}" 0 ${length} head)
-      if(head STREQUAL "${lookup}_")
-        string(SUBSTRING "${variable}" ${length} -1 tail)
-        set("${name}_${tail}" "${${variable}}")
-        set("${name}_${tail}" "${${variable}}" PARENT_SCOPE)
-      endif()
+      string(SUBSTRING "${variable}" ${length} -1 tail)
+      set("${name}_${tail}" "${${variable}}")
+      set("${name}_${tail}" "${${variable}}" PARENT_SCOPE)
     endforeach()
   endif()
 
@@ -2751,7 +2754,6 @@ endfunction()
 # name installs a package that links it under that name, since no ALIAS stands behind it; it is
 # defined again for a project that loads the package.
 function(_mud_define_linked_short_names)
-  _mud_state()
   _mud_store_short_names(shorts reals)
   if(NOT shorts)
     return()

@@ -1836,6 +1836,19 @@ TEST_CASE("an open configure's own finds look in the dependencies' folders first
   CHECK(printed(run, "FOLDER=machine:/include/sub"));
 }
 
+TEST_CASE("the hook's folder of Find modules is made only where the module path has it") {
+  for (const bool project : {true, false}) {
+    test::TempDir temp;
+    mud::HookState state;
+    state.project = project;
+    state.known.push_back(alpha(temp.path / "store"));
+    const itest::Run run = configure(temp.path, "store_config", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(fs::exists(temp.path / "hook" / "modules" / "FindZLIB.cmake") == !project);
+  }
+}
+
 TEST_CASE("an open configure that stops keeps its log, and is not called complete") {
   test::TempDir temp;
   mud::HookState state;
