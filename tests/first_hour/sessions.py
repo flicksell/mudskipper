@@ -47,6 +47,8 @@ NEVER = {
 # A path of Windows with both kinds of slashes, in a line of mud's own.
 MIXED = re.compile(r"[A-Za-z]:\\[^\s`'\"<>|]*/|[A-Za-z]:/[^\s`'\"<>|]*\\")
 SLOW = 90
+# The characters that docs/troubleshooting.md says a project's path can have.
+PROJECT_PATH = 150
 
 
 def registry(root, path, name):
@@ -287,8 +289,7 @@ def first_project(report, number, shell, folder, name):
     s.write("src/main.cpp", FMT_MAIN)
     s.run("mud run", has=["hello from fmt"])
     s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
-    s.run("mud add fmt nlohmann-json", code=2, has=["already"])
-    s.run("mud add nlohmann-json")
+    s.run("mud add fmt nlohmann-json", has=["Adding nlohmann-json", "Keeping fmt"])
     s.write("src/main.cpp", TWO_MAIN)
     s.write("tests/adds.cpp", "int main() { return 1 + 1 == 2 ? 0 : 1; }\n")
     s.run("mud test", has=["100% tests passed"])
@@ -574,6 +575,79 @@ def faults(report):
     s.run("mud build", code=1, has=["missing"])
 
 
+@contextlib.contextmanager
+def paths_made(root):
+    """The names, from `root` on, of all files and folders made below it, those deleted at once too."""
+    kernel = windows_screen._kernel()
+    share_all, open_existing, a_folder = 7, 3, 0x02000000
+    handle = kernel.CreateFileW(str(root), 1, share_all, None, open_existing, a_folder, None)
+    if handle in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    names = set()
+    last = "the-last-one"
+
+    def listen():
+        buffer = ctypes.create_string_buffer(1 << 20)
+        size = ctypes.c_uint32()
+        while last not in names:
+            files_and_folders = 1 | 2
+            if not kernel.ReadDirectoryChangesW(ctypes.c_void_p(handle), buffer, len(buffer), True,
+                                                files_and_folders, ctypes.byref(size), None, None):
+                return
+            told, at = buffer[:size.value], 0
+            while told:
+                step, _, length = (int.from_bytes(told[at + i:at + i + 4], "little") for i in (0, 4, 8))
+                names.add(told[at + 12:at + 12 + length].decode("utf-16-le"))
+                if step == 0:
+                    break
+                at += step
+
+    listener = threading.Thread(target=listen, daemon=True)
+    listener.start()
+    try:
+        yield names
+    finally:
+        (root / last).touch()
+        listener.join(20)
+        names.discard(last)
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+def paths(report):
+    """The longest path that a project with two libraries can have, and what is longest below it."""
+    if not (home() / ".local/bin/mud.exe").exists():
+        install(report)
+
+    def works(length):
+        above = home() / "paths"
+        above /= "a" * (length - len(str(above / "x" / "deep")) + 1)
+        s = Session(report, f"60 a path of {length} characters", "PowerShell", above, MUD_INDEX="builtin")
+        s.run("mud new deep")
+        s.cd("deep")
+        s.note(f"the project's path has {len(str(s.cwd))} characters")
+        s.run("mud add fmt nlohmann-json")
+        s.write("src/main.cpp", TWO_MAIN)
+        with paths_made(s.cwd) as names:
+            shown = s.run("mud run", code="any")
+        s.note("the longest paths in the project, by the characters after the project's own")
+        for name in sorted(names, key=len, reverse=True)[:12]:
+            s.say(f"{len(name) + 1:5} {name}")
+        return shown.code == 0
+
+    longest, too_long = PROJECT_PATH, 200
+    s = Session(report, "61 the longest path", "PowerShell", home())
+    if not works(longest):
+        s.problem("mud run", f"does not work in a path of {longest} characters")
+        longest = 100
+    while too_long - longest > 1:
+        middle = (longest + too_long) // 2
+        if works(middle):
+            longest = middle
+        else:
+            too_long = middle
+    s.note(f"a project's path can have {longest} characters")
+
+
 # The machine without its Visual Studio, and then with what mud's advice installs.
 
 
@@ -616,7 +690,7 @@ def tools(report):
     s.run("mud run", has=["hello from fmt"])
 
 
-PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, tools)}
+PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, paths, tools)}
 
 
 # ---------------------------------------------------------------- setting up

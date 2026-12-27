@@ -416,6 +416,51 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 // ---------------------------------------------------------------------------- add, remove, update
 
+std::optional<Kept> already_there(const AddEntry& request, const std::filesystem::path& folder,
+                                  const std::vector<ManifestDep>& manifest,
+                                  const Lockfile& lockfile) {
+  const auto [name, version] = name_and_version(request.name);
+  const ManifestDep* dep = find_dep(manifest, name);
+  if (dep == nullptr) {
+    return std::nullopt;
+  }
+  const LockedPackage* locked = find_locked(lockfile, name);
+  const std::string& at = locked != nullptr ? locked->version : dep->version;
+  if (request.name.find('@') != std::string::npos &&
+      (dep->source || !is_library_version(version) || !is_library_version(at) ||
+       compare_versions(version, at) != 0)) {
+    return std::nullopt;
+  }
+  if (!request.git.empty() || !request.url.empty() || !request.path.empty()) {
+    const auto same = [&](const Pin& source) {
+      switch (source.kind) {
+      case Pin::Kind::git:
+        return source.url == request.git && source.ref_kind == request.ref_kind &&
+               source.ref == (request.ref_kind == "rev" ? lower(request.ref) : request.ref);
+      case Pin::Kind::url:
+        return source.url == request.url &&
+               (request.sha256.empty() || source.sha256 == lower(request.sha256));
+      case Pin::Kind::path:
+        return !request.path.empty() &&
+               (folder / source.url / "").lexically_normal() == (request.path / "").lexically_normal();
+      }
+      return false;
+    };
+    if (!dep->source || !same(*dep->source)) {
+      return std::nullopt;
+    }
+  }
+  std::string text = name;
+  if (locked != nullptr) {
+    text = label(*locked);
+  } else if (dep->source) {
+    text += " (" + dep->source->url + ")";
+  } else if (is_library_version(dep->version)) {
+    text += " " + dep->version;
+  }
+  return Kept{name, std::move(text), table_of(dep->dev)};
+}
+
 Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::path& folder,
                              const std::vector<ManifestDep>& manifest,
                              const Index& index, const std::optional<std::string>& url_owner) {
@@ -465,8 +510,18 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
                       "] in mud.toml",
                   exit_usage);
     }
-    return fail(ticked(name) + " is already in [" + table_of(existing->dev) + "]",
-                "edit its entry in mud.toml", exit_usage);
+    std::string help = "edit its entry in mud.toml";
+    if (from_index && !existing->source && request.name.find('@') != std::string::npos) {
+      const auto entry = named_version(index, name, version);
+      if (!entry) {
+        return std::unexpected(entry.error());
+      }
+      // The pin stays while it is not lower than what mud.toml asks for: that takes both.
+      help = "set its version in mud.toml to \"" + (*entry)->version + "\", then run `mud update " +
+             name + "@" + (*entry)->version + "`";
+    }
+    return fail(ticked(name) + " is already in [" + table_of(existing->dev) + "]", std::move(help),
+                exit_usage);
   }
 
   ManifestDep dep;

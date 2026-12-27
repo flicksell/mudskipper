@@ -126,7 +126,7 @@ mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
 ```
 
-Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It leaves the rest of `mud.toml` as it was, comments included, and builds nothing. Of several names, all are added or, when one cannot be, none. A source (`--git`, `--url` or `--path`) goes with one name.
+Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It leaves the rest of `mud.toml` as it was, comments included, and builds nothing. Of several names, all are added or, when one cannot be, none. One that is in `mud.toml` already stays as it is, and `mud` says so. A source (`--git`, `--url` or `--path`) goes with one name.
 
 | Flag | Meaning |
 |---|---|

@@ -121,6 +121,7 @@ mud add <name> --path <folder>
 Each form takes `--dev`.
 
 - Of several names, in the order given, all are added or none: any error below, of any of them, leaves every file as it was. A name given twice is added once; at two different versions it is a usage error. A source goes with one name.
+- **A name that is in either table already is no error**, alone or with others, when what is asked for is what is there: no version and no source, the version it is at (the one `mud.lock` pins, else the one in `mud.toml`), or the source its entry gives. Its entry and its pin stay, the other names are added, and one line at the end names those that stayed: `Keeping fmt 12.2.1 in dependencies, catch2 3.16.0 in dev-dependencies: already in mud.toml`. With nothing to add, no file is changed, the index is not fetched, and the exit status is 0. For one in `[dev-dependencies]` that is asked for without `--dev`, a warning says that it is for tests only and to move its entry.
 - Adds one line for each to `[dependencies]`, or to `[dev-dependencies]` with `--dev`:
 
   | Form | Line written |
@@ -139,7 +140,7 @@ Each form takes `--dev`.
 Usage errors (exit 2), with nothing changed:
 
 - no dependency name is given;
-- the name is already in either table. The help says to edit `mud.toml`;
+- the name is already in either table at another version than the one after `@`, or with another source than the one given. The help says to edit `mud.toml`; for a version of the index, also to run `mud update <name>@<version>` then, without which a higher pin stays;
 - the name is in `[overrides]`. The help says to move its entry to the table it was added to;
 - the name is not a valid dependency name;
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise `mud search` and the `--git` form;
