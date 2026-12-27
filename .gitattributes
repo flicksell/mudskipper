@@ -1,3 +1,5 @@
 # Auto detect text files and perform LF normalization, with LF line endings on every platform:
 # the tests compare files byte for byte.
 * text=auto eol=lf
+# The copy of the index is byte for byte the index's: a patch or a file there may have CRLF line ends.
+/index/** -text
