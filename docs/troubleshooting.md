@@ -111,7 +111,7 @@ On macOS, the error can go on with what Apple's tools say, for example after Xco
 
 **Cause:** a browser downloaded the archive, and marked it. `mud` is not notarised by Apple. What `curl` downloads has no such mark.
 
-**Fix:** install with the [script](getting-started.md#install), or take the mark off your copy: `xattr -d com.apple.quarantine mud`.
+**Fix:** [install](getting-started.md#install) with the script or Homebrew, or take the mark off your copy: `xattr -d com.apple.quarantine mud`.
 
 ### The compiler does not know the C++ standard
 

@@ -59,7 +59,7 @@ Some libraries of the index are built by programs you install yourself:
 
 - An isolated build ignores Homebrew, MacPorts, `/usr/local` and frameworks outside the SDK.
 - `/usr/bin/bison` is version 2.3. A project that needs a newer one has to name Homebrew's, as above.
-- **Install with the script, not with the browser.** `mud` is not notarised by Apple. macOS lets you run it when `curl` downloaded it, as the install script does, and blocks it when a browser did. [Troubleshooting](troubleshooting.md#macos-blocks-mud) says how to allow such a copy.
+- **Install with the script or with Homebrew, not from a browser.** `mud` is not notarised by Apple. macOS lets you run it when `curl` downloaded it, as both do, and blocks it when a browser did. [Troubleshooting](troubleshooting.md#macos-blocks-mud) says how to allow such a copy.
 
 ### Frameworks and Objective-C
 
