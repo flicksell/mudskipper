@@ -244,7 +244,7 @@ ok    network   github.com answers
 
 | Shell | Loaded with |
 |---|---|
-| `bash` (3.2 or newer) | `source <(mud completions bash)` |
+| `bash` (3.2 or newer) | `eval "$(mud completions bash)"`. Not `source <(...)`: in bash 3.2, which macOS has, that reads nothing |
 | `zsh` | `source <(mud completions zsh)` after `compinit`, or saved as `_mud` in a folder of `fpath` |
 | `fish` | `mud completions fish \| source`, or saved as `~/.config/fish/completions/mud.fish` |
 | `powershell` | `mud completions powershell \| Out-String \| Invoke-Expression`, for example in `$PROFILE` |

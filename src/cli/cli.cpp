@@ -398,7 +398,7 @@ std::string usage(std::string_view command) {
            "Prints a script that completes " + tool +
            "'s commands, flags and help topics in <shell>:\n"
            "bash, zsh, fish or powershell. To load it:\n\n"
-           "  bash        source <(" + tool + " completions bash)\n"
+           "  bash        eval \"$(" + tool + " completions bash)\"\n"
            "  zsh         source <(" + tool + " completions zsh)\n"
            "  fish        " + tool + " completions fish | source\n"
            "  powershell  " + tool + " completions powershell | Out-String | Invoke-Expression\n";

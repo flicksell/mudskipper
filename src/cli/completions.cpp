@@ -44,8 +44,8 @@ std::string bash(const CompletionTable& table, const std::string& tool) {
     cases += "    " + std::string(command) + ") words=\"" + words(after(table, command)) +
              "\" ;;\n";
   }
-  return "# bash completion for " + tool + ". Load it with: source <(" + tool +
-         " completions bash)\n"
+  return "# bash completion for " + tool + ". Load it with: eval \"$(" + tool +
+         " completions bash)\"\n"
          "_" + tool + "() {\n"
          "  local cur=\"${COMP_WORDS[COMP_CWORD]}\" command=\"\" words=\"\" i\n"
          "  for ((i = 1; i < COMP_CWORD; i++)); do\n"

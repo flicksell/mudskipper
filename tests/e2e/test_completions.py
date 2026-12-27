@@ -35,6 +35,35 @@ class CompletionsTest(MudTestCase):
         self.assertEqual(out.returncode, 0, msg=out.stderr)
         self.assertEqual(out.stdout.splitlines(), ["build", "existing-cmake", "--why", "powershell"])
 
+    def test_help_and_the_guide_load_a_script_the_same_way(self):
+        # Not `source <(...)` for bash: in its version 3.2, which macOS has, that reads nothing.
+        ways = {"bash": 'eval "$(mud completions bash)"', "zsh": "source <(mud completions zsh)",
+                "fish": "mud completions fish | source",
+                "powershell": "mud completions powershell | Out-String | Invoke-Expression"}
+        shown = self.mud("help", "completions")
+        self.assertOk(shown)
+        texts = {"help": shown.out}
+        for page in ("contracts/cli.md", "new-project.md"):
+            texts[page] = (mudtest.REPO / "docs" / page).read_text(encoding="utf-8").replace("\\|", "|")
+        for shell, way in ways.items():
+            res = self.mud("completions", shell)
+            self.assertOk(res)
+            for place, text in {**texts, "the script": res.out}.items():
+                with self.subTest(shell=shell, place=place):
+                    self.assertIn(way, text)
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("bash"), "needs bash")
+    def test_every_bash_loads_it_as_help_says(self):
+        for bash in {"/bin/bash", shutil.which("bash")}:  # on macOS the first is 3.2
+            if not os.path.exists(bash):
+                continue
+            with self.subTest(bash):
+                env = {**self.env(), "PATH": f"{mudtest.MUD_BINARY.parent}{os.pathsep}{os.environ['PATH']}"}
+                out = subprocess.run([bash, "-c", 'eval "$(mud completions bash)" && complete -p mud'],
+                                     env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(out.returncode, 0, msg=out.stderr)
+                self.assertIn("-F _mud mud", out.stdout)
+
     @unittest.skipIf(not shutil.which("zsh"), "needs zsh")
     def test_zsh_loads_the_script(self):
         script = self._script("zsh")
