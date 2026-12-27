@@ -376,6 +376,7 @@ TEST_CASE("a program that was run under a lock ends with the holder, and before 
     Pipe to_test;
     // The program takes its time to end, as Ninja does to take away what is half-written.
     Child holder([&] {
+      std::signal(SIGTERM, SIG_DFL); // the test framework reports it as a crash
       const auto lock = mud::lock_file(file);
       mud::Command program;
       program.program = "/bin/sh";

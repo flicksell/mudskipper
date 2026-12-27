@@ -155,7 +155,7 @@ class InterruptedTest(MudTestCase):
         self.assertRuns(proj)
         shutil.rmtree(self.entries("basic-leaf")[0].path)
         (source,) = [path for path in (self.home / "src").iterdir() if path.is_dir()]
-        self.writable(source / "src")
+        self.writable(source)
         shutil.rmtree(source / "src")
         os.chmod(source, 0o555)
         ran = self.assertRuns(proj)
