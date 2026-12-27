@@ -143,7 +143,7 @@ class WindowsConsole(MudTestCase):
         (deep / "src" / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
         res = self.mud("build", cwd=deep)
         if res.code != 0:  # where Windows is told to allow long paths, CMake or the compiler may cope
-            self.assertRegex(res.err, r"  help: the path has \d+ characters", msg=repr(res))
+            self.assertRegex(res.err, r"  help: the (folder's )?path has \d+ characters", msg=repr(res))
 
 
 if __name__ == "__main__":

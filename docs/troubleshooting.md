@@ -106,8 +106,8 @@ error: cannot remove C:\work\app\.mud\build\dev\bin\app.exe: access is denied
 ### A path is too long on Windows
 
 ```text
-error: cannot write C:\...\.mud\build\dev\.mud-hook\state.cmake: no such file or directory
-  help: the path has 263 characters, and Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
+error: configuring `app` failed
+  help: the folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
 ```
 
 **Fix:** move the project to a folder with a shorter path. The compiler keeps to this limit also where Windows itself is set to allow longer paths. When the path is below `%LOCALAPPDATA%\mud`, set `MUD_HOME` to a short folder, such as `C:\mud`.

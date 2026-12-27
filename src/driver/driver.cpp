@@ -2119,8 +2119,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
       }
       if (help.empty()) {
-        // CMake tries the compiler in a folder over 100 characters below this one.
-        help = long_path_help(build_dir, 150);
+        // CMake tries the compiler on files whose paths are about 95 characters longer.
+        help = long_path_help(build_dir, 160);
       }
       return fail("configuring " + ticked(package.manifest.name) + " failed", help);
     }

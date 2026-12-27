@@ -120,8 +120,9 @@ std::error_code remove_tree(const std::filesystem::path& path,
 // The same, as an error that names what could not be removed, and says what to do about it.
 Result<void> remove_folder(const std::filesystem::path& path);
 
-// Windows: what to do when something failed on `path` that is longer than `most` characters, which
-// the message of the system, "no such file or directory", does not say. Else empty.
+// Windows: what to do when something failed on `path`, or on what is made in that folder, when it
+// is longer than `most` characters: the message of the system, "no such file or directory", does
+// not say so. Else empty.
 std::string long_path_help(const std::filesystem::path& path, std::size_t most);
 
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts

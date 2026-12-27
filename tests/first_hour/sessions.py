@@ -349,7 +349,10 @@ def follow(s, text):
                 body = body.replace(RAW, SERVER)
             elif "MSVC" in body:
                 continue  # a path of one machine: older_toolset() below
-            s.run(body.strip())
+            shown = s.run(body.strip(), code="any" if "clang-cl" in body else 0)
+            # The CI's Clang may be older than its Visual Studio takes: a limit that the page names.
+            if shown.code != 0 and "STL1000" not in shown.text and "clang-cl" in body:
+                s.problem(body.strip(), f"exit {shown.code}")
         elif language == "mud":
             for line in re.findall(r"^\$ (.*)$", body, re.M):
                 if line.startswith("cd "):
