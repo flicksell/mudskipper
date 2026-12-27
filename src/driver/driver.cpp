@@ -324,11 +324,11 @@ State read_state(const fs::path& path) {
         continue;
       }
       BuiltFor& built_for = state.built_for[profile];
-      for (const auto& [key, text] : {std::pair{"name", &built_for.name},
+      for (const auto& [key, field] : {std::pair{"name", &built_for.name},
                                       std::pair{"file", &built_for.file},
                                       std::pair{"suffix", &built_for.suffix}}) {
         if (const auto found = value.find(key); found != value.end() && found->is_string()) {
-          *text = found->get<std::string>();
+          *field = found->get<std::string>();
         }
       }
       std::map<std::string, std::vector<std::string>> lists;
