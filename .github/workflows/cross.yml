@@ -6,6 +6,11 @@ name: Cross
 
 on:
   workflow_dispatch:
+    inputs:
+      protobuf:
+        description: Also build protobuf, for Linux arm64 and for the runner (18 minutes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,8 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { cases: arm64, os: ubuntu-24.04 }
-          - { cases: protobuf, os: ubuntu-24.04 }
+          - { cases: "${{ inputs.protobuf && 'arm64 protobuf' || 'arm64' }}", os: ubuntu-24.04 }
           - { cases: emscripten android, os: ubuntu-24.04 }
           - { cases: emscripten, os: windows-2025 }
           - { cases: android windows-arm64, os: windows-2025 }
@@ -67,7 +71,7 @@ jobs:
       # Without qemu-user-binfmt, which would start arm64 programs unasked: one test is about a
       # machine that cannot.
       - name: The arm64 cross compiler and QEMU
-        if: matrix.cases == 'arm64' || matrix.cases == 'protobuf'
+        if: startsWith(matrix.cases, 'arm64')
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends g++-aarch64-linux-gnu qemu-user
