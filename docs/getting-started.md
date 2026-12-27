@@ -18,6 +18,21 @@ irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | ie
 
 The script downloads the newest [release](https://github.com/flicksell/mudskipper/releases), checks its SHA-256 and puts `mud` into `~/.local/bin`. It changes no other file and needs no administrator. It prints the line that adds the folder to your `PATH`, when that is needed, and the one that uninstalls `mud`. Run it again to upgrade. `MUD_INSTALL_DIR` names another folder.
 
+Or use a package manager, which installs the same program. With [Homebrew](https://brew.sh), on macOS and Linux:
+
+```sh
+brew install flicksell/mud/mud
+```
+
+With [Scoop](https://scoop.sh), on Windows:
+
+```powershell
+scoop bucket add mud https://github.com/flicksell/scoop-mud
+scoop install mud
+```
+
+`brew upgrade mud` and `scoop update mud` take a newer version. Use one of the three ways, not two: the `mud` that comes first on your `PATH` is the one that runs.
+
 You also need a C++ compiler and git:
 
 | System | Command |
