@@ -63,7 +63,14 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
 ```
 
-This puts one program into `~/.local/bin`; run it again to upgrade. You also need a C++ compiler and git. `mud doctor` says what is missing. [Getting started](docs/getting-started.md) has more, and how to build `mud` from source.
+This puts one program into `~/.local/bin`; run it again to upgrade.
+
+Or use a package manager, which installs the same program:
+
+- Homebrew, on macOS and Linux: `brew install flicksell/mud/mud`
+- Scoop, on Windows: `scoop bucket add mud https://github.com/flicksell/scoop-mud`, then `scoop install mud`
+
+You also need a C++ compiler and git. `mud doctor` says what is missing. [Getting started](docs/getting-started.md) has more, and how to build `mud` from source.
 
 This is a preview: see the [limits](docs/limits.md) and the [changelog](CHANGELOG.md).
 
