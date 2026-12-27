@@ -208,6 +208,9 @@ const LockedPackage* find_locked(const Lockfile& lockfile, std::string_view name
 void put_locked(Lockfile& lockfile, LockedPackage package); // add or replace, sorted by name
 bool erase_locked(Lockfile& lockfile, std::string_view name);
 
+// Whether `now` is a higher version than `before` with another first number: 11.2.0 -> 12.0.0.
+bool new_first_number(std::string_view before, std::string_view now);
+
 // "fmt 12.2.1", "mylib v1.2", "other 4f1c2ab3d0", "arch" (cli.md, "Output").
 std::string label(const LockedPackage& package);
 

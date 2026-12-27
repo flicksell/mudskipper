@@ -373,7 +373,8 @@ std::string usage(std::string_view command) {
     return "Usage: " + tool + " update [<name>[@<version>]...]\n\n"
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries. A library\n"
-           "of the index gets its newest version, or the one named after `@`.\n";
+           "of the index gets its newest version, across a major release too, or the one named\n"
+           "after `@`.\n";
   }
   if (command == "index") {
     return "Usage: " + tool + " index update\n\n"
@@ -1219,7 +1220,14 @@ Result<int> execute(const Args& args) {
       } else {
         const std::string_view old = label_detail(entry.name, entry.before);
         const std::string_view now = label_detail(entry.name, entry.after);
-        status("Updating", entry.name + " " + std::string(old) + " -> " + std::string(now));
+        std::string line = entry.name + " " + std::string(old) + " -> " + std::string(now);
+        if (!entry.crossed.empty()) {
+          line += ", a new major version: " +
+                  (entry.can_go_back
+                       ? ticked(tool + " update " + entry.name + "@" + entry.crossed) + " goes back"
+                       : "only the old " + lockfile_name + " goes back");
+        }
+        status("Updating", line);
       }
     }
     return 0;

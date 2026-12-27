@@ -652,6 +652,9 @@ public:
   // than the one it had chosen: the graph is resolved again, with what is asked for by now
   // (index.md, "Which version a build uses").
   const std::optional<std::string>& chosen_again() const { return chosen_again_; }
+  // Whether a library of the graph asked for a package, or a version of one, that the index given
+  // lacks, which a newer index may have (index.md, "When it is refreshed").
+  bool index_lacks() const { return index_lacks_; }
   const deps::Minimums& minimums() const { return minimums_; }
 
 private:
@@ -683,6 +686,13 @@ private:
       }
     }
     return spec;
+  }
+  // Whether the project's own mud.toml or a declaration of its CMake says which `name` is used,
+  // whatever version a library asks for: an [overrides] entry with a version, or a source.
+  bool settled(std::string_view name) const {
+    const ManifestDep* own = entry(name);
+    return own != nullptr && (own->source || own->declared ||
+                              (own->is_override && is_library_version(own->version)));
   }
   // `library` asks for `version` of a package, or a higher one. When that means another version
   // than the one in use, an error, with chosen_again() set.
@@ -873,6 +883,7 @@ private:
   deps::Minimums minimums_;
   std::set<std::string> kept_; // the packages whose version the lockfile gave
   std::optional<std::string> chosen_again_;
+  bool index_lacks_ = false;
   const Compiler& compiler_;
   const Tools& tools_;
   const DepsRequest& request_;
@@ -988,6 +999,7 @@ Result<void> Engine::add_library_entries(const std::string& library, const Manif
     if (entry(dep.name) != nullptr) {
       continue; // the project's own entry settles its source and settings
     }
+    index_lacks_ = index_lacks_ || (!dep.source && available_.find(dep.name) == nullptr);
     const std::string settle = "settle it in the project's mud.toml: an entry for " +
                                ticked(dep.name) + " in [overrides] takes the place of both";
     if (dep.source && dep.source->kind == Pin::Kind::path) {
@@ -1024,12 +1036,8 @@ Result<void> Engine::add_library_entries(const std::string& library, const Manif
 
 Result<void> Engine::ask_for(const std::string& name, const std::string& version,
                              const std::string& library) {
-  const ManifestDep* own = entry(name);
   const IndexEntry* used = index_.find(name);
-  // An [overrides] entry with a version, a source of mud.toml's own and a declaration settle it.
-  if (used == nullptr ||
-      (own != nullptr && (own->source || own->declared ||
-                          (own->is_override && is_library_version(own->version))))) {
+  if (used == nullptr || settled(name)) {
     return {};
   }
   std::string& minimum = minimums_[name];
@@ -1039,6 +1047,15 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
   }
   auto chosen = deps::choose_version(available_, name, version);
   if (!chosen) {
+    index_lacks_ = true;
+    if (const IndexEntry* newest = available_.find(name);
+        compare_versions(newest->version, version) < 0) {
+      return fail(ticked(library) + " asks for " + ticked(name) + " " + version +
+                      " or higher, but the index has " + newest->version,
+                  "take that version from its repository in the project's mud.toml: " + name +
+                      " = { git = \"<url>\", tag = \"<tag>\" }",
+                  exit_usage);
+    }
     return std::unexpected(about(library, chosen.error()));
   }
   minimum = version;
@@ -1853,14 +1870,22 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       lookup.request = std::move(request);
       pass.lookups.push_back(std::move(lookup));
     }
+    std::string newest; // what the index has of a library that `name` requires a higher version of
     // A lookup it cannot do without, that the version in use is too old for.
     for (const deps::Lookup& lookup : pass.lookups) {
       const Request& asked = lookup.request;
       const std::string wanted = asked.version.substr(0, asked.version.find("..."));
       const IndexEntry* used = lookup.package ? index_.find(*lookup.package) : nullptr;
       if (asked.answer != Request::Answer::store_rejected || !asked.required || used == nullptr ||
-          !is_library_version(wanted) || compare_versions(used->version, wanted) >= 0 ||
-          !deps::choose_version(available_, used->name, wanted)) {
+          !is_library_version(wanted) || compare_versions(used->version, wanted) >= 0) {
+        continue;
+      }
+      if (!deps::choose_version(available_, used->name, wanted)) {
+        if (!settled(used->name)) {
+          index_lacks_ = true;
+          newest = "the newest version of " + ticked(used->name) + " in the index is " +
+                   available_.find(used->name)->version;
+        }
         continue;
       }
       if (auto raised = ask_for(used->name, wanted, name); !raised) {
@@ -1876,7 +1901,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     pass.names = names_;
     auto decision = deps::decide_pass(pass);
     if (!decision) {
-      return std::unexpected(decision.error());
+      Error failed = decision.error();
+      if (!newest.empty()) {
+        failed.help = newest + (failed.help.empty() ? "" : "; " + failed.help);
+      }
+      return std::unexpected(std::move(failed));
     }
     if (decision->missing_system) {
       return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
@@ -3662,12 +3691,16 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   }
   // A dependency that the lockfile does not pin yet may need a newer index; a locked build
   // never asks for one (index.md, "When it is refreshed").
+  bool refreshed = false; // once in a build
   if (const auto lockfile = load_lockfile_at(lockfile_path(request.project_root)); lockfile) {
-    if (const auto when = deps::index_refresh_for(entries, *lockfile, *index);
-        when && refresh_index(*when)) {
-      index = load_index();
-      if (!index) {
-        return std::unexpected(index.error());
+    if (const auto when = deps::index_refresh_for(entries, *lockfile, *index)) {
+      const bool fetched = refresh_index(*when);
+      refreshed = fetched || when == IndexRefresh::always;
+      if (fetched) {
+        index = load_index();
+        if (!index) {
+          return std::unexpected(index.error());
+        }
       }
     }
   }
@@ -3693,10 +3726,25 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
     Engine engine(entries, *index, compiler, tools, request, manifest.cpp, manifest.name, minimums,
                   said);
     auto graph = engine.run();
-    if (graph || !engine.chosen_again()) {
+    if (graph) {
       return graph;
     }
-    minimums = engine.minimums();
+    if (engine.chosen_again()) {
+      minimums = engine.minimums();
+      continue;
+    }
+    if (!engine.index_lacks() || refreshed) {
+      return graph;
+    }
+    // What the library asks for may be newer than this copy of the index.
+    refreshed = true;
+    if (!refresh_index(IndexRefresh::always)) {
+      return graph;
+    }
+    index = load_index();
+    if (!index) {
+      return std::unexpected(index.error());
+    }
   }
 }
 
@@ -4240,7 +4288,22 @@ Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& pr
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());
   }
-  return deps::describe_lock_updates(before, *lockfile);
+  std::vector<Updated> updated = deps::describe_lock_updates(before, *lockfile);
+  for (Updated& entry : updated) {
+    const LockedPackage* old = before.find(entry.name);
+    const LockedPackage* now = lockfile->find(entry.name);
+    // One whose version was named goes where it was told to.
+    if (old == nullptr || now == nullptr || versions.contains(entry.name) ||
+        !deps::new_first_number(old->version, now->version)) {
+      continue;
+    }
+    entry.crossed = old->version;
+    const ManifestDep* dep = deps::manifest_entry(files->entries, entry.name);
+    entry.can_go_back = index->find(entry.name, old->version) != nullptr &&
+                        (dep == nullptr || !is_library_version(dep->version) ||
+                         compare_versions(old->version, dep->version) >= 0);
+  }
+  return updated;
 }
 
 } // namespace mud

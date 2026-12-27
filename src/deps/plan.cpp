@@ -376,6 +376,14 @@ std::string label(const LockedPackage& package) {
   return package.name;
 }
 
+bool new_first_number(std::string_view before, std::string_view now) {
+  const auto first = [](std::string_view version) {
+    return version.substr(0, version.find_first_of(".-+"));
+  };
+  return is_library_version(before) && is_library_version(now) &&
+         compare_versions(now, before) > 0 && compare_versions(first(now), first(before)) > 0;
+}
+
 std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after) {
   std::set<std::string> names;
   for (const LockedPackage& package : before.packages) {

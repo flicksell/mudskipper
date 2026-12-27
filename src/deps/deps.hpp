@@ -241,6 +241,10 @@ struct Updated {
   std::string name;
   std::string before; // label before; empty when the lockfile had no such entry
   std::string after;  // label now; empty when the entry was dropped from the lockfile
+  // The version before, when the newest one was taken and has a higher first number: until the
+  // index says which versions fit together, that is what tells of a release that may break code.
+  std::string crossed = {};
+  bool can_go_back = false; // whether `mud update <name>@<crossed>` would be done
 };
 
 // Resolves the named dependencies again (all of them when `names` is empty) and rewrites the

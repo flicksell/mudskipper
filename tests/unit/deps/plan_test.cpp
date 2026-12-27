@@ -953,6 +953,17 @@ TEST_CASE("pin: a kept pin keeps its entry, and one without is given the index's
   CHECK(other.package.entry.empty());
 }
 
+TEST_CASE("update: a higher first number is a new major version") {
+  using mud::deps::new_first_number;
+  CHECK(new_first_number("11.2.0", "12.0.0"));
+  CHECK(new_first_number("9.1", "10"));
+  CHECK(new_first_number("0.9.1", "1.0"));
+  CHECK_FALSE(new_first_number("12.0.0", "12.2.1"));
+  CHECK_FALSE(new_first_number("0.3.0", "0.4.0"));
+  CHECK_FALSE(new_first_number("12.0.0", "11.2.0"));
+  CHECK_FALSE(new_first_number("", "12.0.0"));
+}
+
 TEST_CASE("refresh: a build refreshes the index only for what the lockfile does not pin") {
   const mud::Index index{{index_entry("fmt", "12.2.1"), index_entry("zlib", "1.3.2")}};
   mud::Lockfile lockfile;

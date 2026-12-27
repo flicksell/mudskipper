@@ -187,6 +187,7 @@ class WhichVersion(VersionsTestCase):
         res = self.mud("build", cwd=self.app(f'asks = {{ git = "{url}", rev = "{rev}" }}\n', main=main, name="never"))
         self.assertExit(res, 1)
         self.assertIn("`asks` requires `num` version 7, which the built `num` does not satisfy", res.err)
+        self.assertIn("help: the newest version of `num` in the index is 3.0; ", res.err)
 
 
 class Pinned(VersionsTestCase):
@@ -240,9 +241,16 @@ class Pinned(VersionsTestCase):
         self.registry({"num": versions})
         proj = self.app('num = "1.0"')
         self.runs(proj, 10)
-        self.assertIn("Updating num 1.0 -> 3.0", self.mud("update", cwd=proj).err)
+        # Across a major release, which it says, with a way back that works.
+        self.assertIn("Updating num 1.0 -> 3.0, a new major version: `mud update num@1.0` goes back\n",
+                      self.mud("update", cwd=proj).err)
         self.runs(proj, 30)
-        self.assertIn("Updating num 3.0 -> 2.0", self.mud("update", "num@2.0", cwd=proj).err)
+        self.assertIn("Updating num 3.0 -> 1.0\n", self.mud("update", "num@1.0", cwd=proj).err)
+        self.registry({"num": versions[1:]})
+        self.assertIn("Updating num 1.0 -> 3.0, a new major version: only the old mud.lock goes back\n",
+                      self.mud("update", "num", cwd=proj).err)
+        self.registry({"num": versions})
+        self.assertIn("Updating num 3.0 -> 2.0\n", self.mud("update", "num@2.0", cwd=proj).err)
         self.runs(proj, 20)
         (proj / "mud.toml").write_text(manifest('num = "2.0"'), encoding="utf-8")
         for name, message in (("num@1.0", "mud.toml asks for `num` 2.0 or higher"),
@@ -251,6 +259,33 @@ class Pinned(VersionsTestCase):
             self.assertExit(res, 2)
             self.assertIn(message, res.err)
         self.assertEqual(self.pinned(proj), "2.0")
+
+    def test_a_library_that_asks_for_more_than_the_local_copy_has(self):
+        # `greet`, a mud project, by its mud.toml, and `asks` by the find_package of its CMake.
+        one, two = self.num("1.0"), self.num("2.0")
+        cases = (("greet", GREET, "greet/greet.hpp", 120, 2,
+                  "error: `greet` asks for `num` 3.0 or higher, but the index has 2.0"),
+                 ("asks", {k: v.replace("num@", "num @") for k, v in ASKS.items()}, "asks.hpp", 20, 1,
+                  "help: the newest version of `num` in the index is 2.0; "))
+        for name, files, header, value, code, error in cases:
+            with self.subTest(name):
+                url, rev = self.repo(name, {k: v.replace("@WANTED@", "2.0") for k, v in files.items()})
+                main = (f'#include <cstdio>\n#include "{header}"\n'
+                        f'int main() {{ std::printf("%d\\n", {name}()); return 0; }}\n')
+                env = {**self.index_repo({"num": [one]}), "MUD_HOME": str(self.tmp / f"home-{name}")}
+                self.assertOk(self.mud("index", "update", env=env))
+                self.index_repo({"num": [one, two]})
+                proj = self.app(f'{name} = {{ git = "{url}", rev = "{rev}" }}\nnum = "1.0"', main=main, name=f"{name}-app")
+                res = self.runs(proj, value, env=env)
+                self.assertEqual(res.err.count("Updating index"), 1, msg=res.err)
+                self.assertEqual(self.pinned(proj), "2.0")
+                # The newest index has no such version either: asked once, and said.
+                _, rev = self.repo(name, {k: v.replace("@WANTED@", "3.0") for k, v in files.items()})
+                proj = self.app(f'{name} = {{ git = "{url}", rev = "{rev}" }}\nnum = "2.0"', main=main, name=f"{name}-more")
+                res = self.mud("build", cwd=proj, env=env)
+                self.assertExit(res, code)
+                self.assertEqual(res.err.count("Updating index"), 1, msg=res.err)
+                self.assertIn(error, res.err)
 
     def test_a_pin_of_a_version_that_the_local_copy_lacks(self):
         one, two = self.num("1.0"), self.num("2.0")
