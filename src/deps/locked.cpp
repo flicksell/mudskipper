@@ -94,11 +94,40 @@ std::vector<std::string> naming_words(std::string_view text) {
 
 bool has_digit(std::string_view text) { return std::ranges::any_of(text, is_digit); }
 
+// What is left of `text` once it has spelled `suffix`, the letter and the pre-release of a version
+// ("w", "-rc1"), in any case and with any separators ("RC.1"); none when it does not.
+std::optional<std::string_view> after_suffix(std::string_view text, std::string_view suffix) {
+  char last = 0;
+  for (const char c : suffix) {
+    if (is_separator(c)) {
+      continue;
+    }
+    while (!text.empty() && is_separator(text.front())) {
+      text.remove_prefix(1);
+    }
+    if (text.empty() || lower(text.substr(0, 1)) != lower(std::string_view(&c, 1))) {
+      return std::nullopt;
+    }
+    last = c;
+    text.remove_prefix(1);
+  }
+  // "rc1" is no part of "rc10", nor "b" of "beta".
+  if (last != 0 && !text.empty() &&
+      (is_digit(last) ? is_digit(text.front())
+                      : std::isalpha(static_cast<unsigned char>(text.front())) != 0)) {
+    return std::nullopt;
+  }
+  return text;
+}
+
 // Everywhere `tag` spells `version`: all of its numbers, one separator (`.`, `_` or `-`) between
-// two, zeros at the end of either left out or added ("v3.2" for 3.2.0), and no part of a longer
-// number or version; or a date written as one number ("20200207" for 2020.2.7).
+// two, zeros at the end of either left out or added ("v3.2" for 3.2.0), then its letter and its
+// pre-release, and no part of a longer number or version; or a date written as one number
+// ("20200207" for 2020.2.7).
 std::vector<Around> spellings(std::string_view tag, std::string_view version) {
-  std::vector<std::string> wanted = numbers_in(version);
+  const std::size_t numbered = std::min(version.find_first_not_of("0123456789."), version.size());
+  const std::string_view suffix = version.substr(numbered);
+  std::vector<std::string> wanted = numbers_in(version.substr(0, numbered));
   while (wanted.size() > 1 && wanted.back() == "0") {
     wanted.pop_back();
   }
@@ -162,7 +191,9 @@ std::vector<Around> spellings(std::string_view tag, std::string_view version) {
     if (after.size() > 1 && (after[0] == '.' || after[0] == '_') && is_digit(after[1])) {
       continue;
     }
-    out.push_back({lower(before), lower(after)});
+    if (const auto rest = after_suffix(after, suffix)) {
+      out.push_back({lower(before), lower(*rest)});
+    }
   }
   return out;
 }

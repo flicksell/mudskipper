@@ -178,7 +178,7 @@ What "the index entry's source" allows, by the version the lockfile entry has:
 
 **When a tag spells a version.** A tag that holds the version's numbers somewhere is not enough: `v1.2.0` holds `2.0`, and an old release would pass for a new one. The index's own tag is the pattern. It is taken apart into what is before its version, the version, and what is after it, and the locked tag must come apart the same way for the locked version:
 
-- **The version** is all of it, with one of `.`, `_` or `-` between its numbers; zeros at its end may be missing or more (`v3.2` for 3.2.0). A version that is a date may be written without separators (`20200207`).
+- **The version** is all of it, its letter and its pre-release included, in any case (`OpenSSL_1_1_1w`, `v2.0-RC.1` for 2.0-rc1), with one of `.`, `_` or `-` between its numbers; zeros at their end may be missing or more (`v3.2` for 3.2.0). A version that is a date may be written without separators (`20200207`).
 - **Before it** is what the index's tag has there, or only the usual words (`v`, `ver`, `version`, `r`, `rel`, `release`, `stable`, `final`) and the repository's name, in any case, with separators (`curl-3_2_0`). No other digit, unless the index's own tag has it in a word (`lib2to3-`), and never a digit or a `.` right before the version.
 - **After it** is what the index's tag has there, with as many digits in each number (a build number), or nothing but the usual words. So `v2.0-rc1` and `2.0.1-beta` are no release `2.0`.
 
