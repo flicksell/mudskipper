@@ -13,6 +13,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects and fixture libraries |
 | Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
 | Adoption | `tests/adoption/projects.py` | Python 3 standard library | Real projects moved to `mud` a step at a time, beside plain CMake ("Adoption workflow", below). Not part of `ctest`; needs the network |
+| Another system | `tests/e2e/test_cross.py` | Python 3 standard library `unittest` | fmt and zlib built with a toolchain file for Linux arm64 and for Emscripten, and run. Skipped unless `MUD_TEST_CROSS` names the case, as `.github/workflows/cross.yml` does, started by hand: it installs the compilers. `test_toolchain_target.py` tests the same rules in every CI run, with a file that names this machine's system |
 | Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
 
 ## Running
@@ -133,6 +134,7 @@ What a cloned project, an archive, a lockfile, a library or another user may mak
 | A library's own `mud-package.toml` ([index.md](index.md), "Trust") | `test_deps_own_file.py` |
 | What a build depends on and its key does not say ([store.md](store.md), "Build key") | `test_build_key.py` |
 | A pull request, for this repository's own workflows | `test_workflows.py` |
+| A console window of Windows, and folders whose names are not ASCII ([cli.md](cli.md), "Output"); `windows_screen.py` reads what such a window shows | `test_windows_console.py` |
 
 A test that needs what only one system has (junctions, device names, containers) is skipped elsewhere with the reason beside it. A test that needs to change the machine (another user's file, a container, a library in `/usr`) runs only on the CI's machines. A rule that does not hold yet is an expected failure with the cause in a comment.
 

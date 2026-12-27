@@ -27,6 +27,9 @@
 #include "util/cmake_reader.hpp"
 #include "util/fs.hpp"
 #include "util/process.hpp"
+#ifdef _WIN32
+#include "util/win32.hpp"
+#endif
 
 namespace mud {
 namespace {
@@ -1439,6 +1442,11 @@ HeaderFindings check_headers(std::string_view ninja_deps_text,
   const PlatformJudge judge(roots, matcher);
   std::unordered_set<std::string> seen_headers;
   std::string current_object;
+#ifdef _WIN32
+  // The compiler wrote these paths, in UTF-8 only when it had a console that is (Utf8Console).
+  const std::string read_text = win32::text_of_tool(ninja_deps_text);
+  ninja_deps_text = read_text;
+#endif
 
   while (!ninja_deps_text.empty()) {
     const std::string_view line = take_line(ninja_deps_text);

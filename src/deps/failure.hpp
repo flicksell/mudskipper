@@ -8,6 +8,11 @@
 
 namespace mud::deps {
 
+// Whether `output` says that a program of the build in `build_ninja`, the text of its build.ninja,
+// could not be started because it is for another system. CMake gives a command that names such a
+// program its bare name when the toolchain file names no emulator, and the shell then finds none.
+bool foreign_program(std::string_view output, std::string_view build_ninja);
+
 // Whether `output`, what the failed step printed, points at a submodule that was not fetched, and
 // at which of `folders`, the folders of those in the source (relative, with `/`). `roots` are the
 // folders the source was read from, absolute. Read are the messages of the failure: CMake's

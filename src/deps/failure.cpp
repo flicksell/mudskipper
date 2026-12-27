@@ -97,6 +97,31 @@ std::string lower(std::string_view text) {
 
 } // namespace
 
+bool foreign_program(std::string_view output, std::string_view build_ninja) {
+  constexpr std::string_view signs[] = {"Exec format error", "cannot execute binary file",
+                                        "Bad CPU type in executable"}; // macOS
+  if (std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); })) {
+    return true;
+  }
+  // "/bin/sh: 1: moc: not found", "/bin/sh: moc: command not found", "sh: line 1: moc: command ...".
+  while (!output.empty()) {
+    const std::size_t end = std::min(output.find('\n'), output.size());
+    std::string_view line = output.substr(0, end);
+    output.remove_prefix(std::min(end + 1, output.size()));
+    for (const std::string_view ending : {": command not found", ": not found"}) {
+      if (!line.ends_with(ending)) {
+        continue;
+      }
+      line.remove_suffix(ending.size());
+      const std::size_t space = line.rfind(' ');
+      const std::string_view name = space == npos ? line : line.substr(space + 1);
+      return !name.empty() &&
+             contains(build_ninja, " for EXECUTABLE target " + std::string(name) + "\n");
+    }
+  }
+  return false;
+}
+
 std::optional<std::string> unfetched_submodule(std::string_view output,
                                                const std::vector<std::string>& folders,
                                                const std::vector<std::string>& roots) {

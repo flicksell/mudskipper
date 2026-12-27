@@ -353,8 +353,18 @@ Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted) {
   }
   auto found = internal::parse_vswhere_all(printed->out);
   if (found.empty()) {
-    return fail("no C++ compiler found: no Visual Studio install has the C++ tools",
-                host_install_help());
+    // An install without them is added to: winget does nothing for a package that is there.
+    command.args = {"-latest", "-products", "*", "-format", "json", "-utf8", "-nologo"};
+    const auto any = capture(command);
+    if (any && any->exit_code == 0) {
+      if (const auto studio = internal::parse_vswhere(any->out)) {
+        return fail("no C++ compiler found: Visual Studio in " + studio->path.string() +
+                        " has no C++ tools",
+                    "open the Visual Studio Installer, choose Modify, and add the workload "
+                    "`Desktop development with C++`");
+      }
+    }
+    return fail("no C++ compiler found: Visual Studio is not installed", host_install_help());
   }
   if (wanted) {
     for (const internal::VisualStudio& studio : found) {
@@ -1008,8 +1018,9 @@ std::string internal::install_help(Os os, std::string_view os_release) {
     return "install one with `xcode-select --install`";
   }
   if (os == Os::windows) {
-    return "install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the "
-           "C++ workload";
+    return "install one with `winget install Microsoft.VisualStudio.2022.BuildTools --override "
+           "\"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools "
+           "--includeRecommended\"`";
   }
   // ID names the distribution and ID_LIKE the ones it derives from, e.g.
   //   ID=linuxmint
@@ -1047,16 +1058,6 @@ namespace {
 
 // The hashes of the two compiler files, which tell a wrapper script or another build of a
 // compiler from the compiler it says it is (toolchain.md, "Build profile").
-void hash_compiler_files(Compiler& compiler) {
-  auto home = home_dir();
-  if (!home) {
-    return;
-  }
-  const fs::path cache = *home / "toolchain" / "compilers.json";
-  compiler.file_hash = internal::compiler_file_hash(compiler.cxx, cache);
-  compiler.c_file_hash = internal::compiler_file_hash(compiler.cc, cache);
-}
-
 Result<Compiler> detect_posix_compiler(bool arguments) {
   auto cxx = locate({"C++", "CXX", "clang++", "c++"}, arguments);
   if (!cxx) {
@@ -1103,6 +1104,16 @@ Result<Compiler> detect_posix_compiler(bool arguments) {
 }
 
 } // namespace
+
+void internal::hash_compiler_files(Compiler& compiler) {
+  auto home = home_dir();
+  if (!home) {
+    return;
+  }
+  const fs::path cache = *home / "toolchain" / "compilers.json";
+  compiler.file_hash = compiler_file_hash(compiler.cxx, cache);
+  compiler.c_file_hash = compiler_file_hash(compiler.cc, cache);
+}
 
 fs::path internal::archiver_tool(std::string_view name, Os os, const Compiler& compiler,
                                  const fs::path& installed_dir,
@@ -1210,7 +1221,7 @@ Result<Compiler> detect_compiler(bool arguments) {
   auto compiler = internal::host_os() == Os::windows ? detect_windows_compiler(arguments)
                                                      : detect_posix_compiler(arguments);
   if (compiler) {
-    hash_compiler_files(*compiler);
+    internal::hash_compiler_files(*compiler);
     detail(internal::describe(*compiler));
   }
   return compiler;

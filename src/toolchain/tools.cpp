@@ -153,7 +153,7 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
 Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& tools_dir) {
   const std::string name = archive.tool + "-" + archive.version;
   const fs::path folder = tools_dir / name;
-  const fs::path executable = folder / archive.executable;
+  const fs::path executable = (folder / archive.executable).make_preferred();
   // The folder only ever appears complete, by the rename below.
   if (is_executable_file(executable)) {
     return executable;
@@ -427,7 +427,8 @@ Result<std::vector<ToolChoice>> tool_choices() {
         choice.present = true;
       }
     } else {
-      choice.path = *home / "tools" / (archive.tool + "-" + archive.version) / archive.executable;
+      choice.path = (*home / "tools" / (archive.tool + "-" + archive.version) / archive.executable)
+                        .make_preferred();
       choice.present = is_executable_file(choice.path);
     }
     choices.push_back(std::move(choice));
@@ -438,6 +439,15 @@ Result<std::vector<ToolChoice>> tool_choices() {
 Result<Tools> ensure_tools() {
   const Os os = internal::host_os();
   const Arch arch = internal::host_arch();
+  // Every build needs a compiler too: a machine without one is told so before the download.
+  const auto choices = tool_choices();
+  if (choices && std::ranges::any_of(*choices, [](const ToolChoice& choice) {
+        return !choice.overridden && !choice.present;
+      })) {
+    if (auto compiler = detect_compiler(/*arguments=*/true); !compiler) {
+      return std::unexpected(compiler.error());
+    }
+  }
   return internal::ensure_tools_from(internal::cmake_archive(os, arch),
                                      internal::ninja_archive(os, arch));
 }

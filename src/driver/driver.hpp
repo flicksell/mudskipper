@@ -274,6 +274,10 @@ Lookups configured_lookups(const std::filesystem::path& build_dir);
 // reports it; nothing when neither was configured.
 std::optional<Lookups> last_configure(const std::filesystem::path& project_root);
 
+// The project's toolchain file and the target it names, as text ("the toolchain file `x.cmake`,
+// for Linux arm64"), when the last build (`dev`, else `release`) was for one. Reads only.
+std::optional<std::string> recorded_target(const std::filesystem::path& project_root);
+
 // The store entries (install prefixes) the last build of `profile` used, as `.mud/state.json`
 // records them; nullopt when no build of that profile has recorded any. Reads only.
 std::optional<std::vector<std::filesystem::path>>

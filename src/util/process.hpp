@@ -70,6 +70,22 @@ Result<Captured> capture(const Command& command);
 // Ends this process as the interrupt would have, when one came while a child ran.
 void end_if_interrupted();
 
+// Windows, and nothing elsewhere: while one exists the console is in UTF-8, as mud is itself. The
+// compiler writes in the console's code page, and Ninja keeps the paths of headers as it reads
+// them there: in another one it would look for files that do not exist. run() gives the user's
+// program the code page that the console had.
+class Utf8Console {
+public:
+#ifdef _WIN32
+  Utf8Console();
+  ~Utf8Console();
+#else
+  Utf8Console() {}
+#endif
+  Utf8Console(const Utf8Console&) = delete;
+  Utf8Console& operator=(const Utf8Console&) = delete;
+};
+
 // Looks `name` up on PATH (adding .exe on Windows). Returns an absolute path. A name with a
 // folder is checked, not looked up. On Windows a program is a file named .exe or .com.
 std::optional<std::filesystem::path> find_program(std::string_view name);

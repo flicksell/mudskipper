@@ -1,5 +1,7 @@
 #include "lockfile/lockfile.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -198,6 +200,31 @@ TEST_CASE("lockfile: empty lockfile round-trip and disk lifecycle") {
   auto reloaded = mud::load_lockfile(temp.path);
   REQUIRE(reloaded.has_value());
   CHECK(*reloaded == populated);
+
+  // Checked out with the line ends of Windows, it is the same file, and keeps them when changed.
+  std::string with_returns;
+  for (const char c : first_bytes) {
+    with_returns += c == '\n' ? "\r\n" : std::string(1, c);
+  }
+  test::put(lock_path, with_returns);
+  auto same_write = mud::save_lockfile(temp.path, populated);
+  REQUIRE(same_write.has_value());
+  CHECK_FALSE(*same_write);
+  CHECK(test::get(lock_path) == with_returns);
+  mud::Lockfile more = populated;
+  more.set({"zlib", "1.3.2", url_pin("https://example.com/zlib-1.3.2.tar.gz", std::string(sha256_a))});
+  REQUIRE(mud::save_lockfile(temp.path, more).value());
+  const std::string changed = test::get(lock_path);
+  CHECK(std::ranges::count(changed, '\n') > std::ranges::count(first_bytes, '\n'));
+  std::size_t returns = 0;
+  for (std::size_t at = changed.find("\r\n"); at != std::string::npos; at = changed.find("\r\n", at + 2)) {
+    ++returns;
+  }
+  CHECK(returns == static_cast<std::size_t>(std::ranges::count(changed, '\n')));
+  auto more_loaded = mud::load_lockfile(temp.path);
+  REQUIRE(more_loaded.has_value());
+  CHECK(*more_loaded == more);
+  test::put(lock_path, first_bytes);
 
   // Updating an entry rewrites the file and reports changed.
   populated.set({"zlib", "1.3.2",

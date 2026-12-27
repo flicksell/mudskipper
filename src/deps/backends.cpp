@@ -331,7 +331,7 @@ bool glob_match(std::string_view glob, std::string_view path) {
 }
 
 Result<SourcesLayout> expand_sources(std::string_view name, std::string_view version,
-                                     const SourcesRecipe& recipe, Os os,
+                                     const SourcesRecipe& recipe, std::optional<Os> os,
                                      const std::filesystem::path& root,
                                      const std::vector<std::string>& files_on_disk) {
   SourcesLayout layout;
@@ -340,7 +340,7 @@ Result<SourcesLayout> expand_sources(std::string_view name, std::string_view ver
   layout.root = root;
 
   SourcesPart part = recipe.all;
-  const std::string os_name = os == Os::macos ? "macos" : os == Os::windows ? "windows" : "linux";
+  const std::string os_name = !os ? "" : std::string(to_string(*os));
   if (const auto it = recipe.platform.find(os_name); it != recipe.platform.end()) {
     const SourcesPart& extra = it->second;
     part.files.insert(part.files.end(), extra.files.begin(), extra.files.end());
@@ -683,8 +683,8 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
       return std::string(known->windows);
     }
     if (name == "nmake" || name == "cl" || name == "lib" || name == "msbuild") {
-      return "it comes with Visual Studio's C++ tools: winget install "
-             "Microsoft.VisualStudio.2022.BuildTools, with the C++ workload";
+      return "it comes with Visual Studio's C++ tools: open the Visual Studio Installer, choose "
+             "Modify, and add the workload `Desktop development with C++`";
     }
     // A recipe written for Unix: what it needs is a recipe of its own for Windows.
     for (const std::string_view unix_tool :

@@ -1,6 +1,7 @@
 #ifdef _WIN32
 #include "util/win32.hpp"
 
+#include <algorithm>
 #include <vector>
 
 #include <windows.h>
@@ -45,6 +46,40 @@ std::string utf8(std::wstring_view wide) {
   WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), result.data(), size,
                       nullptr, nullptr);
   return result;
+}
+
+std::string text_of_tool(std::string_view text) {
+  std::string result;
+  while (!text.empty()) {
+    const std::string_view line = text.substr(0, std::min(text.find('\n'), text.size() - 1) + 1);
+    text.remove_prefix(line.size());
+    const int length = static_cast<int>(line.size());
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, line.data(), length, nullptr, 0) != 0) {
+      result += line;
+      continue;
+    }
+    // Asked of the system: GetOEMCP() answers for this process, whose code pages are UTF-8.
+    DWORD code_page = 0;
+    if (GetLocaleInfoW(LOCALE_SYSTEM_DEFAULT, LOCALE_IDEFAULTCODEPAGE | LOCALE_RETURN_NUMBER,
+                       reinterpret_cast<wchar_t*>(&code_page),
+                       sizeof code_page / sizeof(wchar_t)) == 0) {
+      code_page = 437;
+    }
+    const int size = MultiByteToWideChar(code_page, 0, line.data(), length, nullptr, 0);
+    std::wstring read(static_cast<std::size_t>(size), L'\0');
+    MultiByteToWideChar(code_page, 0, line.data(), length, read.data(), size);
+    result += utf8(read);
+  }
+  return result;
+}
+
+bool read_escape_sequences() {
+  const HANDLE console = GetStdHandle(STD_ERROR_HANDLE);
+  DWORD mode = 0;
+  return GetConsoleMode(console, &mode) != 0 &&
+         ((mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 ||
+          SetConsoleMode(console, mode | ENABLE_PROCESSED_OUTPUT |
+                                      ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0);
 }
 
 std::string error_text(unsigned long code) {

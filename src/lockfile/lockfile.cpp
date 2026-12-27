@@ -498,7 +498,20 @@ Result<bool> save_lockfile_at(const std::filesystem::path& path, const Lockfile&
     }
     return removed;
   }
-  return write_file_if_changed(path, serialize_lockfile(lockfile));
+  std::string text = serialize_lockfile(lockfile);
+  // A checkout may have given the file the line ends of Windows (git's core.autocrlf): it keeps
+  // them, or git would show a change where there is none.
+  if (const auto before = read_file(path)) {
+    const std::size_t end = before->find('\n');
+    if (end != std::string::npos && end > 0 && (*before)[end - 1] == '\r') {
+      std::string with_returns;
+      for (const char c : text) {
+        with_returns += c == '\n' ? "\r\n" : std::string(1, c);
+      }
+      text = std::move(with_returns);
+    }
+  }
+  return write_file_if_changed(path, text);
 }
 
 } // namespace mud

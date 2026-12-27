@@ -29,15 +29,23 @@ Set `CC` and `CXX`:
 CC=gcc-14 CXX=g++-14 mud build
 ```
 
+In PowerShell, for as long as the window is open:
+
+```powershell
+$env:CC = "C:\Program Files\LLVM\bin\clang-cl.exe"
+$env:CXX = $env:CC
+mud build
+```
+
 Without them, `mud` uses Apple's compiler on macOS, `cc` and `c++` on Linux, and the newest Visual Studio on Windows. `mud doctor` shows which one that is.
 
 Your project and all its libraries are built with the same compiler. Changing it builds the libraries again for the new one. Both builds stay in the store, so changing back costs nothing.
 
-An older MSVC toolset is chosen by the path of its `cl.exe`, for example `...\VC\Tools\MSVC\14.29.30133\bin\Hostx64\x64\cl.exe`. `mud` then uses that toolset's headers and libraries.
+An older MSVC toolset is chosen by the path of its `cl.exe`, for example `...\VC\Tools\MSVC\14.29.30133\bin\Hostx64\x64\cl.exe`, for both variables. `mud` then uses that toolset's headers and libraries. `cl` alone works in a Visual Studio prompt only: elsewhere it is not on `PATH`, and with neither variable set `mud` finds it by itself.
 
 ## Known limits
 
-- **The compiler has to build for the machine it runs on.** There is no cross-compilation, and `mud` does not detect a compiler for another target.
+- **A compiler in `CC` and `CXX` has to build for the machine it runs on.** One for another system is named in a [toolchain file](cross-platform.md#build-for-another-system).
 - **libc++ on Linux:** an isolated build does not see `CXXFLAGS`, so `-stdlib=libc++` has to be part of the compiler. Set `CXX` to a script with `exec clang++ -stdlib=libc++ "$@"`.
 - **Clang on Windows** must be new enough for the installed Visual Studio, whose standard library refuses an old one with `error STL1000: Unexpected compiler version`.
 - **The C++20 module of `fmt`** does not compile with libc++ 23 or with some MinGW-w64 compilers. The index leaves it out (`FMT_MODULE = false`), and `fmt` works with them. Setting the option to `true` brings the failure back, and also needs `clang-scan-deps` with Clang.
