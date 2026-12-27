@@ -301,6 +301,21 @@ MacosTarget internal::macos_target_used(std::string_view json, std::string_view 
   return target;
 }
 
+bool follows_macos_target(const Compiler& compiler) {
+  if (internal::host_os() != Os::macos || !compiler.target) {
+    return internal::host_os() == Os::macos;
+  }
+  const ToolchainTarget& target = *compiler.target;
+  // What CMake reported is the default where the file says nothing (target.cpp).
+  const auto own = [&](const char* fact, std::string_view value) {
+    const auto reported = target.facts.find(fact);
+    return reported == target.facts.end() || reported->second == value;
+  };
+  return target.system == "Darwin" && !target.foreign &&
+         own("architectures", to_string(internal::host_arch())) &&
+         own("osx-deployment-target", default_macos_deployment_target().value_or(""));
+}
+
 MacosTarget macos_target_used(std::string_view json) {
   return internal::macos_target_used(json, default_macos_deployment_target().value_or(""),
                                      to_string(internal::host_arch()));
@@ -326,7 +341,7 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
   if (for_dependency) {
     profile.debug_info = debug_dependencies && name == ProfileName::dev;
   }
-  if (profile.os == Os::macos) {
+  if (profile.os == Os::macos && (!compiler.target || compiler.target->system == "Darwin")) {
     profile.macos_deployment_target = default_macos_deployment_target();
     if (for_dependency) {
       if (!macos.deployment_target.empty()) {
@@ -385,6 +400,9 @@ std::string profile_json(const Profile& profile) {
   }
   if (profile.windows_sdk) {
     json["windows_sdk"] = *profile.windows_sdk;
+  }
+  if (profile.compiler.target) {
+    json["target"] = internal::target_json(*profile.compiler.target);
   }
   // `replace` so that bytes that are not UTF-8 cannot make dump() throw.
   return json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
@@ -457,6 +475,102 @@ std::string internal::compiler_file_hash(const fs::path& path, const fs::path& c
   return *hash;
 }
 
+std::string internal::include_toolchain(const std::filesystem::path& file) {
+  std::string text;
+  // What nested_cmake_environment() sets is for the project's own nested builds. A package
+  // manager that installs from its toolchain file (vcpkg) starts builds with toolchain files of
+  // their own, and CMake 4.5 checks their compiler with the environment's instead.
+  constexpr std::string_view nested[] = {"CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"};
+  for (const std::string_view name : nested) {
+    const std::string variable(name);
+    text += "set(_mud_env_" + variable + " \"$ENV{" + variable + "}\")\n";
+    text += "unset(ENV{" + variable + "})\n";
+  }
+  text += "include(" + cmake_quoted(file.generic_string()) + ")\n";
+  for (const std::string_view name : nested) {
+    const std::string variable(name);
+    text += "if(NOT \"${_mud_env_" + variable + "}\" STREQUAL \"\")\n";
+    text += "  set(ENV{" + variable + "} \"${_mud_env_" + variable + "}\")\n";
+    text += "endif()\n";
+  }
+  return text;
+}
+
+namespace {
+
+// The target's own toolchain file, and what mud must have the last word on after it
+// (toolchain.md, "A toolchain file that names a target").
+std::string target_text(const Profile& profile, const ToolchainTarget& target) {
+  std::string text;
+  for (const auto& [name, value] : target.options) {
+    // As -D gives it to the project.
+    text += "set(" + name + " " + cmake_quoted(value) + " CACHE STRING \"\")\n";
+  }
+  text += internal::include_toolchain(target.file);
+  const std::string cc = cmake_quoted(profile.compiler.cc.generic_string());
+  const std::string cxx = cmake_quoted(profile.compiler.cxx.generic_string());
+  if (target.own_compiler || target.resolve_cc) {
+    text += "set(CMAKE_C_COMPILER " + cc + ")\n";
+  }
+  if (target.own_compiler || target.resolve_cxx) {
+    text += "set(CMAKE_CXX_COMPILER " + cxx + ")\n";
+  }
+  if (!target.emulator.empty()) {
+    std::string emulator;
+    for (const std::string& word : target.emulator) {
+      emulator += (emulator.empty() ? "" : ";") + word;
+    }
+    text += "set(CMAKE_CROSSCOMPILING_EMULATOR " + cmake_quoted(emulator) + ")\n";
+  }
+  if (profile.os == Os::macos) {
+    text += internal::apple_cache_entries;
+  }
+  if (profile.os == Os::macos && target.system == "Darwin") {
+    if (target.own_compiler) {
+      text += "set(CMAKE_OBJC_COMPILER " + cc + ")\n";
+      text += "set(CMAKE_OBJCXX_COMPILER " + cxx + ")\n";
+    }
+    // As for a build for this Mac, unless the file says otherwise.
+    if (profile.macos_deployment_target) {
+      text += "if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)\n";
+      text += "  set(CMAKE_OSX_DEPLOYMENT_TARGET " +
+              cmake_quoted(*profile.macos_deployment_target) + " CACHE STRING \"\" FORCE)\n";
+      text += "endif()\n";
+    }
+    if (!profile.compiler.sysroot.empty()) {
+      text += "if(NOT CMAKE_OSX_SYSROOT)\n";
+      text += "  set(CMAKE_OSX_SYSROOT " +
+              cmake_quoted(profile.compiler.sysroot.generic_string()) +
+              " CACHE PATH \"\" FORCE)\n";
+      text += "endif()\n";
+    }
+  }
+  if (profile.debug_info) {
+    // A dependency's. Where the project's packages are and where it installs is not for it, nor
+    // what its build type and its kind of library are, which the command line gives.
+    for (const char* name :
+         {"CMAKE_PREFIX_PATH", "CMAKE_INCLUDE_PATH", "CMAKE_LIBRARY_PATH", "CMAKE_FRAMEWORK_PATH",
+          "CMAKE_APPBUNDLE_PATH", "CMAKE_INSTALL_PREFIX", "CMAKE_BUILD_TYPE",
+          "BUILD_SHARED_LIBS"}) {
+      text += "unset(" + std::string(name) + ")\n";
+    }
+    text += "unset(CMAKE_STAGING_PREFIX)\n";
+    text += "unset(CMAKE_STAGING_PREFIX CACHE)\n";
+  }
+  // With a root for the target, what lies outside it is the machine's. The hook adds the store's
+  // folders to the roots.
+  text += "if(CMAKE_FIND_ROOT_PATH OR CMAKE_SYSROOT)\n";
+  text += "  foreach(_mud_kind INCLUDE LIBRARY PACKAGE)\n";
+  text += "    if(NOT DEFINED CMAKE_FIND_ROOT_PATH_MODE_${_mud_kind})\n";
+  text += "      set(CMAKE_FIND_ROOT_PATH_MODE_${_mud_kind} ONLY)\n";
+  text += "    endif()\n";
+  text += "  endforeach()\n";
+  text += "endif()\n";
+  return text;
+}
+
+} // namespace
+
 std::string toolchain_file(const Profile& profile, bool cxx_standard,
                            const std::filesystem::path& chained, std::string_view error_file) {
   // CMake reads this file again for every compiler check, so each line must give the same
@@ -465,9 +579,19 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
                      ". Do not edit: changes are overwritten.\n";
   const std::string cc = cmake_quoted(profile.compiler.cc.generic_string());
   const std::string cxx = cmake_quoted(profile.compiler.cxx.generic_string());
-  text += "set(CMAKE_C_COMPILER " + cc + ")\n";
-  text += "set(CMAKE_CXX_COMPILER " + cxx + ")\n";
-  if (profile.os == Os::macos) {
+  const ToolchainTarget* target = profile.compiler.target ? &*profile.compiler.target : nullptr;
+  if (target != nullptr) {
+    // An edit of the target's toolchain file is another toolchain file, although the lines below
+    // only include it: a build folder made with the old one is started afresh.
+    text += "# For " + target->name + ", " +
+            sha256_hex(internal::target_json(*target).dump(
+                -1, ' ', false, nlohmann::json::error_handler_t::replace)) +
+            "\n";
+  } else {
+    text += "set(CMAKE_C_COMPILER " + cc + ")\n";
+    text += "set(CMAKE_CXX_COMPILER " + cxx + ")\n";
+  }
+  if (target == nullptr && profile.os == Os::macos) {
     // With PATH out of the search CMake cannot find an Objective-C compiler by itself; Apple's
     // C and C++ compilers are also its Objective-C and Objective-C++ compilers.
     text += "set(CMAKE_OBJC_COMPILER " + cc + ")\n";
@@ -487,7 +611,9 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     text += "  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n";
     text += "endif()\n";
   }
-  text += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
+  if (target == nullptr || target->shared_libraries) {
+    text += "set(CMAKE_POSITION_INDEPENDENT_CODE ON)\n";
+  }
   // A CMake process the build starts (ExternalProject) gets this file through the environment
   // and finds Ninja here: with PATH out of the search it could not find it by itself.
   const std::string ninja_env = "$ENV{" + std::string(names::env_ninja) + "}";
@@ -524,7 +650,7 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
               "_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
     }
   }
-  if (profile.os == Os::windows) {
+  if (target == nullptr && profile.os == Os::windows) {
     // The resource compiler and the manifest tool are in the Windows SDK, which no search
     // reaches with PATH out of it.
     const auto& environment = profile.compiler.environment;
@@ -540,7 +666,7 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
       text += "set(CMAKE_MT " + cmake_quoted(folder + "mt.exe") + ")\n";
     }
   }
-  if (profile.macos_deployment_target) {
+  if (target == nullptr && profile.macos_deployment_target) {
     // A cache entry, as CMake's documentation asks: an ordinary variable can be dropped when
     // CMake creates its own cache entry of this name.
     const std::string set = "set(CMAKE_OSX_DEPLOYMENT_TARGET " +
@@ -559,7 +685,7 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     }
     text += "set(CMAKE_OSX_ARCHITECTURES " + cmake_quoted(list) + " CACHE STRING \"\" FORCE)\n";
   }
-  if (profile.os == Os::macos && !profile.compiler.sysroot.empty()) {
+  if (target == nullptr && profile.os == Os::macos && !profile.compiler.sysroot.empty()) {
     // CMake 4 leaves CMAKE_OSX_SYSROOT empty; without it, Apple's compilers search /usr/local
     // and /Library/Frameworks on their own.
     text += "set(CMAKE_OSX_SYSROOT " + cmake_quoted(profile.compiler.sysroot.generic_string()) +
@@ -582,26 +708,12 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
       text += "set(" + std::string(variable) + " " + cmake_quoted(flag) + ")\n";
     }
   }
-  if (!chained.empty()) {
+  if (target != nullptr) {
+    text += target_text(profile, *target);
+  } else if (!chained.empty()) {
     // The project's own toolchain file (vcpkg's, Conan's, its own): everything it sets wins but
     // the compilers, which stores entries were built with, and the search restrictions below.
-    const std::string file = cmake_quoted(chained.generic_string());
-    // What nested_cmake_environment() sets is for the project's own nested builds. A package
-    // manager that installs from its toolchain file (vcpkg) starts builds with toolchain files of
-    // their own, and CMake 4.5 checks their compiler with the environment's instead.
-    constexpr std::string_view nested[] = {"CMAKE_TOOLCHAIN_FILE", "CMAKE_GENERATOR"};
-    for (const std::string_view name : nested) {
-      const std::string variable(name);
-      text += "set(_mud_env_" + variable + " \"$ENV{" + variable + "}\")\n";
-      text += "unset(ENV{" + variable + "})\n";
-    }
-    text += "include(" + file + ")\n";
-    for (const std::string_view name : nested) {
-      const std::string variable(name);
-      text += "if(NOT \"${_mud_env_" + variable + "}\" STREQUAL \"\")\n";
-      text += "  set(ENV{" + variable + "} \"${_mud_env_" + variable + "}\")\n";
-      text += "endif()\n";
-    }
+    text += internal::include_toolchain(chained);
     // A file that names mud's compiler by its bare name (Conan's names `cl`) means the same one.
     for (const auto& [language, path] : {std::pair{std::string_view("C"), &profile.compiler.cc},
                                          std::pair{std::string_view("CXX"), &profile.compiler.cxx}}) {
@@ -664,7 +776,7 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     const std::string variable(names::env_program_path);
     text += "file(TO_CMAKE_PATH \"$ENV{" + variable + "}\" CMAKE_SYSTEM_PROGRAM_PATH)\n";
   }
-  if (profile.os == Os::macos) {
+  if (profile.os == Os::macos && (target == nullptr || target->system == "Darwin")) {
     text += "set(CMAKE_IGNORE_PATH "
             "\"/Library/Frameworks;$ENV{HOME}/Library/Frameworks;/opt/homebrew/Frameworks\")\n";
   }
@@ -910,6 +1022,9 @@ std::vector<fs::path> compiler_roots(const Compiler& compiler) {
 }
 
 std::vector<fs::path> platform_roots(const Compiler& compiler) {
+  if (compiler.target && compiler.target->foreign) {
+    return compiler.target->platform;
+  }
   return internal::platform_roots_for(internal::host_os(), compiler);
 }
 

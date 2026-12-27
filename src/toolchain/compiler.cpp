@@ -1078,16 +1078,6 @@ namespace {
 
 // The hashes of the two compiler files, which tell a wrapper script or another build of a
 // compiler from the compiler it says it is (toolchain.md, "Build profile").
-void hash_compiler_files(Compiler& compiler) {
-  auto home = home_dir();
-  if (!home) {
-    return;
-  }
-  const fs::path cache = *home / "toolchain" / "compilers.json";
-  compiler.file_hash = internal::compiler_file_hash(compiler.cxx, cache);
-  compiler.c_file_hash = internal::compiler_file_hash(compiler.cc, cache);
-}
-
 Result<Compiler> detect_posix_compiler(bool arguments) {
   auto cxx = locate({"C++", "CXX", "clang++", "c++"}, arguments);
   if (!cxx) {
@@ -1179,6 +1169,16 @@ std::map<std::string, std::string> toolchain_files(const Compiler& compiler) {
 bool toolchain_unchanged(const std::map<std::string, std::string>& recorded) {
   return std::ranges::all_of(
       recorded, [](const auto& file) { return file_stamp(file.first) == file.second; });
+}
+
+void internal::hash_compiler_files(Compiler& compiler) {
+  auto home = home_dir();
+  if (!home) {
+    return;
+  }
+  const fs::path cache = *home / "toolchain" / "compilers.json";
+  compiler.file_hash = compiler_file_hash(compiler.cxx, cache);
+  compiler.c_file_hash = compiler_file_hash(compiler.cc, cache);
 }
 
 fs::path internal::archiver_tool(std::string_view name, Os os, const Compiler& compiler,
@@ -1287,7 +1287,7 @@ Result<Compiler> detect_compiler(bool arguments) {
   auto compiler = internal::host_os() == Os::windows ? detect_windows_compiler(arguments)
                                                      : detect_posix_compiler(arguments);
   if (compiler) {
-    hash_compiler_files(*compiler);
+    internal::hash_compiler_files(*compiler);
     detail(internal::describe(*compiler));
   }
   return compiler;

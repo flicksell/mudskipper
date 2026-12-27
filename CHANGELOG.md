@@ -2,6 +2,16 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+- **Building for another system** with a CMake toolchain file, on Linux and macOS: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)).
+- `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
+- An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
+- An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
+- `mud doctor` and the error about a missing compiler say what is wrong when Apple's developer tools are installed and do not answer.
+- A build that fails because an Objective-C file in `src/` is not compiled names the file.
+
 ## 0.1.0
 
 The first version, a preview.

@@ -18,7 +18,7 @@ What `mud` does not do. Where another page says more, it is linked.
 
 ## Compilers and systems
 
-- **No cross-compilation.** `mud` builds for the machine it runs on. The exception is macOS, where a project can be built [for both processors](platforms.md#programs-for-apple-silicon-and-intel).
+- **Building for another system** needs a [CMake toolchain file](cross-platform.md#build-for-another-system), and works on Linux and macOS only. A Mac program [for both processors](platforms.md#programs-for-apple-silicon-and-intel) needs none. Libraries with a build system of their own, such as `openssl` and `ffmpeg`, are refused, and a library that runs a program it has just built needs an emulator.
 - **C and C++ only.** Other sources, such as Objective-C or assembly, are added in `build.cmake`.
 - **No C++20 modules in a `mud.toml` project.** Module files are not picked up, and scanning for modules is off.
 - **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist.

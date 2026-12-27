@@ -94,11 +94,40 @@ std::vector<std::string> naming_words(std::string_view text) {
 
 bool has_digit(std::string_view text) { return std::ranges::any_of(text, is_digit); }
 
+// What is left of `text` once it has spelled `suffix`, the letter and the pre-release of a version
+// ("w", "-rc1"), in any case and with any separators ("RC.1"); none when it does not.
+std::optional<std::string_view> after_suffix(std::string_view text, std::string_view suffix) {
+  char last = 0;
+  for (const char c : suffix) {
+    if (is_separator(c)) {
+      continue;
+    }
+    while (!text.empty() && is_separator(text.front())) {
+      text.remove_prefix(1);
+    }
+    if (text.empty() || lower(text.substr(0, 1)) != lower(std::string_view(&c, 1))) {
+      return std::nullopt;
+    }
+    last = c;
+    text.remove_prefix(1);
+  }
+  // "rc1" is no part of "rc10", nor "b" of "beta".
+  if (last != 0 && !text.empty() &&
+      (is_digit(last) ? is_digit(text.front())
+                      : std::isalpha(static_cast<unsigned char>(text.front())) != 0)) {
+    return std::nullopt;
+  }
+  return text;
+}
+
 // Everywhere `tag` spells `version`: all of its numbers, one separator (`.`, `_` or `-`) between
-// two, zeros at the end of either left out or added ("v3.2" for 3.2.0), and no part of a longer
-// number or version; or a date written as one number ("20200207" for 2020.2.7).
+// two, zeros at the end of either left out or added ("v3.2" for 3.2.0), then its letter and its
+// pre-release, and no part of a longer number or version; or a date written as one number
+// ("20200207" for 2020.2.7).
 std::vector<Around> spellings(std::string_view tag, std::string_view version) {
-  std::vector<std::string> wanted = numbers_in(version);
+  const std::size_t numbered = std::min(version.find_first_not_of("0123456789."), version.size());
+  const std::string_view suffix = version.substr(numbered);
+  std::vector<std::string> wanted = numbers_in(version.substr(0, numbered));
   while (wanted.size() > 1 && wanted.back() == "0") {
     wanted.pop_back();
   }
@@ -162,7 +191,9 @@ std::vector<Around> spellings(std::string_view tag, std::string_view version) {
     if (after.size() > 1 && (after[0] == '.' || after[0] == '_') && is_digit(after[1])) {
       continue;
     }
-    out.push_back({lower(before), lower(after)});
+    if (const auto rest = after_suffix(after, suffix)) {
+      out.push_back({lower(before), lower(*rest)});
+    }
   }
   return out;
 }
@@ -253,6 +284,16 @@ std::string refused(const LockedPackage& locked, std::string_view instead) {
          "; it is pinned again";
 }
 
+// Whether the version that is locked stays when `minimum` is asked for (empty: none is). `exact`:
+// that very version is to be used, and the index has it.
+bool keeps_version(std::string_view locked, std::string_view minimum, bool exact) {
+  if (!is_library_version(minimum)) {
+    return true;
+  }
+  const int order = compare_versions(locked, minimum);
+  return exact ? order == 0 : order >= 0;
+}
+
 // The source of an entry that the manifest or the index asks for with `spec`.
 LockAnswer answer_spec(const PackageSpec& spec, const LockedPackage& locked) {
   LockAnswer out;
@@ -265,8 +306,9 @@ LockAnswer answer_spec(const PackageSpec& spec, const LockedPackage& locked) {
   };
   if (spec.from_index) {
     if (is_library_version(locked.version) &&
-        (!is_library_version(spec.min_version) ||
-         compare_versions(locked.version, spec.min_version) >= 0)) {
+        keeps_version(locked.version, spec.min_version,
+                      spec.settled && is_library_version(spec.min_version) &&
+                          compare_versions(spec.index_version, spec.min_version) == 0)) {
       if (from_index_source(spec.source, spec.index_version, locked.source, locked.version)) {
         return keep(locked.version == spec.index_version ||
                     locked.source.kind != Pin::Kind::git);
@@ -403,14 +445,16 @@ bool from_same_source(const IndexEntry& index, const LockedPackage& locked) {
          from_index_source(index.source, index.version, locked.source, locked.version);
 }
 
-Result<Selection> select_versions(const Index& index, const Minimums& minimums,
-                                  const Lockfile& lockfile, bool trying) {
+Result<Selection> select_versions(const Index& index, const std::vector<ManifestDep>& entries,
+                                  const Minimums& minimums, const Lockfile& lockfile,
+                                  bool trying) {
   Selection selection;
   std::vector<IndexEntry> recorded; // taken from the lockfile
   for (const IndexEntry* newest : index.libraries()) {
     const std::string& name = newest->name;
     const auto asked = minimums.find(name);
     const std::string minimum = asked == minimums.end() ? std::string() : asked->second;
+    const ManifestDep* asks = manifest_entry(entries, name);
     const LockedPackage* locked = lockfile.find(name);
     const IndexEntry* entry = nullptr;
     if (locked != nullptr && !locked->declared && locked->populate.empty()) {
@@ -427,12 +471,18 @@ Result<Selection> select_versions(const Index& index, const Minimums& minimums,
       const std::string& version = pinned ? locked->version : parsed ? parsed->version : minimum;
       const IndexEntry* own = is_library_version(version) ? index.find(name, version) : nullptr;
       const IndexEntry& known = own != nullptr ? *own : *newest;
+      // The version that [overrides] settles, when the index has it.
+      const IndexEntry* named =
+          asks != nullptr && settles_version(*asks) ? index.find(name, minimum) : nullptr;
       if (pinned && (own != nullptr || from_same_source(known, *locked)) &&
-          (!is_library_version(minimum) || compare_versions(locked->version, minimum) >= 0)) {
+          keeps_version(locked->version, minimum, named != nullptr && named->withdrawn.empty())) {
         entry = &known;
         selection.kept.insert(name);
-      } else if (!pinned && locked->version.empty()) {
+      } else if (!pinned && (asks != nullptr ? asks->source.has_value() : minimum.empty())) {
         entry = &known; // a source of its own, which takes the settings of a version alone
+        if (asks == nullptr) {
+          selection.settings_only.insert(name);
+        }
       }
       if (entry != nullptr && parsed) {
         RecordedEntry usable = recorded_entry(*parsed, known, *locked);

@@ -242,6 +242,10 @@ TEST_CASE("profile_key is the SHA-256 of the JSON and is stable") {
   // Fixed for all time: store entries are found by this value.
   CHECK(mud::profile_key(profile) ==
         "eb6d8a47b1f698eb5e3766562ab412ae7c77da141b71b5fdc56cfa5eb34db1a3");
+  CHECK(mud::profile_key(linux_profile()) ==
+        "f63370b582ee111c31b34486b0f1b1f68ac717300e544d03ae7a1da897401e1d");
+  CHECK(mud::profile_key(windows_profile()) ==
+        "d8b967bfe025703650d9d8a95a0e1a32fe7b8bc06d7c4cb7535879c9cd818994");
 }
 
 TEST_CASE("profile_key changes when any field of the profile changes") {

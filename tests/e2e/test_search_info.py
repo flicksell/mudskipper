@@ -52,6 +52,13 @@ class SearchInfoTest(MudTestCase):
         self.assertIn("  find      alpha, AlphaLib\n", alpha.out)
         self.assertIn("  pinned    not yet: the next build pins it\n", alpha.out)
 
+    def test_info_keeps_its_longest_label_and_the_value_apart(self):
+        self.registry({"gamma": {"version": "1.0", "git": "https://example.org/gamma", "rev": REV,
+                                 "find": ["Gamma"], "module-only": ["Gamma"]}})
+        res = self.mud("info", "gamma")
+        self.assertOk(res)
+        self.assertIn("\n  module-only  Gamma\n", res.out)
+
     def test_info_of_an_unknown_name_is_a_usage_error_with_a_guess(self):
         res = self.mud("info", "alphalib")
         self.assertExit(res, 2)

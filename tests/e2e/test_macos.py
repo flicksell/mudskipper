@@ -106,6 +106,29 @@ class MacosTarget(MudTestCase):
                 self.assertEqual(self.built_for(proj / ".mud/build/dev" / program), {"13.0"})
                 self.assertIn({"13.0"}, self.libraries())
 
+    def with_toolchain_file(self, text, before):
+        proj = self.app(before, manifest=(
+            '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nalpha = "1.0.0"\n\n'
+            '[cmake]\nroot = "CMakeLists.txt"\ntoolchain = "mac.cmake"\n'))
+        (proj / "mac.cmake").write_text("set(CMAKE_SYSTEM_NAME Darwin)\n" + text, encoding="utf-8")
+        built = self.mud("build", cwd=proj)
+        self.assertOk(built)
+        return built, self.built_for(proj / ".mud/build/dev/app")
+
+    def test_a_toolchain_file_that_names_a_deployment_target_decides(self):
+        built, program = self.with_toolchain_file("set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0)\n", "")
+        self.assertEqual(program, {"13.0"})
+        # Built with the file, once, and not again for what the project compiles with.
+        self.assertEqual(self.libraries(), [{"13.0"}])
+        self.assertNotIn("for the dependencies of", built.err)
+
+    def test_a_toolchain_file_for_this_system_leaves_the_target_to_the_project(self):
+        built, program = self.with_toolchain_file(
+            "", 'set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "")\n')
+        self.assertEqual(program, {"13.0"})
+        self.assertIn("Using macOS 13.0 for the dependencies of `app`, as for itself", built.err)
+        self.assertIn({"13.0"}, self.libraries())
+
     def test_a_universal_project_gets_universal_libraries(self):
         proj = self.app('set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "")\n')
         built = self.mud("build", cwd=proj)
