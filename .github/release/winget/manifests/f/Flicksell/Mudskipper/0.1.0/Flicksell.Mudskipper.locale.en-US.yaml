@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: Flicksell.Mudskipper
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Flicksell
+PublisherUrl: https://github.com/flicksell
+PublisherSupportUrl: https://github.com/flicksell/mudskipper/issues
+PackageName: mudskipper
+PackageUrl: https://github.com/flicksell/mudskipper
+License: MIT
+LicenseUrl: https://github.com/flicksell/mudskipper/blob/v0.1.0/LICENSE
+Copyright: Copyright (c) 2026 The mudskipper authors
+ShortDescription: Build and package tool for C and C++ that runs CMake
+Description: |-
+  mud is a build and package tool for C and C++. You name a library, and mud fetches its source, builds it with your compiler and has it ready to include. It runs CMake, so it also builds an existing CMake project with no file changed. It needs a C++ compiler (Visual Studio or its Build Tools) and git.
+Moniker: mud
+Tags:
+- build
+- c
+- cmake
+- cpp
+- package-manager
+ReleaseNotesUrl: https://github.com/flicksell/mudskipper/releases/tag/v0.1.0
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0
