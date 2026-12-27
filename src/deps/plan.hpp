@@ -30,6 +30,9 @@ struct ManifestDep {
   // An entry of [overrides]: it settles the package wherever the graph needs it, as a
   // dependency's entry does, but makes it neither a dependency nor a root (manifest.md).
   bool is_override = false;
+  // From [overrides]: `is_override`, or a dependency of a workspace's members that the root's entry
+  // stands in for.
+  bool settles = false;
   // The manifest's own source, as asked for: git without a commit, url with its hash (which
   // `mud add --url` without --sha256 leaves empty until the archive is hashed). Unset: the index.
   std::optional<Pin> source;
@@ -55,6 +58,7 @@ struct PackageSpec {
   Pin source;                // from_index: the index's complete pin; else as the manifest asks
   std::string index_version; // from_index only
   std::string min_version;   // from_index only: what the manifest asks for; empty = any
+  bool settled = false;      // min_version is of [overrides] (settles_version)
   Settings settings;
   // from_index only: what the index changes in that version's source, and why nobody should start
   // using it, if anybody should not.
@@ -82,13 +86,18 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
 // libraries of its graph (index.md, "Which version a build uses").
 using Minimums = std::map<std::string, std::string>;
 
+// Whether `entry` says which version of the index is used, whatever others ask for: an [overrides]
+// entry with a version.
+bool settles_version(const ManifestDep& entry);
+
 // Those that the project's own entries give. An entry with a source of its own gives none.
 Minimums minimums_of(const std::vector<ManifestDep>& entries);
 
 // The version of `name` to use when `minimum` is the lowest one asked for (empty: none is): the
 // newest without one, else the lowest that is not lower. A withdrawn version is passed over, and
 // so is a pre-release that `minimum` does not name. Null when the index has no such library.
-// Errors (exit_usage): every version is lower or withdrawn. `passed_over`, when given, is set to
+// Errors (exit_usage): every version is lower or withdrawn, or only pre-releases are left and
+// `minimum` names none. `passed_over`, when given, is set to
 // what to say when `minimum` names a withdrawn version that another one stands in for.
 Result<const IndexEntry*> choose_version(const Index& index, std::string_view name,
                                          std::string_view minimum,
@@ -106,15 +115,20 @@ struct Selection {
   Index index;
   std::set<std::string> kept;     // those at the version the lockfile pins
   std::set<std::string> unproven; // of those, the ones at a version `index` does not have
+  // Those that the lockfile pins to a source of their own and `entries` does not have: at the
+  // version whose settings go with that source, which counts only when a library of the graph
+  // gives one.
+  std::set<std::string> settings_only;
   std::vector<std::string> warnings;
 };
-// A version that `lockfile` pins stays while it is not lower than what `minimums` asks for and is
-// from the index's source; its settings are those the lockfile recorded as far as recorded_entry
+// A version that `lockfile` pins stays while it is not lower than what `minimums` asks for, is
+// from the index's source, and is the one that `entries`, the project's own, settle (when the
+// index has that one); its settings are those the lockfile recorded as far as recorded_entry
 // allows, unless `trying` (MUD_REGISTRY answers instead of them). Any other library is at
 // choose_version's. A library for which that fails is in the result at its newest version, and
 // the error comes when it is asked for (combine).
-Result<Selection> select_versions(const Index& index, const Minimums& minimums,
-                                  const Lockfile& lockfile, bool trying);
+Result<Selection> select_versions(const Index& index, const std::vector<ManifestDep>& entries,
+                                  const Minimums& minimums, const Lockfile& lockfile, bool trying);
 
 // `error` of combine for the manifest entry `name` with a guess at what it was meant to be, when
 // it has no source and `index` no such package.
