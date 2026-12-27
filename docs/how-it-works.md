@@ -34,6 +34,7 @@ The `<key>` in a folder's name is a hash of what the library was built from:
 - the compiler: version, file and predefined macros, for C and for C++
 - the C++ standard, the build type, whether it has debug information and, on Windows, the C runtime
 - the SDK on macOS and Windows, and the CMake version
+- on macOS, the oldest release and the processors that the program is built for
 - the keys of the libraries it was built against
 - on Linux, the system libraries it found
 

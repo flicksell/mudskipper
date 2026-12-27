@@ -103,6 +103,16 @@ error: no C++ compiler found
 
 **Fix:** install one with the command in `help`, or set `CC` and `CXX`. See [Supported systems](platforms.md#install-what-is-missing).
 
+On macOS, the error can go on with what Apple's tools say, for example after Xcode was deleted or before its license was accepted. The tools are then installed, and `help` gives the command that makes them work, such as `sudo xcode-select --reset`.
+
+### macOS blocks `mud`
+
+**Message:** macOS says that it could not verify `mud`, or that Apple cannot check it for malicious software.
+
+**Cause:** a browser downloaded the archive, and marked it. `mud` is not notarised by Apple. What `curl` downloads has no such mark.
+
+**Fix:** install with the [script](getting-started.md#install), or take the mark off your copy: `xattr -d com.apple.quarantine mud`.
+
 ### The compiler does not know the C++ standard
 
 **Cause:** `cpp` in `mud.toml` asks for a standard that this compiler, or CMake for it, does not have.
