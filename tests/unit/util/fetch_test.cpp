@@ -896,3 +896,18 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
   }
   CHECK(mud::network_help("curl: (22) The requested URL returned error: 404") == "");
 }
+
+TEST_CASE("network_help knows a connection that broke off, in the words of every curl") {
+  for (const char* reason :
+       {"curl: (18) transfer closed with 430 bytes remaining to read",
+        "curl: (18) end of response with 423 bytes missing",
+        "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 60 seconds",
+        "curl: (56) Recv failure: Connection reset by peer", "fatal: early EOF"}) {
+    CAPTURE(reason);
+    CHECK(mud::network_help(reason).find("broke off") != std::string::npos);
+  }
+  CHECK(mud::network_help("curl: (28) Failed to connect to host port 443: Connection timed out")
+            .find("check the network connection; if") == 0);
+  CHECK(mud::network_help("curl: (22) The requested URL returned error: 404") == "");
+  CHECK(mud::network_help("curl: (47) Maximum (50) redirects followed") == "");
+}

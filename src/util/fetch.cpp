@@ -427,8 +427,10 @@ std::string network_help(std::string_view reason) {
     }
   }
   for (const std::string_view sign :
-       {"Operation too slow", "transfer closed with", "Recv failure", "Connection reset",
-        "early EOF", "unexpected disconnect", "Empty reply from server"}) {
+       // curl's numbers, since its words change between versions: a part of the file only, too slow
+       // or silent, no answer, and a connection that failed while it was read. Then git's words.
+       {"curl: (18)", "curl: (28)", "curl: (52)", "curl: (56)", "early EOF",
+        "unexpected disconnect", "Operation too slow", "Connection reset"}) {
     if (reason.find(sign) != std::string_view::npos) {
       return "the connection broke off: check the network connection and try again";
     }
