@@ -4143,7 +4143,8 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
 
 std::map<std::string, std::string> added_along(const fs::path& project_root) {
   std::map<std::string, std::string> out;
-  for (const auto& [member, dependencies] : read_moved(project_root).items()) {
+  const nlohmann::json record = read_moved(project_root);
+  for (const auto& [member, dependencies] : record.items()) {
     for (const auto& [name, items] : dependencies.items()) {
       for (std::string& other : brought_along(dependencies, name)) {
         out.emplace(std::move(other), name);
