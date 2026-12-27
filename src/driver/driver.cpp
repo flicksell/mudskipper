@@ -2238,8 +2238,38 @@ bool prefixes_exist(const State& state, const std::string& profile) {
   std::error_code error;
   return std::all_of(recorded->second.begin(), recorded->second.end(),
                      [&](const std::string& prefix) {
-                       return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
+                       const fs::path meta = fs::path(prefix) / names::entry_meta;
+                       return fs::is_regular_file(meta, error) && fs::file_size(meta, error) > 0;
                      });
+}
+
+// Whether each store entry the last build used still has all its files: more work than
+// prefixes_exist, so asked only when a build failed.
+bool entries_whole(const State& state, const std::string& profile) {
+  const auto recorded = state.prefixes.find(profile);
+  return recorded == state.prefixes.end() ||
+         std::ranges::all_of(recorded->second,
+                             [](const std::string& prefix) { return entry_whole(prefix); });
+}
+
+// Whether the last build in `build_dir` was made at a time that is still to come: the clock was set
+// back since. An edit made now looks older than what was built from the file before, and Ninja would
+// leave that alone.
+bool built_in_the_future(const fs::path& build_dir) {
+  std::error_code error;
+  const auto last = fs::last_write_time(build_dir / ".ninja_log", error);
+  if (error || last <= fs::file_time_type::clock::now()) {
+    return false;
+  }
+  // By the clock that gives the files their times, which for a folder of another machine is not ours.
+  const fs::path probe = build_dir / "clock";
+  if (!write_file(probe, "")) {
+    return false;
+  }
+  const auto now = fs::last_write_time(probe, error);
+  const bool future = !error && last > now + std::chrono::seconds(2);
+  fs::remove(probe, error);
+  return future;
 }
 
 // Whether a CMake file of the project that says DOWNLOAD, or made a recorded download, was edited
@@ -2294,6 +2324,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   std::string hash = input_hash(options, project, tools);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
+  if (built_in_the_future(build_dir)) {
+    warning("the clock was set back since the last build, so what was built looks newer than what "
+            "is edited now: everything is built again");
+    if (const std::error_code removed = remove_tree(build_dir)) {
+      return fail("cannot remove " + build_dir.string() + ": " + os_message(removed));
+    }
+  }
   bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
@@ -2617,6 +2654,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
     }
     if (built->exit_code != 0) {
+      // A file of a library is gone from the store: that library is built again.
+      if (!entries_whole(state, profile_name)) {
+        current = false;
+        continue;
+      }
       if (is_wrapped(package) && !open) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
           return std::unexpected(std::move(*wrapped_error));
