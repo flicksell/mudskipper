@@ -158,6 +158,42 @@ class WhichVersion(VersionsTestCase):
             encoding="utf-8")
         self.runs(proj, "110")
         self.assertEqual(self.pinned(proj), "1.0")
+        lock = (proj / "mud.lock").read_text(encoding="utf-8")
+        # Without it, what greet asks for; with it again, that version, whatever is pinned.
+        (proj / "mud.toml").write_text(manifest(greet), encoding="utf-8")
+        self.runs(proj, "120")
+        overridden = manifest(greet, '\n[overrides]\nnum = "1.0"\n')
+        (proj / "mud.toml").write_text(overridden, encoding="utf-8")
+        self.assertNotIn("Raising", self.runs(proj, "110").err)
+        self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), lock)
+        res = self.mud("update", "num@3.0", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn("[overrides] of mud.toml says that `num` is 1.0\n  help: change it there", res.err)
+
+    def test_overrides_of_a_workspace_settles_what_a_member_and_a_library_ask_for(self):
+        url, rev = self.repo("greet", {k: v.replace("@WANTED@", "2.0") for k, v in GREET.items()})
+        main = '#include <cstdio>\n#include "greet/greet.hpp"\nint main() { std::printf("%d\\n", greet()); }\n'
+        proj = self.make_project("ws", {
+            "mud.toml": '[workspace]\nmembers = ["app"]\n\n[overrides]\nnum = "1.0"\n',
+            "app/mud.toml": manifest(f'greet = {{ git = "{url}", rev = "{rev}" }}\nnum = "3.0"'),
+            "app/src/main.cpp": main})
+        self.assertNotIn("Raising", self.runs(proj / "app", 110).err)
+        self.assertEqual(self.pinned(proj), "1.0")
+        self.assertIn("Updating nothing", self.mud("update", cwd=proj).err)
+
+    def test_a_member_that_asks_for_less_leaves_the_pin(self):
+        proj = self.make_project("ws", {
+            "mud.toml": '[workspace]\nmembers = ["one", "two"]\n',
+            "one/mud.toml": manifest('num = "1.0"').replace('"app"', '"one"'), "one/src/main.cpp": MAIN,
+            "two/mud.toml": manifest("").replace('"app"', '"two"'), "two/src/main.cpp": MAIN})
+        self.assertOk(self.mud("update", "num@2.0", cwd=proj))
+        lock = (proj / "mud.lock").read_text(encoding="utf-8")
+        self.assertIn("Adding num 2.0 to dependencies", self.mud("add", "num@1.0", cwd=proj / "two").err)
+        self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), lock)
+        self.assertOk(self.mud("remove", "num", cwd=proj / "two"))
+        # One that asks for more raises it.
+        self.assertIn("Adding num 3.0 to dependencies", self.mud("add", "num", cwd=proj / "two").err)
+        self.assertEqual(self.pinned(proj), "3.0")
 
     def test_the_order_in_which_libraries_are_found_changes_nothing(self):
         # `asks` is built first, against the newest num; then `greet` says the only version anybody names.
@@ -287,6 +323,47 @@ class Pinned(VersionsTestCase):
                 self.assertEqual(res.err.count("Updating index"), 1, msg=res.err)
                 self.assertIn(error, res.err)
 
+    def test_a_library_that_only_the_graph_needs_is_updated_from_the_newest_index(self):
+        one, two = self.num("1.0"), self.num("2.0")
+        env = self.index_repo({"other": [one]})
+        self.assertOk(self.mud("index", "update", env=env))
+        self.index_repo({"num": [one]})
+        url, rev = self.repo("asks", {k: v.replace("@WANTED@", "") for k, v in ASKS.items()})
+        main = '#include <cstdio>\n#include "asks.hpp"\nint main() { std::printf("%d\\n", asks()); return 0; }\n'
+        proj = self.app(f'asks = {{ git = "{url}", rev = "{rev}" }}', main=main)
+        # The copy on hand does not have the library at all.
+        self.assertEqual(self.runs(proj, 10, env=env).err.count("Updating index"), 1)
+        self.index_repo({"num": [one, two]})
+        res = self.mud("update", "num", cwd=proj, env=env)
+        self.assertIn("Updating index", res.err)
+        self.assertIn("Removing num from mud.lock", res.err)
+        self.runs(proj, 20, env=env)
+        self.assertEqual(self.pinned(proj), "2.0")
+
+    def test_a_version_in_place_of_a_source_of_its_own(self):
+        one, two, three = self.num("1.0"), self.num("2.0"), self.num("3.0")
+        env = self.index_repo({"num": [one, two]})
+        self.assertOk(self.mud("index", "update", env=env))
+        fork = f'num = {{ git = "{one["git"]}", rev = "{one["rev"]}" }}'
+        proj = self.app(fork)
+        self.runs(proj, 10, env=env)
+        lock = (proj / "mud.lock").read_text(encoding="utf-8")
+        self.assertIn('version = "2.0"', lock)  # whose settings the fork takes
+        self.index_repo({"num": [one, {**two, "withdrawn": "it forgets"}, three]})
+        self.assertOk(self.mud("index", "update", env=env))
+        for asked, value in (("1.0", 10), ("3.0", 30), ("*", 30)):
+            with self.subTest(asked):
+                (proj / "mud.lock").write_text(lock, encoding="utf-8")
+                (proj / "mud.toml").write_text(manifest(f'num = "{asked}"'), encoding="utf-8")
+                self.assertNotIn("withdrawn", self.runs(proj, value, env=env).err)
+        # An override that gave the source, and is gone.
+        url, rev = self.repo("asks", {k: v.replace("@WANTED@", "") for k, v in ASKS.items()})
+        main = '#include <cstdio>\n#include "asks.hpp"\nint main() { std::printf("%d\\n", asks()); return 0; }\n'
+        proj = self.app(f'asks = {{ git = "{url}", rev = "{rev}" }}', main=main, name="overrides")
+        (proj / "mud.lock").write_text(lock, encoding="utf-8")
+        self.runs(proj, 30, env=env)
+        self.assertEqual(self.pinned(proj), "3.0")
+
     def test_a_pin_of_a_version_that_the_local_copy_lacks(self):
         one, two = self.num("1.0"), self.num("2.0")
         env = self.index_repo({"num": [one, two]})
@@ -297,6 +374,24 @@ class Pinned(VersionsTestCase):
         other = {**env, "MUD_HOME": str(self.tmp / "other-home")}
         self.assertOk(self.mud("index", "update", env=other))
         self.assertNotIn("Updating index", self.runs(proj, 20, env=other).err)
+        # So it is when a library asks for that version, and when it is withdrawn with none after it.
+        url, rev = self.repo("greet", {k: v.replace("@WANTED@", "2.0") for k, v in GREET.items()})
+        main = '#include <cstdio>\n#include "greet/greet.hpp"\nint main() { std::printf("%d\\n", greet()); }\n'
+        uses = self.app(f'greet = {{ git = "{url}", rev = "{rev}" }}', main=main, name="uses")
+        self.runs(uses, 120, env=env)
+        shutil.rmtree(uses / ".mud")
+        self.assertNotIn("Updating index", self.runs(uses, 120, env=other).err)
+        self.index_repo({"num": [one, {**two, "withdrawn": "it forgets"}]})
+        self.assertOk(self.mud("index", "update", env=other))
+        shutil.rmtree(uses / ".mud")
+        self.assertIn("warning: `num` 2.0 is withdrawn: it forgets", self.runs(uses, 120, env=other).err)
+        # Nobody starts with it, and that is what is said.
+        (uses / "mud.lock").unlink()
+        res = self.mud("build", cwd=uses, env=other)
+        self.assertExit(res, 2)
+        self.assertIn("`greet`: `num` 2.0 is withdrawn: it forgets", res.err)
+        self.index_repo({"num": [one]})
+        self.assertOk(self.mud("index", "update", env=other))
         # Without the record, the index is fetched, which has it.
         lock = (proj / "mud.lock").read_text(encoding="utf-8")
         (proj / "mud.lock").write_text(re.sub(r"entry = '''.*?'''\n", "", lock, flags=re.S), encoding="utf-8")

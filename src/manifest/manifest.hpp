@@ -42,6 +42,8 @@ struct Dependency {
   // Index dependencies only: the lowest version accepted. Empty = any ("*").
   std::string version;
   Settings settings; // those that apply on one system: its `[<system>]` table laid over the rest
+  // In a workspace's combined manifest: the root's [overrides] entry, in place of the members'.
+  bool from_overrides = false;
 };
 
 enum class LibType { static_lib, shared_lib, header_only };

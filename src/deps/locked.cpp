@@ -284,6 +284,16 @@ std::string refused(const LockedPackage& locked, std::string_view instead) {
          "; it is pinned again";
 }
 
+// Whether the version that is locked stays when `minimum` is asked for (empty: none is). `exact`:
+// that very version is to be used, and the index has it.
+bool keeps_version(std::string_view locked, std::string_view minimum, bool exact) {
+  if (!is_library_version(minimum)) {
+    return true;
+  }
+  const int order = compare_versions(locked, minimum);
+  return exact ? order == 0 : order >= 0;
+}
+
 // The source of an entry that the manifest or the index asks for with `spec`.
 LockAnswer answer_spec(const PackageSpec& spec, const LockedPackage& locked) {
   LockAnswer out;
@@ -296,8 +306,9 @@ LockAnswer answer_spec(const PackageSpec& spec, const LockedPackage& locked) {
   };
   if (spec.from_index) {
     if (is_library_version(locked.version) &&
-        (!is_library_version(spec.min_version) ||
-         compare_versions(locked.version, spec.min_version) >= 0)) {
+        keeps_version(locked.version, spec.min_version,
+                      spec.settled && is_library_version(spec.min_version) &&
+                          compare_versions(spec.index_version, spec.min_version) == 0)) {
       if (from_index_source(spec.source, spec.index_version, locked.source, locked.version)) {
         return keep(locked.version == spec.index_version ||
                     locked.source.kind != Pin::Kind::git);
@@ -434,14 +445,16 @@ bool from_same_source(const IndexEntry& index, const LockedPackage& locked) {
          from_index_source(index.source, index.version, locked.source, locked.version);
 }
 
-Result<Selection> select_versions(const Index& index, const Minimums& minimums,
-                                  const Lockfile& lockfile, bool trying) {
+Result<Selection> select_versions(const Index& index, const std::vector<ManifestDep>& entries,
+                                  const Minimums& minimums, const Lockfile& lockfile,
+                                  bool trying) {
   Selection selection;
   std::vector<IndexEntry> recorded; // taken from the lockfile
   for (const IndexEntry* newest : index.libraries()) {
     const std::string& name = newest->name;
     const auto asked = minimums.find(name);
     const std::string minimum = asked == minimums.end() ? std::string() : asked->second;
+    const ManifestDep* asks = manifest_entry(entries, name);
     const LockedPackage* locked = lockfile.find(name);
     const IndexEntry* entry = nullptr;
     if (locked != nullptr && !locked->declared && locked->populate.empty()) {
@@ -458,12 +471,18 @@ Result<Selection> select_versions(const Index& index, const Minimums& minimums,
       const std::string& version = pinned ? locked->version : parsed ? parsed->version : minimum;
       const IndexEntry* own = is_library_version(version) ? index.find(name, version) : nullptr;
       const IndexEntry& known = own != nullptr ? *own : *newest;
+      // The version that [overrides] settles, when the index has it.
+      const IndexEntry* named =
+          asks != nullptr && settles_version(*asks) ? index.find(name, minimum) : nullptr;
       if (pinned && (own != nullptr || from_same_source(known, *locked)) &&
-          (!is_library_version(minimum) || compare_versions(locked->version, minimum) >= 0)) {
+          keeps_version(locked->version, minimum, named != nullptr && named->withdrawn.empty())) {
         entry = &known;
         selection.kept.insert(name);
-      } else if (!pinned && locked->version.empty()) {
+      } else if (!pinned && (asks != nullptr ? asks->source.has_value() : minimum.empty())) {
         entry = &known; // a source of its own, which takes the settings of a version alone
+        if (asks == nullptr) {
+          selection.settings_only.insert(name);
+        }
       }
       if (entry != nullptr && parsed) {
         RecordedEntry usable = recorded_entry(*parsed, known, *locked);
