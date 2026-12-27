@@ -13,13 +13,16 @@ What `mud` needs on each system, what it takes from the system instead of buildi
 
 ## Install what is missing
 
-| System | Compiler | git |
-|---|---|---|
-| macOS | `xcode-select --install` | the same |
-| Debian, Ubuntu | `sudo apt install build-essential` | `sudo apt install git` |
-| Fedora | `sudo dnf install gcc-c++` | `sudo dnf install git` |
-| Arch | `sudo pacman -S base-devel` | `sudo pacman -S git` |
-| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools`, with the C++ workload | `winget install Git.Git` |
+| System | Command |
+|---|---|
+| macOS | `xcode-select --install` |
+| Debian, Ubuntu | `sudo apt install build-essential git curl` |
+| Fedora | `sudo dnf install gcc-c++ git curl` |
+| openSUSE | `sudo zypper install gcc-c++ make git curl tar gzip` |
+| Arch | `sudo pacman -S base-devel git curl` |
+| Alpine | `apk add build-base git curl cmake ninja-is-really-ninja` |
+| NixOS | `nix-shell -p gcc gnumake cmake ninja pkg-config zlib expat git curl` |
+| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools`, with the C++ workload, and `winget install Git.Git` |
 
 ## Libraries of the platform
 
