@@ -2721,7 +2721,8 @@ bool Engine::uses_vulkan_sdk(const Build& build) const {
 
 Result<fs::path> Engine::tool_from_index(const std::string& name, const std::string& tool,
                                          const std::string& needed, const std::string& old) {
-  const IndexEntry* entry = index_.find(tool);
+  // A build for another system builds its packages for that one, where this one cannot run them.
+  const IndexEntry* entry = compiler_.target ? nullptr : index_.find(tool);
   if (entry == nullptr ||
       (!entry->systems.empty() &&
        std::ranges::find(entry->systems, host_system()) == entry->systems.end())) {
