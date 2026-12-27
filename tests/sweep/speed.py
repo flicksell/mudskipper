@@ -45,12 +45,12 @@ PROJECTS = {
     "llama.cpp": {"list": "projects.toml"},
     "openttd": {"list": "held-out.toml", "isolated": ["linux"],
                 "add": ["zlib", "xz", "libpng", "curl", "sdl2", "freetype", "harfbuzz"]},
-    "mixxx": {"list": "held-out-2.toml"},
-    # Its tests and examples are most of its build and nothing new to the configure.
+    # The tests and examples of these two are most of the build and nothing new to the configure.
+    "mixxx": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False}},
     "itk": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False, "BUILD_EXAMPLES": False}},
 }
 REPEAT = 3
-LONG_BUILD_S = 6 * 60  # a full build that takes longer is made once
+LONG_BUILD_S = 6 * 60  # a full build that takes longer is made once, and so are those of two muds
 CONFIGURED = "-- Build files have been written to:"
 NINJA_STEP = re.compile(r"^\[\d+/\d+\]")
 CMAKE_STARTS = re.compile(r"cmake(\.exe)?['\"]? -S ")
@@ -302,7 +302,7 @@ def measure(project: dict, spec: dict, system: str, muds: dict[str, str], work: 
                     one.notes.setdefault("configures", []).append(configures(ran))
             afresh(one)
 
-    repeat = REPEAT
+    repeat = REPEAT if len(muds) == 1 else 1
     for turn in range(REPEAT):
         if turn >= repeat:
             break
@@ -347,27 +347,30 @@ def measure(project: dict, spec: dict, system: str, muds: dict[str, str], work: 
     for one in builds:  # settled: a project may have steps that run in every second build
         for _ in range(2):
             step(one, "settling")
-    for _ in range(REPEAT):
-        for one in builds:
+    for turn in range(REPEAT):
+        # Another one first in each turn: the machine keeps what the last one read.
+        order = builds[turn % len(builds):] + builds[:turn % len(builds)]
+        for one in order:
             step(one, "nothing")
-        if drop_caches():
-            for one in builds:
-                drop_caches()
-                step(one, "nothing, cold")
         for what, file in (("source", source), ("cmake", lists)):
-            for one in builds:
+            for one in order:
+                step(one, "settling")
                 time.sleep(1.1)  # past the times of what was just written, whatever keeps them
                 os.utime(one.copy / file)
                 step(one, what)
-        for one in builds:
+        for one in order:
+            step(one, "settling")
             time.sleep(1.1)
             with open(one.folder / "CMakeLists.txt", "a", encoding="utf-8") as fh:
                 fh.write("# one more line\n")
             step(one, "root")
-        for one in builds:
+        for one in order:
             step(one, "nothing")
             if one.mud:
                 step(one, "status", [one.mud, "status"])
+        for one in order:
+            if drop_caches():
+                step(one, "nothing, cold")
 
     for one in builds[1:]:
         if one.failed:
