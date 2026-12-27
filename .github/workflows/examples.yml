@@ -10,9 +10,17 @@ on:
       - examples/**
       - tests/examples/**
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Examples to build, separated by commas (default: all of them)"
+        default: ""
 
 permissions:
   contents: read
+
+env:
+  # The examples with large dependencies.
+  LARGE: http-client,drogon-api,game-loop,protobuf-messages,engine-start
 
 concurrency:
   group: examples-${{ github.ref }}
@@ -21,19 +29,21 @@ concurrency:
 jobs:
   examples:
     name: ${{ matrix.part }} on ${{ matrix.system }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-24.04' || matrix.system == 'Windows' && 'windows-latest' || 'macos-15' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         # As few jobs as will do: the repository's workflows share the machines. The examples with
-        # large dependencies are a job of their own, but on macOS, whose machines are fewest.
-        include:
-          - { system: Linux, os: ubuntu-24.04, part: Small, choose: "--except http-client,drogon-api,game-loop,protobuf-messages" }
-          - { system: Linux, os: ubuntu-24.04, part: Large, choose: "--only http-client,drogon-api,game-loop,protobuf-messages" }
-          - { system: Windows, os: windows-latest, part: Small, choose: "--except http-client,drogon-api,game-loop,protobuf-messages" }
-          - { system: Windows, os: windows-latest, part: Large, choose: "--only http-client,drogon-api,game-loop,protobuf-messages" }
-          - { system: macOS, os: macos-15, part: All, choose: "" }
+        # large dependencies are a job of their own, but on macOS, whose machines are fewest. A run
+        # for some examples only has one job for each system.
+        system: [Linux, Windows, macOS]
+        part: ${{ fromJSON(inputs.only && '["Chosen"]' || '["Small", "Large", "All"]') }}
+        exclude:
+          - { system: Linux, part: All }
+          - { system: Windows, part: All }
+          - { system: macOS, part: Small }
+          - { system: macOS, part: Large }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -75,7 +85,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         env:
-          CHOOSE: ${{ matrix.choose }}
+          CHOOSE: ${{ inputs.only && format('--only {0}', inputs.only) || matrix.part == 'Large' && format('--only {0}', env.LARGE) || matrix.part == 'Small' && format('--except {0}', env.LARGE) || '' }}
         run: python3 tests/examples/run.py --mud build/mud --out results ${CHOOSE}
 
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
@@ -83,7 +93,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          CHOOSE: ${{ matrix.choose }}
+          CHOOSE: ${{ inputs.only && format('--only {0}', inputs.only) || matrix.part == 'Large' && format('--only {0}', env.LARGE) || matrix.part == 'Small' && format('--except {0}', env.LARGE) || '' }}
         run: |
           python tests/examples/run.py --mud build/mud.exe --out results $env:CHOOSE.Split(" ", [StringSplitOptions]::RemoveEmptyEntries)
           exit $LASTEXITCODE
