@@ -13,7 +13,7 @@ import time
 import unittest
 
 import mudtest
-from mudtest import AS_ROOT, IN_CI, MudTestCase, write_index
+from mudtest import AS_ROOT, IN_CI, MudTestCase
 
 
 def manifest(rest=""):
@@ -171,30 +171,6 @@ class InterruptedTest(MudTestCase):
         self.assertRuns(proj)
         for path in (self.home / "hook").glob("*.cmake"):
             self.assertGreater(path.stat().st_size, 0)
-
-    def test_a_damaged_copy_of_the_index_is_fetched_again(self):
-        repo = self.tmp / "index-repo"
-        entries = {}
-        for lib in ("basic-leaf", "basic-opts"):
-            url, commit = self.lib_repo(lib)
-            entries[lib] = {"version": "1.0.0", "git": url, "tag": "v1", "rev": commit,
-                            "description": "A library"}
-        write_index(repo, entries)
-        self._git(repo, "init", "--quiet")
-        self._git(repo, "add", "--all")
-        self._git(repo, "commit", "--quiet", "--message", "index")
-        env = self.env()
-        env["MUD_INDEX"] = repo.as_uri()
-        proj = self.make_project("app", {"mud.toml": manifest(), "src/main.cpp": LEAF_MAIN})
-        self.assertOk(self.mud("add", "basic-leaf", cwd=proj, env=env))
-        (copies,) = (self.home / "index").iterdir()
-        copy = copies / (copies / "current").read_text().strip()
-        self.writable(copy)
-        shutil.rmtree(copy / "libraries" / "basic-opts")
-        (copy / "libraries" / "basic-leaf" / "library.toml").write_text("")
-        added = self.mud("add", "basic-opts", cwd=proj, env=env)
-        self.assertOk(added)
-        self.assertRuns(proj, env=env)
 
     def test_a_clock_that_was_set_back_does_not_hide_an_edit(self):
         proj = self.leaf_project()

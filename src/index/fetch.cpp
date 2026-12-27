@@ -282,7 +282,7 @@ Result<FetchedIndex> update_index() {
     return std::unexpected(error);
   };
   auto commit = fetch_git_folder((*source)->url, (*source)->branch, (*source)->dir,
-                                 index_read_patterns(), fetched);
+                                 index_read_patterns(), index_leads_through, fetched);
   if (!commit) {
     return std::unexpected(commit.error());
   }
@@ -297,7 +297,7 @@ Result<FetchedIndex> update_index() {
   if (!files) {
     return unusable(files.error());
   }
-  const auto index = read_index(*files);
+  const auto index = read_fetched_index(*files);
   if (!index) {
     return unusable(index.error());
   }
@@ -310,20 +310,10 @@ Result<FetchedIndex> update_index() {
   // The new copy is written beside the others and then named in `current`, so that a process
   // reading the index meanwhile reads one copy or the other, whole.
   std::error_code error;
+  // The same commit is written again only when the copy of it is not what was fetched.
   const fs::path target = folder / *commit;
-  // A copy of this commit that is there already is used when it is what was fetched. One that was
-  // damaged since, or half removed, would else stay so until the index moves on.
-  const auto same = [](const std::vector<IndexFile>& a, const std::vector<IndexFile>& b) {
-    return std::ranges::equal(a, b, [](const IndexFile& x, const IndexFile& y) {
-      return x.name == y.name && x.text == y.text;
-    });
-  };
-  bool have = fs::is_directory(target, error);
-  if (have) {
-    const auto there = read_index_dir(target, "the index in use");
-    have = there && same(*there, *files);
-  }
-  if (!have) {
+  const auto kept = read_index_dir(target, "the fetched index");
+  if (!kept || *kept != *files) {
     const fs::path staging = folder / (*commit + ".tmp-" + random_suffix());
     for (const IndexFile& file : *files) {
       if (auto written = write_file(staging / file.name, file.text); !written) {
@@ -331,7 +321,7 @@ Result<FetchedIndex> update_index() {
         return fetch_failed(written.error());
       }
     }
-    (void)remove_tree(target);
+    fs::remove_all(target, error);
     rename_path(staging, target, error);
     if (error) {
       fs::remove_all(staging, error);
