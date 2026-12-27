@@ -89,6 +89,7 @@ The error names the file that was picked up.
 ### What isolation does not cover
 
 - **Linux system packages.** `/usr` holds the system and every `-dev` package you install. A library that searches there without `find_package` can find one, and then builds differently on another machine.
+- **Libraries of the macOS SDK.** A project that finds the SDK's zlib, sqlite or curl without `find_package` and pkg-config uses it, and `mud` does not list it. [Add the library](platforms.md#libraries-of-the-platform) to take it from the store.
 - **`commands` recipes.** Only their installed files are checked, because there is no CMake cache to read.
 - **Your own project.** The leak checks run on libraries, not on your code.
 - **Hostile code.** Building a library runs its build scripts as your user. Isolation prevents accidents; it is not a security sandbox. A script that opens a network connection by itself is not stopped.

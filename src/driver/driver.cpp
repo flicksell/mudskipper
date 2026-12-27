@@ -1625,9 +1625,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
   Generated generated = generate_project(project, graph);
-  // Whose folders the compiler and the linker of an open build search before the machine's.
+  // Whose folders the compiler and the linker search before the machine's: an isolated build has
+  // the platform's (zlib in the macOS SDK), whose header would not be that of the library.
   std::vector<fs::path> searched_first;
-  if (open && wrapped) {
+  if (wrapped) {
     for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
       for (const Dependency& dep : *deps) {
         const ResolvedPackage* resolved = graph.find(dep.name);
@@ -1703,7 +1704,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     }
   }
 
-  if (open && wrapped) {
+  if (wrapped) {
     std::string& included = generated.files[std::string(wrapped_file)];
     included = search_first_text(searched_first) + included;
   }

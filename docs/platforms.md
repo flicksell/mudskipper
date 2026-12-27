@@ -34,7 +34,9 @@ These are part of the system and are never built by `mud`. An isolated build may
 
 `Vulkan` is looked up with your whole environment, so that `VULKAN_SDK` works.
 
-Everything else that the system ships, such as zlib or curl in the macOS SDK, does not count as part of the platform. An isolated build takes those from the store.
+Everything else that the system ships, such as zlib or curl in the macOS SDK, does not count as part of the platform. An isolated build takes those from the store when the project looks them up with `find_package` or pkg-config.
+
+A project that finds such a library of the macOS SDK with `find_library`, or links it by name (`-lz`), gets the SDK's until you add the library. `mud` does not list it, and still calls the build isolated. `mud add zlib` moves it to the store like any other.
 
 ## Programs that a build runs
 

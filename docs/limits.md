@@ -39,6 +39,7 @@ What `mud` does not do. Where another page says more, it is linked.
 - **Hermetic for libraries only.** The compiler, the platform's libraries and the programs a build runs come from the machine.
 - **Not a sandbox.** Building a library runs its build scripts as your user.
 - **On Linux, packages in `/usr` can be found** by a library that searches there without `find_package`.
+- **On macOS, the SDK's own zlib, sqlite or curl can be found** [in the same way](platforms.md#libraries-of-the-platform).
 - **The store is not for sharing.** It belongs to the machine that built it.
 
 [How it works](how-it-works.md#what-isolation-does-not-cover) explains these.

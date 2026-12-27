@@ -190,3 +190,40 @@ class ObjectiveC(MudTestCase):
             'target_sources(bin_app PRIVATE "${MUD_PROJECT_DIR}/src/length.mm")\n'
             'target_link_libraries(bin_app PRIVATE "-framework Foundation")\n', encoding="utf-8")
         self.assertOk(self.mud("run", cwd=proj))
+
+
+@unittest.skipUnless(sys.platform == "darwin", "the macOS SDK has a zlib")
+class LibraryOfTheSdk(MudTestCase):
+    def test_header_and_library_are_both_the_stores_after_mud_add(self):
+        """The compiler finds the SDK's zlib.h and the linker its libz.tbd without a lookup."""
+        self.lib_repo("alpha")
+        rev = self.lib_commit("alpha", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(zlib LANGUAGES C)\n"
+                              "add_library(z STATIC z.c)\n"
+                              "install(TARGETS z EXPORT zlib-config ARCHIVE DESTINATION lib)\n"
+                              "install(FILES zlib.h DESTINATION include)\n"
+                              "install(EXPORT zlib-config NAMESPACE zlib:: DESTINATION lib/cmake/zlib)\n",
+            "zlib.h": '#define ZLIB_VERSION "store"\nconst char *zlibVersion(void);\n',
+            "z.c": '#include "zlib.h"\nconst char *zlibVersion(void) { return ZLIB_VERSION; }\n'})
+        self.registry({"zlib": {"version": "9.0.0", "git": (self.tmp / "libs/alpha").as_uri(), "rev": rev}})
+        for name, find in (("found", "find_library(Z z REQUIRED)"), ("named", "set(Z -lz)")):
+            for kind, machine in (("open", 'from-machine = ["*"]\n'), ("isolated", "")):
+                with self.subTest(f"{name} {kind}"):
+                    manifest = ('[package]\nname = "app"\nversion = "0.1.0"\n\n[cmake]\n'
+                                'root = "CMakeLists.txt"\n' + machine)
+                    proj = self.make_project(f"{name}-{kind}", {
+                        "mud.toml": manifest,
+                        "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(app LANGUAGES C)\n"
+                                          f"{find}\nadd_executable(app main.c)\n"
+                                          "target_link_libraries(app PRIVATE ${Z})\n",
+                        "main.c": "#include <stdio.h>\n#include <zlib.h>\nint main(void) {\n"
+                                  '  printf("%s %s\\n", ZLIB_VERSION, zlibVersion());\n  return 0;\n}\n'})
+                    before = self.mud("run", cwd=proj)
+                    self.assertOk(before)
+                    header, library = before.out.split()
+                    self.assertEqual(header, library)
+                    self.assertNotEqual(header, "store")
+                    self.assertOk(self.mud("add", "zlib", cwd=proj))
+                    after = self.mud("run", cwd=proj)
+                    self.assertOk(after)
+                    self.assertEqual(after.out, "store store\n")
