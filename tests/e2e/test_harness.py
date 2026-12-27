@@ -5,6 +5,7 @@ import hashlib
 import subprocess
 import sys
 import tarfile
+import time
 from unittest import mock
 
 import mudtest
@@ -353,6 +354,13 @@ class EntriesTest(MudTestCase):
             self.assertEqual([entry.meta["name"] for entry in self.entries(name)], [name])
         self.assertEqual(self.entries("gamma"), [])
         self.assertEqual(self.entries("alph"), [])
+
+
+class ArchiveTest(MudTestCase):
+    def test_an_archive_packed_again_later_is_the_same(self):
+        first = self.lib_archive("basic-leaf")
+        time.sleep(1.1)  # an archive holds times in seconds
+        self.assertEqual(self.lib_archive("basic-leaf"), first)
 
 
 class FixtureLibrariesTest(MudTestCase):

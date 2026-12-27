@@ -1,6 +1,7 @@
 """Shared helpers for end-to-end tests. See docs/contracts/testing.md."""
 
 import functools
+import gzip
 import hashlib
 import json
 import os
@@ -373,12 +374,17 @@ class MudTestCase(unittest.TestCase):
 
     def lib_archive(self, lib):
         """Packs the fixture library into <tmp>/archives/<lib>.tar.gz, as one top-level folder
-        named <lib>. Returns the archive's file:// URL and its SHA-256."""
+        named <lib>. Returns the archive's file:// URL and its SHA-256, which is the same each time:
+        no time of its making is in it."""
         staged = self.tmp / "archives" / lib
         self._copy_lib(lib, staged)
         archive = self.tmp / "archives" / f"{lib}.tar.gz"
-        with tarfile.open(archive, "w:gz") as tar:
-            tar.add(staged, arcname=lib)
+        def without_time(member):
+            member.mtime = 0
+            return member
+
+        with gzip.GzipFile(archive, "wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w") as tar:
+            tar.add(staged, arcname=lib, filter=without_time)
         shutil.rmtree(staged)
         return archive.as_uri(), hashlib.sha256(archive.read_bytes()).hexdigest()
 

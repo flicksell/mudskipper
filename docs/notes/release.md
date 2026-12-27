@@ -17,7 +17,7 @@ Status: the release path is built and tested with `workflow_dispatch`; **no rele
 
 The names carry no version, so that `https://github.com/flicksell/mudskipper/releases/latest/download/<archive>` always names the newest one; `mud --version` says which it is.
 
-Sizes, from run [52123039734](https://github.com/flicksell/mudskipper/actions/runs/52123039734) (2026-12-27, version 0.1.0), about twice those of a week before, since the binary holds more code and a larger index:
+Sizes, from run [52123039734](https://github.com/flicksell/mudskipper/actions/runs/52123039734) (2026-12-27, version 0.1.0). A week before they were a little over half that:
 
 | Archive | Archive | Stripped binary |
 |---|---|---|
