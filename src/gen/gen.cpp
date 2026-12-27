@@ -606,6 +606,72 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
     out += "_mud_search_first(" + cmake_quoted(link) +
            "\n  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)\n";
   }
+#ifndef _WIN32
+  std::string folders;
+  for (const std::filesystem::path& prefix : prefixes) {
+    std::error_code ignored;
+    if (!std::filesystem::is_directory(prefix / "include", ignored)) continue;
+    folders += "\n  " + cmake_quoted((prefix / "include").generic_string());
+  }
+  if (!folders.empty()) {
+    out += R"(
+# A folder of this machine that holds the headers of many libraries (Homebrew's, vcpkg's) may have
+# a dependency's too. Given to a target with -I it would come before the dependency's own, so it is
+# given as a system folder: those are searched after the ones above, in order.
+function(_mud_shared_folders)
+  set(headers "")
+  foreach(folder IN LISTS ARGN)
+    file(GLOB names RELATIVE "${folder}" "${folder}/*")
+    list(APPEND headers ${names})
+  endforeach()
+  set(queue "${CMAKE_CURRENT_SOURCE_DIR}")
+  while(queue)
+    list(POP_FRONT queue dir)
+    get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    list(APPEND queue ${subdirectories})
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+      get_target_property(type ${target} TYPE)
+      if(type STREQUAL "UTILITY")
+        continue()
+      endif()
+      foreach(property INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+        get_target_property(given ${target} ${property})
+        foreach(folder IN LISTS given)
+          if(NOT IS_ABSOLUTE "${folder}")
+            continue()
+          endif()
+          cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${folder}" NORMALIZE in_source)
+          cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${folder}" NORMALIZE in_build)
+          if((in_source OR in_build) AND NOT folder MATCHES "/vcpkg_installed/")
+            continue() # the project's own
+          endif()
+          foreach(header IN LISTS headers)
+            if(NOT EXISTS "${folder}/${header}")
+              continue()
+            endif()
+            if(property STREQUAL "INCLUDE_DIRECTORIES")
+              target_include_directories(${target} SYSTEM PRIVATE "${folder}")
+            else()
+              set_property(TARGET ${target} APPEND PROPERTY
+                INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${folder}")
+            endif()
+            break()
+          endforeach()
+        endforeach()
+      endforeach()
+    endforeach()
+  endwhile()
+endfunction()
+get_property(_mud_deferred GLOBAL PROPERTY _MUD_SHARED_FOLDERS)
+if(NOT _mud_deferred)
+  set_property(GLOBAL PROPERTY _MUD_SHARED_FOLDERS TRUE)
+  cmake_language(DEFER CALL _mud_shared_folders)" + folders + R"()
+endif()
+unset(_mud_deferred)
+)";
+  }
+#endif
   return out + '\n';
 }
 

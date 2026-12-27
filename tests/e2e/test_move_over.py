@@ -212,6 +212,24 @@ class MoveOver(MudTestCase):
                         "const int made = 66;\n#endif\n"
                         "int main() { std::printf(\"%d\\n\", tern_origin() == made ? made : -1); }\n"},
                    listed=False)
+        # The folder of a package manager, given for another library (vcpkg's, forgottenserver).
+        shared = f'"{self.prefix.as_posix()}/include"'
+        main = ("#include <tern.h>\n#ifdef TERN_OF_THE_MACHINE\nconst int made = 7;\n#else\n"
+                "const int made = 66;\n#endif\n#include <cstdio>\n"
+                "int main() { std::printf(\"%d\\n\", made); }\n")
+        for way, cmake in (("target", f"target_include_directories(app PRIVATE {shared})\n"),
+                           ("library", f"add_library(mid INTERFACE)\ntarget_include_directories(mid "
+                                       f"INTERFACE {shared})\ntarget_link_libraries(app PRIVATE mid)\n")):
+            with self.subTest(way):
+                project = self.make_project("shared-" + way, {
+                    "CMakeLists.txt": HEAD + APP + cmake, "main.cpp": main})
+                before = self.mud("run", cwd=project, env=env)
+                self.assertOk(before)
+                self.assertEqual(before.out, "7\n")
+                self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+                after = self.mud("run", cwd=project, env=env)
+                self.assertOk(after)
+                self.assertEqual(after.out, "66\n", msg=repr(after))
         # The header alone.
         project = self.make_project("header", {
             "CMakeLists.txt": HEAD + APP,
