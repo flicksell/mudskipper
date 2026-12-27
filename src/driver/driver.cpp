@@ -703,7 +703,7 @@ Result<void> place_dlls(const Package& package, const fs::path& build_dir,
   if (dlls.empty()) {
     return {};
   }
-  std::set<fs::path> folders = {build_dir / "bin"}; // gen puts every program there
+  std::set<fs::path> folders = {build_dir / "bin"}; // where every program of a mud.toml is
   if (is_wrapped(package)) {
     auto programs = wrapped::executables(build_dir);
     if (!programs) {

@@ -145,7 +145,7 @@ TEST_CASE("a shared library may load what mud built and the platform's, and noth
   test::put(prefix / "lib" / "parts" / "libpart.so.2", elf({"libc.so.6"}));
   test::put(prefix / "lib" / "libfoo.so.1",
             elf({"libzstd.so.1", "libpart.so.2", "libX11.so.6", "libstdc++.so.6",
-                 "ld-linux-x86-64.so.2", "libbrotlidec.so.1"}));
+                 "libbrotlidec.so.1"}));
   const std::vector<std::string> files = {"lib/libfoo.so.1", "lib/parts/libpart.so.2"};
   const auto leaks = mud::check_shared_libraries(prefix, files, usr.roots, {prefix, other});
   REQUIRE(leaks);

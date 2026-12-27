@@ -46,7 +46,7 @@ constexpr std::array<std::string_view, 4> kIgnoredPrefixes = {
 // compiler packages require), the dynamic loader, and the runtime libraries of GCC and Clang
 // that the compiler links by itself or through Threads, OpenMP and the sanitizer flags.
 constexpr std::string_view kRuntimeLibraries[] = {
-    "c",       "c_nonshared", "m",       "mvec",      "dl",      "pthread", "rt",
+    "c",       "c.musl-*",    "c_nonshared", "m",       "mvec",      "dl",      "pthread", "rt",
     "resolv",  "util",        "anl",     "crypt",     "BrokenLocale",     "thread_db",
     "ld-linux*", "gcc",       "gcc_s",   "gcc_eh",    "stdc++",  "stdc++fs", "stdc++exp",
     "supc++",  "atomic",      "quadmath", "gomp",     "itm",     "ssp",     "ssp_nonshared",
