@@ -712,8 +712,28 @@ TEST_CASE("ensure_source fetches archives, strips single top-level folder, and c
   check_single_line_error(bad_unpack.error(), corrupt_pin->url);
   CHECK_FALSE(fs::exists(layout.source_dir("corrupt", *corrupt_pin)));
 
-  // Only the three successful source folders exist in src/.
-  CHECK(test::names_in(layout.src()).size() == 3);
+  // Only the three successful source folders exist in src/, each with the list of its files.
+  CHECK(test::names_in(layout.src()).size() == 6);
+
+  // One that was damaged since is fetched again: a file gone or cut short, in a folder that is
+  // still read-only.
+  for (const bool gone : {true, false}) {
+    CAPTURE(gone);
+    const fs::path folder = unpacked_tar->dir / "src";
+    fs::permissions(folder, fs::perms::owner_write, fs::perm_options::add);
+    fs::permissions(folder / "foo.cpp", fs::perms::owner_write, fs::perm_options::add);
+    if (gone) {
+      fs::remove(folder / "foo.cpp");
+    } else {
+      test::put(folder / "foo.cpp", "");
+    }
+    fs::permissions(folder, fs::perms::owner_write, fs::perm_options::remove);
+    const auto again = mud::ensure_source(layout, "foo", *tar_pin);
+    REQUIRE_MESSAGE(again.has_value(), error_of(again));
+    CHECK(again->fetched);
+    CHECK(test::get(folder / "foo.cpp") == "int foo() { return 1; }\n");
+    CHECK_FALSE(mud::ensure_source(layout, "foo", *tar_pin)->fetched);
+  }
 }
 
 TEST_CASE("ensure_source judges an archive's links where they are once its top folder is hoisted") {

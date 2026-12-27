@@ -8,9 +8,6 @@
 
 namespace mud::deps {
 
-// Whether `output` says that a disk is full, as the C library, Windows or its linker put it.
-bool disk_full(std::string_view output);
-
 // Whether `output`, what the failed step printed, points at a submodule that was not fetched, and
 // at which of `folders`, the folders of those in the source (relative, with `/`). `roots` are the
 // folders the source was read from, absolute. Read are the messages of the failure: CMake's

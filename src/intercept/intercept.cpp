@@ -589,11 +589,9 @@ Result<fs::path> install_hook(const fs::path& home) {
   }
   const std::string id = sha256_hex(*hook).substr(0, 16);
   const fs::path path = home / "hook" / ("mud-hook-" + id + ".cmake");
-  std::error_code error;
-  if (fs::is_regular_file(path, error)) {
-    return path;
-  }
-  if (auto written = write_file(path, *hook); !written) {
+  // Compared, not only looked for: a build with a hook that was cut short would not be told of its
+  // dependencies.
+  if (auto written = write_file_if_changed(path, *hook); !written) {
     return std::unexpected(written.error());
   }
   return path;

@@ -26,6 +26,7 @@
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/hash.hpp"
+#include "util/log.hpp"
 #include "util/process.hpp"
 
 namespace mud {
@@ -652,7 +653,9 @@ Result<fs::path> fetch_url_source(const fs::path& staging, const Pin& pin,
     std::error_code ignored;
     fs::remove(archive_path, ignored);
     return fail("checksum mismatch for " + pin.url + ": expected " + std::string(expected_sha) +
-                ", got " + *actual_sha);
+                    ", got " + *actual_sha,
+                "try again, in case the download was damaged; if it stays so, the file at this URL "
+                "is not the one that was pinned");
   }
 
   const fs::path unpacked = staging / "unpacked";
@@ -1097,8 +1100,8 @@ Result<std::string> fetch_git_folder(const std::string& url, const std::string& 
   // Without blobs, then only the files asked for are checked out: the download is the commit's
   // trees and those files.
   std::vector<std::string> args = {
-      "-c",      "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "clone", "--quiet",
-      "--depth", "1",                       "--no-tags", "--filter=blob:none", "--no-checkout"};
+      "clone",     "--quiet",           "--depth",      "1",
+      "--no-tags", "--filter=blob:none", "--no-checkout"};
   if (!branch.empty()) {
     args.insert(args.end(), {"--branch", branch});
   }
@@ -1427,12 +1430,18 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     expected_id_hex = ascii_lower(pin.sha256);
   }
 
-  // A source folder is read-only from the moment it is complete (store.md, "Sources"). One that
-  // is not was unpacked by an older mud, or changed since: it is fetched again.
+  // A source folder is read-only from the moment it is complete, and the list of its files is beside
+  // it (store.md, "Sources"). One that is not was unpacked by an older mud, or changed since, as one
+  // that lacks a file was: it is fetched again.
   const fs::path dest = layout.source_dir(name, pin);
+  fs::path list_file = dest;
+  list_file += ".files";
+  const auto lacks = [&] { // an older mud wrote no list
+    return damaged_file(dest, read_file(list_file).value_or(""));
+  };
   std::error_code stat_err;
   if (fs::symlink_status(dest, stat_err).type() == fs::file_type::directory && !stat_err &&
-      is_read_only(dest)) {
+      is_read_only(dest) && lacks().empty()) {
     return Source{dest, false};
   }
 
@@ -1448,11 +1457,16 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
   const fs::file_status dest_status = fs::symlink_status(dest, stat_err);
   if (!stat_err && dest_status.type() == fs::file_type::directory) {
     if (is_read_only(dest)) {
-      return Source{dest, false};
+      const std::string file = lacks();
+      if (file.empty()) {
+        return Source{dest, false};
+      }
+      warning("the source of `" + std::string(name) + "` is damaged and is fetched again: " + file +
+              " is gone or was changed, in " + dest.string());
     }
     if (const std::error_code rm_err = remove_tree(dest); rm_err) {
       return fail("cannot fetch " + pin.url + ": cannot remove " + dest.string() +
-                  ", which is not read-only: " + os_message(rm_err));
+                  ", which was changed: " + os_message(rm_err));
     }
   } else if (!stat_err && fs::exists(dest_status)) {
     return fail("cannot fetch " + pin.url + ": " + dest.string() + " exists and is not a folder");
@@ -1496,6 +1510,13 @@ Result<Source> ensure_source(const Layout& layout, std::string_view name, const 
     return std::unexpected(changed.error());
   }
 
+  const auto files = file_list(ready_root);
+  if (!files) {
+    return fail("cannot fetch " + pin.url + ": " + files.error().message);
+  }
+  if (auto written = write_file(list_file, *files); !written) {
+    return fail("cannot fetch " + pin.url + ": " + written.error().message);
+  }
   rename_path(ready_root, dest, error);
   if (error) {
     return fail("cannot fetch " + pin.url + ": cannot move source into " + dest.string() + ": " +

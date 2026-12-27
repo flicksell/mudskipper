@@ -24,12 +24,14 @@
 #include "nlohmann/json.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
+#include "util/log.hpp"
 
 namespace mud {
 namespace fs = std::filesystem;
 namespace {
 
 constexpr std::string_view meta_file_name = ".mud-meta.json";
+constexpr std::string_view files_file_name = ".mud-files";
 constexpr std::string_view stage_marker = ".tmp-";
 
 std::string folder_name(std::string_view name, std::string_view key) {
@@ -43,6 +45,21 @@ fs::path meta_path(const Layout& layout, std::string_view name, std::string_view
 bool present(const fs::path& path) {
   std::error_code ignored;
   return fs::exists(fs::symlink_status(path, ignored));
+}
+
+// What is wrong with the entry in `folder`, which has a metadata file: that this cannot be read, or
+// a file that was installed and is gone or has another size. Empty for a whole one.
+std::string entry_damage(const fs::path& folder) {
+  const auto meta = read_file(folder / meta_file_name);
+  if (!meta) {
+    return meta.error().message;
+  }
+  if (const auto parsed = parse_meta(*meta); !parsed) {
+    return parsed.error().message;
+  }
+  // An entry of an older mud has no list.
+  const std::string file = damaged_file(folder, read_file(folder / files_file_name).value_or(""));
+  return file.empty() ? file : file + " is gone or was changed";
 }
 
 // Why `path` is not one of this user's own files or folders, or empty when it is.
@@ -371,14 +388,17 @@ Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_vi
                   "delete " + layout.entry_dir(name, key).string() + " to build it again");
     }
   }
+  // One that was damaged since is none: the build that needs it makes it again (reset_entry).
+  if (!entry_damage(layout.entry_dir(name, key)).empty()) {
+    return std::nullopt;
+  }
   auto text = read_file(path);
   if (!text) {
     return std::unexpected(text.error());
   }
   auto meta = parse_meta(*text);
   if (!meta) {
-    return fail(meta.error().message + " in " + path.string(),
-                "delete " + layout.entry_dir(name, key).string() + " to build it again");
+    return std::unexpected(meta.error());
   }
   if (meta->name != name || meta->key != key) {
     return fail("the entry " + layout.entry_dir(name, key).string() + " holds " + meta->name +
@@ -418,8 +438,15 @@ Result<void> reset_entry(const Layout& layout, std::string_view name, std::strin
       }
     }
   }
-  if (!present(meta_path(layout, name, key))) {
-    if (auto removed = remove_folder(layout.entry_dir(name, key)); !removed) {
+  const fs::path entry = layout.entry_dir(name, key);
+  const bool complete = present(meta_path(layout, name, key));
+  const std::string damage = complete ? entry_damage(entry) : std::string();
+  if (!complete || !damage.empty()) {
+    if (complete) {
+      warning("the store's build of `" + std::string(name) + "` is damaged and is built again: " +
+              damage + ", in " + entry.string());
+    }
+    if (auto removed = remove_folder(entry); !removed) {
       return removed;
     }
   }
@@ -561,8 +588,17 @@ Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
       fs::last_write_time(it->path(), now, ignored);
     }
   }
+  const auto files = file_list(entry);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  if (auto written = write_file(entry / files_file_name, *files); !written) {
+    return written;
+  }
   return write_file(path, meta_json(meta));
 }
+
+bool entry_whole(const fs::path& prefix) { return entry_damage(prefix).empty(); }
 
 Result<void> discard_entry(const Layout& layout, std::string_view name, std::string_view key) {
   if (present(meta_path(layout, name, key))) {

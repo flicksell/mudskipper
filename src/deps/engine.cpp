@@ -161,7 +161,7 @@ std::string failure_help(const fs::path& log, const Captured& output, const fs::
                          const fs::path& copy, const Pin& pin) {
   std::string help = "see " + log.string();
   const std::string text = output.out + "\n" + output.err;
-  if (deps::disk_full(text)) {
+  if (disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
   }
   if (pin.kind == Pin::Kind::git) {
@@ -2205,11 +2205,11 @@ Result<std::pair<Pin, std::string>> Engine::pin_declared_archive(
 
 Result<void> Engine::write_toolchain(Build& build, const std::string& text) const {
   build.toolchain = layout_.toolchain_file(sha256_hex(text));
-  std::error_code error;
-  if (fs::is_regular_file(build.toolchain, error)) {
-    return {};
+  // Compared, not only looked for: one that was cut short would build without mud's flags.
+  if (auto written = write_file_if_changed(build.toolchain, text); !written) {
+    return std::unexpected(written.error());
   }
-  return write_file(build.toolchain, text);
+  return {};
 }
 
 // store.md, "Sources": a build that writes into its source gets a copy of it, under the build
@@ -4077,13 +4077,15 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
       return std::unexpected(written.error());
     }
   }
-  if (auto written = write_file(files->manifest_path, edits.text); !written) {
-    return std::unexpected(written.error());
-  }
+  // The lockfile first: when this is stopped between the two, it holds a pin too many, which does
+  // no harm. The other way round, a new mud.toml would stand without the pins of .mud/mud.lock.
   if (edits.pinned) {
     if (auto saved = save_lockfile(request.project_root, edits.lockfile); !saved) {
       return std::unexpected(saved.error());
     }
+  }
+  if (auto written = write_file(files->manifest_path, edits.text); !written) {
+    return std::unexpected(written.error());
   }
   if (old_lockfile != request.project_root / names::lockfile) {
     std::error_code ignored;

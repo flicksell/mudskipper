@@ -97,13 +97,6 @@ std::string lower(std::string_view text) {
 
 } // namespace
 
-bool disk_full(std::string_view output) {
-  constexpr std::string_view signs[] = {"No space left on device",
-                                        "not enough space on the disk", // ERROR_DISK_FULL
-                                        "insufficient disk space"};     // link.exe's LNK1180
-  return std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); });
-}
-
 std::optional<std::string> unfetched_submodule(std::string_view output,
                                                const std::vector<std::string>& folders,
                                                const std::vector<std::string>& roots) {
