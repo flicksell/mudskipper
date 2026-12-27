@@ -287,6 +287,25 @@ TEST_CASE("check_headers rejects ignored prefixes even under broader allowed roo
 }
 
 // Windows: POSIX header paths under the platform roots /usr and /lib.
+#ifdef _WIN32
+TEST_CASE("check_headers reads paths that the compiler wrote in the code page of its console") {
+  test::TempDir temp;
+  const fs::path store = temp.path / "store \xC3\xA9";
+  test::put(store / "a.h", "");
+  Roots roots;
+  roots.allowed = {store};
+  // In UTF-8, then with the byte that stands for the letter in every OEM code page of the West.
+  const std::string folder = temp.path.string();
+  const std::string deps = "a.obj: #deps 3, deps mtime 1700000000 (VALID)\n"
+                           "    " + folder + "\\store \xC3\xA9\\a.h\n"
+                           "    " + folder + "\\store \x82\\a.h\n"
+                           "    " + folder + "\\other \x82\\b.h\n";
+  const std::vector<Leak> leaks = mud::check_headers(deps, temp.path, roots).leaks;
+  REQUIRE(leaks.size() == 1);
+  CHECK(leaks[0].path == temp.path / "other \xC3\xA9" / "b.h");
+}
+#endif
+
 TEST_CASE("check_headers validates ninja -t deps output against roots and ignored prefixes" *
           test::unix_only) {
   test::TempDir temp;

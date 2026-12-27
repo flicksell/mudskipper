@@ -262,8 +262,8 @@ Result<void> start_again(const fs::path& project_root) {
     status("Removing", "what is in " + shown_dir + ": it was not made here by this " +
                            std::string(names::tool) + ", which makes it again");
     for (const fs::path& entry : entries) {
-      if (const std::error_code removed = remove_tree(entry)) {
-        return fail("cannot remove " + entry.string() + ": " + os_message(removed));
+      if (auto removed = remove_folder(entry); !removed) {
+        return removed;
       }
     }
     return {};

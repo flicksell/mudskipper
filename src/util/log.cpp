@@ -11,6 +11,8 @@
 #ifdef _WIN32
 #include <io.h>
 #include <windows.h>
+
+#include "util/win32.hpp"
 #else
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -44,7 +46,16 @@ bool is_terminal(std::FILE* file) {
 #endif
 }
 
-bool use_colour() { return is_terminal(stderr) && !get_env("NO_COLOR"); }
+bool use_colour() {
+  if (!is_terminal(stderr) || get_env("NO_COLOR")) {
+    return false;
+  }
+#ifdef _WIN32
+  return win32::read_escape_sequences(); // each time: a program that ran may have set it back
+#else
+  return true;
+#endif
+}
 
 void write(std::string_view text, std::FILE* to) {
   // Nothing useful can be done when it cannot be written to.
