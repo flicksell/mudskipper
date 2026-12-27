@@ -2,6 +2,7 @@
 // "Open and isolated builds".
 #include "doctest/doctest.h"
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -104,7 +105,7 @@ TEST_CASE("open: a download without a hash is recorded with its place, once") {
       call(R"("DOWNLOAD","https://example.com/a.h","a.h")", 1) +
       call(R"("DOWNLOAD","https://example.com/a.h","a.h")", 2) +
       call(R"("DOWNLOAD","https://example.com/b.h","b.h","EXPECTED_HASH","SHA256=ab")", 3);
-  REQUIRE(mud::record_downloads(temp.path, trace, temp.path).has_value());
+  REQUIRE(mud::record_downloads(temp.path, trace, temp.path, {}).has_value());
   const auto downloads = mud::recorded_downloads(temp.path);
   REQUIRE(downloads.size() == 1);
   CHECK(downloads[0].first == "https://example.com/a.h");
@@ -153,6 +154,7 @@ TEST_CASE("open: what reading a configure costs does not grow with its lookups")
       }
     }
     test::put(build / ".mud-hook" / "requests.jsonl", log);
+    mud::project_files_changed();
     const auto before = mud::internal::work_done();
     const mud::Lookups lookups = mud::configured_lookups(build, namer);
     const auto after = mud::internal::work_done();
@@ -168,4 +170,32 @@ TEST_CASE("open: what reading a configure costs does not grow with its lookups")
   CHECK(once.trees_walked == 1);
   CHECK(once.indexes_read == 0); // the caller's is used
   CHECK(cost(40) == once);
+}
+
+TEST_CASE("open: a project's folders are gone through once between two configures") {
+  test::TempDir temp;
+  test::put(temp.path / "CMakeLists.txt", "");
+  const auto walks = [] { return mud::internal::work_done().trees_walked; };
+  const auto before = walks();
+  CHECK(mud::project_cmake_files(temp.path).size() == 1);
+  test::put(temp.path / "cmake" / "Made.cmake", "");
+  CHECK(mud::project_cmake_files(temp.path).size() == 1);
+  CHECK(walks() == before + 1);
+  mud::project_files_changed();
+  CHECK(mud::project_cmake_files(temp.path).size() == 2);
+  CHECK(walks() == before + 2);
+}
+
+TEST_CASE("open: an edit of a file whose downloads were traced is seen") {
+  test::TempDir temp;
+  const fs::path file = temp.path / "CMakeLists.txt";
+  const fs::path hook = temp.path / "hook";
+  test::put(file, "file(DOWNLOAD x y)\n");
+  CHECK_FALSE(mud::traced_file_edited(hook)); // nothing was recorded
+  REQUIRE(mud::record_downloads(hook, "", temp.path, {file, temp.path / "gone.cmake"}));
+  const auto recorded = fs::last_write_time(hook / mud::downloads_file);
+  fs::last_write_time(file, recorded - std::chrono::seconds(1));
+  CHECK_FALSE(mud::traced_file_edited(hook));
+  fs::last_write_time(file, recorded + std::chrono::seconds(1));
+  CHECK(mud::traced_file_edited(hook));
 }

@@ -866,11 +866,22 @@ Result<void> refresh_compile_commands(const fs::path& project_root, const fs::pa
   if (!has_manifest(project_root)) {
     return {};
   }
-  if (auto commands = read_file(build_dir / compile_commands)) {
-    auto copied = write_file_if_changed(project_root / compile_commands, *commands);
+  // The copy gets the time of the file it is of, and one with its size and time is not read again:
+  // a large project's has megabytes, and every build comes here twice.
+  std::error_code error;
+  const fs::path from = build_dir / compile_commands;
+  const fs::path to = project_root / compile_commands;
+  const auto time = fs::last_write_time(from, error);
+  if (!error && fs::last_write_time(to, error) == time && !error &&
+      fs::file_size(from, error) == fs::file_size(to, error) && !error) {
+    return {};
+  }
+  if (auto commands = read_file(from)) {
+    auto copied = write_file_if_changed(to, *commands);
     if (!copied) {
       return std::unexpected(copied.error());
     }
+    fs::last_write_time(to, time, error);
   } else if (const auto old = read_file(project_root / compile_commands);
              old && old->find("/.mud/build/") != std::string::npos) { // each entry's `directory`
     std::error_code ignored;
@@ -1232,6 +1243,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   detail(display(command));
   if (verbosity() == Verbosity::quiet) {
     auto captured = capture(command);
+    project_files_changed();
     if (!captured) {
       return std::unexpected(captured.error());
     }
@@ -1264,6 +1276,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
     }
   });
   auto captured = capture(command);
+  project_files_changed();
   {
     const std::lock_guard lock(mutex);
     done = true;
@@ -1921,9 +1934,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     }
     // The downloads an open configure makes are its own to make; which they were is said after.
     const fs::path trace_file = build_dir / names::project_hook_dir / "trace.json";
+    std::vector<fs::path> traced;
     if (open) {
-      const std::vector<fs::path> traced =
-          download_sources(project_cmake_files(options.project_root));
+      traced = download_sources(project_cmake_files(options.project_root));
       if (!traced.empty()) {
         for (std::string& argument : trace_arguments(trace_file)) {
           configure.args.push_back(std::move(argument));
@@ -1952,6 +1965,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       // Captured in every case, and shown as it comes with -v: a configure that succeeds may
       // still say that a FetchContent_Populate found no source.
       auto result = verbose ? capture_and_print(configure) : capture(configure);
+      project_files_changed();
       if (!result) {
         return std::unexpected(result.error());
       }
@@ -1968,7 +1982,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           return recorded;
         }
         if (auto recorded = record_downloads(hook_dir, read_file(trace_file).value_or(""),
-                                             options.project_root);
+                                             options.project_root, traced);
             !recorded) {
           return recorded;
         }
@@ -2066,6 +2080,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());
             detail(display(traced));
             auto ran = capture(traced);
+            project_files_changed();
             if (!ran) {
               return std::unexpected(ran.error());
             }
@@ -2451,6 +2466,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   // mud's store knows nothing of.
   if (open && package.manifest.toolchain) {
     state.plain_fetch.insert(profile_name);
+  }
+  if (open && traced_file_edited(hook_dir)) {
+    state.configured[profile_name].clear();
+    state.hash.clear();
+    current = false;
   }
   for (;;) {
     if (!current) {

@@ -270,9 +270,20 @@ Place place_of(const fs::path& root, const std::string& where) {
   return {false, "the project: " + *relative};
 }
 
-std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
+namespace {
+
+// The files project_cmake_files() listed, by the folder it was asked for.
+std::map<fs::path, std::vector<fs::path>> listed_projects;
+
+} // namespace
+
+void project_files_changed() { listed_projects.clear(); }
+
+const std::vector<fs::path>& project_cmake_files(const fs::path& project_root) {
+  const auto [known, added] = listed_projects.try_emplace(project_root);
+  std::vector<fs::path>& out = known->second;
+  if (!added) return out;
   internal::count_tree_walk();
-  std::vector<fs::path> out;
   std::error_code error;
   for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
        it.increment(error)) {
@@ -443,7 +454,8 @@ std::vector<fs::path> download_sources(const std::vector<fs::path>& cmake_files)
 }
 
 Result<void> record_downloads(const fs::path& hook_dir, std::string_view trace,
-                              const fs::path& project_root) {
+                              const fs::path& project_root,
+                              const std::vector<fs::path>& traced) {
   std::string text;
   std::set<std::string> seen;
   for (const Download& download : traced_downloads(trace)) {
@@ -453,7 +465,21 @@ Result<void> record_downloads(const fs::path& hook_dir, std::string_view trace,
     }
     text += download.url + '\t' + download_place(download, project_root) + '\n';
   }
+  std::string files;
+  for (const fs::path& file : traced) files += file.generic_string() + '\n';
+  if (auto written = write_file(hook_dir / traced_file, files); !written) return written;
   return write_file(hook_dir / downloads_file, text);
+}
+
+bool traced_file_edited(const fs::path& hook_dir) {
+  std::error_code error;
+  const auto recorded_at = fs::last_write_time(hook_dir / downloads_file, error);
+  if (error) return false;
+  const std::string text = read_file(hook_dir / traced_file).value_or("");
+  return std::ranges::any_of(lines_of(text), [&](std::string_view line) {
+    const auto edited_at = fs::last_write_time(fs::path(line), error);
+    return !error && edited_at > recorded_at;
+  });
 }
 
 std::vector<std::pair<std::string, std::string>> recorded_downloads(const fs::path& hook_dir) {

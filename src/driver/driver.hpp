@@ -201,8 +201,11 @@ struct Place {
 Place place_of(const std::filesystem::path& root, const std::string& where);
 
 // The project's own CMake files: every CMakeLists.txt and .cmake file under its root, outside
-// .mud, .git and build folders.
-std::vector<std::filesystem::path> project_cmake_files(const std::filesystem::path& project_root);
+// .mud, .git and build folders. The folders are gone through at the first call; what a command runs
+// may change them, so project_files_changed() is called after each configure and build.
+const std::vector<std::filesystem::path>&
+project_cmake_files(const std::filesystem::path& project_root);
+void project_files_changed();
 
 // A lookup of the project's own CMake: not one nested in another lookup, nor one of a
 // FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart.
@@ -241,11 +244,16 @@ Result<void> record_open_finds(const std::filesystem::path& build_dir,
 std::vector<std::filesystem::path>
 download_sources(const std::vector<std::filesystem::path>& cmake_files);
 // Records the file(DOWNLOAD)s of `trace` that give no hash, in downloads_file of the hook folder,
-// and reads them back: the URL, and
-// "<file>:<line>" of the call.
+// and reads them back: the URL, and "<file>:<line>" of the call. `traced` are the files whose
+// commands the trace has.
 inline constexpr std::string_view downloads_file = "downloads.txt";
+inline constexpr std::string_view traced_file = "traced.txt";
 Result<void> record_downloads(const std::filesystem::path& hook_dir, std::string_view trace,
-                              const std::filesystem::path& project_root);
+                              const std::filesystem::path& project_root,
+                              const std::vector<std::filesystem::path>& traced);
+// Whether one of those files was edited after that. Only a configure mud traces shows its
+// downloads, so mud makes it before Ninja would make one that has to be made again.
+bool traced_file_edited(const std::filesystem::path& hook_dir);
 std::vector<std::pair<std::string, std::string>>
 recorded_downloads(const std::filesystem::path& hook_dir);
 
