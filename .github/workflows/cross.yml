@@ -1,7 +1,8 @@
 name: Cross
 
-# Builds for a system other than the runner's, with a toolchain file: tests/e2e/test_cross.py, once
-# for each case. Started by hand; docs/notes/cross-building.md says what is covered.
+# Builds for a system other than the runner's, with a toolchain file, from Linux and from Windows:
+# tests/e2e/test_cross.py, once for each case. Started by hand; docs/notes/cross-building.md says
+# what is covered.
 
 on:
   workflow_dispatch:
@@ -15,39 +16,53 @@ concurrency:
 
 jobs:
   mud:
-    name: Build mud
-    runs-on: ubuntu-24.04
+    name: Build mud (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Build
-        run: |
-          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq ninja-build; }
-          CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
-          cmake --build build --target mud
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-mud
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: mud-linux
-          path: build/mud
+          name: mud-${{ matrix.os }}
+          path: |
+            build/mud
+            build/mud.exe
           retention-days: 7
 
   test:
-    name: ${{ matrix.case }}
+    name: ${{ matrix.case }} from ${{ matrix.os }}
     needs: mud
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        case: [arm64, emscripten]
+        include:
+          - { case: arm64, os: ubuntu-24.04 }
+          - { case: emscripten, os: ubuntu-24.04 }
+          - { case: android, os: ubuntu-24.04 }
+          - { case: emscripten, os: windows-2025 }
+          - { case: android, os: windows-2025 }
+          - { case: windows-arm64, os: windows-2025 }
     env:
       MUD_TEST_CROSS: ${{ matrix.case }}
       MUD_TEST_NETWORK: "1"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: mud-linux
+          name: mud-${{ matrix.os }}
           path: mud-bin
 
       # Without qemu-user-binfmt, which would start arm64 programs unasked: one test is about a
@@ -64,13 +79,24 @@ jobs:
       - name: Emscripten
         if: matrix.case == 'emscripten'
         run: |
-          git clone --quiet --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$HOME/emsdk"
-          test "$(git -C "$HOME/emsdk" rev-parse HEAD)" = 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
-          "$HOME/emsdk/emsdk" install 7.0.5
-          "$HOME/emsdk/emsdk" activate 7.0.5
-          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          sdk="$("$python" -c 'import pathlib; print((pathlib.Path.home() / "emsdk").as_posix())')"
+          git clone --quiet --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          "$python" "$sdk/emsdk.py" install 7.0.5
+          "$python" "$sdk/emsdk.py" activate 7.0.5
+          echo "EMSDK=$sdk" >> "$GITHUB_ENV"
+
+      # Of the runner's image, as ANDROID_NDK_HOME says.
+      - name: The Android NDK
+        if: matrix.case == 'android'
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME ANDROID_NDK_LATEST_HOME=$ANDROID_NDK_LATEST_HOME"
+          cat "$ANDROID_NDK_HOME/source.properties"
 
       - name: Build for it
         run: |
-          chmod +x mud-bin/mud
-          python3 tests/e2e/run.py --mud mud-bin/mud --file test_cross.py
+          chmod +x mud-bin/mud* || true
+          mud=mud-bin/mud python=python3
+          if [ "$RUNNER_OS" = Windows ]; then mud=mud-bin/mud.exe python=python; fi
+          "$python" tests/e2e/run.py --mud "$mud" --file test_cross.py

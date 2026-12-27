@@ -3,9 +3,8 @@ where they can be (docs/notes/cross-building.md). Run by .github/workflows/cross
 what each needs and names it in MUD_TEST_CROSS; elsewhere every test here is skipped."""
 
 import os
-import subprocess
+import struct
 import unittest
-from pathlib import Path
 
 from mudtest import MudTestCase
 
@@ -69,6 +68,33 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 EMULATOR = 'set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-aarch64;-L;/usr/aarch64-linux-gnu")\n'
 
 
+def machine_of(data):
+    """What a program or an object file is for, by its first bytes."""
+    if data[:4] == b"\x7fELF":
+        return {183: "ELF arm64", 62: "ELF x86-64"}.get(struct.unpack_from("<H", data, 18)[0], "ELF other")
+    if data[:4] == b"\0asm":
+        return "WebAssembly"
+    at = 0
+    if data[:2] == b"MZ":
+        at = struct.unpack_from("<I", data, 0x3C)[0] + 4
+    elif data[:4] == b"\0\0\xff\xff":  # an object of /bigobj
+        at = 6
+    machine = struct.unpack_from("<H", data, at)[0]
+    return {0xAA64: "Windows arm64", 0x8664: "Windows x86-64"}.get(machine, f"unknown {data[:8]!r}")
+
+
+def archive_members(data):
+    """The object files in a static library, whichever system's."""
+    assert data[:8] == b"!<arch>\n", data[:8]
+    at = 8
+    while at + 60 <= len(data):
+        name = data[at : at + 16].decode("latin-1").rstrip()
+        size = int(data[at + 48 : at + 58])
+        if name not in ("/", "//", "/SYM64/", "/<ECSYMBOLS>/", "/<HYBRIDMAP>/"):
+            yield data[at + 60 : at + 60 + size]
+        at += 60 + size + size % 2
+
+
 class Cross(MudTestCase):
     def app(self, name, toolchain, wrapped=True, **files):
         contents = {
@@ -82,18 +108,13 @@ class Cross(MudTestCase):
         return self.make_project(name, contents)
 
     def members_are(self, library, wanted):
-        """Every object of a static library is for the target, as `file` says."""
-        folder = self.tmp / "members" / library.name
-        folder.mkdir(parents=True)
-        subprocess.run([os.environ.get("MUD_TEST_AR", "ar"), "x", str(library)], cwd=folder, check=True)
-        said = subprocess.run(["file", *map(str, folder.iterdir())], capture_output=True, text=True).stdout
-        self.assertTrue(said.splitlines())
-        for line in said.splitlines():
-            self.assertIn(wanted, line)
+        """Every object of a static library is for `wanted`."""
+        machines = {machine_of(member) for member in archive_members(library.read_bytes())}
+        self.assertEqual(machines, {wanted}, msg=str(library))
 
     def libraries(self, name):
         (entry,) = self.entries(name)
-        found = list(entry.path.glob("lib*/*.a"))
+        found = [path for ending in ("a", "lib") for path in entry.path.glob(f"lib*/*.{ending}")]
         self.assertTrue(found, msg=str(entry.path))
         return found
 
@@ -110,7 +131,7 @@ class LinuxArm64(Cross):
         self.assertRegex(run.err, r"Finished dev for Linux arm64 in \S+, isolated")
         for name in ("fmt", "zlib"):
             for library in self.libraries(name):
-                self.members_are(library, "ARM aarch64")
+                self.members_are(library, "ELF arm64")
         self.assertOk(self.mud("test", cwd=proj))
 
         # The same machine's own build stands beside it.
@@ -169,8 +190,6 @@ class Emscripten(Cross):
         self.assertOk(run)
         self.assertEqual(run.out.split(), ["wasm", "77", "true"], msg=repr(run))
         self.assertRegex(run.err, r"Finished dev for Emscripten wasm32 in \S+, isolated")
-        os.environ["MUD_TEST_AR"] = str(
-            Path(os.environ["EMSDK"]) / "upstream" / "bin" / "llvm-ar")
         for name in ("fmt", "zlib"):
             for library in self.libraries(name):
                 self.members_are(library, "WebAssembly")
@@ -182,6 +201,120 @@ class Emscripten(Cross):
         print(run.err)
         self.assertOk(run)
         self.assertEqual(run.out.split()[0], "wasm")
+
+
+@unittest.skipUnless(CASE == "android", "needs the Android NDK")
+class Android(Cross):
+    """The NDK's own file, told what to build for by options: it brings its compiler and its
+    sysroot, as the SDK of a console does. Nothing here runs on this machine."""
+
+    TOOLCHAIN = "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
+    OPTIONS = '\n[cmake.options]\nANDROID_ABI = "arm64-v8a"\nANDROID_PLATFORM = "android-24"\n'
+    LISTS = """cmake_minimum_required(VERSION 3.20)
+project(app LANGUAGES C CXX)
+find_package(fmt REQUIRED)
+find_package(ZLIB REQUIRED)
+add_library(engine SHARED src/engine.cpp)
+target_link_libraries(engine PRIVATE fmt::fmt ZLIB::ZLIB)
+add_executable(app src/main.cpp)
+target_link_libraries(app PRIVATE engine fmt::fmt ZLIB::ZLIB)
+"""
+    ENGINE = """#include <fmt/format.h>
+#include <zlib.h>
+extern "C" __attribute__((visibility("default"))) int engine_size() {
+  return static_cast<int>(fmt::format("{}", zlibVersion()).size());
+}
+"""
+
+    def test_a_shared_library_and_a_program(self):
+        proj = self.app("an app", self.TOOLCHAIN, CMakeLists_txt=self.LISTS)
+        (proj / "src" / "engine.cpp").write_text(self.ENGINE, encoding="utf-8")
+        with open(proj / "mud.toml", "a", encoding="utf-8") as file:
+            file.write(self.OPTIONS)
+        built = self.mud("build", cwd=proj)
+        print(built.err)
+        self.assertOk(built)
+        self.assertRegex(built.err, r"Finished dev for Android arm64 in \S+, isolated")
+        for name in ("fmt", "zlib"):
+            for library in self.libraries(name):
+                self.members_are(library, "ELF arm64")
+        for file in ("libengine.so", "app"):
+            data = (proj / ".mud" / "build" / "dev" / file).read_bytes()
+            self.assertEqual(machine_of(data), "ELF arm64")
+        # Nothing to do, in the environment it was configured in.
+        again = self.mud("build", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err)
+        run = self.mud("run", cwd=proj)
+        self.assertExit(run, 1)
+        self.assertIn("is for Android arm64, and this machine cannot start it", run.err)
+
+    def test_beside_the_build_for_this_machine(self):
+        proj = self.app("app", self.TOOLCHAIN, wrapped=False)
+        (proj / "mud.toml").write_text(MANIFEST.replace("[cmake]\n", ""), encoding="utf-8")
+        (proj / "android.cmake").write_text(
+            "set(ANDROID_ABI arm64-v8a)\nset(ANDROID_PLATFORM android-24)\n"
+            'include("$ENV{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake")\n', encoding="utf-8")
+        self.assertOk(self.mud("run", cwd=proj))
+        built = self.mud("build", "--toolchain", "android.cmake", cwd=proj)
+        print(built.err)
+        self.assertOk(built)
+        program = proj / ".mud" / "targets" / "android" / "build" / "dev" / "bin" / "app"
+        self.assertEqual(machine_of(program.read_bytes()), "ELF arm64")
+        for args in ((), ("--toolchain", "android.cmake")):
+            again = self.mud("build", *args, cwd=proj)
+            self.assertOk(again)
+            self.assertNotRegex(again.err, "Configuring|Resolving|Building (fmt|zlib)")
+        self.assertEqual(len(self.entries("fmt")), 2)
+
+
+@unittest.skipUnless(CASE == "windows-arm64", "needs Visual Studio with its ARM64 tools on x64")
+class WindowsArm64(Cross):
+    """Two lines say it; mud finds the compiler and its environment."""
+
+    TOOLCHAIN = "set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR ARM64)\n"
+
+    def is_arm64(self, proj, folder, *args):
+        built = self.mud("build", *args, cwd=proj)
+        print(built.err)
+        self.assertOk(built)
+        self.assertRegex(built.err, r"Finished dev for Windows arm64 in")
+        program = next((proj / ".mud").glob(f"{folder}/**/app.exe"))
+        self.assertEqual(machine_of(program.read_bytes()), "Windows arm64")
+        again = self.mud("build", *args, cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err)
+
+    def test_a_cmake_project_beside_the_one_for_x64(self):
+        proj = self.app("app", "arm64.cmake", arm64_cmake=self.TOOLCHAIN)
+        self.is_arm64(proj, "build")
+        for name in ("fmt", "zlib"):
+            for library in self.libraries(name):
+                self.members_are(library, "Windows arm64")
+        run = self.mud("run", cwd=proj)
+        self.assertExit(run, 1)
+        self.assertIn("is for Windows arm64, and this machine cannot start it", run.err)
+        (proj / "mud.toml").write_text(MANIFEST + 'root = "CMakeLists.txt"\n', encoding="utf-8")
+        run = self.mud("run", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.split()[0], "other")
+
+    def test_clang_cl_an_open_build_and_a_mud_toml_project(self):
+        clang = self.TOOLCHAIN + "".join(
+            f"set(CMAKE_{language}_COMPILER clang-cl)\n"
+            f"set(CMAKE_{language}_COMPILER_TARGET arm64-pc-windows-msvc)\n" for language in ("C", "CXX"))
+        proj = self.app("clang", "arm64.cmake", arm64_cmake=clang)
+        with self.subTest("clang-cl"):
+            self.is_arm64(proj, "build")
+        with self.subTest("mud.toml"):
+            proj = self.app("native", "arm64.cmake", wrapped=False, arm64_cmake=self.TOOLCHAIN)
+            self.is_arm64(proj, "build")
+        with self.subTest("open, without dependencies"):
+            proj = self.make_project("open", {
+                "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\nadd_executable(app main.cpp)\n",
+                "main.cpp": "#include <cstdio>\nint main() { std::puts(\"hello\"); }\n",
+                "arm64.cmake": self.TOOLCHAIN})
+            self.is_arm64(proj, "targets", "--toolchain", "arm64.cmake")
 
 
 if __name__ == "__main__":
