@@ -217,7 +217,8 @@ def table(results: list[dict]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mud")
-    parser.add_argument("--file", type=Path, default=sweep.HERE / "held-out-2.toml")
+    parser.add_argument("--file", type=Path, action="append", help="a list of projects; may be repeated")
+    parser.add_argument("--cap", type=int, help="minutes for one build, in place of the list's")
     parser.add_argument("--work", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--merge", type=Path, help="a folder of results: print them as one table")
@@ -230,11 +231,13 @@ def main() -> int:
         args.out.write_text(table(results), encoding="utf-8")
         print(table(results))
         return 0
-    projects = {p["name"]: p for p in sweep.load_projects(args.file)}
+    projects = {p["name"]: p for file in args.file or [sweep.HERE / "held-out-2.toml"]
+                for p in sweep.load_projects(file)}
     args.out.mkdir(parents=True, exist_ok=True)
     mud = str(Path(args.mud).resolve())
     for name in args.projects:
-        result = one(projects[name], mud, args.work.resolve(), args.out.resolve())
+        project = dict(projects[name], **({"cap": args.cap} if args.cap else {}))
+        result = one(project, mud, args.work.resolve(), args.out.resolve())
         (args.out / f"{name}.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
         print(table([result]), flush=True)
     return 0

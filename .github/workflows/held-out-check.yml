@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       projects:
-        description: "Projects of held-out-3.toml, with spaces between them: their `mud add` trials and nothing else (empty: all the jobs)"
+        description: "Projects of held-out-2.toml and held-out-3.toml: their `mud add` trials and nothing else (empty: all the jobs). Spaces between jobs, commas between the projects of one job"
         required: false
         default: ""
         type: string
@@ -35,13 +35,17 @@ jobs:
       - id: list
         run: |
           python3 tests/sweep/test_moved.py
-          python3 -c 'import json, os; print("projects=" + json.dumps(os.environ["PROJECTS"].split()))' >> "$GITHUB_OUTPUT"
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os
+          groups = [{"id": g.replace(",", "-"), "projects": g.replace(",", " ")} for g in os.environ["PROJECTS"].split()]
+          print("projects=" + json.dumps(groups))
+          PY
       - uses: ./.github/actions/build-mud
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with: { name: mud-check, path: build/mud, retention-days: 3 }
 
   add:
-    name: ${{ matrix.project }}
+    name: ${{ matrix.group.projects }}
     needs: mud
     runs-on: ubuntu-24.04
     timeout-minutes: 340
@@ -49,7 +53,7 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        project: ${{ fromJSON(needs.mud.outputs.projects) }}
+        group: ${{ fromJSON(needs.mud.outputs.projects) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -60,14 +64,17 @@ jobs:
             sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           fi
       - shell: bash
-        env: { PROJECT: "${{ matrix.project }}" }
-        # The container of sweep-system.yml. libvncserver has Ubuntu's Meson, which glib finds old.
+        env: { GROUP: "${{ matrix.group.projects }}" }
+        # The container of sweep-system.yml, one for each project: what a setup installs stays in it.
+        # libvncserver has Ubuntu's Meson, which glib finds old.
         run: |
-          case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
-          export TOOLS
           chmod +x mud-bin/mud
+          status=0
+          for PROJECT in $GROUP; do
+          case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
+          export PROJECT TOOLS
           docker run --rm -i -e PROJECT -e TOOLS -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
-            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
+            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH' || status=1
           set -euo pipefail
           apt-get update -q > /dev/null
           apt-get install -y -q --no-install-recommends \
@@ -79,12 +86,15 @@ jobs:
             libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
           mkdir -p /s/h /s/w
           export MUD_HOME=/s/h
-          python3 -u tests/sweep/moved.py --mud mud-bin/mud --file tests/sweep/held-out-3.toml --work /s/w --out moved "$PROJECT"
+          python3 -u tests/sweep/moved.py --mud mud-bin/mud --file tests/sweep/held-out-2.toml \
+            --file tests/sweep/held-out-3.toml --cap 150 --work /s/w --out moved "$PROJECT"
           chmod -R a+rwX moved
           SH
+          done
+          exit $status
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
-        with: { name: "moved-${{ matrix.project }}", path: moved, retention-days: 90 }
+        with: { name: "moved-${{ matrix.group.id }}", path: moved, retention-days: 90 }
 
   tests:
     name: Tests of moving over
@@ -157,5 +167,5 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: moved-*, path: results }
       - run: |
-          python3 tests/sweep/moved.py --merge results --out table.md $PROJECTS
+          python3 tests/sweep/moved.py --merge results --out table.md ${PROJECTS//,/ }
           cat table.md >> "$GITHUB_STEP_SUMMARY"
