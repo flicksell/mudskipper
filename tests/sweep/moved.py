@@ -151,11 +151,15 @@ def one(project: dict, mud: str, work: Path, out: Path) -> dict:
     shown = status()
     say("status before\n" + shown)
     result["offered"] = sorted(set(OFFERED.findall(shown)))
+    # What each trial starts from: the project as this build left it, which is what `mud add` reads.
+    kept = home / "as-built"
+    shutil.copytree(folder / ".mud", kept, symlinks=True)
     for package in dict.fromkeys(result["offered"][:1] + result["offered"][-1:]):
         trial = {"package": package, "builds": False, "count": None, "warnings": [], "row": "",
                  "error": "", "links": None, "way_back": None, "back": None}
         result["trials"].append(trial)
         fresh()
+        shutil.copytree(kept, folder / ".mud", symlinks=True)
         say(f"mud add {package}")
         added = sweep.run([mud, "add", package], folder, log, 600, env)
         if added["exit"] != 0:
@@ -187,6 +191,7 @@ def one(project: dict, mud: str, work: Path, out: Path) -> dict:
                 if file.exists():
                     shutil.copy(file, out / f"{name}-{package}-{file.name}")
     fresh()
+    sweep.remove_tree(kept)
     return result
 
 

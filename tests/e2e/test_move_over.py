@@ -184,6 +184,36 @@ class MoveOver(MudTestCase):
                 self.assertEqual(ran.out, "66\n", msg=repr(ran))
                 self.assertEqual(said(ran, "warning"), [], msg=repr(ran))
 
+    def test_the_module_a_library_brings_for_its_own_package(self):
+        # libzip's package finds zstd with a module of its own, which looks for a zstd.dll and then
+        # by other names: one of the machine's is not the store's business.
+        env = self.machine()
+        (self.prefix / "bin").mkdir()
+        (self.prefix / "bin" / "tern.dll").write_text("", encoding="utf-8")
+        url, _ = self.lib_repo("mv-heron")
+        text = (self.tmp / "libs" / "mv-heron" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-heron", {
+            "CMakeLists.txt": text.replace("EXPORT HeronConfig", "EXPORT HeronTargets") +
+                              "find_package(tern REQUIRED)\n"
+                              "install(FILES HeronConfig.cmake Findtern.cmake DESTINATION lib/cmake/Heron)\n",
+            "HeronConfig.cmake":
+                "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})\n"
+                "include(CMakeFindDependencyMacro)\nfind_dependency(tern)\n"
+                "include(${CMAKE_CURRENT_LIST_DIR}/HeronTargets.cmake)\n",
+            "Findtern.cmake":
+                "find_file(TERN_DLL tern.dll PATH_SUFFIXES bin)\nset(name tern)\n"
+                "if(TERN_DLL)\n  set(name tern-static)\nendif()\nfind_library(TERN_FILE NAMES ${name})\n"
+                "include(FindPackageHandleStandardArgs)\n"
+                "find_package_handle_standard_args(tern REQUIRED_VARS TERN_FILE)\n"})
+        self.registry({**self.index, "heron": {"version": "1.0.0", "git": url, "rev": rev,
+                                               "find": ["Heron"]}})
+        project = self.make_project("brought", {
+            "CMakeLists.txt": HEAD + "find_package(Heron REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE Heron::heron)\n",
+            "main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("add", "heron", cwd=project, env=env))
+        self.assertOk(self.mud("build", cwd=project, env=env))
+
     def test_find_commands(self):
         env = self.machine()
         # CMake logs what these commands find since 4.1.
