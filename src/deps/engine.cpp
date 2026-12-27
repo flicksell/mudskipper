@@ -1014,11 +1014,14 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
     // A lockfile that pins it still builds; the user is told once.
     const auto update =
         deps::updated_version(available_, spec.name, spec.index_version, spec.min_version);
+    // The one beyond a breaking release has to be named, which mud.toml must allow.
     const IndexEntry* any = available_.newest(spec.name);
+    const bool named = !update && any != nullptr &&
+                       (!is_library_version(spec.min_version) ||
+                        compare_versions(any->version, spec.min_version) >= 0);
     warn_once(ticked(spec.name) + " " + spec.index_version + " is withdrawn: " + spec.withdrawn +
               " (`mud update " + spec.name +
-              (!update && any != nullptr ? "@" + any->version : std::string()) +
-              "` takes another version)");
+              (named ? "@" + any->version : std::string()) + "` takes another version)");
   }
   if (!plan.proven) {
     unproven_.insert(spec.name);

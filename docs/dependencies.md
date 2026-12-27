@@ -53,17 +53,26 @@ fmt = "12.2.1"
 zlib = "*"
 ```
 
-`"*"` takes the newest version. For another one than the newest, name it: `mud add fmt@11.2.0`. `mud info fmt` lists the versions there are. `mud add fmt nlohmann-json` adds several at once: all of them, or none when one is not found.
+`"*"` takes the newest version. For another one than the newest, name it: `mud add fmt@11.2.0`. `mud info fmt` lists the versions there are. When another library has brought fmt into the project already, `mud add fmt` stays with the release line that is in use. `mud add fmt nlohmann-json` adds several at once: all of them, or none when one is not found.
 
 ### Which version you get
 
 You get the version you write. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
 
 ```
-     Raising fmt 11.2.0 to 12.2.1, which mylib asks for
+     Raising fmt 12.0.0 to 12.2.1, which mylib asks for
 ```
 
-So each version is the lowest one that works for whoever wrote it, and the highest of them is built. `mud.lock` keeps the result. For a library that only others bring, you can decide it, whatever they ask for, under [`[overrides]`](manifest.md#overrides):
+So each version is the lowest one that works for whoever wrote it, and the highest of them is built. `mud.lock` keeps the result.
+
+`mud` does not raise a version past a [breaking release](#breaking-releases). When two parts of a project ask for versions on both sides of one, the build stops and says who asks for what:
+
+```
+error: mud.toml asks for `fmt` 11.2.0 and `mylib` for 12.2.1, and code written for one may not work with the other
+  help: a build has one version of a library: use versions of the two that go together, or build both with 12.2.1: mud update fmt@12.2.1
+```
+
+For a library that only others bring, you can decide it, whatever they ask for, under [`[overrides]`](manifest.md#overrides):
 
 ```toml
 [overrides]
@@ -157,13 +166,18 @@ $ mud update
     Updating nothing: mud.lock is up to date
 ```
 
-A library of the index gets its newest version. To go to another, also an older one, name it: `mud update fmt@11.2.0`. It cannot be lower than what `mud.toml` asks for.
+A library of the index gets the newest version before a [breaking release](#breaking-releases). To go to another, also an older one, name it: `mud update fmt@12.2.1`. It cannot be lower than what `mud.toml` asks for.
 
-The newest version may be a new major release, which can break your code. `mud` does not stop at one, but it says so, and how to go back:
+### Breaking releases
+
+A new first number may break code that uses the library, and so may a new second number while the first is 0: 12.0.0 after 11.2.0, or 0.72.0 after 0.71.0. The index knows of libraries that number their releases in another way. `mud update` stops before such a release and says how to take it:
 
 ```text
-    Updating fmt 11.2.0 -> 12.2.1, a new major version: `mud update fmt@11.2.0` goes back
+    Updating nothing: mud.lock is up to date
+   Available fmt 12.2.1, which may break code written for 11.2.0: `mud update fmt@12.2.1` takes it
 ```
+
+This goes by the numbers alone, so build and test after every update.
 
 `mud update` changes `mud.lock` only. The next build fetches and builds.
 

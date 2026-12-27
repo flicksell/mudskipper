@@ -9,7 +9,8 @@ What `mud` does not do. Where another page says more, it is linked.
 - **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release).
 - **One version of a library in a build.** All parts of a project use the same one.
 - **Not every version is in the index.** `mud info <name>` lists those of a library. For another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
-- **`mud update` crosses major releases.** It takes the newest version there is, since `mud` does not know which versions of a library fit together. It says so when the first number rises, with the command that goes back. A library that only other libraries need is pinned again by the next build, without that line.
+- **Breaking releases are told by their numbers.** `mud update` [stops before one](dependencies.md#breaking-releases), but a release that breaks code without saying so in its version is taken like any other.
+- **A build does not mix versions across a breaking release.** When two libraries ask for fmt 11 and fmt 12, the build stops until [you decide](dependencies.md#which-version-you-get).
 - **No upper version limits.** `"12.2.1"` means that version, or a higher one when another library needs it; ranges such as `<13` do not exist. `[overrides]` settles the version of a library that others bring.
 - **No optional features of a library as such.** Use its CMake [`options`](dependencies.md#change-how-a-library-is-built).
 - **No dependency for one system only.** Settings can differ by system; the list of dependencies cannot. The index leaves out [libraries that a system cannot build](cross-platform.md#libraries-that-exist-on-some-systems).

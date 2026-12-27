@@ -100,6 +100,7 @@ repositories = [                # optional. Other URLs that mean this library
   "https://github.com/glennrp/libpng",
   "https://git.code.sf.net/p/libpng/code",
 ]
+# breaks-at = 2                 # optional. Which number of its versions breaks code ("Which versions fit together")
 # systems = ["windows"]         # optional. The systems it is built on; left out: all three
 
 # Settings. All optional. The same keys, with the same meaning, as in a manifest entry.
@@ -179,7 +180,7 @@ rev = "cd952f49f95bb27154ae77dbb103032d95f6e580"
 | `version` | Required: the version, as "Versions" says it is written. No two versions of a library are equal |
 | `tag`, `rev`, or `url`, `sha256` | Where it comes from ("Source", above) |
 | `withdrawn` | A string: why nobody should start using this version ("Withdrawn versions") |
-| Any key of `library.toml` but `name` and `title` | What is different for this version ("How a version is put together") |
+| Any key of `library.toml` but `name`, `title` and `breaks-at` | What is different for this version ("How a version is put together") |
 
 `version`, `tag`, `rev`, `url`, `sha256` and `withdrawn` are errors in `library.toml`: they are true of one version.
 
@@ -233,23 +234,43 @@ Two versions are compared by these steps, and the first difference decides:
 
 A library that changes the way it numbers, from `20190702` to `1.0`, would have the old version stay the newest. Its old versions are then withdrawn, with a reason that says that nothing is wrong with them ("nothing is wrong with it: the library counts from 1.0 since, which mud cannot compare with this number"): a project that has one keeps it, and nobody new gets it.
 
+### Which versions fit together
+
+Some releases of a library break code that was written for the one before. Two versions **fit together** when no such release lies between them, which their numbers say:
+
+1. **Without a word from the library**, the first number that is not 0 breaks code when it changes, as Cargo reads a version: 11.2.0 and 12.0.0 do not fit together, nor do 0.71.0 and 0.72.0, or 0.0.4 and 0.0.5; 12.0.0 and 12.2.1 do. A version whose first number is 1990 or higher is a date (`2026.12.8`, `20190702`), which says nothing of the kind: two dates always fit together, and a date never fits together with another number.
+2. **`breaks-at` in `library.toml`** says it for a library that this is wrong for: which of the numbers breaks code, 1 to 4, when it or one before it changes; 0 when none does.
+
+   | Library | Its versions | Line |
+   |---|---|---|
+   | One whose second number breaks too | `5.4.9`, `5.5.0` | `breaks-at = 2` |
+   | One numbered by date, each date a release to move to by hand | `20250814.1`, `20260817.0` | `breaks-at = 1` |
+   | One whose every release breaks | `26.12.11` | `breaks-at = 3`, as many as it has numbers |
+   | One that counts its releases and breaks nothing | `49`, `50` | `breaks-at = 0` |
+
+Only the numbers count, not the letter and not the pre-release. A number that one of the two versions leaves out is open: `"12"` in `mud.toml` fits together with every 12, and `"0"` with every 0.
+
+It is what the numbers promise, not what was tried: a release may break code all the same. `breaks-at` is a number from 0 to 4 and is the same for every version, so it is an error in `source.toml`. It says how versions are chosen and changes nothing about a build, so no lockfile records it, and the index in use decides. The index's repository refuses one that names a number none of the library's versions has, and one that says what holds without it.
+
 ### Which version a build uses
 
 **A build has one version of a library**, since two cannot be linked into one program. Each part of the build that names the library in a manifest says the lowest version it needs, and **the highest of those is what is used**:
 
 1. The lowest versions are those that the project's `mud.toml` gives, and the `[dependencies]` of each library in the graph that is a `mud` project ([manifest.md](manifest.md)).
-2. The version used is the highest of them. When the index does not have exactly that one, it is the next one it has.
+2. The version used is the highest of them. When the index does not have exactly that one, it is the next one it has that fits together with it. When there is none before a breaking release, that is an error (exit 2) that names the next one: `"1.4"` never means 2.0.
 3. When nobody names a version (`"*"`, or a package that only the discovery loop finds), it is the newest.
 4. A version that `mud.lock` pins is kept while it is not lower than what is asked for ([lockfile.md](lockfile.md)).
 
 So `fmt = "11.2.0"` in `mud.toml` builds fmt 11.2.0, also when the index has 12.2.1, until something in the build needs a higher one. What a build uses does not depend on what the index gained since, nor on the order in which libraries are found.
 
+- **All of them must fit together.** When two do not, no version is right for both, and that is an error (exit 2) which names who asks for what: ``mud.toml asks for `num` 1.0 and `greet` for 2.0, and code written for one may not work with the other``. Two members of a workspace are two such parts. Nothing is pinned then. The help says how to build both with the higher one all the same: `mud update <name>@<version>` when the project itself depends on the library, else an `[overrides]` entry.
+- **A pin settles it as well.** When `mud.lock` pins a version that is not lower than any that is asked for, the build uses it, whether or not it fits together with each of them: somebody chose it by name, or a `mud` that did not know of breaking releases (0.1.0) did, and a locked build goes on as it was. For a library of the graph that asks for one it does not fit together with, a warning says so: ``warning: `greet` asks for `num` 1.0, and 2.0, which mud.lock pins, may not work with it``. What `mud.toml` itself asks for gets none.
 - An `[overrides]` entry with a version, or with a source, settles the package: what others ask for does not count, and a pin at another version is replaced when the index has the one it names. (A version that the index does not have, or has withdrawn, is a lowest version there as anywhere.)
 - A version that a library's CMake asks for, `find_package(fmt 12)`, does not take part: such numbers are often years old, and would pull a build down to a version nobody uses it with. It counts only when it is needed: when the lookup is `REQUIRED`, the package refuses the version in use, and what is asked for is higher, it joins the lowest versions.
 - When a lowest version is found after another version of the library was chosen, the build is resolved again with it, with the status line `Raising <name> <old> to <new>, which <library> asks for` (`Choosing <name> <new>, ...` when the new one is not higher, as when nothing had asked before). What was built stays in the store. Lowest versions are only ever added, so this ends.
 - A lowest version above every version of the index is an error (exit 2) that names both.
 
-`mud add <name>` takes the newest version and writes it into `mud.toml`; `mud add <name>@<version>` takes that one, which the index must have. `mud update` takes the newest; `mud update <name>@<version>` pins that one ([cli.md](cli.md)).
+**What the commands take.** `mud add <name>` takes the newest version and writes it into `mud.toml`; in a project that has the library already, pinned for another library or asked for by another member of the workspace, it takes the newest that fits together with that. `mud update` moves a library to the newest version that fits together with the one that is pinned, or with what `mud.toml` asks for when that is higher or nothing is pinned. Neither goes past a breaking release by itself: when a newer version lies beyond one, a line says so with the command that takes it (`mud update <name>@<version>`). `mud add <name>@<version>` and `mud update <name>@<version>` take that one, which the index must have ([cli.md](cli.md)).
 
 **The newest** version is the highest one that is neither withdrawn nor a pre-release. A pre-release is used only when a lowest version names exactly it: a library with nothing else left is an error (exit 2) until one does.
 
@@ -265,7 +286,7 @@ withdrawn = "its CMake package names OpenSSL as -lssl, which finds no library on
 A version that turned out to be broken or unsafe stays in the index and says why. It is never deleted, since a lockfile may pin it.
 
 - It is not chosen for a new use: it is not the newest, and a lowest version that means it takes the next version that is not withdrawn, with a warning that gives the reason. `mud add <name>@<version>` of it is an error (exit 2) with the reason.
-- **A `mud.lock` that pins it still builds**, with one warning in that build that gives the reason and ends in the command that moves on: ``warning: `<name>` <version> is withdrawn: <reason> (`mud update <name>` takes another version)``.
+- **A `mud.lock` that pins it still builds**, with one warning in that build that gives the reason and ends in the command that moves on: ``warning: `<name>` <version> is withdrawn: <reason> (`mud update <name>` takes another version)``. When every version that is left lies beyond a breaking release, the command names the newest: `mud update <name>@<version>`.
 - A library whose every version is withdrawn stays in the name map; using it is an error with the reason.
 
 ## Patches and files

@@ -381,8 +381,8 @@ std::string usage(std::string_view command) {
     return "Usage: " + tool + " update [<name>[@<version>]...]\n\n"
            "Resolves dependencies again and rewrites " + lockfile_name + ".\n"
            "Without names, updates every dependency and drops unused lockfile entries. A library\n"
-           "of the index gets the newest version that does not break code written for the one it\n"
-           "has, or the one named after `@`.\n";
+           "of the index gets the newest version before a release that may break code written for\n"
+           "the one it has, or the one named after `@`.\n";
   }
   if (command == "index") {
     return "Usage: " + tool + " index update\n\n"
