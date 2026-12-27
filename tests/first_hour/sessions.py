@@ -347,6 +347,9 @@ def follow(s, text):
             if "install.ps1" in body:
                 s.env["MUD_DOWNLOAD_URL"] = SERVER
                 body = body.replace(RAW, SERVER)
+            elif body.startswith("scoop "):  # is not here, and has the released mud, not this one
+                s.note(f"not run: {body.strip()}")
+                continue
             elif "MSVC" in body:
                 continue  # a path of one machine: older_toolset() below
             shown = s.run(body.strip(), code="any" if "clang-cl" in body else 0)
