@@ -182,8 +182,8 @@ TEST_CASE("install help gives the platform's one command") {
   CHECK(install_help(Os::macos, "") == "install one with `xcode-select --install`");
   CHECK(install_help(Os::macos, "ID=ubuntu\n") == "install one with `xcode-select --install`");
   CHECK(install_help(Os::windows, "") ==
-        "install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the "
-        "C++ workload");
+        "install one with `winget install Microsoft.VisualStudio.2022.BuildTools --override "
+        "\"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"`");
 
   const std::string apt = "install one with `sudo apt install build-essential`";
   const std::string dnf = "install one with `sudo dnf install gcc-c++`";

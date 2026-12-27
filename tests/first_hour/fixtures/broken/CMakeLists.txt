@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(broken CXX)
+add_library(broken STATIC broken.cpp)
+install(TARGETS broken EXPORT broken-config)
+install(EXPORT broken-config NAMESPACE broken:: DESTINATION lib/cmake/broken)

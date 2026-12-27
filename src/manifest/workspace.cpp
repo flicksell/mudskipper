@@ -308,6 +308,7 @@ private:
     const auto [it, first] = entries_.try_emplace(
         dep.name, Entry{overridden ? *settled : dep, member.manifest.name, true});
     Entry& known = it->second;
+    known.dep.from_overrides = overridden;
     known.dev = known.dev && dev;
     if (first || overridden) {
       return {};

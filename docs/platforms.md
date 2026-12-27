@@ -19,7 +19,7 @@ What `mud` needs on each system, what it takes from the system instead of buildi
 | Debian, Ubuntu | `sudo apt install build-essential` | `sudo apt install git` |
 | Fedora | `sudo dnf install gcc-c++` | `sudo dnf install git` |
 | Arch | `sudo pacman -S base-devel` | `sudo pacman -S git` |
-| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools`, with the C++ workload | `winget install Git.Git` |
+| Windows | `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` | `winget install Git.Git` |
 
 ## Libraries of the platform
 
