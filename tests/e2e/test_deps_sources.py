@@ -565,7 +565,7 @@ class SourceContentTest(MudTestCase):
                                env=self.git_settings())
                 self.assertOk(res)
                 self.assertEqual(res.out, "leaf=42\n")
-                [source] = (self.home / "src").glob("basic-leaf-*")
+                [source] = (self.home / "src").glob("basic-leaf-*[0-9a-f]")
                 for path, content in checked_out.items():
                     self.assertEqual((source / path).read_bytes(), content, msg=path)
                 self.assertEqual((source / "include" / "basic_leaf.hpp").read_bytes(), header)
@@ -585,7 +585,7 @@ class SourceContentTest(MudTestCase):
         self.assertOk(res)
         [warning] = [line for line in res.err.splitlines() if line.startswith("warning: ")]
         self.assertIn("`basic-leaf` keeps files in Git LFS, such as `data/model.bin`", warning)
-        [source] = (self.home / "src").glob("basic-leaf-*")
+        [source] = (self.home / "src").glob("basic-leaf-*[0-9a-f]")
         self.assertEqual((source / "data" / "model.bin").read_text(encoding="utf-8"), pointer)
         self.assertNotIn("Git LFS", self.mud("build", cwd=proj).err)
 
@@ -665,7 +665,7 @@ class SubmodulesTest(MudTestCase):
         )
 
     def _source_dirs(self):
-        return sorted(p for p in (self.home / "src").glob("subs-*") if ".tmp-" not in p.name)
+        return sorted(p for p in (self.home / "src").glob("subs-*[0-9a-f]") if ".tmp-" not in p.name)
 
     def test_a_failure_that_has_nothing_to_do_with_them_does_not_name_them(self):
         """The source has submodules that were not fetched, and one is an include folder."""
