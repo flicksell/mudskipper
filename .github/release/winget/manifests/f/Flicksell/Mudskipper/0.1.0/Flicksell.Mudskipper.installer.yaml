@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: Flicksell.Mudskipper
+PackageVersion: 0.1.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: mud.exe
+  PortableCommandAlias: mud
+Commands:
+- mud
+ReleaseDate: 2026-12-27
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/flicksell/mudskipper/releases/download/v0.1.0/mud-x86_64-pc-windows-msvc.zip
+  InstallerSha256: 65FC6C70C9BF2ACC08722DA16B215FACE63E67D4C2051FFF2F5DE0151415DF38
+ManifestType: installer
+ManifestVersion: 1.28.0
