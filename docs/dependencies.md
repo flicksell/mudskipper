@@ -157,7 +157,7 @@ $ mud update
     Updating nothing: mud.lock is up to date
 ```
 
-A library of the index gets its newest version. To go to another, also an older one, name it: `mud update fmt@11.2.0`. It cannot be lower than what `mud.toml` asks for.
+A library of the index gets its newest version. To go to another, also an older one, name it: `mud update fmt@11.2.0`. It cannot be lower than what `mud.toml` asks for: lower the version there first.
 
 The newest version may be a new major release, which can break your code. `mud` does not stop at one, but it says so, and how to go back:
 

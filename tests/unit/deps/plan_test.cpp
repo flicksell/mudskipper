@@ -549,8 +549,8 @@ TEST_CASE("add: another version of a library that is there needs mud.toml and th
 }
 
 TEST_CASE("add: a name the index lacks gets the best help there is") {
-  const auto index = index_of({index_entry("zlib", "1.3.2"), index_entry("libpng", "1.6.59",
-                                                                          {"PNG"})});
+  const auto index = index_of({index_entry("libpng", "1.6.59", {"PNG"}),
+                               index_entry("zlib", "1.3.2")}); // in the order of their names
   const auto help = [&](const std::string& name) {
     const auto dep = mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);
     REQUIRE_FALSE(dep);
@@ -560,6 +560,12 @@ TEST_CASE("add: a name the index lacks gets the best help there is") {
   };
   CHECK(help("png") == "the package is called `libpng`: mud add libpng");
   CHECK(help("zlb") == "did you mean `zlib`?");
+  // As a find_package writes it: no valid name, and still known.
+  for (const auto& [name, meant] : {std::pair{"ZLIB", "zlib"}, std::pair{"PNG", "libpng"}}) {
+    const auto dep = mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);
+    REQUIRE_FALSE(dep);
+    CHECK(dep.error().help == "the package is called `" + std::string(meant) + "`: mud add " + meant);
+  }
   CHECK(help("somethingelse") == "look for it with `mud search`, or add it from its repository: "
         "mud add somethingelse --git <url>");
 }

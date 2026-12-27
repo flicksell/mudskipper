@@ -465,16 +465,19 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
                              const std::vector<ManifestDep>& manifest,
                              const Index& index, const std::optional<std::string>& url_owner) {
   const auto [name, version] = name_and_version(request.name);
+  const bool from_index = request.git.empty() && request.url.empty() && request.path.empty();
   if (!is_package_name(name)) {
+    // `ZLIB`, as a find_package calls it, is a library all the same.
     return fail(ticked(name) + " is not a valid dependency name",
-                "a name is lower-case letters, digits and `_ . + -`, starting with a letter or "
-                "digit",
+                from_index && guess_package(index, name)
+                    ? not_in_index_help(name, index)
+                    : "a name is lower-case letters, digits and `_ . + -`, starting with a letter or "
+                      "digit",
                 exit_usage);
   }
   if (!request.git.empty() + !request.url.empty() + !request.path.empty() > 1) {
     return fail("only one of `--git`, `--url` and `--path` may be used", {}, exit_usage);
   }
-  const bool from_index = request.git.empty() && request.url.empty() && request.path.empty();
   if (request.name.find('@') != std::string::npos && !from_index) {
     return fail("`@" + version + "` names a version of the index, and the source is given",
                 "leave it out, or the source", exit_usage);

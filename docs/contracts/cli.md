@@ -92,7 +92,7 @@ They write:
 
 ### `mud clean`
 
-Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds and prints nothing, else one line: `Removing .mud/ and compile_commands.json`, or the one of them that is there. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one more line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
+Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. It prints one line: `Removing .mud/ and compile_commands.json`, or the one of them that is there; with nothing to delete it succeeds with `Removing nothing: there are no build files here`. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one more line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
 
 ### Dependencies in `build`, `run` and `test`
 
@@ -142,7 +142,7 @@ Usage errors (exit 2), with nothing changed:
 - no dependency name is given;
 - the name is already in either table at another version than the one after `@`, or with another source than the one given. The help says to edit `mud.toml`; for a version of the index, also to run `mud update <name>@<version>` then, without which a higher pin stays;
 - the name is in `[overrides]`. The help says to move its entry to the table it was added to;
-- the name is not a valid dependency name;
+- the name is not a valid dependency name. When the index knows it, as it does `ZLIB`, the help is that of a name the index does not have (below);
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise `mud search` and the `--git` form;
 - the version after `@` is not one the index has, whose help lists those it has, or is withdrawn, whose message is the reason; or a source is given as well;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
