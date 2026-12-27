@@ -8,7 +8,7 @@
 
 std::unique_ptr<Gpu> Gpu::open(std::string& why) {
   if (volkInitialize() != VK_SUCCESS) {
-    why = "no Vulkan driver: the Vulkan loader is not installed";
+    why = "no Vulkan driver (the Vulkan loader is not installed)";
     return nullptr;
   }
   std::unique_ptr<Gpu> gpu(new Gpu);
@@ -18,7 +18,7 @@ std::unique_ptr<Gpu> Gpu::open(std::string& why) {
                             .set_headless()
                             .build();
   if (!instance) {
-    why = "no Vulkan driver: " + instance.error().message();
+    why = "no Vulkan driver (" + instance.error().message() + ")";
     return nullptr;
   }
   gpu->instance = *instance;

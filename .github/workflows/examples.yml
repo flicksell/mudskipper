@@ -62,6 +62,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev uuid-dev
 
+      # So that engine-start is seen with a Vulkan driver here, one that needs no graphics card on
+      # Linux, and without one on Windows.
+      - name: A Vulkan driver
+        if: runner.os != 'Windows' && matrix.part != 'Small'
+        shell: bash
+        run: if [ "$RUNNER_OS" = macOS ]; then brew install molten-vk vulkan-loader; else sudo apt-get install -y libvulkan1 mesa-vulkan-drivers; fi
+
       - name: Build mud
         if: runner.os != 'Windows'
         shell: bash
