@@ -81,10 +81,12 @@ bool in_path_fingerprint(const std::filesystem::path& dir, const std::filesystem
 // `patterns`, which start with `/` at the folder and are otherwise those of a .gitignore. A
 // shallow clone that downloads those files only, where the remote allows it. Returns the commit.
 // Errors: git is not installed (the help names the install command); the clone fails; the commit
-// has no such folder.
+// has no such folder; `folder` or a folder above it is a symbolic link in the commit, or something
+// in it that `no_link` names, by its path there.
 Result<std::string> fetch_git_folder(const std::string& url, const std::string& branch,
                                      const std::string& folder,
                                      const std::vector<std::string>& patterns,
+                                     const std::function<bool(std::string_view)>& no_link,
                                      const std::filesystem::path& dest);
 
 // A file of the source at `dir` that is only the pointer Git LFS commits in place of the file

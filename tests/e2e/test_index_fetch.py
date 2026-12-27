@@ -286,6 +286,46 @@ class IndexFetchTest(MudTestCase):
         self.assertOk(info)
         self.assertRegex(info.out, r"(?m)^  from +the index built into mud$")
 
+    def test_an_update_puts_a_damaged_copy_right(self):
+        """The index has nothing newer, so what is fetched is the commit the copy is of."""
+        env = self.env_with(self.index_repo({"basic-leaf": {**self.leaf_entry(), "files": {"x.txt": "x\n"}}}))
+        self.assertOk(self.mud("index", "update", env=env))
+        [placed] = (self.home / "index").glob("*/*/libraries/basic-leaf/versions/*/files/x.txt")
+        library = placed.parents[3] / "library.toml"
+        good = library.read_bytes()
+        placed.unlink()
+        library.write_bytes(b"")
+        self.assertIn("the fetched index does not load", self.mud("doctor", env=env).err)
+        self.assertOk(self.mud("index", "update", env=env))
+        self.assertEqual((library.read_bytes(), placed.read_bytes()), (good, b"x\n"))
+        self.assertRegex(self.mud("doctor", env=env).out, r"(?m)^ok    index     fetched from ")
+
+    def test_a_link_in_an_index_is_an_error(self):
+        """Not the folder it leads to, and not passed over: a patch would be missing."""
+        good = self.env_with(self.index_repo({"basic-leaf": self.leaf_entry()}))
+        self.assertOk(self.mud("index", "update", env=good))
+        repo = self.tmp / "index-repo"
+        target = self.tmp / "target"
+        target.write_text("../../elsewhere", encoding="utf-8")
+        link = self._git(repo, "hash-object", "-w", str(target))
+        leaf = "registry/libraries/basic-leaf"
+        for path, source in ((f"{leaf}/versions/1.0.0/patches", good["MUD_INDEX"]),
+                             (f"{leaf}/versions/2.0.0", good["MUD_INDEX"]),
+                             ("registry/libraries/other", good["MUD_INDEX"]),
+                             ("other", f"{repo.as_uri()}#main:other")):
+            with self.subTest(path):
+                # Written into the commit, since not every system lets a user make a link.
+                self._git(repo, "update-index", "--add", "--cacheinfo", f"120000,{link},{path}")
+                self._git(repo, "commit", "--quiet", "--message", "a link")
+                res = self.mud("index", "update", env=self.env_with(source))
+                self.assertExit(res, 1)
+                self.assertIn(f"it holds a symbolic link: {path}", res.err)
+                self._git(repo, "update-index", "--force-remove", path)
+        # One that mud does not read is nothing to it.
+        self._git(repo, "update-index", "--add", "--cacheinfo", f"120000,{link},{leaf}/example/data")
+        self._git(repo, "commit", "--quiet", "--message", "an example's link")
+        self.assertOk(self.mud("index", "update", env=good))
+
     def test_a_lockfile_without_entries_still_builds_and_records_them(self):
         url, rev = self.lib_repo("basic-leaf")
         entry = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}
