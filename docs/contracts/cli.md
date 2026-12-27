@@ -230,7 +230,7 @@ ok    network   github.com answers
 |---|---|---|
 | `compiler` | The compiler detection of [toolchain.md](toolchain.md) (`CC` and `CXX` included): its identity, version and path, against the oldest version with C++20, `mud`'s default standard (Apple Clang 12, Clang 10, GCC 10, MSVC 19.29; older is `warn`) | No compiler is found; the fix is the detection error's help. A `CC` or `CXX` that holds a command (`ccache cc`, `gcc -m32`), which an open build takes and an isolated one refuses, is `warn` and says so |
 | `xcode` (macOS) | `xcode-select -p`, and the SDK version | The command line tools are not installed; fix `xcode-select --install` |
-| `msvc` (Windows) | The Visual Studio install of the detected compiler (`VSINSTALLDIR`) and the Windows SDK | No Visual Studio with the C++ tools, or no Windows SDK |
+| `msvc` (Windows) | The Visual Studio install of the detected compiler (`VSINSTALLDIR`) and the Windows SDK | No Windows SDK. Without a compiler the row is left out: `compiler` says why |
 | `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file, or a program whose `--version` does not answer like the tool; a `MUD_CMAKE` older than 3.28 |
 | `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md) |
 | `perl` (Windows) | `perl` on `PATH`, which OpenSSL's build and other `commands` recipes run there ([backends.md](backends.md)) | Never: missing is `warn`, with `winget install StrawberryPerl.StrawberryPerl` |
@@ -296,7 +296,7 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 ```
 
 - **Progress.** On a terminal, and with neither `-q` nor `-v`, one more line is written over and gone before the next: how much of a download has arrived (`cmake-4.5.1-linux-x86_64.tar.gz: 21 of 64 MB`), that an archive is unpacked, which step a dependency's build is at, and that a pin is checked with its repository ([lockfile.md](lockfile.md), "What the repository is asked"). Elsewhere nothing of it is written.
-- **Interrupts.** On Ctrl-C the running program ends first (Ninja deletes what it had half made), then `mud` ends by the same signal, with no error of its own. The next run goes on from there.
+- **Interrupts.** On Ctrl-C the running program ends first (Ninja deletes what it had half made), then `mud` ends by the same signal, with no error of its own. The next run goes on from there. On Windows, `mud` itself ends what still runs of a tool after two seconds, and at a second Ctrl-C at once: a Ninja of the machine's own (`MUD_NINJA`) may not pass the interrupt on.
 - Verbs in use: `Creating`, `Keeping`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`, `Skipping`, `Moving`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else, for a `path` dependency, its path in parentheses (`greet (../greet)`); else nothing (an archive).
 - `Finished` ends with which kind of build it was: `, isolated` for every project without its own CMake, whose builds always are, and for one with it `, isolated`, `, isolated but for <N>`, `, no library from this machine` or `, not isolated`, with a `Using ...` line before it about what comes from this machine when the project was configured since that was last said ([wrapped.md](wrapped.md), "What is said"). An open build's `Configuring` line ends in `as CMake does on this machine`.
@@ -309,7 +309,9 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
 - `Finished <profile> in <time>, <kind>`: the time includes downloading CMake and Ninja and everything done for dependencies, and not the wait for another `mud` process.
 - During configure, CMake's output is hidden unless configure fails or `-v` is given.
 - `-q` hides status lines, and hides build-tool output unless the build fails.
-- Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it).
+- Colour only when stderr is a terminal and `NO_COLOR` is not in the environment (set to anything, even empty, disables it). A console of Windows shows escape sequences as text until it is asked to read them, so `mud` asks; one that cannot gets no colour.
+- **The code page of a console on Windows** is UTF-8 while `mud` works, and what it was before when `mud` ends or is interrupted, and for the programs of `mud run` and `mud test`. The compiler writes in the console's code page, and Ninja keeps the paths of headers as the compiler writes them: in another one, no header in a folder such as `José` would be found again.
+- A fault of `mud`'s own (an exception that no module caught) is an error like any other, with where to report it as its help, and exit code 1.
 
 ### What reaches the terminal
 

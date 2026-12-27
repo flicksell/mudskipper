@@ -1,5 +1,6 @@
 // File helpers shared across modules.
 #pragma once
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -110,7 +111,19 @@ Result<void> copy_tree(const std::filesystem::path& from, const std::filesystem:
 // or folders in it are read-only (a source of the store, or what a build copied from one):
 // write permission is given back to everything under it but links, and the removal is tried
 // again. A missing `path` is no error. Links are removed, never followed.
-std::error_code remove_tree(const std::filesystem::path& path);
+//
+// On Windows a file that is open elsewhere cannot be removed: it is tried for a second, as for
+// rename_path, and `kept`, when given, is then the first of those that are still there.
+std::error_code remove_tree(const std::filesystem::path& path,
+                            std::filesystem::path* kept = nullptr);
+
+// The same, as an error that names what could not be removed, and says what to do about it.
+Result<void> remove_folder(const std::filesystem::path& path);
+
+// Windows: what to do when something failed on `path`, or on what is made in that folder, when it
+// is longer than `most` characters: the message of the system, "no such file or directory", does
+// not say so. Else empty.
+std::string long_path_help(const std::filesystem::path& path, std::size_t most);
 
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts
 // with a capital and ends with a full stop, is given a lower-case start and no full stop.

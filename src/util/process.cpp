@@ -201,8 +201,10 @@ std::string failure(const Command& command, const std::string& reason) {
 }
 
 // Starts the child with the given standard handles, which must be inheritable. They are the
-// only handles it inherits. Returns the process handle.
-Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) {
+// only handles it inherits. With `job`, the child and all it starts are in that job object.
+// Returns the process handle.
+Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err,
+                     HANDLE job = nullptr) {
   const Environment environment = child_environment(command);
 
   // A bare name is looked up on the PATH the child will have.
@@ -283,26 +285,132 @@ Result<Handle> spawn(const Command& command, HANDLE in, HANDLE out, HANDLE err) 
   PROCESS_INFORMATION process = {};
   const BOOL started = CreateProcessW(
       application.c_str(), line.data(), nullptr, nullptr, TRUE,
-      CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, block.data(),
+      CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT |
+          (job != nullptr ? CREATE_SUSPENDED : 0), // until it is in the job
+      block.data(),
       cwd.empty() ? nullptr : cwd.c_str(), &startup.StartupInfo, &process);
   const DWORD code = GetLastError();
   DeleteProcThreadAttributeList(attributes);
   if (!started) {
     return fail(failure(command, win32::error_text(code)));
   }
+  if (job != nullptr) {
+    // Where this is refused, an interrupt waits for the child and what it has started.
+    AssignProcessToJobObject(job, process.hProcess);
+    ResumeThread(process.hThread);
+  }
   CloseHandle(process.hThread);
   return Handle(process.hProcess);
 }
 
+// The tools that run for capture(), each with all it has started.
+struct RunningTool {
+  HANDLE job = nullptr;
+  DWORD process = 0;
+};
+std::mutex running_mutex;
+std::vector<RunningTool> running_tools;
+
+// Whether `process` is the server that every compiler on the machine writes its debug information
+// through, which the first one starts: another build may be using it.
+bool is_shared_server(HANDLE process) {
+  std::wstring path(32768, L'\0');
+  DWORD size = static_cast<DWORD>(path.size());
+  if (!QueryFullProcessImageNameW(process, 0, path.data(), &size)) {
+    return false;
+  }
+  path.resize(size);
+  return CompareStringOrdinal(fs::path(path).filename().c_str(), -1, L"mspdbsrv.exe", -1, TRUE) ==
+         CSTR_EQUAL;
+}
+
+// Ends what the running tools have started, and with `themselves` the tools too. False when none
+// runs.
+bool end_tools(bool themselves) {
+  const std::lock_guard hold(running_mutex);
+  for (const RunningTool& tool : running_tools) {
+    constexpr DWORD most = 4096;
+    std::vector<ULONG_PTR> buffer(most + sizeof(JOBOBJECT_BASIC_PROCESS_ID_LIST) / sizeof(ULONG_PTR));
+    auto* list = reinterpret_cast<JOBOBJECT_BASIC_PROCESS_ID_LIST*>(buffer.data());
+    if (!QueryInformationJobObject(tool.job, JobObjectBasicProcessIdList, list,
+                                   static_cast<DWORD>(buffer.size() * sizeof(ULONG_PTR)), nullptr)) {
+      continue;
+    }
+    for (DWORD i = 0; i < list->NumberOfProcessIdsInList; ++i) {
+      const DWORD id = static_cast<DWORD>(list->ProcessIdList[i]);
+      if (id == tool.process && !themselves) {
+        continue;
+      }
+      const Handle process(
+          OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id));
+      if (process.valid() && !is_shared_server(process.get())) {
+        TerminateProcess(process.get(), 0xC000013A); // STATUS_CONTROL_C_EXIT
+      }
+    }
+  }
+  return !running_tools.empty();
+}
+
 std::atomic<bool> interrupted_flag = false;
 
+// Runs on a thread of its own, which Windows starts for each event.
 BOOL WINAPI on_console_event(DWORD event) {
   if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
     return FALSE;
   }
-  interrupted_flag = true;
-  return TRUE; // the child gets it as well, and ends first
+  // The child gets it as well, and ends first: mud's own Ninja does at once, with its steps. With
+  // another Ninja (that of the CI's machines) a step was seen to run to its end. What a tool has
+  // started is ended after two seconds, which leaves Ninja to take away what was half made, and
+  // the tool itself three seconds later. A second Ctrl-C does not wait.
+  if (interrupted_flag.exchange(true)) {
+    end_tools(true);
+    return TRUE;
+  }
+  const auto ended_within = [](int milliseconds) {
+    for (int waited = 0; waited < milliseconds; waited += 50) {
+      {
+        const std::lock_guard hold(running_mutex);
+        if (running_tools.empty()) {
+          return true;
+        }
+      }
+      Sleep(50);
+    }
+    return false;
+  };
+  if (!ended_within(2000) && end_tools(false) && !ended_within(3000)) {
+    end_tools(true);
+  }
+  return TRUE;
 }
+
+// A job object for a tool, which is among the running ones while this exists.
+class ToolJob {
+public:
+  ToolJob() : job_(CreateJobObjectW(nullptr, nullptr)) {
+    // A program that is to outlive the tool, such as the compiler's server, may leave it.
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+    SetInformationJobObject(job_.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits);
+  }
+  ~ToolJob() {
+    const std::lock_guard hold(running_mutex);
+    std::erase_if(running_tools, [&](const RunningTool& tool) { return tool.job == job_.get(); });
+  }
+  ToolJob(const ToolJob&) = delete;
+  ToolJob& operator=(const ToolJob&) = delete;
+
+  HANDLE get() const { return job_.get(); }
+  void runs(HANDLE process) {
+    if (job_.valid()) {
+      const std::lock_guard hold(running_mutex);
+      running_tools.push_back({job_.get(), GetProcessId(process)});
+    }
+  }
+
+private:
+  Handle job_;
+};
 
 // While one exists an interrupt is only remembered.
 struct InterruptGuard {
@@ -311,6 +419,36 @@ struct InterruptGuard {
   InterruptGuard(const InterruptGuard&) = delete;
   InterruptGuard& operator=(const InterruptGuard&) = delete;
 };
+
+// The code pages the console had, while it is in UTF-8; else 0.
+std::atomic<UINT> output_before = 0;
+std::atomic<UINT> input_before = 0;
+bool utf8_wanted = false; // a Utf8Console exists
+
+void console_in_utf8() {
+  // 0 without a console.
+  if (const UINT now = GetConsoleOutputCP(); now != 0 && now != CP_UTF8 && SetConsoleOutputCP(CP_UTF8)) {
+    output_before = now;
+  }
+  if (const UINT now = GetConsoleCP(); now != 0 && now != CP_UTF8 && SetConsoleCP(CP_UTF8)) {
+    input_before = now;
+  }
+}
+
+void console_as_it_was() {
+  if (const UINT before = output_before.exchange(0); before != 0) {
+    SetConsoleOutputCP(before);
+  }
+  if (const UINT before = input_before.exchange(0); before != 0) {
+    SetConsoleCP(before);
+  }
+}
+
+// An event that ends mud, which no InterruptGuard has kept from here.
+BOOL WINAPI on_end(DWORD) {
+  console_as_it_was();
+  return FALSE;
+}
 
 Result<int> wait_for(const Handle& process, const Command& command) {
   DWORD code = 0;
@@ -374,8 +512,21 @@ bool open_pipe(Handle& read_end, Handle& write_end) {
 void end_if_interrupted() {
   if (interrupted_flag) {
     say_held_warnings();
+    console_as_it_was();
     ExitProcess(0xC000013A); // STATUS_CONTROL_C_EXIT
   }
+}
+
+Utf8Console::Utf8Console() {
+  utf8_wanted = true;
+  SetConsoleCtrlHandler(on_end, TRUE);
+  console_in_utf8();
+}
+
+Utf8Console::~Utf8Console() {
+  console_as_it_was();
+  SetConsoleCtrlHandler(on_end, FALSE);
+  utf8_wanted = false;
 }
 
 Result<int> run(const Command& command) {
@@ -387,11 +538,13 @@ Result<int> run(const Command& command) {
   const Handle out =
       standard_handle(command.stdout_to_stderr ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE);
   const Handle err = standard_handle(STD_ERROR_HANDLE);
+  console_as_it_was();
   auto process = spawn(command, in.get(), out.get(), err.get());
-  if (!process) {
-    return std::unexpected(process.error());
+  auto code = process ? wait_for(*process, command) : std::unexpected(process.error());
+  if (utf8_wanted) {
+    console_in_utf8();
   }
-  return wait_for(*process, command);
+  return code;
 }
 
 Result<Captured> capture(const Command& command) {
@@ -403,14 +556,16 @@ Result<Captured> capture(const Command& command) {
     return fail(failure(command, "pipe: " + win32::error_text(GetLastError())));
   }
   const InterruptGuard guard;
+  ToolJob job;
   const Handle in = command.share_stdin ? standard_handle(STD_INPUT_HANDLE) : null_device();
-  auto process = spawn(command, in.get(), out_write.get(), err_write.get());
+  auto process = spawn(command, in.get(), out_write.get(), err_write.get(), job.get());
   // Only the child holds the write ends now, so the reads end when it does.
   out_write.close();
   err_write.close();
   if (!process) {
     return std::unexpected(process.error());
   }
+  job.runs(process->get());
 
   Tee tee;
   if (command.on_output) {

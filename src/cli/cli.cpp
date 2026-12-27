@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cstddef>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -1369,8 +1370,19 @@ int run_cli(int argc, char** argv) {
   if (argc > 0 && fs::path(argv[0]).stem() == pkg_config_program_name) {
     return run_pkg_config(argc, argv);
   }
-  auto args = parse(argc, argv);
-  const Result<int> code = args ? execute(*args) : std::unexpected(args.error());
+  const Utf8Console console;
+  const Result<int> code = [&]() -> Result<int> {
+    // A module returns its errors; what it throws is a fault of mud's own, which must not end it
+    // without a word.
+    try {
+      auto args = parse(argc, argv);
+      return args ? execute(*args) : std::unexpected(args.error());
+    } catch (const std::exception& fault) {
+      return fail(std::string(names::tool) + " stopped at a fault of its own: " + fault.what(),
+                  "please report it, with the output of the same command with `-v`: "
+                  "https://github.com/flicksell/mudskipper/issues");
+    }
+  }();
   if (!code) {
     Error error = code.error();
     if (error.help.empty()) {

@@ -1,0 +1,83 @@
+name: First hour on Windows
+
+# A new user's first hour on Windows, played by tests/first_hour/sessions.py: the install script,
+# the shells, the pages of the documentation, an existing project, and what goes wrong on a real
+# machine. Started by hand before a release, with the tag of a release to test its archive, or
+# without one to test this branch. The transcripts are the artifacts: read them.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: A tag, such as v0.1.0; empty for this branch
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: The archive
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build this branch
+        if: inputs.release == ''
+        uses: ./.github/actions/build-mud
+      - name: Pack it, or download the release's
+        shell: bash
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          mkdir dist
+          cd dist
+          archive=mud-x86_64-pc-windows-msvc.zip
+          if [ -n "$RELEASE" ]; then
+            url=https://github.com/flicksell/mudskipper/releases/download/$RELEASE
+            curl -fsSLO "$url/$archive" -O "$url/$archive.sha256"
+          else
+            7z a -tzip "$archive" ../build/mud.exe ../LICENSE > /dev/null
+            sha256sum "$archive" > "$archive.sha256"
+          fi
+          ls -l
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: archive
+          path: dist
+          retention-days: 3
+
+  sessions:
+    name: ${{ matrix.part }} on ${{ matrix.os }}
+    needs: archive
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, part: start documents existing }
+          - { os: windows-2025, part: start documents existing }
+          - { os: windows-2022, part: stranger faults }
+          - { os: windows-2025, part: stranger faults }
+          - { os: windows-2025, part: tools }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: archive
+          path: dist
+      - name: Play the sessions
+        shell: bash
+        env:
+          PARTS: ${{ matrix.part }}
+        run: python tests/first_hour/sessions.py --dist dist --out transcripts $PARTS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: transcripts of ${{ matrix.part }} on ${{ matrix.os }}
+          path: transcripts
