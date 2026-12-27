@@ -67,6 +67,8 @@ struct Index {
 struct IndexFile {
   std::string name;
   std::string text;
+
+  bool operator==(const IndexFile&) const = default;
 };
 
 // The files of one library's folder.
@@ -90,14 +92,25 @@ Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files,
 Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where = {},
                          std::string_view system = host_system());
 
+// The same for a copy fetched from the index source. When that names a host, a stranger may have
+// written it: a source it gives that names a folder or a file of this machine is an error.
+Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::string_view where = {});
+
+// Whether `url` names a host: a `<scheme>://` URL other than `file://`, or git's
+// `user@host:path`. Not a local path, and not a `<transport>::<address>` remote helper.
+bool names_host(std::string_view url);
+
 // Whether mud reads the file at `path` of an index: a library.toml, a source.toml, a patch or
 // file of a version, or measured/installs.txt.
 bool index_reads(std::string_view path);
-// The same as patterns of git's sparse checkout.
+// Whether `path` is one of these files, a folder on the way to one, or what stands in its place.
+bool index_leads_through(std::string_view path);
+// The files of index_reads as patterns of git's sparse checkout.
 std::vector<std::string> index_read_patterns();
 
 // The files of the index in the folder `dir` that mud reads, by path. An error when it is no
-// folder, which `what` names, or when one cannot be read or is a symbolic link.
+// folder, which `what` names, when one cannot be read, when one or a folder on the way to it is a
+// symbolic link, or when they are too large together.
 Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
                                               const std::string& what);
 

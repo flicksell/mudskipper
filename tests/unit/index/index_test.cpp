@@ -708,6 +708,98 @@ TEST_CASE("index: load_index reads the libraries of MUD_REGISTRY and nothing els
   CHECK(empty->entries.empty());
 }
 
+TEST_CASE("index: what leads to a file that mud reads") {
+  for (const std::string_view path :
+       {"libraries", "libraries/a", "libraries/a/library.toml", "libraries/a/versions", "libraries/a/versions/1",
+        "libraries/a/versions/1/source.toml", "libraries/a/versions/1/patches", "libraries/a/versions/1/files",
+        "libraries/a/versions/1/files/b/c", "measured", "measured/installs.txt"}) {
+    CAPTURE(path);
+    CHECK(mud::index_leads_through(path));
+  }
+  for (const std::string_view path :
+       {"README.md", "tools", "measured/results.json", "libraries/a/notes.md", "libraries/a/example/b",
+        "libraries/a/versions/1/example", "libraries/a/versions/1/example/files", "libraries/a/versions/1/notes.md"}) {
+    CAPTURE(path);
+    CHECK_FALSE(mud::index_leads_through(path));
+  }
+}
+
+#ifndef _WIN32 // making a link needs a right there that a user often lacks
+TEST_CASE("index: a symbolic link anywhere mud reads is an error") {
+  namespace fs = std::filesystem;
+  test::TempDir outside;
+  put_library(outside.path, "foo", library_toml("foo", "https://github.com/org/foo"),
+              {{"1.0", version_toml("1.0")}});
+  test::put(outside.path / "libraries/foo/versions/1.0/files/secret", "not the index's\n");
+  test::put(outside.path / "libraries/foo/versions/1.0/patches/a.patch", "--- a\n");
+  test::put(outside.path / "measured/installs.txt", "foo 1.0\n");
+  REQUIRE(mud::read_index_dir(outside.path, "the index").has_value());
+  for (const std::string link :
+       {"libraries", "libraries/foo", "libraries/foo/library.toml", "libraries/foo/versions",
+        "libraries/foo/versions/1.0", "libraries/foo/versions/1.0/source.toml",
+        "libraries/foo/versions/1.0/files", "libraries/foo/versions/1.0/files/secret",
+        "libraries/foo/versions/1.0/patches", "measured", "measured/installs.txt"}) {
+    CAPTURE(link);
+    test::TempDir dir;
+    fs::copy(outside.path, dir.path, fs::copy_options::recursive);
+    fs::remove_all(dir.path / link);
+    fs::create_symlink(outside.path / link, dir.path / link);
+    const auto files = mud::read_index_dir(dir.path, "the index");
+    REQUIRE_FALSE(files.has_value());
+    CHECK(files.error().message == "the index holds a symbolic link: " + (dir.path / link).string());
+  }
+}
+#endif
+
+TEST_CASE("index: files that are too large together are not read") {
+  test::TempDir dir;
+  put_library(dir.path, "foo", library_toml("foo", "https://github.com/org/foo"),
+              {{"1.0", version_toml("1.0")}});
+  const std::filesystem::path files = dir.path / "libraries/foo/versions/1.0/files";
+  for (const char* name : {"a", "b"}) {
+    test::put(files / name, "");
+    std::filesystem::resize_file(files / name, 33 * 1024 * 1024);
+  }
+  const auto read = mud::read_index_dir(dir.path, "the index");
+  REQUIRE_FALSE(read.has_value());
+  CHECK(read.error().message ==
+        "the index is larger than 64 MB with " +
+            (dir.path / "libraries/foo/versions/1.0/files/b").string());
+  std::filesystem::remove(files / "b");
+  CHECK(mud::read_index_dir(dir.path, "the index").has_value());
+}
+
+TEST_CASE("index: one fetched from a host names no source on this machine") {
+  test::ScopedEnv no_registry(std::string(mud::names::env_registry), std::nullopt);
+  const auto fetched = [](std::string_view from, const std::string& git, const std::string& more = {}) {
+    test::ScopedEnv source(std::string(mud::names::env_index), std::string{from});
+    return mud::read_fetched_index({{"libraries/foo/library.toml", library_toml("foo", git, more)},
+                                    {"libraries/foo/versions/1.0/source.toml", version_toml("1.0")}});
+  };
+  const std::string host = "https://example.org/index#main";
+  const std::string vendor = "[windows.vendor.bar]\ngit = \"/srv/bar\"\nrev = \"" + rev_a + "\"\n" +
+                             "[linux.vendor.bar]\ngit = \"/srv/bar\"\nrev = \"" + rev_a + "\"\n" +
+                             "[macos.vendor.bar]\ngit = \"/srv/bar\"\nrev = \"" + rev_a + "\"\n";
+  for (const std::string local : {"file:///srv/foo", "FILE:///srv/foo", " file:///srv/foo", "/srv/foo", "../foo", ".",
+                                  "C:/foo", "\\\\\\\\server\\\\foo", "ext::sh -c id"}) {
+    CAPTURE(local);
+    const auto refused = fetched(host, local);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().message.starts_with("`foo` 1.0: its source must name a host: `"));
+    // An index on this machine is its user's own.
+    CHECK(fetched("/srv/index", local).has_value());
+    CHECK(fetched("file:///srv/index", local).has_value());
+  }
+  const auto refused = fetched(host, "https://github.com/org/foo", vendor);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().message == "`foo` 1.0: `vendor.bar` must name a host: `/srv/bar`");
+  for (const std::string good : {"https://github.com/org/foo", "http://example.org/foo", "git@github.com:org/foo.git",
+                                 "ssh://git@example.org/foo"}) {
+    CAPTURE(good);
+    CHECK(fetched(host, good).has_value());
+  }
+}
+
 TEST_CASE("index: the digest changes with the index's files and nothing else") {
   test::TempDir dir;
   const std::string fmt = library_toml("fmt", "https://github.com/fmtlib/fmt");
@@ -1660,6 +1752,18 @@ TEST_CASE("index: a source is one thing, of the library or of a version") {
   CHECK(index->find("foo", "1.0")->source.kind == mud::Pin::Kind::url);
   CHECK(index->find("foo", "1.0")->settings.vendor.at("bar").url == "https://example.org/bar.zip");
   CHECK(index->find("foo", "2.0")->source.url == "https://github.com/new/foo");
+
+  // So too in a system's table.
+  const auto windows = read({
+      {"libraries/foo/library.toml",
+       library_toml("foo", "https://github.com/org/foo",
+                    "[windows.vendor.bar]\ngit = \"https://github.com/org/bar\"\nrev = \"" + rev_a + "\"\n")},
+      {"libraries/foo/versions/1.0/source.toml",
+       version_toml("1.0", "[windows.vendor.bar]\nurl = \"https://example.org/bar.zip\"\nsha256 = \"" + hash_a +
+                               "\"\n")},
+  }, "windows");
+  REQUIRE_MESSAGE(windows, (windows ? std::string() : windows.error().message));
+  CHECK(windows->find("foo")->settings.vendor.at("bar").url == "https://example.org/bar.zip");
 }
 
 TEST_CASE("index: what a library's files may not say") {

@@ -175,6 +175,9 @@ def _checked():
     for path in sorted(GITHUB.rglob("*")):
         if path.suffix not in (".yml", ".yaml") or path.parent.name == "ISSUE_TEMPLATE":
             continue
+        # winget's manifests are YAML too. GitHub runs none: an action is a file named `action`.
+        if GITHUB / "release" / "winget" / "manifests" in path.parents and path.stem != "action":
+            continue
         place = path.relative_to(REPO).as_posix()
         files[path] = "./" + (place.rsplit("/", 1)[0] if path.stem == "action" else place)
     return files

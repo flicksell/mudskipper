@@ -115,7 +115,7 @@ Rules that follow:
 - allows the protocols `file`, `git`, `http`, `https` and `ssh`, unless the user sets `GIT_ALLOW_PROTOCOL`, and in a repository `mud` did not make none at all, nor a credential helper;
 - never waits for a password.
 
-`git apply` patches a source that is no repository: it runs in the staging folder with none named, and with the folders above it closed to the search (`GIT_CEILING_DIRECTORIES`), since inside a repository it would pass over the files that are not of that repository.
+`git apply` patches a source that is no repository: it runs in the staging folder with none named, since inside a repository it would pass over the files that are not of that repository. It gets `core.symlinks=false`, so that no patch can make a symbolic link.
 
 The user's own configuration, such as a credential helper or `core.sshCommand` in `~/.gitconfig`, applies as usual.
 
