@@ -21,7 +21,7 @@ def steps(text, after, before=None):
     text = text[text.index(after) + len(after):]
     text = text[:text.index(before)] if before else text
     text = re.sub(r"@\S+( # v\S+)?$", "", text, flags=re.M)
-    return text.replace("${{ github.run_id }}-${{ github.run_attempt }}-", "").strip()
+    return text.replace("${{ github.run_id }}-", "").strip()
 
 
 class Guide(unittest.TestCase):

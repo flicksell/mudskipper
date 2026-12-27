@@ -76,8 +76,8 @@ jobs:
             mud-home/tools
             mud-home/pins
             mud-home/resolved
-          key: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
-          restore-keys: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
+          key: ${{ github.run_id }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
+          restore-keys: ${{ github.run_id }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
 
       - name: Test
         working-directory: project
@@ -161,8 +161,8 @@ jobs:
             mud-home/tools
             mud-home/pins
             mud-home/resolved
-          key: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
-          restore-keys: ${{ github.run_id }}-${{ github.run_attempt }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
+          key: ${{ github.run_id }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-${{ hashFiles('project/mud.lock', 'project/mud.toml') }}
+          restore-keys: ${{ github.run_id }}-mud-${{ matrix.os }}-${{ env.MUD_VERSION }}-
 
       - name: Test
         working-directory: project

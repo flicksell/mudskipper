@@ -17,14 +17,14 @@ Status: the release path is built and tested with `workflow_dispatch`; **no rele
 
 The names carry no version, so that `https://github.com/flicksell/mudskipper/releases/latest/download/<archive>` always names the newest one; `mud --version` says which it is.
 
-Sizes, from run [50540981552](https://github.com/flicksell/mudskipper/actions/runs/50540981552) (version 0.0.1):
+Sizes, from run [52123039734](https://github.com/flicksell/mudskipper/actions/runs/52123039734) (2026-12-27, version 0.1.0), about twice those of a week before, since the binary holds more code and a larger index:
 
 | Archive | Archive | Stripped binary |
 |---|---|---|
-| `mud-x86_64-unknown-linux-musl.tar.gz` | 2.3 MB (2,310,414 bytes) | 5.2 MB (5,196,144) |
-| `mud-aarch64-unknown-linux-musl.tar.gz` | 2.0 MB (2,035,528) | 4.4 MB (4,393,288) |
-| `mud-universal-apple-darwin.tar.gz` | 2.6 MB (2,568,288) | 5.6 MB (5,605,552), both slices |
-| `mud-x86_64-pc-windows-msvc.zip` | 1.2 MB (1,200,196) | 2.8 MB (2,787,328) |
+| `mud-x86_64-unknown-linux-musl.tar.gz` | 3.9 MB (3,925,754 bytes) | 8.7 MB (8,730,360) |
+| `mud-aarch64-unknown-linux-musl.tar.gz` | 3.5 MB (3,452,034) | 7.3 MB (7,280,632) |
+| `mud-universal-apple-darwin.tar.gz` | 5.2 MB (5,234,401) | 11.3 MB (11,332,272), both slices |
+| `mud-x86_64-pc-windows-msvc.zip` | 2.3 MB (2,320,035) | 5.5 MB (5,451,264) |
 
 ## Choices
 
