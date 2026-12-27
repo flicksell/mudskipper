@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #ifdef _WIN32
@@ -38,6 +39,7 @@ if(NOT DEFINED MUD_READ)
   set(MUD_READ TRUE)
   set(MUD_SYSTEM "${CMAKE_SYSTEM_NAME}")
   set(MUD_VERSION "${CMAKE_SYSTEM_VERSION}")
+  set(MUD_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}")
   set(MUD_CC "${CMAKE_C_COMPILER}")
   set(MUD_CXX "${CMAKE_CXX_COMPILER}")
   set(MUD_ARCHITECTURES "${CMAKE_OSX_ARCHITECTURES}")
@@ -52,10 +54,10 @@ constexpr std::string_view probe_project = R"cmake(cmake_minimum_required(VERSIO
 project(mud_target NONE)
 set(report "${CMAKE_BINARY_DIR}/target.txt")
 file(WRITE "${report}" "")
-macro(say name value)
+function(say name value) # a macro would read a value's backslashes again
   string(REPLACE "\n" " " text "${value}")
   file(APPEND "${report}" "${name}=${text}\n")
-endmacro()
+endfunction()
 set(target FALSE)
 if(NOT MUD_SYSTEM STREQUAL "")
   set(target TRUE)
@@ -68,6 +70,11 @@ foreach(pair "MUD_CC|@CC@" "MUD_CXX|@CXX@")
   list(GET pair 0 variable)
   list(GET pair 1 own)
   set(named "${${variable}}")
+  if(CMAKE_HOST_WIN32) # where a path is the same in any case and with either slash
+    string(REPLACE "\\" "/" named "${named}")
+    string(TOLOWER "${named}" named)
+    string(TOLOWER "${own}" own)
+  endif()
   if(named STREQUAL "" OR named STREQUAL own)
     continue()
   endif()
@@ -81,11 +88,12 @@ foreach(pair "MUD_CC|@CC@" "MUD_CXX|@CXX@")
   endif()
 endforeach()
 say(named-system "${MUD_SYSTEM}")
+say(named-processor "${MUD_PROCESSOR}")
 say(named-cc "${MUD_CC}")
 say(named-cxx "${MUD_CXX}")
 say(processor "${CMAKE_SYSTEM_PROCESSOR}")
 say(target ${target})
-if(NOT target OR NOT "@REFUSED_HOST@" STREQUAL "")
+if(NOT target OR NOT "@NAMES_ONLY@" STREQUAL "")
   return()
 endif()
 
@@ -105,6 +113,7 @@ else()
   say(suffix "${CMAKE_EXECUTABLE_SUFFIX}")
 endif()
 say(link-flags "${CMAKE_EXE_LINKER_FLAGS}")
+say(architecture "${CMAKE_CXX_COMPILER_ARCHITECTURE_ID}")
 foreach(property COMPILE_OPTIONS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES LINK_OPTIONS)
   get_directory_property(value ${property})
   say(${property} "${value}")
@@ -127,6 +136,10 @@ foreach(language C CXX)
     ${CMAKE_${language}_IMPLICIT_LINK_DIRECTORIES})
   execute_process(COMMAND "${CMAKE_${language}_COMPILER}" --version
     OUTPUT_FILE "${CMAKE_BINARY_DIR}/version-${language}.txt" ERROR_QUIET)
+  if(CMAKE_${language}_COMPILER_ID STREQUAL "MSVC" OR
+      CMAKE_${language}_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    continue() # mud asks these itself
+  endif()
   # The macros it predefines with the target's flags.
   separate_arguments(flags NATIVE_COMMAND "${CMAKE_${language}_FLAGS}")
   if(CMAKE_${language}_COMPILER_TARGET AND CMAKE_${language}_COMPILE_OPTIONS_TARGET)
@@ -203,6 +216,12 @@ std::string_view cmake_name(Os os) {
   return os == Os::macos ? "Darwin" : os == Os::windows ? "Windows" : "Linux";
 }
 
+// `processor`, as Visual Studio or Windows names it, in mud's words: "arm64", "x86_64", "x86".
+std::string processor_named(const std::string& processor) {
+  const std::string target = internal::msvc_target(processor);
+  return target.empty() ? processor : target == "x64" ? "x86_64" : target;
+}
+
 // The processor a compiler that predefines `macros` compiles for, in mud's words, or empty.
 std::string processor_in(std::string_view macros) {
   for (const auto& [macro, name] :
@@ -219,6 +238,9 @@ std::string processor_in(std::string_view macros) {
 
 // A folder that is no part of a target's platform on any machine: the machine's own.
 bool machine_folder(const fs::path& path) {
+  if (path == path.root_path()) { // of a drive too
+    return true;
+  }
   static const std::set<std::string> folders = {
       "/",          "/usr",           "/lib",           "/lib32",        "/lib64",
       "/usr/lib",   "/usr/lib32",     "/usr/lib64",     "/usr/include",  "/usr/local",
@@ -331,7 +353,9 @@ ToolchainTarget internal::parse_target(std::string_view report, std::string_view
   ToolchainTarget target;
   target.system = said["system"];
   const std::string by_macros = processor_in(macros);
-  const std::string processor = by_macros.empty() ? said["processor"] : by_macros;
+  const std::string processor = !by_macros.empty()            ? by_macros
+                                : said["architecture"].empty() ? said["processor"]
+                                                               : processor_named(said["architecture"]);
   target.name = target.system == "Darwin" ? "macOS" : target.system;
   if (!processor.empty()) {
     target.name += " " + processor;
@@ -355,7 +379,8 @@ ToolchainTarget internal::parse_target(std::string_view report, std::string_view
   target.shared_libraries = said["shared"] == "TRUE";
   const bool names_compiler = !said["named-cc"].empty() || !said["named-cxx"].empty();
   target.own_compiler = !names_compiler && (said["named-system"].empty() ||
-                                            (os == Os::macos && target.system == "Darwin"));
+                                            (os == Os::macos && target.system == "Darwin") ||
+                                            (os == Os::windows && target.system == "Windows"));
   const auto bare = [](const std::string& compiler) {
     return !compiler.empty() && compiler.find_first_of("/\\;") == std::string::npos;
   };
@@ -425,7 +450,7 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
       {"HOST_ARCH", std::string(to_string(internal::host_arch()))},
       {"CC", host == nullptr ? "" : host->cc.generic_string()},
       {"CXX", host == nullptr ? "" : host->cxx.generic_string()},
-      {"REFUSED_HOST", os == Os::windows ? "windows" : ""},
+      {"NAMES_ONLY", ""},
       {"OWN_SYSTEM", os == Os::macos ? "^(Darwin)?$" : "^$"},
       {"OWN_COMPILERS", ""},
       {"OWN_SDK", ""},
@@ -445,11 +470,6 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
       }
     }
   }
-  if (auto written = write_file(scratch.dir / "CMakeLists.txt", filled(probe_project, values));
-      !written) {
-    return std::unexpected(written.error());
-  }
-
   // Which variables and options the file mentions is known of itself at once, and of what it
   // includes once CMake has read it: then it is read again with those as well.
   std::string text = read_file(file).value_or("");
@@ -458,75 +478,90 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
   std::map<std::string, std::string> given;
   std::string output;
   int exit_code = 0;
-  for (bool again = true; again;) {
-    environment.clear();
-    given.clear();
-    for (const std::string& name : internal::environment_names(text)) {
-      if (const auto value = get_env(name); value && !value->empty()) {
-        environment[name] = *value;
+  // With `names_only`, no further than what the file names, which needs no compiler.
+  const auto ask = [&](bool names_only,
+                       const std::map<std::string, std::string>& base) -> Result<void> {
+    values["NAMES_ONLY"] = names_only ? "TRUE" : "";
+    if (auto written = write_file(scratch.dir / "CMakeLists.txt", filled(probe_project, values));
+        !written) {
+      return std::unexpected(written.error());
+    }
+    for (bool again = true; again;) {
+      environment.clear();
+      given.clear();
+      for (const std::string& name : internal::environment_names(text)) {
+        if (const auto value = get_env(name); value && !value->empty()) {
+          environment[name] = *value;
+        }
       }
-    }
-    std::string wrapper;
-    for (const auto& [name, value] : options) {
-      if (internal::mentions(text, name)) {
-        given[name] = value;
-        wrapper += "set(" + name + " " + cmake_quoted(value) + " CACHE STRING \"\")\n";
+      std::string wrapper;
+      for (const auto& [name, value] : options) {
+        if (internal::mentions(text, name)) {
+          given[name] = value;
+          wrapper += "set(" + name + " " + cmake_quoted(value) + " CACHE STRING \"\")\n";
+        }
       }
-    }
-    wrapper += "include(" + cmake_quoted(file.generic_string()) + ")\n";
-    wrapper += filled(probe_toolchain, values);
-    if (os == Os::macos) {
-      wrapper += internal::apple_cache_entries;
-    }
-    (void)remove_tree(build);
-    for (const auto& [path, content] :
-         {std::pair{scratch.dir / "toolchain.cmake", wrapper},
-          std::pair{build / ".cmake" / "api" / "v1" / "query" / "cmakeFiles-v1", std::string()}}) {
-      if (auto written = write_file(path, content); !written) {
-        return std::unexpected(written.error());
+      wrapper += "include(" + cmake_quoted(file.generic_string()) + ")\n";
+      wrapper += filled(probe_toolchain, values);
+      if (os == Os::macos) {
+        wrapper += internal::apple_cache_entries;
       }
-    }
-    Command configure;
-    configure.program = tools.cmake;
-    configure.base_env = host == nullptr ? build_environment() : build_environment(*host);
-    for (const auto& [name, value] : environment) {
-      configure.base_env->insert_or_assign(name, value);
-    }
-    if (os != Os::windows) {
+      (void)remove_tree(build);
+      for (const auto& [path, content] :
+           {std::pair{scratch.dir / "toolchain.cmake", wrapper},
+            std::pair{build / ".cmake" / "api" / "v1" / "query" / "cmakeFiles-v1", std::string()}}) {
+        if (auto written = write_file(path, content); !written) {
+          return std::unexpected(written.error());
+        }
+      }
+      Command configure;
+      configure.program = tools.cmake;
+      configure.base_env = base;
+      for (const auto& [name, value] : environment) {
+        configure.base_env->insert_or_assign(name, value);
+      }
       // A compiler the file names without its folder is where the user's shell finds it.
-      (*configure.base_env)["PATH"] += ":" + get_env("PATH").value_or("");
-    }
-    configure.args = {"-S", scratch.dir.generic_string(), "-B", build.generic_string(),
-                      "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + tools.ninja.generic_string(),
-                      "-DCMAKE_TOOLCHAIN_FILE=" +
-                          (scratch.dir / "toolchain.cmake").generic_string()};
-    detail(display(configure));
-    auto ran = capture(configure);
-    if (!ran) {
-      return std::unexpected(ran.error());
-    }
-    exit_code = ran->exit_code;
-    output = ran->out + ran->err;
-    again = false;
-    for (const fs::path& read : files_read(build, scratch.dir)) {
-      if (std::ranges::find(files, read) == files.end()) {
-        files.push_back(read);
-        text += '\n' + read_file(read).value_or("");
-        again = true;
+      (*configure.base_env)["PATH"] +=
+          (os == Os::windows ? ";" : ":") + get_env("PATH").value_or("");
+      configure.args = {"-S", scratch.dir.generic_string(), "-B", build.generic_string(),
+                        "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=" + tools.ninja.generic_string(),
+                        "-DCMAKE_TOOLCHAIN_FILE=" +
+                            (scratch.dir / "toolchain.cmake").generic_string()};
+      detail(display(configure));
+      auto ran = capture(configure);
+      if (!ran) {
+        return std::unexpected(ran.error());
+      }
+      exit_code = ran->exit_code;
+      output = ran->out + ran->err;
+      again = false;
+      for (const fs::path& read : files_read(build, scratch.dir)) {
+        if (std::ranges::find(files, read) == files.end()) {
+          files.push_back(read);
+          text += '\n' + read_file(read).value_or("");
+          again = true;
+        }
+      }
+      if (again) { // only when it changes what CMake is given
+        const std::set<std::string> names = internal::environment_names(text);
+        again = std::ranges::any_of(names, [&](const std::string& name) {
+                  return !environment.contains(name) && !get_env(name).value_or("").empty();
+                }) ||
+                std::ranges::any_of(options, [&](const auto& option) {
+                  return !given.contains(option.first) && internal::mentions(text, option.first);
+                });
       }
     }
-    if (again) { // only when it changes what CMake is given
-      const std::set<std::string> names = internal::environment_names(text);
-      again = std::ranges::any_of(names, [&](const std::string& name) {
-                return !environment.contains(name) && !get_env(name).value_or("").empty();
-              }) ||
-              std::ranges::any_of(options, [&](const auto& option) {
-                return !given.contains(option.first) && internal::mentions(text, option.first);
-              });
-    }
+    return {};
+  };
+  if (auto asked = ask(os == Os::windows, os == Os::windows || host == nullptr
+                                              ? build_environment()
+                                              : build_environment(*host));
+      !asked) {
+    return std::unexpected(asked.error());
   }
 
-  const std::string report = read_file(build / "target.txt").value_or("");
+  std::string report = read_file(build / "target.txt").value_or("");
   std::map<std::string, std::string> said = report_lines(report);
   const std::string shown = "the toolchain file `" + file.generic_string() + "`";
   // One that cannot be read for an empty project may be a package manager's that needs the
@@ -537,14 +572,34 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
   if (said["target"] != "TRUE" && !unread) {
     return std::nullopt;
   }
+  // On Windows each processor, and each kind of compiler, has an environment of its own.
+  Compiler runs_in;
   if (os == Os::windows && !unread) {
-    // Another compiler for this system alone is refused, or taken, as it always was.
-    if (said["named-system"].empty() || said["named-system"] == "Windows") {
-      return std::nullopt;
+    if (file.filename() == "vcpkg.cmake" && said["named-system"] == "Windows" &&
+        said["named-cc"].empty() && said["named-cxx"].empty() &&
+        (said["named-processor"].empty() ||
+         processor_named(said["named-processor"]) == to_string(internal::host_arch()))) {
+      return std::nullopt; // vcpkg's own file for this machine, which it loads, sets the system
     }
-    return fail(shown + " is for " + said["named-system"] + ", and " + std::string(names::tool) +
-                    " on Windows builds libraries for Windows only",
-                "build it on Linux or macOS, or in WSL", exit_usage);
+    auto found = internal::windows_target_compiler({said["named-system"], said["named-processor"],
+                                                    said["named-cc"], said["named-cxx"]},
+                                                   host);
+    if (!found) {
+      return fail(shown + " does not work: " + found.error().message, found.error().help,
+                  found.error().exit_code);
+    }
+    runs_in = std::move(*found);
+    values["OWN_SYSTEM"] = "^(Windows)?$";
+    if (!runs_in.cxx.empty()) {
+      values["OWN_COMPILERS"] =
+          "    set(CMAKE_C_COMPILER " + cmake_quoted(runs_in.cc.generic_string()) + ")\n" +
+          "    set(CMAKE_CXX_COMPILER " + cmake_quoted(runs_in.cxx.generic_string()) + ")\n";
+    }
+    if (auto asked = ask(false, build_environment(runs_in)); !asked) {
+      return std::unexpected(asked.error());
+    }
+    report = read_file(build / "target.txt").value_or("");
+    said = report_lines(report);
   }
   if (exit_code != 0 || said["done"] != "TRUE") {
     const std::string why = first_error(output);
@@ -605,6 +660,30 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
                                                                                    : "libstdc++";
   compiler.macros = macros.empty() ? "" : internal::macros_hash(macros);
   compiler.c_macros = c_macros.empty() ? "" : internal::macros_hash(c_macros);
+  if (os == Os::windows) {
+    compiler.environment = std::move(runs_in.environment);
+    compiler.environment_id = std::move(runs_in.environment_id);
+    target.user_path = compiler.stdlib != "msvc";
+    for (const auto& [kind, path, hash, cxx] :
+         {std::tuple{&compiler.frontend, &compiler.cxx, &compiler.macros, true},
+          std::tuple{&compiler.c_frontend, &compiler.cc, &compiler.c_macros, false}}) {
+      if (*kind == "msvc") {
+        auto printed = internal::msvc_macros(*path, cxx, compiler.environment);
+        if (!printed) {
+          return std::unexpected(printed.error());
+        }
+        *hash = std::move(*printed);
+      }
+    }
+    if (compiler.stdlib == "msvc") {
+      compiler.sdk_version = std::move(runs_in.sdk_version);
+      for (const fs::path& root : internal::platform_roots_for(os, compiler)) {
+        if (target.foreign && std::ranges::find(target.platform, root) == target.platform.end()) {
+          target.platform.push_back(root); // the SDK and the folders of its INCLUDE and LIB
+        }
+      }
+    }
+  }
   if (target.system == "Darwin" && os == Os::macos && host != nullptr) {
     const fs::path sdk = said["osx-sysroot"];
     std::error_code error;

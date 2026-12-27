@@ -2,7 +2,10 @@
 their own (docs/contracts/toolchain.md, "A toolchain file that names a target").
 
 The targets here are this machine's own system, named by the toolchain file, and on a Mac its other
-processor, so that nothing has to be installed. test_cross.py builds for other systems."""
+processor, so that nothing has to be installed. test_cross.py builds for other systems.
+
+And the build of its own that `--toolchain` gives each file (generated-cmake.md, "Files in the
+project")."""
 
 import platform
 import subprocess
@@ -16,7 +19,7 @@ ARCH = "arm64" if platform.machine() in ("arm64", "aarch64") else "x86_64"
 NAME = f"{'macOS' if SYSTEM == 'Darwin' else SYSTEM} {ARCH}"
 
 # On Linux by names without a folder, as the file of a cross compiler usually has them.
-COMPILERS = "" if SYSTEM == "Darwin" else "set(CMAKE_C_COMPILER gcc)\nset(CMAKE_CXX_COMPILER g++)\n"
+COMPILERS = "" if SYSTEM != "Linux" else "set(CMAKE_C_COMPILER gcc)\nset(CMAKE_CXX_COMPILER g++)\n"
 TOOLCHAIN = f"""set(CMAKE_SYSTEM_NAME {SYSTEM})
 {COMPILERS}include("${{CMAKE_CURRENT_LIST_DIR}}/flags.cmake")
 set(CMAKE_PREFIX_PATH /of-the-project)
@@ -47,8 +50,7 @@ def manifest(cmake="", deps='tc-flavour = "1"'):
     return f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n{deps}\n\n[cmake]\n{cmake}'
 
 
-@unittest.skipIf(sys.platform == "win32", "refused on Windows")
-class ToolchainTarget(MudTestCase):
+class ToolchainCase(MudTestCase):
     def setUp(self):
         super().setUp()
         url, rev = self.lib_repo("tc-flavour")
@@ -71,6 +73,8 @@ class ToolchainTarget(MudTestCase):
         self.assertEqual(run.out.split(), expected.split(), msg=repr(run))
         return run
 
+
+class ToolchainTarget(ToolchainCase):
     def test_libraries_are_built_with_the_toolchain_file_and_kept_apart(self):
         plain = self.app("", "plain")
         run = self.runs(plain, f"0 0 {ARCH}")
@@ -176,6 +180,7 @@ add_executable""")
                         CMakeLists_txt=lists)
         self.runs(proj, f"7 7 {ARCH}")
 
+    @unittest.skipIf(sys.platform == "win32", "the emulator here is a shell script")
     def test_programs_run_through_the_emulator(self):
         proj = self.app('toolchain = "target.cmake"\n', target_cmake=TOOLCHAIN +
                         'set(CMAKE_CROSSCOMPILING_EMULATOR "${CMAKE_CURRENT_LIST_DIR}/emulate;--with")\n')
@@ -215,6 +220,25 @@ add_executable""")
             archs = subprocess.run(["lipo", "-archs", str(file)], capture_output=True, text=True)
             self.assertEqual(archs.stdout.strip(), "x86_64")
 
+    @unittest.skipUnless(sys.platform == "win32", "needs Windows")
+    def test_paths_with_backslashes_and_spaces(self):
+        sdk = self.tmp / "an sdk"
+        (sdk / "root").mkdir(parents=True)
+        native = str(sdk).replace("\\", "\\\\")
+        proj = self.app('toolchain = "target.cmake"\n', name="a project",
+                        target_cmake=TOOLCHAIN + f'set(CMAKE_FIND_ROOT_PATH "{native}\\\\root")\n'
+                        "set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE BOTH)\n")
+        self.runs(proj, f"7 7 {ARCH}")
+
+    @unittest.skipUnless(sys.platform == "win32", "needs Windows")
+    def test_a_processor_visual_studio_has_no_compiler_for(self):
+        proj = self.app('toolchain = "target.cmake"\n',
+                        target_cmake="set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR mips)\n")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 2)
+        self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("does not work: Visual Studio has no compiler for the processor mips", failed.err)
+
     def test_a_workspace_has_none(self):
         proj = self.make_project("ws", {
             "mud.toml": '[workspace]\nmembers = ["a"]\n',
@@ -225,6 +249,92 @@ add_executable""")
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 2)
         self.assertIn("a package of a workspace cannot have `cmake.toolchain`", failed.err)
+
+
+class ToolchainFlag(ToolchainCase):
+    """`--toolchain`: a build for that file alone, in a folder of its own."""
+
+    def quiet(self, run):
+        """A build that had nothing to do but ask Ninja."""
+        self.assertOk(run)
+        for word in ("Configuring", "Building tc-flavour", "Resolving"):
+            self.assertNotIn(word, run.err)
+        return run
+
+    def test_builds_stand_side_by_side(self):
+        proj = self.app("", second__flags_cmake=flags(9))
+        (proj / "other").mkdir()
+        (proj / "other" / "target.cmake").write_text(TOOLCHAIN.replace("/flags.cmake", "/../second/flags.cmake"),
+                                                     encoding="utf-8")
+        self.runs(proj, f"0 0 {ARCH}")
+        run = self.mud("run", "--toolchain", "target.cmake", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.split(), f"7 7 {ARCH}".split(), msg=repr(run))
+        self.assertIn(f"Using the toolchain file `target.cmake`, for {NAME}", run.err)
+        self.assertRegex(run.err, rf"Finished dev for {NAME} in \S+, isolated")
+        self.assertIn("Running .mud/targets/target/build/dev/app", run.err)
+        self.assertEqual(len(self.entries("tc-flavour")), 2)
+        status = self.mud("status", cwd=proj)
+        self.assertOk(status)
+        self.assertIn(f"Using the toolchain file `target.cmake`, for {NAME}", status.err)
+        self.assertIn("tc-flavour", status.out)
+        commands = (proj / "compile_commands.json").read_text(encoding="utf-8")
+        self.assertIn(".mud/targets/target/build/dev", commands.replace("\\", "/"))
+
+        # A second file of the same name, given from another folder, is another build.
+        run = self.mud("run", "--toolchain", "target.cmake", cwd=proj / "other")
+        self.assertOk(run)
+        self.assertEqual(run.out.split(), f"9 9 {ARCH}".split(), msg=repr(run))
+        self.assertIn("Running .mud/targets/target-2/build/dev/app", run.err)
+
+        # Going from one to another does nothing at all.
+        again = self.quiet(self.mud("-v", "build", cwd=proj))
+        self.assertNotIn(" for ", again.err.split("Finished")[1].splitlines()[0])
+        self.assertNotIn("mud_target", again.err)
+        status = self.mud("status", cwd=proj)
+        self.assertNotIn("toolchain file", status.err)
+        again = self.quiet(self.mud("-v", "build", "--toolchain=target.cmake", cwd=proj))
+        self.assertRegex(again.err, rf"Finished dev for {NAME} in")
+        self.assertNotIn("mud_target", again.err)
+        self.assertOk(self.mud("test", "--toolchain", str(proj / "target.cmake"), cwd=proj))
+        self.assertEqual(len(self.entries("tc-flavour")), 3)
+
+        self.assertOk(self.mud("clean", cwd=proj))
+        self.assertFalse((proj / ".mud" / "targets").exists())
+        self.assertFalse((proj / "compile_commands.json").exists())
+
+    def test_it_takes_the_place_of_the_key(self):
+        proj = self.app('toolchain = "missing.cmake"\n')
+        run = self.mud("run", "--release", "--toolchain", "target.cmake", cwd=proj)
+        self.assertOk(run)
+        self.assertEqual(run.out.split(), f"7 7 {ARCH}".split(), msg=repr(run))
+
+    def test_a_mud_toml_project_a_workspace_and_an_open_build(self):
+        native = self.make_project("native", {
+            "mud.toml": manifest().replace("[cmake]\n", ""), "src/main.cpp": MAIN,
+            "target.cmake": TOOLCHAIN, "flags.cmake": flags(5)})
+        workspace = self.make_project("ws", {
+            "mud.toml": '[workspace]\nmembers = ["a"]\n', "a/src/main.cpp": MAIN,
+            "a/mud.toml": manifest().replace("[cmake]\n", ""),
+            "target.cmake": TOOLCHAIN, "flags.cmake": flags(5)})
+        opened = self.app('from-machine = ["*"]\n', "open", flags_cmake=flags(5))
+        for proj, args in ((native, ()), (workspace, ("-p", "app")), (opened, ())):
+            with self.subTest(proj.name):
+                self.assertOk(self.mud("build", cwd=proj))
+                run = self.mud("run", *args, "--toolchain", "target.cmake", cwd=proj)
+                self.assertOk(run)
+                self.assertEqual(run.out.split(), f"5 5 {ARCH}".split(), msg=repr(run))
+                self.quiet(self.mud("build", cwd=proj))
+                self.quiet(self.mud("build", "--toolchain", "target.cmake", cwd=proj))
+        self.assertEqual(len(self.entries("tc-flavour")), 2)
+
+    def test_a_file_that_is_not_there(self):
+        proj = self.app("")
+        failed = self.mud("build", "--toolchain", "no.cmake", cwd=proj)
+        self.assertExit(failed, 2)
+        self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`--toolchain` names `no.cmake`, which is not a file", failed.err)
+        self.assertFalse((proj / ".mud").exists())
 
 
 if __name__ == "__main__":

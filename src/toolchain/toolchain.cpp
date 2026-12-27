@@ -565,9 +565,9 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
               "_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
     }
   }
-  if (target == nullptr && profile.os == Os::windows) {
+  if (profile.os == Os::windows) {
     // The resource compiler and the manifest tool are in the Windows SDK, which no search
-    // reaches with PATH out of it.
+    // reaches with PATH out of it. A target's compilers that are not Visual Studio's have none.
     const auto& environment = profile.compiler.environment;
     if (const auto bin = environment.find("WindowsSdkVerBinPath"); bin != environment.end()) {
       // With '/' as CMake wants it, whichever system this function runs on.
@@ -763,7 +763,9 @@ std::map<std::string, std::string> open_environment(const Compiler& compiler, co
   };
   const std::string separator = windows ? ";" : ":";
   const std::string path = key_of("PATH");
-  if (windows && !compiler.environment.empty()) {
+  // A target's compilers that are none of Visual Studio's need nothing of it.
+  if (windows && !compiler.environment.empty() &&
+      !(compiler.target && compiler.target->user_path)) {
     for (const auto& [name, value] : compiler.environment) {
       const std::string key = key_of(name);
       if (key == path) {
@@ -774,8 +776,10 @@ std::map<std::string, std::string> open_environment(const Compiler& compiler, co
         set_unless(name, value);
       }
     }
-    set_unless("CC", compiler.cc.string());
-    set_unless("CXX", compiler.cxx.string());
+    if (!compiler.target) { // whose toolchain file names them
+      set_unless("CC", compiler.cc.string());
+      set_unless("CXX", compiler.cxx.string());
+    }
   }
   for (const fs::path& tool : {tools.ninja, tools.cmake}) {
     const std::string folder = tool.parent_path().string();
@@ -794,7 +798,12 @@ std::map<std::string, std::string> nested_cmake_environment(const fs::path& tool
 
 std::map<std::string, std::string> build_environment(const Compiler& compiler) {
   if (internal::host_os() == Os::windows && !compiler.environment.empty()) {
-    return windows_additions(compiler.environment);
+    auto environment = windows_additions(compiler.environment);
+    if (compiler.target && compiler.target->user_path) {
+      // For the programs its compilers start by name. What find_program searches stays as it is.
+      environment["PATH"] += ";" + get_env("PATH").value_or("");
+    }
+    return environment;
   }
   return build_environment();
 }

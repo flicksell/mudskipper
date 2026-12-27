@@ -1025,7 +1025,7 @@ Result<Observation> observe(const fs::path& project_root,
 
 std::optional<Lookups> last_configure(const fs::path& project_root) {
   for (const char* profile : {"dev", "release"}) {
-    const fs::path build_dir = project_root / names::project_dir / "build" / profile;
+    const fs::path build_dir = last_work_dir(project_root) / "build" / profile;
     if (has_requests(build_dir / names::project_hook_dir)) return configured_lookups(build_dir);
   }
   return std::nullopt;
