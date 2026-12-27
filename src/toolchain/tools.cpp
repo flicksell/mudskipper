@@ -425,6 +425,15 @@ Result<std::vector<ToolChoice>> tool_choices() {
 Result<Tools> ensure_tools() {
   const Os os = internal::host_os();
   const Arch arch = internal::host_arch();
+  // Every build needs a compiler too: a machine without one is told so before the download.
+  const auto choices = tool_choices();
+  if (choices && std::ranges::any_of(*choices, [](const ToolChoice& choice) {
+        return !choice.overridden && !choice.present;
+      })) {
+    if (auto compiler = detect_compiler(/*arguments=*/true); !compiler) {
+      return std::unexpected(compiler.error());
+    }
+  }
   return internal::ensure_tools_from(internal::cmake_archive(os, arch),
                                      internal::ninja_archive(os, arch));
 }

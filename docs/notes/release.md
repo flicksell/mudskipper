@@ -63,6 +63,8 @@ The same run then does what [Continuous integration](../continuous-integration.m
 
 Not tested: macOS 11 to 14 (no standard runners), Windows 10, Linux distributions older than Ubuntu 20.04.
 
+**The first hour on Windows.** Before a release, start [`first-hour.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/first-hour.yml) by hand (`gh workflow run first-hour.yml --ref <branch>`, or with `-f release=<tag>` for the archive of a release), and read its transcripts. On `windows-2022` and `windows-2025`, [`sessions.py`](https://github.com/flicksell/mudskipper/blob/main/tests/first_hour/sessions.py) types what a new user would into real console windows: the install script; PowerShell, `cmd.exe`, Git Bash and a developer prompt; a user named `José Núñez` without administrator rights; deep folders, a second drive, a junction and `core.autocrlf`; the pages of the documentation; a project that uses vcpkg and one that uses `FetchContent`; files in use, no network, Ctrl-C, two builds at once; and a machine without Visual Studio, which gets it with the command in `mud`'s own error message. A command that ends otherwise than it should, or shows a wrong letter or an escape sequence, fails the run.
+
 ## What a release is built from
 
 - **Every action** a workflow uses is named by its commit, with its version in a comment; a tag such as `v4` can be moved to other code. A test (`tests/e2e/test_workflows.py`) fails for one that is not. To move to a new version: `git ls-remote https://github.com/actions/checkout 'refs/tags/v4*'`, read what changed, and write the commit (of an annotated tag, the line that ends in `^{}`) and the version.

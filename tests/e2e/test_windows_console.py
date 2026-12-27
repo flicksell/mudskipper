@@ -109,6 +109,42 @@ class WindowsConsole(MudTestCase):
         cmake.write_text(re.sub("sleep 30", "sleep 0", cmake.read_text(encoding="utf-8")), encoding="utf-8")
         self.assertOk(self.mud("build", cwd=proj))
 
+    def test_a_clean_that_a_program_stops_names_it_and_the_next_build_works(self):
+        proj = self.app(**{"src/main.cpp": "#include <cstdio>\nint main() { std::puts(\"up\"); std::fflush(stdout); "
+                                           "std::getchar(); }\n"})
+        self.assertOk(self.mud("build", cwd=proj))
+        running = subprocess.Popen([str(proj / ".mud/build/dev/bin/app.exe")], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE)
+        try:
+            running.stdout.readline()
+            (proj / "src" / "main.cpp").write_text("int main() { return 0; }\n", encoding="utf-8")
+            built = self.mud("build", cwd=proj)
+            self.assertExit(built, 1)
+            self.assertIn("app.exe` is in use: end it if it still runs, and build again\n", built.err, msg=repr(built))
+            self.assertNotIn("link.exe", built.err, msg=repr(built))
+            cleaned = self.mud("clean", cwd=proj)
+            self.assertExit(cleaned, 1)
+            self.assertRegex(cleaned.err, r"error: cannot remove .*\\bin\\app\.exe: ", msg=repr(cleaned))
+            self.assertIn("  help: a program has it open: ", cleaned.err, msg=repr(cleaned))
+        finally:
+            running.kill()
+            running.communicate()
+        again = self.mud("run", cwd=proj)
+        self.assertOk(again)
+        self.assertNotIn("CMake Error", again.err, msg=repr(again))
+
+    def test_a_path_that_is_too_long_is_the_reason_given(self):
+        deep = self.tmp
+        while len(str(deep)) < 235:
+            deep /= "a" * min(40, 236 - len(str(deep)))
+        deep.mkdir(parents=True)
+        (deep / "mud.toml").write_text('[package]\nname = "deep"\nversion = "0.1.0"\n', encoding="utf-8")
+        (deep / "src").mkdir()
+        (deep / "src" / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
+        res = self.mud("build", cwd=deep)
+        if res.code != 0:  # where Windows is told to allow long paths, CMake or the compiler may cope
+            self.assertRegex(res.err, r"  help: the path has \d+ characters", msg=repr(res))
+
 
 if __name__ == "__main__":
     unittest.main()

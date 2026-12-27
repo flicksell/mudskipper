@@ -87,6 +87,31 @@ error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses 
 
 **Fix:** take what you need from `.mud.old/` and delete it.
 
+### A file is in use on Windows
+
+```text
+error: building `app` failed
+  help: `bin\app.exe` is in use: end it if it still runs, and build again
+```
+
+```text
+error: cannot remove C:\work\app\.mud\build\dev\bin\app.exe: access is denied
+  help: a program has it open: end it if it is one that you built and that still runs, close the editor or the terminal that uses the folder, and try again
+```
+
+**Cause:** Windows neither replaces nor deletes a program that runs, or a file that another program keeps open.
+
+**Fix:** end the program, then run the command again. After a `mud clean` that stopped half-way, `mud build` works too.
+
+### A path is too long on Windows
+
+```text
+error: cannot write C:\...\.mud\build\dev\.mud-hook\state.cmake: no such file or directory
+  help: the path has 263 characters, and Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
+```
+
+**Fix:** move the project to a folder with a shorter path. The compiler keeps to this limit also where Windows itself is set to allow longer paths. When the path is below `%LOCALAPPDATA%\mud`, set `MUD_HOME` to a short folder, such as `C:\mud`.
+
 ### The project builds from old files
 
 **Cause:** an archive was unpacked over a project that had been built, or a library that the project looks for optionally was installed after the first build.

@@ -158,7 +158,7 @@ class Session:
         argv, _ = SHELLS[self.shell]
         return windows_screen.Screen(argv(line), cwd=self.cwd, env=self.env, timeout=timeout, interrupt_at=interrupt_at)
 
-    def end(self, line, screen, code=0, has=(), lacks=()):
+    def end(self, line, screen, code=0, has=(), lacks=(), slow=SLOW):
         """Writes down what `line` showed. `code`: the exit code, or None for any but 0."""
         shown = screen.wait()
         prompt = SHELLS[self.shell][1].format(self.cwd)
@@ -182,7 +182,7 @@ class Session:
             if MIXED.search(text) and "/showIncludes" not in text:
                 self.problem(line, f"a path with both slashes: {text.strip()[:200]}")
                 break
-        if shown.seconds > SLOW:
+        if shown.seconds > slow:
             self.problem(line, f"took {shown.seconds} s")
         return shown
 
@@ -321,6 +321,9 @@ def start(report):
 def documents(report):
     for number, page in (("10", "README.md"), ("11", "docs/getting-started.md"), ("12", "docs/compilers.md")):
         s = Session(report, f"{number} {Path(page).name}", "PowerShell", home() / "docs" / Path(page).stem)
+        if page == "docs/compilers.md":  # which is about a project that is there
+            s.run("mud new any")
+            s.cd("any")
         follow(s, (REPO / page).read_text(encoding="utf-8"))
     troubleshooting(report)
     older_toolset(report)
@@ -411,16 +414,17 @@ def stranger(report):
     s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8") + "nope = 1\n")
     s.run("mud build", code=2, has=["nope"])
 
-    deep = home() / "deep"
-    while len(str(deep)) < 205:
-        deep /= "a-folder-with-a-long-name"
-    s = Session(report, "22 a long path", "PowerShell", deep)
-    s.note(f"the path has {len(str(deep))} characters")
-    s.run("mud new deep")
-    s.cd("deep")
-    s.run("mud add fmt")
-    s.write("src/main.cpp", FMT_MAIN)
-    s.run("mud run", code="any")
+    for length, code, has in ((120, 0, ["hello from fmt"]), (150, "any", []), (180, "any", []), (205, 1, ["characters"])):
+        deep = home() / "deep"
+        while len(str(deep)) < length - 5:
+            deep /= "a-folder-with-a-long-name"[:length - 6 - len(str(deep))]
+        s = Session(report, f"22 a path of {length} characters", "PowerShell", deep)
+        s.run("mud new deep")
+        s.cd("deep")
+        s.note(f"the project's path has {len(str(s.cwd))} characters")
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+        s.run("mud run", code=code, has=has)
 
     other = Path("D:/first-hour-d")
     if Path("D:/").exists():
@@ -438,8 +442,9 @@ def stranger(report):
         s.run("mud clean")
 
     for setting in ("true", "false"):
-        s = Session(report, f"25 core.autocrlf {setting}", "PowerShell", home() / f"autocrlf-{setting}",
-                    MUD_HOME=str(home() / f"home-{setting}"))
+        # With `true` the libraries are fetched again, as that setting would have git write them.
+        fresh = {"MUD_HOME": str(home() / "home-true")} if setting == "true" else {}
+        s = Session(report, f"25 core.autocrlf {setting}", "PowerShell", home() / f"autocrlf-{setting}", **fresh)
         s.run(f"git config --global core.autocrlf {setting}")
         s.run("git config --global user.name 'José Núñez'; git config --global user.email jose@example.com")
         s.run("mud new hello")
@@ -459,7 +464,6 @@ def stranger(report):
 
 
 def existing(report):
-    install(report)
     vcpkg = os.environ.get("VCPKG_INSTALLATION_ROOT", "C:\\vcpkg")
     for number, name, shell, said, variables in (
             ("30", "vcpkg", "PowerShell", "packed with zlib", {"VCPKG_ROOT": vcpkg}),
@@ -480,6 +484,7 @@ def existing(report):
 
 
 def faults(report):
+    install(report)
     work = home() / "faults"
     s = Session(report, "40 a refused network", "PowerShell", work / "network", HTTPS_PROXY="http://127.0.0.1:9",
                 HTTP_PROXY="http://127.0.0.1:9", MUD_HOME=str(work / "home-network"))
@@ -499,17 +504,17 @@ def faults(report):
     running = subprocess.Popen([str(program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     running.stdout.readline()
     s.write("src/main.cpp", "int main() { return 0; }\n")
-    s.run("mud build", code=1, has=["busy.exe"])
-    s.run("mud clean", code=1, has=["busy.exe"])
+    s.run("mud build", code=1, has=["LNK1168", "is in use"], lacks=["link.exe"])
+    s.run("mud clean", code=1, has=["busy.exe", "a program has it open"])
     running.kill()
     running.wait()
     s.note("it has ended")
-    s.run("mud build")
+    s.run("mud build", lacks=["CMake Error"])
     s.note("an editor holds a file of the build folder")
     with held(s.cwd / ".mud/build/dev/build.ninja"):
         s.run("mud clean", code=1, has=["build.ninja"])
+    s.run("mud build", lacks=["CMake Error"])
     s.run("mud clean")
-    s.run("mud build")
 
     fresh = work / "home-scanned"
     fresh.mkdir(parents=True)
@@ -562,7 +567,7 @@ def tools(report):
     s.note("Visual Studio's installer is there, and no Visual Studio")
     s.run("mud new hello")
     s.cd("hello")
-    s.run("mud build", code=1, has=["winget"])
+    s.run("mud build", code=1, has=["winget"], lacks=["Downloading"])
     s.run("mud doctor", code=1, has=["winget"])
     installer = Path("C:/Program Files (x86)/Microsoft Visual Studio/Installer")
     installer.rename(installer.with_name("Installer-aside"))
@@ -576,33 +581,19 @@ def tools(report):
     s.run("Get-Command winget | Format-List Source, Version", code="any")
     told = re.search(r"`(winget install [^`]*)`", said.text)
     if told and shutil.which("winget"):
-        s.run(told[1] + " --accept-source-agreements --accept-package-agreements", timeout=1500, code="any")
-        s.run("mud doctor", has=["Build Tools"] if "--add" in told[1] else [], code=0 if "--add" in told[1] else "any")
+        s.run(told[1] + " --accept-source-agreements --accept-package-agreements", timeout=1500, slow=600)
     else:
         s.note("there is no winget here: the installer of the Build Tools itself, with the same arguments")
     if not vswhere("-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                    "-property", "installationPath"):
         s.run("curl.exe -fsSLo vs.exe https://aka.ms/vs/17/release/vs_BuildTools.exe; "
               "Start-Process -Wait .\\vs.exe '--quiet --wait --norestart --nocache "
-              "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'", timeout=1500)
+              "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'", timeout=1500, slow=600)
     s.run("mud doctor", has=["BuildTools"])
     s.run("mud run", has=["Hello from hello!"])
     s.run("mud add fmt")
     s.write("src/main.cpp", FMT_MAIN)
     s.run("mud run", has=["hello from fmt"])
-
-    s = Session(report, "51 only Visual Studio 2017", "PowerShell", home() / "old")
-    shutil.move(instances, SHARED / "instances-build-tools")
-    s.run("curl.exe -fsSLo vs.exe https://aka.ms/vs/15/release/vs_buildtools.exe; "
-          "Start-Process -Wait .\\vs.exe '--quiet --wait --norestart --nocache "
-          "--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended'", timeout=1500)
-    s.run("mud doctor", code="any")
-    s.run("mud new hello")
-    s.cd("hello")
-    s.run("mud run", code="any")
-    s.run("mud add fmt")
-    s.write("src/main.cpp", FMT_MAIN)
-    s.run("mud run", code="any")
 
 
 PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, tools)}

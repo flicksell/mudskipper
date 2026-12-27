@@ -37,7 +37,37 @@ bool may_be_ninjas(std::string_view text) {
   return text.starts_with('[') || text.starts_with('\x1b') || begins("FAILED: ") || begins("ninja: ");
 }
 
+// The line with which CMake, which links for Visual C++, repeats the command that failed before
+// what it printed: `LINK Pass 1: command "..." failed (exit code 1120) with the following output:`.
+bool is_link_command(std::string_view line) {
+  return line.find(": command \"") != std::string_view::npos &&
+         line.ends_with(" with the following output:");
+}
+
 } // namespace
+
+std::string in_use_help(std::string_view output) {
+  // LINK : fatal error LNK1168: cannot open bin\app.exe for writing
+  // LINK : fatal error LNK1104: cannot open file 'bin\app.exe'
+  // ld.exe: cannot open output file bin\app.exe: Permission denied
+  constexpr std::pair<std::string_view, std::string_view> said[] = {
+      {"LNK1168: cannot open ", " for writing"},
+      {"LNK1104: cannot open file '", "'"},
+      {"cannot open output file ", ": Permission denied"}};
+  for (const auto& [before, after] : said) {
+    const std::size_t at = output.find(before);
+    if (at == std::string_view::npos) {
+      continue;
+    }
+    std::string_view file = output.substr(at + before.size());
+    file = file.substr(0, file.find_first_of("\r\n"));
+    file = file.substr(0, file.rfind(after));
+    if (file.ends_with(".exe") || file.ends_with(".dll")) {
+      return "`" + std::string(file) + "` is in use: end it if it still runs, and build again";
+    }
+  }
+  return {};
+}
 
 std::string without_colour(std::string_view text) {
   std::string out;
@@ -149,6 +179,9 @@ void BuildOutput::line(std::string_view text) {
       show(command_); // the step failed without a word
     }
     command_.clear();
+  }
+  if (is_link_command(plain)) {
+    return; // only with --verbose, like Ninja's own line with the command
   }
   if (text == "ninja: no work to do." || text.starts_with("ninja: build stopped: ") ||
       text == "ninja: error: rebuilding 'build.ninja': subcommand failed") {
