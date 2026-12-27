@@ -11,6 +11,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -24,6 +25,7 @@
 #include "deps/backends.hpp"
 #include "deps/downloads.hpp"
 #include "deps/failure.hpp"
+#include "deps/host_programs.hpp"
 #include "deps/plan.hpp"
 #include "deps/trim.hpp"
 #include "gen/gen.hpp"
@@ -97,6 +99,28 @@ std::optional<Os> system_built_for(const Compiler& compiler) {
 
 // Whether the machine's own libraries are for another system than `compiler` builds for.
 bool foreign(const Compiler& compiler) { return compiler.target && compiler.target->foreign; }
+
+// While it stands, settings by system are those of this machine, as in a build for it.
+class OnThisMachine {
+public:
+  OnThisMachine() : target_(target_system()) { set_target_system({}); }
+  ~OnThisMachine() { set_target_system(std::move(target_)); }
+  OnThisMachine(const OnThisMachine&) = delete;
+  OnThisMachine& operator=(const OnThisMachine&) = delete;
+
+private:
+  std::string target_;
+};
+
+// The commands of all that Ninja builds by default in `build_dir`, one a line. Empty when it cannot
+// say.
+std::string commands_in(const Tools& tools, const fs::path& build_dir) {
+  Command list;
+  list.program = tools.ninja;
+  list.args = {"-C", build_dir.string(), "-t", "commands"};
+  auto printed = capture(list);
+  return printed && printed->exit_code == 0 ? std::move(printed->out) : std::string();
+}
 
 // The error of a library whose recipe runs a build system of its own when `compiler` builds for a
 // target: only CMake reads the target's toolchain file, which it finds in its environment.
@@ -207,7 +231,8 @@ std::string failure_help(const fs::path& log, const Captured& output, const fs::
       deps::foreign_program(text, read_file(fs::path(log).replace_extension() / "build.ninja")
                                       .value_or(""))) {
     return "its build runs a program that it has just built, for " + compiler.target->name +
-           ", which this machine cannot start: set CMAKE_CROSSCOMPILING_EMULATOR in " +
+           ", which this machine cannot start, and " + std::string(names::tool) +
+           " could not put one for this machine in its place: set CMAKE_CROSSCOMPILING_EMULATOR in " +
            ticked(compiler.target->file.generic_string()) + " to a program that runs those; " + help;
   }
   if (pin.kind == Pin::Kind::git) {
@@ -778,7 +803,26 @@ private:
   }
   Result<const ResolvedPackage*> ensure(const std::string& name);
   std::vector<const ResolvedPackage*> closure_of(const std::set<std::string>& deps) const;
-  HookState hook_state_for(const std::vector<const ResolvedPackage*>& closure) const;
+  // `host_programs`: those of KeyInput::host_programs.
+  HookState hook_state_for(const std::vector<const ResolvedPackage*>& closure,
+                           const std::map<std::string, std::string>& host_programs = {}) const;
+
+  // What a build for another system runs on this machine (toolchain.md, "Programs that run on this
+  // machine").
+  bool builds_for_host() const { return foreign(compiler_) && request_.host != nullptr; }
+  // Programs of a library's own build, wanted for this machine: the CMake targets that make them,
+  // the folder they go to, and then where each is.
+  struct Programs {
+    std::string package;
+    std::set<std::string> targets;
+    fs::path folder;
+    std::map<std::string, std::string> made = {};
+  };
+  // `name` as this machine's own build has it: its entry, or with `programs` those programs alone.
+  Result<const ResolvedPackage*> ensure_on_host(const std::string& name, const std::string& user,
+                                                Programs* programs = nullptr);
+  // The entry of `name` for this machine, whose programs the build of `user` runs.
+  Result<const ResolvedPackage*> host_entry(const std::string& name, const std::string& user);
   // Keeps the lookups of `name`'s final pass, less those of packages it was given anyway.
   void keep_lookups(const std::string& name, std::vector<deps::RecordedLookup> lookups,
                     const std::set<std::string>& deps) {
@@ -825,6 +869,8 @@ private:
     // What its configure took from the machine, by the names of KeyInput::machine: found by
     // configuring, as the trimmed options are, and only ever added to while it is resolved.
     std::set<std::string> machine;
+    // KeyInput::host_programs, found in the same way.
+    std::map<std::string, std::string> host_programs;
   };
   // What the CMake processes and commands of `build` get, which sees `closure`.
   Result<std::map<std::string, std::string>>
@@ -859,12 +905,16 @@ private:
     marker += ".writes";
     return marker;
   }
+  // build/<name>-<key16>.host: programs of its own build, made for this machine.
+  fs::path host_programs_dir(const Build& build) const {
+    return layout_.build() / (build.name + "-" + short_key(build.key) + ".host");
+  }
   // What only one build needed: removed when it succeeds or starts again, kept when it fails.
   void remove_scratch(const Build& build) const {
     for (const fs::path& path :
          {layout_.build_dir(build.name, build.key), layout_.hook_dir(build.name, build.key),
           layout_.log_file(build.name, build.key), generated_dir(build), tools_dir(build),
-          private_source_dir(build), given_sources_dir(build)}) {
+          private_source_dir(build), given_sources_dir(build), host_programs_dir(build)}) {
       remove_quietly(path);
     }
   }
@@ -887,6 +937,13 @@ private:
   // Whether VULKAN_SDK is in the key of `build` or of something it is built against.
   bool uses_vulkan_sdk(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
+  // The programs of `build`, for this machine, in the place of those it runs of its own.
+  Result<void> give_host_programs(const Build& build);
+  // For this machine: makes `wanted_programs_` in the configured `build`, in place of its entry.
+  Result<EntryMeta> build_programs(const Build& build);
+  bool wants_programs_of(const std::string& name) const {
+    return wanted_programs_ != nullptr && wanted_programs_->package == name;
+  }
   Result<EntryMeta> build_commands(const Build& build);
   Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
                                   const Roots& roots, CacheFindings findings,
@@ -898,6 +955,9 @@ private:
   std::string machine_identity(const std::string& what);
   void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
+  // What run() does before it pins and builds: chooses the versions, by `lockfile`, and makes the
+  // names of the graph known.
+  Result<void> prepare(Lockfile lockfile);
 
   // FetchContent declarations of the project's CMake, pinned: those the lockfile records, and
   // those of `request_.declared`, which go into the lockfile once built.
@@ -976,6 +1036,17 @@ private:
   std::map<std::string, std::vector<deps::RecordedLookup>> lookups_; // package -> its lookups
   // On Linux: what under the platform roots is the platform's (interception.md, "Leak checks").
   std::optional<PlatformContents> platform_;
+
+  // The same graph for this machine, made when a build for another system first needs it, and the
+  // entries it gave.
+  std::unique_ptr<Engine> host_;
+  DepsRequest host_request_;
+  deps::Minimums host_minimums_;
+  std::map<std::string, ResolvedPackage> host_entries_;
+  // Of that one: it is it, and what of a library it is to make in place of its entry.
+  bool on_host_ = false;
+  Programs* wanted_programs_ = nullptr;
+  ResolvedPackage no_entry_; // what ensure() then gives
 };
 
 Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
@@ -1132,12 +1203,18 @@ std::vector<const ResolvedPackage*> Engine::closure_of(const std::set<std::strin
   return out;
 }
 
-HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& closure) const {
+HookState Engine::hook_state_for(const std::vector<const ResolvedPackage*>& closure,
+                                 const std::map<std::string, std::string>& host_programs) const {
   std::map<std::string, const ResolvedPackage*> all;
   for (const auto& [name, package] : built_) {
     all[name] = &package;
   }
   HookState state = make_hook_state(closure, all, !tools_.python.empty(), compiler_);
+  for (KnownPackage& known : state.known) {
+    if (host_programs.contains(known.name)) {
+      known.host_prefix = host_entries_.at(known.name).prefix;
+    }
+  }
   // A dependency's entry is shared and its key does not hold the machine's programs, so what
   // only makes extras is not found unless the library requires it (interception.md, "Tools in a
   // dependency's build").
@@ -1226,7 +1303,7 @@ std::string built_elsewhere(const PackageSpec& spec) { return built_elsewhere(sp
 } // namespace
 
 Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
-  if (const auto it = built_.find(name); it != built_.end()) {
+  if (const auto it = built_.find(name); it != built_.end() && !wants_programs_of(name)) {
     return &it->second;
   }
   auto spec = spec_for(name);
@@ -1262,7 +1339,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   }
   Build build;
   build.name = name;
-  build.label = deps::label(*locked);
+  build.label = deps::label(*locked) + (on_host_ ? " for this machine" : "");
   build.pin = locked->source;
   build.version = locked->version;
   // The commit pins them; which ones are fetched is a setting (store.md, "Submodules"). A
@@ -1546,6 +1623,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     for (const std::string& what : machine) {
       input.machine[what] = machine_identity(what);
     }
+    input.host_programs = build.host_programs;
     return build_key(input);
   };
 
@@ -1730,7 +1808,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     };
     if (!deps::resolution_valid(record, names_, roots_) ||
         std::any_of(record.deps.begin(), record.deps.end(), in_stack) ||
-        !std::all_of(record.deps.begin(), record.deps.end(), known)) {
+        !std::all_of(record.deps.begin(), record.deps.end(), known) ||
+        (!record.host_programs.empty() && !builds_for_host())) {
       continue;
     }
     if (const auto left = std::find_if(record.deps.begin(), record.deps.end(), of_the_machine);
@@ -1749,6 +1828,13 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       build.deps.insert(dep);
     }
+    for (const std::string& dep : record.host_programs) {
+      auto entry_here = host_entry(dep, name);
+      if (!entry_here) {
+        return std::unexpected(entry_here.error());
+      }
+      build.host_programs[dep] = (*entry_here)->key;
+    }
     trimmed = record.trimmed;
     machine.insert(record.machine.begin(), record.machine.end());
     build.key = key_for(build.deps);
@@ -1756,7 +1842,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!existing) {
       return std::unexpected(existing.error());
     }
-    if (*existing) {
+    if (*existing && !wants_programs_of(name)) {
       keep_lookups(name, record.lookups, build.deps);
       return finish(build, std::move(**existing));
     }
@@ -1795,7 +1881,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       announced = true;
     }
     const auto closure = closure_of(build.deps);
-    if (auto written = write_hook_state(hook_dir, hook_state_for(closure)); !written) {
+    if (auto written = write_hook_state(hook_dir, hook_state_for(closure, build.host_programs));
+        !written) {
       return std::unexpected(written.error());
     }
     auto env = environment(closure, build);
@@ -2139,6 +2226,30 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                       "'s entry in mud.toml");
     }
 
+    // Programs of its dependencies that it runs are built for this machine first, and it is
+    // configured again to find those.
+    if (builds_for_host()) {
+      std::vector<const ResolvedPackage*> others;
+      for (const ResolvedPackage* package : closure) {
+        if (!build.host_programs.contains(package->name)) {
+          others.push_back(package);
+        }
+      }
+      if (const auto used = programs_run(tools_, build_dir, others); !used.empty()) {
+        seen.resize(seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        for (const std::string& dep : used) {
+          auto entry_here = host_entry(dep, name);
+          if (!entry_here) {
+            return std::unexpected(entry_here.error());
+          }
+          build.host_programs[dep] = (*entry_here)->key;
+        }
+        continue;
+      }
+    }
+
     // The dependency set is final, and what this pass took from the machine is known only now:
     // built in a pass whose key says so.
     const std::string configured_for = build.key;
@@ -2159,11 +2270,16 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     keep_lookups(name, seen, build.deps);
     if (!cut) {
+      std::vector<std::string> host_programs;
+      for (const auto& [dep, key] : build.host_programs) {
+        host_programs.push_back(dep);
+      }
       record_resolution(record_id, deps::Resolution{{build.deps.begin(), build.deps.end()},
                                                     seen,
                                                     trimmed,
                                                     {machine.begin(), machine.end()},
-                                                    build.populated});
+                                                    build.populated,
+                                                    std::move(host_programs)});
     }
     build.optional_not_found = optional_not_found;
     build.own_lookups = std::move(decision->own_lookups);
@@ -2171,7 +2287,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (!existing) {
       return std::unexpected(existing.error());
     }
-    if (*existing) {
+    if (*existing && !wants_programs_of(name)) {
       remove_scratch(build);
       lock->release();
       return finish(build, std::move(**existing));
@@ -2187,7 +2303,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       short_names = true;
       continue;
     }
-    auto meta = build_entry(build);
+    auto meta = wants_programs_of(name) ? build_programs(build) : build_entry(build);
     if (!meta && std::exchange(copy_wanted_, false)) {
       // Configured and built again in a copy of the source.
       remove_scratch(build);
@@ -2203,8 +2319,151 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (denied) {
       (void)write_file(writes_marker(build), "");
     }
+    if (wants_programs_of(name)) {
+      return &no_entry_;
+    }
     return finish(build, std::move(*meta));
   }
+}
+
+Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
+                                                      const std::string& user,
+                                                      Programs* programs) {
+  const OnThisMachine settings;
+  while (true) {
+    if (!host_) {
+      auto index = load_index();
+      if (!index) {
+        return std::unexpected(index.error());
+      }
+      host_request_ = request_;
+      host_request_.host = nullptr;
+      host_request_.host_manifest = nullptr;
+      host_ = std::make_unique<Engine>(manifest_deps(*request_.host_manifest), std::move(*index),
+                                       *request_.host, tools_, host_request_, project_cpp_,
+                                       project_name_, host_minimums_, said_);
+      host_->on_host_ = true;
+      if (auto prepared = host_->prepare(lockfile_); !prepared) {
+        host_.reset();
+        return std::unexpected(prepared.error());
+      }
+      for (const auto& [dep, from] : library_entries_) {
+        host_->library_entries_.emplace(dep, from);
+      }
+    }
+    host_->wanted_programs_ = programs;
+    auto ensured = host_->ensure(name);
+    host_->wanted_programs_ = nullptr;
+    if (!ensured && host_->chosen_again()) {
+      host_minimums_ = host_->minimums();
+      host_.reset();
+      continue;
+    }
+    if (!ensured) {
+      Error error = ensured.error();
+      error.message += "; it is built for this machine because the build of " + ticked(user) +
+                       " for " + compiler_.target->name + " runs a program of it";
+      return std::unexpected(std::move(error));
+    }
+    // What only this machine's build needed is pinned as well.
+    for (const LockedPackage& locked : host_->lockfile_.packages) {
+      if (lockfile_.find(locked.name) == nullptr) {
+        lockfile_.set(locked);
+      }
+    }
+    return ensured;
+  }
+}
+
+Result<const ResolvedPackage*> Engine::host_entry(const std::string& name,
+                                                  const std::string& user) {
+  if (const auto known = host_entries_.find(name); known != host_entries_.end()) {
+    return &known->second;
+  }
+  auto ensured = ensure_on_host(name, user);
+  if (!ensured) {
+    return std::unexpected(ensured.error());
+  }
+  return &host_entries_.emplace(name, **ensured).first->second;
+}
+
+Result<void> Engine::give_host_programs(const Build& build) {
+  if (!builds_for_host() || !compiler_.target->emulator.empty()) {
+    return {}; // CMake has the emulator run them
+  }
+  const fs::path build_dir = layout_.build_dir(build.name, build.key);
+  const std::string text = read_file(build_dir / "build.ninja").value_or("");
+  const std::vector<deps::OwnProgram> programs = deps::own_programs(text);
+  if (programs.empty()) {
+    return {};
+  }
+  Programs wanted{build.name,
+                  deps::own_programs_used(commands_in(tools_, build_dir), programs,
+                                          build_dir.string()),
+                  host_programs_dir(build)};
+  if (wanted.targets.empty()) {
+    return {};
+  }
+  if (auto made = ensure_on_host(build.name, build.name, &wanted); !made) {
+    return std::unexpected(made.error());
+  }
+  return write_file(build_dir / "build.ninja",
+                    deps::with_programs(text, programs, build_dir.string(), wanted.made));
+}
+
+Result<EntryMeta> Engine::build_programs(const Build& build) {
+  const fs::path build_dir = layout_.build_dir(build.name, build.key);
+  const fs::path log = layout_.log_file(build.name, build.key);
+  const auto see_log = [&](const Captured& output) {
+    return failure_help(log, output, build.source_dir, private_source_dir(build), build.pin,
+                        compiler_);
+  };
+  std::string names;
+  for (const std::string& target : wanted_programs_->targets) {
+    names += (names.empty() ? "" : ", ") + target;
+  }
+  status("Building", names + " of " + build.label);
+  auto env = environment(closure_of(build.deps), build);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
+  Command compile;
+  compile.program = tools_.cmake;
+  compile.base_env = *env;
+  compile.args = {"--build", build_dir.generic_string(), "--target"};
+  compile.args.insert(compile.args.end(), wanted_programs_->targets.begin(),
+                      wanted_programs_->targets.end());
+  if (request_.jobs) {
+    compile.args.insert(compile.args.end(), {"-j", std::to_string(*request_.jobs)});
+  }
+  auto compiled = run_logged(compile, log, true);
+  if (!compiled) {
+    return std::unexpected(compiled.error());
+  }
+  if (compiled->exit_code != 0) {
+    if (!wants_private_source(build)) {
+      print_output(*compiled);
+    }
+    return fail("building " + names + " of " + ticked(build.name) + " failed", see_log(*compiled));
+  }
+  for (const deps::OwnProgram& program :
+       deps::own_programs(read_file(build_dir / "build.ninja").value_or(""))) {
+    if (!wanted_programs_->targets.contains(program.target)) {
+      continue;
+    }
+    const fs::path file = (wanted_programs_->folder / program.file).make_preferred();
+    std::error_code error;
+    fs::create_directories(file.parent_path(), error);
+    if (!error) {
+      fs::copy_file(build_dir / program.file, file, fs::copy_options::overwrite_existing, error);
+    }
+    if (error) {
+      return fail("cannot create " + file.string() + ": " + os_message(error));
+    }
+    wanted_programs_->made[program.target] = file.string();
+  }
+  remove_scratch(build);
+  return EntryMeta{};
 }
 
 // toolchain.md, "Toolchain file": the file is named by the hash of its text, so that one name
@@ -2390,6 +2649,9 @@ Result<EntryMeta> Engine::build_entry(const Build& build) {
   }
 
   // 5. Build.
+  if (auto given = give_host_programs(build); !given) {
+    return std::unexpected(given.error());
+  }
   Command compile;
   compile.program = tools_.cmake;
   compile.base_env = *env;
@@ -2635,6 +2897,7 @@ Roots Engine::leak_roots(const Build& build) const {
                    layout_.build_dir(build.name, build.key),
                    layout_.hook_dir(build.name, build.key),
                    generated_dir(build),
+                   host_programs_dir(build),
                    build.toolchain,
                    hook_file_,
                    tools_.cmake,
@@ -3461,13 +3724,8 @@ Error Engine::declared_error(const std::string& name, Error error) const {
   return error;
 }
 
-Result<Graph> Engine::run() {
-  lock_path_ = lockfile_path(request_.project_root);
-  auto lockfile = load_lockfile_at(lock_path_);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
-  }
-  lockfile_ = std::move(*lockfile);
+Result<void> Engine::prepare(Lockfile lockfile) {
+  lockfile_ = std::move(lockfile);
   // One version of each library, by what is asked for and what the lockfile pins, with the entries
   // the lockfile records in place of the index's (lockfile.md, "Index entries"). MUD_REGISTRY's
   // folder, which is for trying entries out, answers instead of them.
@@ -3506,7 +3764,7 @@ Result<Graph> Engine::run() {
     // dependencies by system, so a project that needs it on one names it on all.
     if (const std::string systems = built_elsewhere(*spec); !systems.empty()) {
       elsewhere_.insert(dep.name);
-      if (!dep.is_override) {
+      if (!dep.is_override && !on_host_) { // for the target it was said
         status("Skipping", ticked(dep.name) + ", which the index builds on " + systems + " only");
       }
       continue;
@@ -3570,6 +3828,18 @@ Result<Graph> Engine::run() {
     return std::unexpected(platform.error());
   }
   platform_ = std::move(*platform);
+  return {};
+}
+
+Result<Graph> Engine::run() {
+  lock_path_ = lockfile_path(request_.project_root);
+  auto lockfile = load_lockfile_at(lock_path_);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  if (auto prepared = prepare(std::move(*lockfile)); !prepared) {
+    return std::unexpected(prepared.error());
+  }
 
   // Bring mud.lock in line with mud.toml, then build. The lockfile is saved whatever
   // happens: what was pinned stays pinned.
@@ -3662,10 +3932,20 @@ Result<Graph> Engine::run() {
   }
   for (const std::string& name : deps::build_order(edges, all)) {
     graph.packages.push_back(built_.at(name));
+    if (builds_for_host() && request_.host_programs.contains(name)) {
+      auto here = host_entry(name, project_name_);
+      if (!here) {
+        return std::unexpected(here.error());
+      }
+      graph.packages.back().host_prefix = (*here)->prefix;
+    }
     const std::map<std::string, std::string>& nested = graph.packages.back().meta.nested_machine;
     graph.machine.insert(nested.begin(), nested.end());
   }
   graph.machine.insert(machine_.begin(), machine_.end());
+  if (host_) {
+    graph.machine.insert(host_->machine_.begin(), host_->machine_.end());
+  }
   for (const ManifestDep& dep : entries_) {
     if (dep.is_override && !built_.contains(dep.name)) {
       graph.warnings.push_back(unused_override(dep.name));
@@ -3750,6 +4030,28 @@ std::string sdk_contents(const fs::path& folder) {
 }
 
 } // namespace
+
+std::set<std::string> programs_run(const Tools& tools, const fs::path& build_dir,
+                                   const std::vector<const ResolvedPackage*>& packages) {
+  std::set<std::string> used;
+  std::string commands;
+  for (const ResolvedPackage* package : packages) {
+    if (package->prefix.empty() || !package->host_prefix.empty()) {
+      continue;
+    }
+    if (commands.empty()) {
+      commands = commands_in(tools, build_dir);
+    }
+    for (const std::string& file :
+         deps::programs_used_of(commands, package->prefix.string())) {
+      std::error_code error;
+      if (fs::is_regular_file(package->prefix / file, error)) {
+        used.insert(package->name);
+      }
+    }
+  }
+  return used;
+}
 
 std::string machine_identity(const std::string& what, const fs::path& home) {
   constexpr std::string_view package = "package ";

@@ -255,6 +255,11 @@ struct State {
   // The profiles whose configure in `seen` took nothing from this machine, though it could have:
   // open builds only.
   std::set<std::string> machine_unused;
+  // profile -> the packages whose programs its build runs, in a build for another system, and the
+  // store prefixes of their entries for this machine (toolchain.md, "Programs that run on this
+  // machine").
+  std::map<std::string, std::vector<std::string>> host_programs;
+  std::map<std::string, std::vector<std::string>> host_prefixes;
   // profile -> what it was last configured for, when the project's toolchain file named a target:
   // what a build that has nothing to configure still needs to know of it.
   std::map<std::string, BuiltFor> built_for;
@@ -324,6 +329,8 @@ State read_state(const fs::path& path) {
   read_lists(json, "pkgconfig", state.pkgconfig);
   read_lists(json, "populated", state.populated);
   read_lists(json, "built_with", state.built_with);
+  read_lists(json, "host_programs", state.host_programs);
+  read_lists(json, "host_prefixes", state.host_prefixes);
   read_lists(json, "machine_lists", state.machine_lists);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine},
@@ -406,6 +413,10 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.built_with.empty()) {
     json["built_with"] = state.built_with;
+  }
+  if (!state.host_programs.empty()) {
+    json["host_programs"] = state.host_programs;
+    json["host_prefixes"] = state.host_prefixes;
   }
   if (!state.machine_lists.empty()) {
     json["machine_lists"] = state.machine_lists;
@@ -1699,6 +1710,12 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     return std::unexpected(hook_file.error());
   }
   const std::vector<std::string> graph_prefixes = path_texts(prefixes(graph));
+  std::vector<std::string> host_prefixes;
+  for (const ResolvedPackage& dep : graph.packages) {
+    if (!dep.host_prefix.empty()) {
+      host_prefixes.push_back(dep.host_prefix.string());
+    }
+  }
   std::vector<std::string> graph_pkgconfig = path_texts(pkgconfig_dirs(graph));
   auto hook = hook_state(graph, tools, compiler);
   if (!hook) {
@@ -1867,6 +1884,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     configure_input += "modules " + folder + '\n';
   }
   configure_input += modules_stamp + '\n';
+  for (const std::string& prefix : host_prefixes) {
+    configure_input += "programs of " + prefix + '\n';
+  }
   if (plain_fetch) {
     configure_input += "plain FetchContent\n";
   }
@@ -1920,6 +1940,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   // CMake look afresh; the object files stay, so only what really changed is rebuilt.
   const auto configured = state.configured.find(profile_name);
   const auto old_prefixes = state.prefixes.find(profile_name);
+  const auto old_host = state.host_prefixes.find(profile_name);
   const bool cache_exists = fs::exists(build_dir / "CMakeCache.txt", error);
   const auto old_lists = state.machine_lists.find(profile_name);
   const bool machine_entry_gone =
@@ -1931,6 +1952,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       !reset_build && cache_exists &&
       (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
        old_prefixes->second != graph_prefixes || state.modules[profile_name] != modules_stamp ||
+       (old_host == state.host_prefixes.end() ? !host_prefixes.empty()
+                                              : old_host->second != host_prefixes) ||
        machine_entry_gone);
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
@@ -2257,6 +2280,11 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   state.populated[profile_name] = populated_packages;
   state.machine_lists[profile_name] = machine_lists;
   state.modules[profile_name] = modules_stamp;
+  if (!host_prefixes.empty()) {
+    state.host_prefixes[profile_name] = host_prefixes;
+  } else {
+    state.host_prefixes.erase(profile_name);
+  }
   return write_state(state_path, state);
 }
 
@@ -2286,10 +2314,12 @@ Result<Compiler> compiler_for(bool needed, bool open, const State& state,
 // compiler_for, for a project whose toolchain file may name a target (toolchain.md, "A toolchain
 // file that names a target"): then the target's compilers. An open build without dependencies has
 // CMake read the file alone, so nothing asks what it names, but on Windows, where that decides
-// the environment.
+// the environment. `host` gets this machine's own compiler when the target's programs do not run
+// here, for what has to.
 Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
                                       const Manifest& manifest, const State& state,
-                                      const Tools& tools) {
+                                      const Tools& tools,
+                                      std::optional<Compiler>* host = nullptr) {
   const std::string profile(to_string(options.profile));
   const bool open = is_open(manifest);
   const auto known = state.built_for.find(profile);
@@ -2329,6 +2359,9 @@ Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
   auto target = target_compiler(*file, texts, own ? &*own : nullptr, tools);
   if (!target) {
     return std::unexpected(target.error());
+  }
+  if (host != nullptr && *target && (*target)->target->foreign && own) {
+    *host = *own;
   }
   // A machine that only has the target's compiler needs no other.
   return *target ? Result<Compiler>(std::move(**target)) : std::move(own);
@@ -2410,11 +2443,14 @@ bool prefixes_exist(const State& state, const std::string& profile) {
   if (recorded == state.prefixes.end()) {
     return true;
   }
+  std::vector<std::string> all = recorded->second;
+  if (const auto host = state.host_prefixes.find(profile); host != state.host_prefixes.end()) {
+    all.insert(all.end(), host->second.begin(), host->second.end());
+  }
   std::error_code error;
-  return std::all_of(recorded->second.begin(), recorded->second.end(),
-                     [&](const std::string& prefix) {
-                       return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
-                     });
+  return std::all_of(all.begin(), all.end(), [&](const std::string& prefix) {
+    return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
+  });
 }
 
 // Whether a CMake file of the project that says DOWNLOAD, or made a recorded download, was edited
@@ -2468,6 +2504,21 @@ Result<void> record_work_dir(const BuildOptions& options, const fs::path& dir) {
   return {};
 }
 
+// Notes the packages of `graph` whose programs the project's build runs as built for the target:
+// they are built for this machine, and the project is configured again to find those. False when
+// there is none.
+bool take_host_programs(State& state, const std::string& profile, const Graph& graph,
+                        const Tools& tools, const fs::path& build_dir) {
+  std::vector<const ResolvedPackage*> packages;
+  for (const ResolvedPackage& package : graph.packages) {
+    packages.push_back(&package);
+  }
+  const std::set<std::string> used = programs_run(tools, build_dir, packages);
+  std::vector<std::string>& known = state.host_programs[profile];
+  known.insert(known.end(), used.begin(), used.end());
+  return !used.empty();
+}
+
 // `failure` is filled as far as the build gets.
 Result<BuildResult> build_package(const BuildOptions& options, Project project,
                                   const Tools& tools,
@@ -2512,7 +2563,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       return std::unexpected(checked.error());
     }
   }
-  auto detected = project_compiler_for(!current, options, package.manifest, state, tools);
+  // For what has to run on this machine in a build for another: its compiler, and the manifest as
+  // it reads there.
+  std::optional<Compiler> host;
+  const Manifest host_manifest = package.manifest;
+  auto detected = project_compiler_for(!current, options, package.manifest, state, tools, &host);
   if (!detected) {
     return std::unexpected(detected.error());
   }
@@ -2650,7 +2705,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   for (;;) {
     if (!current) {
       if (!have_compiler) {
-        auto found = project_compiler_for(true, options, package.manifest, state, tools);
+        auto found =
+            project_compiler_for(true, options, package.manifest, state, tools, &host);
         if (!found) {
           return std::unexpected(found.error());
         }
@@ -2674,7 +2730,10 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
                       plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
-                      package.manifest.debug_dependencies, in_tree, open},
+                      package.manifest.debug_dependencies, in_tree, open,
+                      host ? &*host : nullptr, &host_manifest,
+                      {state.host_programs[profile_name].begin(),
+                       state.host_programs[profile_name].end()}},
           compiler, tools);
       if (!graph) {
         if (!declared.empty()) {
@@ -2749,6 +2808,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       if (*followed) {
         continue;
       }
+      if (host && take_host_programs(state, profile_name, *graph, tools, build_dir)) {
+        continue;
+      }
       for (const std::string& message : graph->warnings) {
         warning(message);
       }
@@ -2788,7 +2850,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
     const Captured* const built = &*ran;
     // A configure Ninja ran is recorded as mud's own is: what it printed, and what it found.
-    if (ninja_configured(build_dir)) {
+    const bool by_ninja = ninja_configured(build_dir);
+    if (by_ninja) {
       (void)write_file(configure_output_file(hook_dir), built->out + built->err);
       if (open) {
         if (!have_compiler) {
@@ -2827,6 +2890,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
           return std::unexpected(std::move(*wrapped_error));
         }
+      }
+      // Ninja ran the configure again, and what it made may run a program that is for another
+      // system: mud's own configure sees to those.
+      if (by_ninja && compiler.target && !configured_for_ninja) {
+        configured_for_ninja = true;
+        state.configured[profile_name].clear();
+        current = false;
+        continue;
       }
       // Ninja ran the configure again, and it stopped at a new declaration.
       if (auto pending = pending_declarations(hook_dir);

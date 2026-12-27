@@ -621,6 +621,9 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
                    {"populated", std::move(populated)},
                    {"trimmed", resolution.trimmed},
                    {"machine", resolution.machine}});
+    if (!resolution.host_programs.empty()) {
+      out.back()["host_programs"] = resolution.host_programs;
+    }
   }
   return out.dump(1) + "\n";
 }
@@ -639,6 +642,7 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text) {
         resolution.trimmed = item.at("trimmed").get<std::map<std::string, std::string>>();
       }
       resolution.machine = item.at("machine").get<std::vector<std::string>>();
+      resolution.host_programs = item.value("host_programs", std::vector<std::string>{});
       // Absent from a record of an older mud, whose populated packages are then unknown.
       for (const nlohmann::json& content : item.value("populated", nlohmann::json::array())) {
         resolution.populated.push_back(

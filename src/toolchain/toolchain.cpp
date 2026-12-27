@@ -472,14 +472,17 @@ std::string target_text(const Profile& profile, const ToolchainTarget& target) {
     text += "unset(CMAKE_STAGING_PREFIX)\n";
     text += "unset(CMAKE_STAGING_PREFIX CACHE)\n";
   }
-  // With a root for the target, what lies outside it is the machine's. The hook adds the store's
-  // folders to the roots.
+  // With a root for the target, what lies outside it is the machine's, and only programs are the
+  // machine's to give. The hook adds the store's folders to the roots.
   text += "if(CMAKE_FIND_ROOT_PATH OR CMAKE_SYSROOT)\n";
   text += "  foreach(_mud_kind INCLUDE LIBRARY PACKAGE)\n";
   text += "    if(NOT DEFINED CMAKE_FIND_ROOT_PATH_MODE_${_mud_kind})\n";
   text += "      set(CMAKE_FIND_ROOT_PATH_MODE_${_mud_kind} ONLY)\n";
   text += "    endif()\n";
   text += "  endforeach()\n";
+  text += "  if(NOT DEFINED CMAKE_FIND_ROOT_PATH_MODE_PROGRAM)\n";
+  text += "    set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n";
+  text += "  endif()\n";
   text += "endif()\n";
   return text;
 }
