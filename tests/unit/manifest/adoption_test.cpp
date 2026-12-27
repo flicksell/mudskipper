@@ -68,11 +68,12 @@ TEST_CASE("manifest adoption: invalid entries are errors") {
 }
 
 TEST_CASE("manifest adoption: the keys are wrapped mode's") {
-  for (const char* line : {"from-machine = [\"A\"]\n", "pkg-config-from-machine = [\"a\"]\n",
-                           "toolchain = \"tc.cmake\"\n"}) {
+  for (const char* line : {"from-machine = [\"A\"]\n", "pkg-config-from-machine = [\"a\"]\n"}) {
     CAPTURE(line);
     CHECK(has(message(package + "\n[cmake]\n" + line), "needs `cmake.root`"));
   }
+  // Every project may be built for another system.
+  CHECK(parse_ok(package + "\n[cmake]\ntoolchain = \"tc.cmake\"\n").toolchain == "tc.cmake");
 }
 
 TEST_CASE("manifest adoption: a name both left to the machine and a dependency is an error") {

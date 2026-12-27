@@ -42,7 +42,7 @@ struct SourcesLayout {
 // `files_on_disk` is list_files(root). Errors: a glob that matches no file, a header under no
 // `include` folder, an `include` folder that holds no file.
 Result<SourcesLayout> expand_sources(std::string_view name, std::string_view version,
-                                     const SourcesRecipe& recipe, Os os,
+                                     const SourcesRecipe& recipe, std::optional<Os> os,
                                      const std::filesystem::path& root,
                                      const std::vector<std::string>& files_on_disk);
 

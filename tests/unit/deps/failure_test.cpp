@@ -82,3 +82,10 @@ TEST_CASE("a failure that has nothing to do with submodules points at none") {
   CHECK_FALSE(points_at("could not find glm\n"));
   CHECK_FALSE(unfetched_submodule("git submodule update failed\n", {}, {}));
 }
+
+TEST_CASE("a program for another system that was started here") {
+  CHECK(mud::deps::foreign_program("/bin/sh: 1: ./tc-writer: Exec format error\n"));
+  CHECK(mud::deps::foreign_program("/bin/sh: ./protoc: cannot execute binary file\n"));
+  CHECK(mud::deps::foreign_program("/bin/sh: ./moc: Bad CPU type in executable\n"));
+  CHECK_FALSE(mud::deps::foreign_program("/bin/sh: ./moc: No such file or directory\n"));
+}

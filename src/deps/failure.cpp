@@ -104,6 +104,12 @@ bool disk_full(std::string_view output) {
   return std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); });
 }
 
+bool foreign_program(std::string_view output) {
+  constexpr std::string_view signs[] = {"Exec format error", "cannot execute binary file",
+                                        "Bad CPU type in executable"}; // macOS
+  return std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); });
+}
+
 std::optional<std::string> unfetched_submodule(std::string_view output,
                                                const std::vector<std::string>& folders,
                                                const std::vector<std::string>& roots) {

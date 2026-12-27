@@ -82,13 +82,13 @@ struct LibraryFiles {
 // Every version of one library, put together and checked, in the order of `files`. As for
 // parse_index_entry, every system's settings are checked and those of `system` kept.
 Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files,
-                                             std::string_view system = host_system());
+                                             std::string_view system = target_system());
 
 // The index in the files of a folder that holds `libraries/`, each by its path in that folder
 // with `/`; paths that are no file of an index are passed over (index_reads). `where` is put
 // before a path in errors.
 Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where = {},
-                         std::string_view system = host_system());
+                         std::string_view system = target_system());
 
 // Whether mud reads the file at `path` of an index: a library.toml, a source.toml, a patch or
 // file of a version, or measured/installs.txt.
@@ -114,7 +114,7 @@ std::optional<PackageGuess> guess_package(const Index& index, std::string_view n
 // `file_name` is used in error messages. Every system's settings are checked; the entry holds
 // those that apply on `system` ("linux", "macos" or "windows"; index.md, "Settings by system").
 Result<IndexEntry> parse_index_entry(std::string_view toml_text, std::string_view file_name,
-                                     std::string_view system = host_system());
+                                     std::string_view system = target_system());
 
 // parse_index_entry, keeping the text in `text` with each `\r\n` turned into `\n`.
 Result<IndexEntry> read_index_entry(std::string_view toml_text, std::string_view file_name);
@@ -131,7 +131,7 @@ struct PackageFile {
 // errors that name the key. `file_name` is used in error messages. As for an index file, every
 // system's table is checked and the result holds the settings that apply on `system`.
 Result<PackageFile> parse_package_file(std::string_view toml_text, std::string_view file_name,
-                                       std::string_view system = host_system());
+                                       std::string_view system = target_system());
 
 // Sorts the entries and checks the rules that span files: no two with the same name and version,
 // and no two libraries with the same CMake package name (compared without regard to case), or

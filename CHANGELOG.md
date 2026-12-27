@@ -19,7 +19,7 @@ What it does not do, in short ([Limits](docs/limits.md) has all of it):
 
 - no prebuilt libraries, and no shared ones: each is built from source once, as a static library;
 - one version of a library in a build, and no upper limits on versions. `mud update` takes the newest version, also across a major release, and says so;
-- no cross-compilation, C++20 modules in a `mud.toml` project, CMake presets, or generators other than Ninja;
+- no building for another system on Windows, C++20 modules in a `mud.toml` project, CMake presets, or generators other than Ninja;
 - no command to install or package a program;
 - no sandbox: building a library runs its build scripts as your user;
 - on NixOS isolated builds do not work, and on Alpine it needs the system's own CMake and Ninja.

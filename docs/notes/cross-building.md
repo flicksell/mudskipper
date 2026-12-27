@@ -79,7 +79,7 @@ It gets simpler. The machine's `/usr` is of no use to the target, so the platfor
 
 When the target is this machine's own system and processor and there is no sysroot (a file that only names a compiler), `/usr` is the target's too, and every rule stays as it is.
 
-Settings of a library by system (`[linux]`, `[windows]`, `systems`) are read for the target's system. One that has no table, such as Emscripten, gets the settings at the top, and a library whose entry lists `systems` is not built for it.
+Settings of a library by system (`[linux]`, `[windows]`, `systems`) are read for the target's system. One that has no table, such as Emscripten, gets the settings at the top, and a library whose entry lists `systems` is left out, as it is on a system it is not built on.
 
 ## Host tools for target libraries
 
@@ -96,24 +96,24 @@ What it will be:
 
 ## Recipes that can never cross-build as written
 
-A library with a `commands` recipe has a build system of its own, which no toolchain file reaches. 26 libraries have one, among them openssl, ffmpeg, icu, glib, libpq, ncurses and luajit. All are refused before anything is fetched. What each kind needs:
+A library with a `commands` recipe has a build system of its own, which no toolchain file reaches. 26 libraries of the index have one on Linux and macOS, among them openssl, ffmpeg, icu, glib, libpq, ncurses and luajit. All are refused before they are fetched. (`spirv-tools` and `mariadb-connector-c` have a `commands` recipe that runs CMake alone. It reads the toolchain file from its environment, so they are not refused.) What each kind needs:
 
 | Kind | Needs |
 |---|---|
-| Autoconf (gmp, icu, libffi, ncurses, readline and most others) | `--host=<triple>`, `CC` with the target's flags. icu also `--with-cross-build`, a host build |
-| Meson (cairo, glib, libepoxy, libpq, pixman) | A cross file, which `mud` can write from what it knows of the target |
-| Scripts of their own (openssl, ffmpeg, luajit) | Their names for each target (`linux-aarch64`, `--arch`, `HOST_CC`), which only the recipe can know |
+| Autoconf (gmp, icu, libffi, libpq, ncurses, readline and most others) | `--host=<triple>`, `CC` with the target's flags. icu also `--with-cross-build`, a host build |
+| Meson (cairo, glib, libepoxy, libsixel, pixman) | A cross file, which `mud` can write from what it knows of the target |
+| Scripts of their own (openssl, ffmpeg, liburing, luajit) | Their names for each target (`linux-aarch64`, `--arch`, `HOST_CC`), which only the recipe can know |
 
 So a recipe needs placeholders (`{host-triple}`, `{target-triple}`, `{meson-cross-file}`, and `{cflags}` with the target's), and a table for the last kind. `sources` recipes are built with a `CMakeLists.txt` of `mud`'s, and work.
 
 ## What is said
 
 ```
-     Using the toolchain file `cmake/arm64.cmake`, for Linux aarch64
-  Finished dev for Linux aarch64 in 2.31s, isolated
+       Using the toolchain file `cmake/arm64.cmake`, for Linux arm64
+    Finished dev for Linux arm64 in 2.31s, isolated
 ```
 
-`mud status` begins with the same line while the last build was for a target. `mud run` starts the program through `CMAKE_CROSSCOMPILING_EMULATOR` when the file sets it, as CTest does for `mud test`; without one it tries, and when the system cannot start it says what the program is for and where it is.
+The system is CMake's name for it and the processor is the one the compiler says it compiles for: Emscripten's file calls its processor `x86`. `mud status` begins with the first line while the last build was for a target. `mud run` starts the program through `CMAKE_CROSSCOMPILING_EMULATOR` when the file sets it, as CTest does for `mud test`; without one it tries, and when the system cannot start it says what the program is for and where it is.
 
 ## What the first step covers
 
@@ -121,8 +121,8 @@ So a recipe needs placeholders (`{host-triple}`, `{target-triple}`, `{meson-cros
 |---|---|
 | Works, proven on GitHub's machines | Linux x86-64 to Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`; Emscripten, run under Node; a file that names this machine's system |
 | Works, tried on a Mac | macOS arm64 to x86-64 |
-| Should work, not tried | The NDK, iOS, bare metal |
-| Refused, with an error that says so | `mud` running on Windows; `commands` recipes; a vcpkg or Conan file that also names a target, since it says where the project's packages are too |
+| Should work, not tried | The NDK, iOS, bare metal, Conan's file for another system |
+| Refused, with an error that says so | `mud` running on Windows; recipes that run a build system of their own; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; a workspace |
 | Stops with an explanation | A library that runs a program it built, without an emulator |
 
 On Windows, Visual Studio's environment is set up for one target (`vcvarsall.bat x64`), so a file for ARM64 needs another one, and a console's toolset yet another. That is why it is refused and not guessed.

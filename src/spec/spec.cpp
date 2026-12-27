@@ -656,6 +656,19 @@ std::string_view host_system() {
 #endif
 }
 
+namespace {
+std::string& other_system() {
+  static std::string system;
+  return system;
+}
+} // namespace
+
+std::string_view target_system() {
+  return other_system().empty() ? host_system() : std::string_view(other_system());
+}
+
+void set_target_system(std::string system) { other_system() = std::move(system); }
+
 Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
                             std::string_view system) {
   const auto table = systems.find(std::string(system));

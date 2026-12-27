@@ -1,0 +1,80 @@
+name: Cross
+
+# Builds for a system other than the runner's, with a toolchain file: tests/e2e/test_cross.py, once
+# for each case. Started by hand; docs/notes/cross-building.md says what is covered.
+
+on:
+  workflow_dispatch:
+  # Until this file is on the default branch, where a run can be started by hand.
+  push:
+    branches: [toolchains]
+    paths: [".github/workflows/cross.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mud:
+    name: Build mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build
+        run: |
+          command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq ninja-build; }
+          CC=gcc-14 CXX=g++-14 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
+          cmake --build build --target mud
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mud-linux
+          path: build/mud
+          retention-days: 7
+
+  test:
+    name: ${{ matrix.case }}
+    needs: mud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [arm64, emscripten]
+    env:
+      MUD_TEST_CROSS: ${{ matrix.case }}
+      MUD_TEST_NETWORK: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mud-linux
+          path: mud-bin
+
+      # Without qemu-user-binfmt, which would start arm64 programs unasked: one test is about a
+      # machine that cannot.
+      - name: The arm64 cross compiler and QEMU
+        if: matrix.case == 'arm64'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends g++-aarch64-linux-gnu qemu-user
+          aarch64-linux-gnu-g++ --version
+          qemu-aarch64 --version
+          ls /proc/sys/fs/binfmt_misc
+
+      - name: Emscripten
+        if: matrix.case == 'emscripten'
+        run: |
+          git clone --quiet --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$HOME/emsdk"
+          test "$(git -C "$HOME/emsdk" rev-parse HEAD)" = 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          "$HOME/emsdk/emsdk" install 7.0.5
+          "$HOME/emsdk/emsdk" activate 7.0.5
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+
+      - name: Build for it
+        run: |
+          chmod +x mud-bin/mud
+          python3 tests/e2e/run.py --mud mud-bin/mud --file test_cross.py

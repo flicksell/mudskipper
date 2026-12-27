@@ -67,10 +67,10 @@ from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come f
 pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
 variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
 environment = ["XML_CATALOG_FILES"]     # wrapped mode: environment variables the project's build reads
-toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # wrapped mode: the project's own toolchain file
+toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # the project's own toolchain file: a package manager's, or one that names what to build for (toolchain.md)
 ```
 
-The last five are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
+The last five, but for `toolchain`, need `root`. They are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
 
 `[workspace]`, with `members` and `exclude`, makes the manifest the root of a workspace, specified in [workspace.md](workspace.md). In such a manifest `[package]` is optional; without it only `[workspace]` and `[overrides]` may be there.
 
@@ -185,7 +185,7 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
   | Of its manifest | When built as a dependency |
   |---|---|
   | `[package]`: `cpp`, `c`, `version` | Apply. The entry's `cpp` setting replaces its `cpp` |
-  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, as every dependency is. `msvc-runtime` does not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
+  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, as every dependency is. `[cmake] toolchain` and `msvc-runtime` do not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
   | `[[bin]]`, `[[test]]`, executables and tests found by the layout conventions | Not built |
   | `[dependencies]` | Join the graph, below |
   | `[dev-dependencies]` | Ignored, without a message |
