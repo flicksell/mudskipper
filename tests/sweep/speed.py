@@ -46,7 +46,7 @@ PROJECTS = {
     "openttd": {"list": "held-out.toml", "isolated": ["linux"],
                 "add": ["zlib", "xz", "libpng", "curl", "sdl2", "freetype", "harfbuzz"]},
     # The tests and examples of these two are most of the build and nothing new to the configure.
-    "mixxx": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False}},
+    "mixxx": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False, "BUILD_BENCH": False}},
     "itk": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False, "BUILD_EXAMPLES": False}},
 }
 REPEAT = 3
