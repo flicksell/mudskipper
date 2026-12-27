@@ -2,6 +2,11 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+- **Building for another system** with a CMake toolchain file, on Linux and macOS: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)).
+- `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+
 ## 0.1.0
 
 The first version, a preview.
@@ -19,7 +24,7 @@ What it does not do, in short ([Limits](docs/limits.md) has all of it):
 
 - no prebuilt libraries, and no shared ones: each is built from source once, as a static library;
 - one version of a library in a build, and no upper limits on versions. `mud update` takes the newest version, also across a major release, and says so;
-- no building for another system on Windows, C++20 modules in a `mud.toml` project, CMake presets, or generators other than Ninja;
+- no cross-compilation, C++20 modules in a `mud.toml` project, CMake presets, or generators other than Ninja;
 - no command to install or package a program;
 - no sandbox: building a library runs its build scripts as your user;
 - on NixOS isolated builds do not work, and on Alpine it needs the system's own CMake and Ninja.
