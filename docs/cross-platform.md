@@ -104,4 +104,4 @@ It applies to your code and to every library, because MSVC cannot link the two k
 sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
 ```
 
-[Supported systems](platforms.md) lists what comes from each system.
+[Supported systems](platforms.md#packages-for-programs-with-windows) has the command for other distributions, and lists what comes from each system.

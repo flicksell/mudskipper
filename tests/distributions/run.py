@@ -34,6 +34,8 @@ class System:
     ccache: str = ""  # the folder of the distribution's ccache links
     ccache_line: str = ""
     read_only: bool = False
+    window: bool = True  # install the documented packages for windows; else those mud asks for
+    more: str = ""  # documented for the packages that mud's advice may name
 
 
 DEB = "sudo apt install zlib1g-dev libexpat1-dev pkg-config"
@@ -43,14 +45,15 @@ SYSTEMS = {
                      ccache="/usr/lib64/ccache", ccache_line="sudo dnf install ccache"),
     "debian": System("debian:stable", "Debian", DEB, read_only=True,
                      ccache="/usr/lib/ccache", ccache_line="sudo apt install ccache"),
-    "debian-old": System("debian:oldstable", "Debian", DEB),
+    "debian-old": System("debian:oldstable", "Debian", DEB, window=False),
     "arch": System("archlinux:latest", "Arch", "sudo pacman -S --needed zlib expat pkgconf",
                    ccache="/usr/lib/ccache/bin", ccache_line="sudo pacman -S ccache"),
     "opensuse": System("opensuse/tumbleweed", "openSUSE",
                        "sudo zypper install zlib-devel libexpat-devel pkgconf-pkg-config"),
-    "rocky": System("rockylinux:9", "Fedora", RPM),
+    "rocky": System("rockylinux:9", "Rocky", RPM,
+                    more="sudo dnf install dnf-plugins-core && sudo dnf config-manager --set-enabled crb"),
     "alpine": System("alpine:latest", "Alpine", "apk add zlib-dev expat-dev pkgconf"),
-    "nix": System("nixos/nix", "NixOS", ""),
+    "nix": System("nixos/nix", "NixOS", "", window=False),
     "gcc-image": System("gcc:latest", "", DEB, line="sudo apt install git curl"),
     "clang-image": System("silkeh/clang:latest", "", DEB, line="sudo apt install git curl"),
 }
@@ -60,10 +63,10 @@ SUDO = r"""
 sudo() {
   tool=$1; shift
   case $tool in
-    apt) apt-get update -qq; DEBIAN_FRONTEND=noninteractive command apt-get -y -qq --no-install-recommends "$@" ;;
+    apt) apt-get update -qq; DEBIAN_FRONTEND=noninteractive command apt-get -y -qq "$@" ;;
     dnf) command dnf -y -q "$@" ;;
     zypper) command zypper --non-interactive --quiet "$@" ;;
-    pacman) command pacman --noconfirm --noprogressbar -Sy "$@" ;;
+    pacman) command pacman -Syu --noconfirm --noprogressbar > /dev/null; command pacman --noconfirm --noprogressbar --needed "$@" ;;
     apk) command apk --no-cache "$@" ;;
     *) echo "sudo $tool?" >&2; return 1 ;;
   esac
@@ -74,19 +77,46 @@ apk() { sudo apk "$@"; }
 # A command that mud gives, as far as it is one: up to what ends it in a sentence.
 ADVICE = re.compile(r"(?:sudo (?:apt|dnf|zypper|pacman)|\bapk add)\b[^`;,()\n]*")
 
+# Whether the distribution has the package $p, by its package manager.
+EXISTS = {
+    "apt": "apt-get install --simulate -qq $p",
+    "dnf": 'test -n "$(dnf -q repoquery --whatprovides $p)"',
+    "zypper": "zypper --non-interactive install --dry-run $p",
+    "pacman": "pacman -Sp $p",
+    "apk": "apk add --simulate $p",
+}
+# Tools that mud names by their own name; the other names are in the two tables of its source.
+PLAIN_TOOLS = ["bison", "curl", "doxygen", "flex", "git", "gperf", "m4", "make", "meson", "nasm", "perl", "python3"]
+
 FMT = '#include <fmt/core.h>\nint main() { fmt::print("fmt {}\\n", FMT_VERSION); }\n'
 EV = '#include <cstdio>\n#include <ev.h>\nint main() { std::printf("libev %d\\n", ev_version_major()); }\n'
 PIXMAN = '#include <cstdio>\n#include <pixman.h>\nint main() { std::printf("pixman %s\\n", pixman_version_string()); }\n'
 GLFW = '#include <cstdio>\n#include <GLFW/glfw3.h>\nint main() { std::printf("glfw %s\\n", glfwGetVersionString()); }\n'
 
 
-def documented(row):
-    """The command that the page's table gives for a system."""
+def documented(row, table=0):
+    """The command that the page gives for a system: in its first table, or in that for windows."""
+    found = []
     for line in (REPO / "docs" / "platforms.md").read_text(encoding="utf-8").splitlines():
         cells = [cell.strip() for cell in line.strip("|").split("|")]
         if line.startswith("|") and row in cells[0] and len(cells) > 1 and cells[1].startswith("`"):
-            return cells[1].strip("`")
-    raise SystemExit(f"docs/platforms.md has no command for {row}")
+            found.append(cells[1].strip("`"))
+    if len(found) <= table:
+        raise SystemExit(f"docs/platforms.md has no command {table + 1} for {row}")
+    return found[table]
+
+
+def advised(manager):
+    """Every package that mud's advice can name for a package manager."""
+    column = list(EXISTS).index(manager)
+    names = set(PLAIN_TOOLS)
+    for source, table in (("discovery.cpp", "system_package_names[]"), ("backends.cpp", "tool_packages[]")):
+        text = (REPO / "src" / "deps" / source).read_text(encoding="utf-8").split(table, 1)[1].split("\n};", 1)[0]
+        rows = re.findall(r"\{((?:\s*\"[\w.+-]+\",?){5})\s*\}", text)
+        if len(rows) < 5:
+            raise SystemExit(f"cannot read {table} of {source}")
+        names |= {re.findall(r'"([^"]+)"', row)[column] for row in rows}
+    return sorted(names)
 
 
 class Machine:
@@ -114,12 +144,13 @@ class Machine:
         """Runs `script` in the machine: as root, or as a user the system has no entry for, as a
         CI service does it. On Nix always as root, in the shell of the documented line."""
         root = root or bool(self.nix)
+        cwd = cwd or ("/root" if self.nix else None)
         home = "/root" if root else "/home/user"
         given = {"HOME": home, "NO_COLOR": "1", **self.env, **(env or {})}
         args = ["exec", "-w", cwd or ("/" if root else home), "-u", "0:0" if root else "1000:1000"]
         for key, value in given.items():
             args += ["-e", f"{key}={value}"]
-        path = "" if "PATH" in (env or {}) else f'export PATH="{home}/.local/bin:$PATH"\n'
+        path = "" if "PATH" in (env or {}) else f'export PATH="{home}/.local/bin:/home/user/.local/bin:$PATH"\n'
         started = time.monotonic()
         if self.nix:
             code, out = self.docker(*args, self.box, "sh", "-c", f'{self.nix} --run "$0"', path + script)
@@ -187,8 +218,9 @@ class Machine:
         line = documented(system.row) if system.row else system.line
         family = re.match(r"(?:sudo )?(\S+)", line)[1]
         if self.dist:  # the machine as it comes, before anything is installed
-            self.step("bare: mud doctor", "/dist/bin/mud doctor", family, code=1 if system.row else 0,
-                      env={"HOME": "/tmp/bare"})
+            nix = self.name == "nix"  # which has no command that installs one package for good
+            self.step("bare: mud doctor", "/dist/bin/mud doctor", family if system.row and not nix else "",
+                      code=1 if system.row else 0, env={"HOME": "/tmp/bare"})
 
         if self.name == "nix":
             self.nix = line
@@ -216,9 +248,16 @@ class Machine:
             if len(tools) == 2:
                 self.env.update(MUD_CMAKE=tools[0], MUD_NINJA=tools[1])
                 self.step("hello, with MUD_CMAKE and MUD_NINJA", "cd hello && mud run", "Hello from hello!")
+        if system.more:
+            self.step("the documented repository", system.more, root=True)
+        if family in EXISTS:
+            self.step("the packages of mud's advice exist", f"for p in {' '.join(advised(family))}; do\n"
+                      f"{EXISTS[family]} > /dev/null 2>&1 || echo \"none: $p\"\ndone", lacks="none: .*", root=True)
         self.project("with-fmt", "fmt", FMT, r"fmt \d+")
         self.project("autotools", "libev", EV, r"libev \d+", follow=True)
         self.project("meson", "pixman", PIXMAN, r"pixman \d+", follow=True)
+        if system.window:
+            self.step("the documented line for windows", documented(system.row or "Debian", 1), root=True)
         self.project("window", "glfw", GLFW, r"glfw \d+", follow=True)
         self.existing()
 

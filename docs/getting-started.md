@@ -24,11 +24,13 @@ You also need a C++ compiler and git:
 |---|---|
 | macOS | `xcode-select --install` |
 | Debian, Ubuntu | `sudo apt install build-essential git curl` |
-| Fedora | `sudo dnf install gcc-c++ git curl` |
+| Fedora, RHEL, Rocky Linux, AlmaLinux | `sudo dnf install gcc-c++ git` |
+| openSUSE | `sudo zypper install gcc-c++ make git curl tar gzip` |
 | Arch | `sudo pacman -S base-devel git curl` |
+| Alpine | `apk add build-base git curl cmake ninja-is-really-ninja` |
 | Windows | Visual Studio or its Build Tools with the C++ workload, and `winget install Git.Git` |
 
-[Supported compilers](compilers.md) lists the versions. `mud` brings its own CMake and Ninja.
+[Supported compilers](compilers.md) lists the versions. `mud` brings its own CMake and Ninja, except [on Alpine and NixOS](platforms.md#linux), where it uses the system's.
 
 ### Check the installation
 

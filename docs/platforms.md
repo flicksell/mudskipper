@@ -17,12 +17,16 @@ What `mud` needs on each system, what it takes from the system instead of buildi
 |---|---|
 | macOS | `xcode-select --install` |
 | Debian, Ubuntu | `sudo apt install build-essential git curl` |
-| Fedora | `sudo dnf install gcc-c++ git curl` |
+| Fedora, RHEL, Rocky Linux, AlmaLinux | `sudo dnf install gcc-c++ git` |
 | openSUSE | `sudo zypper install gcc-c++ make git curl tar gzip` |
 | Arch | `sudo pacman -S base-devel git curl` |
 | Alpine | `apk add build-base git curl cmake ninja-is-really-ninja` |
-| NixOS | `nix-shell -p gcc gnumake cmake ninja pkg-config zlib expat git curl` |
+| NixOS, or Nix | `nix-shell -p gcc gnumake cmake ninja pkg-config zlib expat git curl` |
 | Windows | `winget install Microsoft.VisualStudio.2022.BuildTools`, with the C++ workload, and `winget install Git.Git` |
+
+A distribution that derives from one of these takes the same command. A container image that has a compiler, such as `gcc` or `silkeh/clang`, needs `git` and `curl` only. With `apt install --no-install-recommends`, as many images are built, add `ca-certificates`: without it nothing can be downloaded.
+
+When a library needs a program or a package that is missing, the error gives the command for `apt`, `dnf`, `zypper`, `pacman` or `apk`.
 
 ## Libraries of the platform
 
@@ -63,10 +67,23 @@ Some libraries of the index are built by programs you install yourself:
 
 ## Linux
 
-- Libraries that open windows or play sound need the system's development packages. On Debian and Ubuntu: `sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev`. When a required package is missing, the error gives the command for `apt`, `dnf` or `pacman`.
+- Libraries that open windows or play sound need the system's development packages: [below](#packages-for-programs-with-windows).
 - `drogon` needs the UUID library: `uuid-dev` on Debian and Ubuntu, `libuuid-devel` on Fedora.
-- **Alpine and other musl systems:** the CMake and Ninja that `mud` downloads need glibc. Set `MUD_CMAKE` and `MUD_NINJA` to the system's own. Alpine's default `ninja` is samurai, which does not work here; install `ninja-is-really-ninja`.
-- **NixOS:** isolated builds do not work, because the base tools are not in `/usr/bin` and `/bin`.
+- **Alpine and other musl systems:** the CMake and Ninja that `mud` downloads need glibc, so `mud` uses the system's own, from your `PATH`. Alpine's default `ninja` is samurai, which does not work here; the command above installs Ninja itself.
+- **RHEL, Rocky Linux and AlmaLinux** keep some packages, such as `meson`, in a repository that is off by default. Turn it on with `sudo dnf install dnf-plugins-core` and `sudo dnf config-manager --set-enabled crb`.
+- **NixOS:** `mud` uses the CMake and Ninja on your `PATH`, so run it in a `nix-shell` that has them. An existing CMake project builds there with the libraries of that shell. Libraries built with CMake work in isolated builds too. Those with a configure script or a Meson build do not, because the base tools are not in `/usr/bin` and `/bin`.
+
+### Packages for programs with windows
+
+What `glfw`, `sdl2` and `sdl3` need to open a window with X11 or Wayland:
+
+| System | Command |
+|---|---|
+| Debian, Ubuntu | `sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev` |
+| Fedora, RHEL, Rocky Linux, AlmaLinux | `sudo dnf install libX11-devel libXext-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel wayland-devel libxkbcommon-devel mesa-libGL-devel libglvnd-devel` |
+| openSUSE | `sudo zypper install libX11-devel libXext-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel wayland-devel libxkbcommon-devel Mesa-libGL-devel libglvnd-devel` |
+| Arch | `sudo pacman -S libx11 libxext libxrandr libxinerama libxcursor libxi wayland libxkbcommon mesa` |
+| Alpine | `apk add libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev mesa-dev` |
 
 ## Windows
 

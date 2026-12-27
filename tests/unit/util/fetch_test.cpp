@@ -895,4 +895,11 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
           "check the network connection; if you use a proxy, check HTTPS_PROXY too");
   }
   CHECK(mud::network_help("curl: (22) The requested URL returned error: 404") == "");
+  // A container image without ca-certificates (debian:stable with curl alone).
+  for (const char* reason :
+       {"curl: (77) error setting certificate file: /etc/ssl/certs/ca-certificates.crt",
+        "unable to access 'https://x/': server certificate verification failed. CAfile: none "
+        "CRLfile: none"}) {
+    CHECK(mud::network_help(reason).find("ca-certificates") != std::string::npos);
+  }
 }

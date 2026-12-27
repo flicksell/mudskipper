@@ -198,6 +198,17 @@ TEST_CASE("write_file_if_changed leaves an unchanged file untouched") {
   CHECK(test::get(file) == "other CONTENT");
 }
 
+TEST_CASE("an error about the per-user folder says how to choose another") {
+  test::TempDir temp;
+  ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  const std::string folder = mud::home_dir()->string();
+  CHECK(mud::home_help("cannot create folder " + folder + "/projects: Permission denied")
+            .find("set MUD_HOME to one that is") != std::string::npos);
+  CHECK(mud::home_help("cannot open lock file " + folder + "/locks/x: Read-only file system") != "");
+  CHECK(mud::home_help("cannot create folder /elsewhere: Permission denied") == "");
+  CHECK(mud::home_help("configuring failed, see " + folder + "/build/x.log") == "");
+}
+
 TEST_CASE("home_dir prefers MUD_HOME, then falls back to HOME/.mud") {
   {
     test::ScopedEnv mud_home("MUD_HOME", "/somewhere/custom");

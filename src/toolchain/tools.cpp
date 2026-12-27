@@ -17,6 +17,7 @@
 #endif
 
 #include "toolchain/internal.hpp"
+#include "util/distribution.hpp"
 #include "util/fetch.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
@@ -120,7 +121,23 @@ int process_id() {
 #endif
 }
 
-// Downloads the archive into `staging`, checks it, and unpacks it into `unpacked`.
+// What running `program` with --version ended with, when it did not end well; else empty.
+std::string start_failure(const fs::path& program) {
+  Command command;
+  command.program = program;
+  command.args = {"--version"};
+  const auto printed = capture(command);
+  if (!printed) {
+    return printed.error().message;
+  }
+  if (printed->exit_code == 0) {
+    return {};
+  }
+  const std::string said = printed->err.substr(0, printed->err.find('\n'));
+  return said.empty() ? "exit code " + std::to_string(printed->exit_code) : said;
+}
+
+// Downloads the archive into `staging`, checks it, unpacks it into `unpacked` and starts it once.
 Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging,
                    const fs::path& unpacked) {
   // Under its own file name: the extension says how to unpack it.
@@ -145,6 +162,12 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
   }
   if (!is_executable_file(unpacked / archive.executable)) {
     return fail(archive.url + " does not contain " + archive.executable + " as an executable file");
+  }
+  if (const std::string failure = start_failure(unpacked / archive.executable); !failure.empty()) {
+    return fail("the " + archive.tool + " " + archive.version + " that " +
+                    std::string(names::tool) + " downloads does not run on this machine: " + failure,
+                "install CMake 3.28 or newer and Ninja, and set " + std::string(names::env_cmake) +
+                    " and " + std::string(names::env_ninja) + " to them");
   }
   return {};
 }
@@ -216,8 +239,35 @@ std::optional<fs::path> given_program(const std::string& value) {
   return is_executable_file(command_line) ? std::optional(command_line) : std::nullopt;
 }
 
-// The executable named by `variable` when it is set, else the managed one.
-Result<fs::path> provide(std::string_view variable, const internal::ToolArchive& archive) {
+// Samurai, which some distributions install as `ninja`, writes no log that `ninja -t deps` could
+// print, which the header check reads.
+bool is_samurai(const fs::path& ninja) {
+  std::error_code error;
+  return fs::weakly_canonical(ninja, error).filename() == "samu";
+}
+
+// The tool on the user's PATH, for a system where the downloaded one cannot run.
+Result<fs::path> on_path(const std::string& tool) {
+  const auto found = find_program(tool);
+  if (found && !(tool == "ninja" && is_samurai(*found))) {
+    return *found;
+  }
+  const std::string_view title = tool == "cmake" ? "CMake" : "Ninja";
+  const std::string why = found ? found->string() + " is samurai, which cannot take its place"
+                                : "there is no `" + tool + "` on PATH";
+  // Alpine's `ninja` packages are both named otherwise.
+  const Distribution distribution = distribution_of(host_os_release());
+  return fail("the " + std::string(title) + " that " + std::string(names::tool) +
+                  " downloads needs glibc, which this system does not have, and " + why,
+              distribution == Distribution::alpine
+                  ? install_command(distribution, "cmake ninja-is-really-ninja")
+                  : "install CMake 3.28 or newer and Ninja with your system's package manager");
+}
+
+// The executable named by `variable` when it is set, else the managed one, or the one on PATH
+// where that cannot run.
+Result<fs::path> provide(std::string_view variable, const internal::ToolArchive& archive,
+                         bool downloads_run) {
   if (auto value = get_env(variable); value && !value->empty()) {
     if (auto found = given_program(*value)) {
       return *found;
@@ -227,6 +277,9 @@ Result<fs::path> provide(std::string_view variable, const internal::ToolArchive&
                 "point " + std::string(variable) + " at a " + archive.tool +
                     " executable, or unset it to let " + std::string(names::tool) +
                     " download " + archive.tool);
+  }
+  if (!downloads_run) {
+    return on_path(archive.tool);
   }
   auto home = home_dir();
   if (!home) {
@@ -266,6 +319,14 @@ internal::ToolArchive internal::cmake_archive(Os os, Arch arch) {
 
 internal::ToolArchive internal::ninja_archive(Os os, Arch arch) {
   return archive_for(ninja_release, os, arch);
+}
+
+bool internal::downloads_run(Os os, Arch arch, const fs::path& root) {
+  std::error_code error;
+  return os != Os::linux_os ||
+         fs::exists(root / (arch == Arch::arm64 ? "lib/ld-linux-aarch64.so.1"
+                                                : "lib64/ld-linux-x86-64.so.2"),
+                    error);
 }
 
 namespace {
@@ -362,11 +423,12 @@ fs::path internal::find_python(std::string_view path_list) {
   return {};
 }
 
-Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja) {
+Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja,
+                                          bool downloads_run) {
   // Ninja is there long before CMake is unpacked.
   auto getting_ninja =
-      std::async(std::launch::async, [&] { return provide(names::env_ninja, ninja); });
-  auto cmake_path = provide(names::env_cmake, cmake);
+      std::async(std::launch::async, [&] { return provide(names::env_ninja, ninja, downloads_run); });
+  auto cmake_path = provide(names::env_cmake, cmake, downloads_run);
   auto ninja_path = getting_ninja.get();
   if (!cmake_path) {
     return std::unexpected(cmake_path.error());
@@ -376,7 +438,7 @@ Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolAr
   }
   // The managed one is the archive's: its folder is only ever made whole from checked bytes.
   Result<std::string> version = cmake.version;
-  if (const auto own = get_env(names::env_cmake); own && !own->empty()) {
+  if (const auto own = get_env(names::env_cmake); !downloads_run || (own && !own->empty())) {
     version = read_cmake_version(*cmake_path);
     if (!version) {
       return std::unexpected(version.error());
@@ -412,6 +474,14 @@ Result<std::vector<ToolChoice>> tool_choices() {
         choice.path = *found;
         choice.present = true;
       }
+    } else if (!internal::downloads_run(os, arch)) {
+      choice.from_path = true;
+      if (auto found = on_path(archive.tool)) {
+        choice.path = *found;
+        choice.present = true;
+      } else {
+        choice.missing = found.error();
+      }
     } else {
       choice.path = *home / "tools" / (archive.tool + "-" + archive.version) / archive.executable;
       choice.present = is_executable_file(choice.path);
@@ -425,7 +495,8 @@ Result<Tools> ensure_tools() {
   const Os os = internal::host_os();
   const Arch arch = internal::host_arch();
   return internal::ensure_tools_from(internal::cmake_archive(os, arch),
-                                     internal::ninja_archive(os, arch));
+                                     internal::ninja_archive(os, arch),
+                                     internal::downloads_run(os, arch));
 }
 
 } // namespace mud

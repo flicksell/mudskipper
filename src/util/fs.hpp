@@ -44,6 +44,10 @@ std::filesystem::path case_on_disk(const std::filesystem::path& path);
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
 
+// What to do about `message`, an error, when it is that something in the per-user folder cannot be
+// made or written; else empty.
+std::string home_help(std::string_view message);
+
 // Walks up from `start` to the nearest folder containing the manifest. The one in `start` is used
 // whoever it belongs to. Above it the walk ends at a folder, or a manifest, of another user than
 // the one who runs mud or owns `start`: /tmp/mud.toml is not the project of whoever builds in

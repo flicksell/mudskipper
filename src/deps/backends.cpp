@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "util/cmake_text.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/text.hpp"
 
@@ -592,37 +593,45 @@ namespace {
 // What installs a program on each system, where it is not a package of the program's own name.
 struct ToolPackage {
   std::string_view program;
-  std::string_view apt, dnf, pacman, brew;
+  PackageNames packages; // of Linux distributions; an empty name is the program's own
+  std::string_view brew;
   std::string_view windows; // the whole help on Windows
 };
 
 constexpr ToolPackage tool_packages[] = {
-    {"flex", "", "", "", "",
+    {"flex", {}, "",
      "install WinFlexBison: winget install WinFlexBison.win_flex_bison, or choco install "
      "winflexbison3, then open a new terminal so that it is on PATH (CMake's FindFLEX and "
      "FindBISON look for its win_flex and win_bison)"},
-    {"bison", "", "", "", "",
+    {"bison", {}, "",
      "install WinFlexBison: winget install WinFlexBison.win_flex_bison, or choco install "
      "winflexbison3, then open a new terminal so that it is on PATH (CMake's FindFLEX and "
      "FindBISON look for its win_flex and win_bison)"},
-    {"nasm", "", "", "", "",
+    {"nasm", {}, "",
      "install NASM: winget install NASM.NASM, or choco install nasm, and put its folder "
      "(C:\\Program Files\\NASM) on PATH"},
-    {"gperf", "", "", "", "", "install gperf: choco install gperf, then open a new terminal"},
-    {"msgfmt", "gettext", "gettext", "gettext", "gettext",
+    {"gperf", {}, "", "install gperf: choco install gperf, then open a new terminal"},
+    {"msgfmt", {"gettext", "gettext", "gettext-tools", "gettext", "gettext-dev"}, "gettext",
      "install gettext: winget install mlocati.GetText, then open a new terminal"},
-    {"git", "", "", "", "", "install Git: winget install Git.Git, then open a new terminal"},
-    {"perl", "", "", "", "",
+    {"git", {}, "", "install Git: winget install Git.Git, then open a new terminal"},
+    {"perl", {}, "",
      "install Strawberry Perl: winget install StrawberryPerl.StrawberryPerl, then open a new "
      "terminal so that it is on PATH"},
-    {"doxygen", "", "", "", "",
+    {"doxygen", {}, "",
      "install Doxygen: winget install DimitriVanHeesch.Doxygen, then open a new terminal"},
-    {"hg", "mercurial", "mercurial", "mercurial", "mercurial", ""},
-    {"svn", "subversion", "subversion", "subversion", "subversion", ""},
-    {"java", "default-jdk", "java-latest-openjdk-devel", "jdk-openjdk", "openjdk", ""},
-    {"tclsh", "tcl", "tcl", "tcl", "tcl-tk", ""},
-    {"wish", "tk", "tk", "tk", "tcl-tk", ""},
-    {"icotool", "icoutils", "icoutils", "icoutils", "icoutils", ""},
+    {"hg", {"mercurial", "mercurial", "mercurial", "mercurial", "mercurial"}, "mercurial", ""},
+    {"svn", {"subversion", "subversion", "subversion", "subversion", "subversion"},
+     "subversion", ""},
+    {"java",
+     {"default-jdk", "java-latest-openjdk-devel", "java-devel", "jdk-openjdk", "openjdk21"},
+     "openjdk", ""},
+    {"tclsh", {"tcl", "tcl", "tcl", "tcl", "tcl"}, "tcl-tk", ""},
+    {"wish", {"tk", "tk", "tk", "tk", "tk"}, "tcl-tk", ""},
+    {"icotool", {"icoutils", "icoutils", "icoutils", "icoutils", "icoutils"}, "icoutils", ""},
+    {"pkg-config",
+     {"pkg-config", "pkgconf-pkg-config", "pkgconf-pkg-config", "pkgconf", "pkgconf"},
+     "pkgconf", ""},
+    {"autoreconf", {"autoconf", "autoconf", "autoconf", "autoconf", "autoconf"}, "autoconf", ""},
 };
 
 // The programs the Xcode command line tools put in /usr/bin, which a configure finds on macOS.
@@ -646,8 +655,14 @@ std::string meson_needed(std::string_view meson_build) {
   return text.substr(begin, text.find_first_not_of("0123456789.", begin) - begin);
 }
 
-std::string new_meson_help(std::string_view at_least, Os os) {
+std::string new_meson_help(std::string_view at_least, Os os, std::string_view os_release,
+                           bool installed) {
   if (os == Os::macos) return "brew install meson, or brew upgrade meson";
+  if (const std::string command = install_command(distribution_of(os_release), "meson");
+      os == Os::linux_os && !installed && !command.empty()) {
+    return command + "; if that is older than " + std::string(at_least) +
+           ", pipx install meson, then open a new terminal so that it is on PATH";
+  }
   return "install Meson " + std::string(at_least) + " or newer, for example with pipx install "
          "meson" + (os == Os::windows ? "" : " (a distribution's package may be older)") +
          ", then open a new terminal so that it is on PATH";
@@ -660,12 +675,10 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
   for (const ToolPackage& package : tool_packages) {
     if (package.program == tool) known = &package;
   }
-  const auto package_for = [&](std::string_view ToolPackage::*field) {
-    return known != nullptr && !(known->*field).empty() ? std::string(known->*field) : name;
-  };
   if (os == Os::macos) {
     const bool xcode = std::ranges::find(xcode_tools, tool) != std::end(xcode_tools);
-    const std::string brew = "brew install " + package_for(&ToolPackage::brew);
+    const bool named = known != nullptr && !known->brew.empty();
+    const std::string brew = "brew install " + (named ? std::string(known->brew) : name);
     if (from_machine.empty()) {
       return "install it, for example with `" + brew + "`" +
              (xcode ? ", or the Xcode command line tools: xcode-select --install" : "");
@@ -697,17 +710,11 @@ std::string tool_install_help(std::string_view tool, Os os, std::string_view os_
     return "install " + ticked(name) + " (winget search " + name + " or choco search " + name +
            " finds a package) and put it on PATH";
   }
-  const auto has = [&](std::string_view word) {
-    return os_release.find(word) != std::string_view::npos;
-  };
-  std::string help;
-  if (has("debian") || has("ubuntu")) {
-    help = "sudo apt install " + package_for(&ToolPackage::apt);
-  } else if (has("fedora") || has("rhel")) {
-    help = "sudo dnf install " + package_for(&ToolPackage::dnf);
-  } else if (has("arch")) {
-    help = "sudo pacman -S " + package_for(&ToolPackage::pacman);
-  } else {
+  const Distribution distribution = distribution_of(os_release);
+  const std::string_view package =
+      known != nullptr ? name_in(known->packages, distribution) : std::string_view();
+  std::string help = install_command(distribution, package.empty() ? tool : package);
+  if (help.empty()) {
     help = "install " + ticked(name) + " with your system's package manager";
   }
   if (!from_machine.empty()) {

@@ -35,6 +35,7 @@
 #include "source/source.hpp"
 #include "util/build_output.hpp"
 #include "util/credentials.hpp"
+#include "util/distribution.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -962,15 +963,6 @@ constexpr Os this_os() {
 #endif
 }
 
-// The text of /etc/os-release on Linux, for system-package install hints; empty elsewhere.
-std::string os_release() {
-#if defined(__linux__)
-  return read_file("/etc/os-release").value_or("");
-#else
-  return {};
-#endif
-}
-
 // The names of the packages the lockfile pins for the project's FetchContent declarations.
 std::set<std::string> declared_names(const fs::path& project_root) {
   std::set<std::string> names;
@@ -1029,7 +1021,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
     return std::nullopt;
   }
   return wrapped::diagnose_configure_failure(package.manifest.name, requests, *names, this_os(),
-                                             os_release());
+                                             host_os_release());
 }
 
 // The FetchContent declarations of the project that the last configure stopped at: requests
@@ -2702,7 +2694,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help += (help.empty() ? "" : "; ") + old_tool;
       }
       if (const std::string lacking =
-              lacking_help(files, state.prefixes[profile_name], os_release());
+              lacking_help(files, state.prefixes[profile_name], host_os_release());
           !lacking.empty()) {
         help += (help.empty() ? "" : "; ") + lacking;
       }

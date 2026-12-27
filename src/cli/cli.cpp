@@ -1319,6 +1319,9 @@ int run_cli(int argc, char** argv) {
     if (error.help.empty()) {
       error.help = network_help(error.message);
     }
+    if (error.help.empty()) {
+      error.help = home_help(error.message);
+    }
     print_error(error);
     return code.error().exit_code;
   }

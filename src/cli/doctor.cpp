@@ -18,6 +18,7 @@
 #include "index/index.hpp"
 #include "source/source.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/log.hpp"
@@ -136,11 +137,18 @@ Check visual_studio_check(const Result<Compiler>& compiler) {
 #endif
 
 Check tool_check(const ToolChoice& choice) {
-  if (choice.overridden) {
+  if (choice.from_path && !choice.present) {
+    return {Status::fail, choice.tool, choice.missing.message, choice.missing.help};
+  }
+  if (choice.overridden || choice.from_path) {
+    // "MUD_CMAKE is set to <value>", or that it is the one on PATH.
+    const std::string what = choice.overridden ? choice.variable + " is set to " + choice.value
+                                               : "PATH has " + choice.path.string();
+    const std::string fix = "point " + choice.variable + " at a " + choice.tool + " executable" +
+                            (choice.overridden ? ", or unset it" : "");
     if (!choice.present) {
       return {Status::fail, choice.tool,
-              choice.variable + " is set to " + choice.value + ", which is not an executable file",
-              "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
+              what + ", which is not an executable file", fix};
     }
     Command command;
     command.program = choice.path;
@@ -149,17 +157,20 @@ Check tool_check(const ToolChoice& choice) {
         version_line(command, choice.tool == "cmake" ? "cmake version " : "");
     if (version.empty() || version.front() < '0' || version.front() > '9') {
       return {Status::fail, choice.tool,
-              choice.variable + " is set to " + choice.value + ", which does not answer " +
-                  "`--version` like " + (choice.tool == "cmake" ? "CMake" : "Ninja"),
-              "point " + choice.variable + " at a " + choice.tool + " executable, or unset it"};
+              what + ", which does not answer `--version` like " +
+                  (choice.tool == "cmake" ? "CMake" : "Ninja"),
+              fix};
     }
     Check check{Status::ok, choice.tool,
-                version + ", from " + choice.variable + ", " + choice.path.string(), ""};
+                version + ", from " + (choice.overridden ? choice.variable : "PATH") + ", " +
+                    choice.path.string(),
+                ""};
     // The generated project, the hook and wrapped mode need CMake 3.28 (interception.md).
     if (choice.tool == "cmake" && is_version(version) && compare_versions(version, "3.28") < 0) {
       check.status = Status::fail;
       check.finding += "; older than 3.28";
-      check.fix = "point " + choice.variable + " at CMake 3.28 or newer, or unset it";
+      check.fix = "point " + choice.variable + " at CMake 3.28 or newer" +
+                  (choice.overridden ? ", or unset it" : "");
     }
     return check;
   }
@@ -242,19 +253,26 @@ Check home_check() {
     return {Status::fail, "home", home.error().message, home.error().help};
   }
   std::error_code error;
-  if (!fs::exists(*home, error)) {
-    return {Status::ok, "home", home->string() + " does not exist yet: the first build makes it",
-            ""};
+  const bool made = fs::exists(*home, error);
+  // Before the first build, the folder it would be made in.
+  fs::path place = *home;
+  while (!fs::exists(place, error) && place.has_relative_path()) {
+    place = place.parent_path();
   }
-  const fs::path probe = *home / (".doctor-" + std::to_string(std::chrono::steady_clock::now()
+  const fs::path probe = place / (".doctor-" + std::to_string(std::chrono::steady_clock::now()
                                                                   .time_since_epoch()
                                                                   .count()));
   if (!write_file(probe, "")) {
-    return {Status::fail, "home", home->string() + " is not writable",
+    return {Status::fail, "home",
+            home->string() + (made ? " is not writable" : " does not exist and cannot be made"),
             "make it writable, or set " + std::string(names::env_home) +
                 " to a folder that is"};
   }
   fs::remove(probe, error);
+  if (!made) {
+    return {Status::ok, "home", home->string() + " does not exist yet: the first build makes it",
+            ""};
+  }
   const std::uintmax_t total = size_on_disk(*home);
   const std::uintmax_t scratch = size_on_disk(*home / "build");
   return {Status::ok, "home",
@@ -319,12 +337,17 @@ Check network_check() {
   if (!curl) {
     return {Status::warn, "network", "curl is not installed: " + tool() +
                                          " downloads with it",
-            "install curl"};
+            install_help_for("curl", host_os_release())};
   }
   Command command;
   command.program = *curl;
   command.args = {"-sSI", "--max-time", "5", "https://github.com"};
   auto answered = capture(command);
+  if (answered && answered->exit_code == 77) { // no certificates to check any server with
+    return {Status::warn, "network",
+            "curl has no certificates to check a server with: fetching sources and tools needs them",
+            install_help_for("ca-certificates", host_os_release())};
+  }
   if (!answered || answered->exit_code != 0) {
     return {Status::warn, "network",
             "github.com does not answer: fetching sources and tools needs the network",

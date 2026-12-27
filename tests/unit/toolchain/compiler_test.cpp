@@ -204,7 +204,11 @@ TEST_CASE("install help gives the platform's one command") {
   // Other variables that mention a distribution do not decide.
   const std::string generic = install_help(Os::linux_os, "");
   CHECK(contains(generic, "C++ compiler"));
-  CHECK(install_help(Os::linux_os, "NAME=\"Alpine Linux\"\nID=alpine\n"
+  CHECK(install_help(Os::linux_os, "NAME=\"Alpine Linux\"\nID=alpine\n") ==
+        "install one with `apk add build-base`");
+  CHECK(install_help(Os::linux_os, "ID=\"opensuse-leap\"\nID_LIKE=\"suse opensuse\"\n") ==
+        "install one with `sudo zypper install gcc-c++`");
+  CHECK(install_help(Os::linux_os, "NAME=\"Gentoo\"\nID=gentoo\n"
                                 "HOME_URL=\"https://debian.example/\"\nVERSION_ID=arch\n"
                                 "VARIANT_ID=fedora\n") == generic);
   CHECK(install_help(Os::linux_os, "ID=archlinuxarm-ish\n") == generic);

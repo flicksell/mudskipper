@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "miniz/miniz.h"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/process.hpp"
@@ -423,6 +424,12 @@ std::string network_help(std::string_view reason) {
       return "check the network connection; if you use a proxy, check HTTPS_PROXY too";
     }
   }
+  for (const std::string_view sign :
+       {"error setting certificate", "Problem with the SSL CA cert", "CAfile: none"}) {
+    if (reason.find(sign) != std::string_view::npos) {
+      return install_help_for("ca-certificates", host_os_release());
+    }
+  }
   return {};
 }
 
@@ -465,7 +472,7 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   std::string help;
   if (!fetched) {
     reason = fetched.error().message;
-    help = "install curl and make sure it is on PATH";
+    help = install_help_for("curl", host_os_release()) + ", and make sure it is on PATH";
   } else if (fetched->exit_code != 0) {
     reason = first_line(fetched->err, fetched->exit_code);
   } else {

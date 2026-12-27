@@ -243,6 +243,17 @@ Result<std::filesystem::path> home_dir() {
   return normal;
 }
 
+std::string home_help(std::string_view message) {
+  const auto has = [&](std::string_view text) { return message.find(text) != std::string_view::npos; };
+  const auto home = home_dir();
+  if (!home || !has(home->string()) ||
+      !(has("cannot create") || has("cannot write") || has("cannot open lock file"))) {
+    return {};
+  }
+  return "make " + home->string() + " a folder that can be written, or set " +
+         std::string(names::env_home) + " to one that is";
+}
+
 std::optional<std::filesystem::path> internal::find_project_root(
     const std::filesystem::path& start, const std::string& user,
     const std::function<std::optional<std::string>(const std::filesystem::path&)>& owner,

@@ -258,6 +258,21 @@ TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
     }
   }
 
+  SUBCASE("the packages that folders of a searched one are links to, as Nix's glibc has them") {
+    test::TempDir temp;
+    const fs::path store = fs::canonical(temp.path);
+    fs::create_directories(store / "headers/include/linux");
+    fs::create_directories(store / "glibc-dev/include");
+    test::put(store / "glibc-dev/include/stdio.h", "");
+    fs::create_directory_symlink(store / "headers/include/linux", store / "glibc-dev/include/linux");
+    Compiler gcc;
+    gcc.cc = "/usr/bin/mud-no-such-gcc";
+    gcc.cxx = "/usr/bin/mud-no-such-g++";
+    gcc.include_dirs = {store / "glibc-dev/include"};
+    CHECK(compiler_roots_for(Os::linux_os, gcc) ==
+          std::vector<fs::path>{store / "glibc-dev/include", store / "headers/include/linux"});
+  }
+
   SUBCASE("the folders a compiler searches by itself, not a prefix's, multiarch or the SDK's") {
     Compiler gcc;
     gcc.cc = "/usr/local/bin/mud-no-such-gcc";

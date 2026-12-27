@@ -13,6 +13,7 @@
 
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
@@ -71,11 +72,7 @@ std::optional<fs::path> xcrun_path(std::vector<std::string> args) {
 }
 
 std::string host_install_help() {
-  std::string os_release;
-  if (internal::host_os() == Os::linux_os) {
-    os_release = read_file("/etc/os-release").value_or("");
-  }
-  return internal::install_help(internal::host_os(), os_release);
+  return internal::install_help(internal::host_os(), host_os_release());
 }
 
 struct Language {
@@ -1011,36 +1008,13 @@ std::string internal::install_help(Os os, std::string_view os_release) {
     return "install one with `winget install Microsoft.VisualStudio.2022.BuildTools`, and in it the "
            "C++ workload";
   }
-  // ID names the distribution and ID_LIKE the ones it derives from, e.g.
-  //   ID=linuxmint
-  //   ID_LIKE="ubuntu debian"
-  while (!os_release.empty()) {
-    std::string_view line = os_release.substr(0, os_release.find('\n'));
-    os_release.remove_prefix(std::min(line.size() + 1, os_release.size()));
-    if (!line.starts_with("ID=") && !line.starts_with("ID_LIKE=")) {
-      continue;
-    }
-    line.remove_prefix(line.find('=') + 1);
-    while (!line.empty()) {
-      const std::size_t begin = line.find_first_not_of(" \"'\r");
-      if (begin == std::string_view::npos) {
-        break;
-      }
-      line.remove_prefix(begin);
-      const std::string_view word = line.substr(0, line.find_first_of(" \"'\r"));
-      line.remove_prefix(word.size());
-      if (word == "debian" || word == "ubuntu") {
-        return "install one with `sudo apt install build-essential`";
-      }
-      if (word == "fedora") {
-        return "install one with `sudo dnf install gcc-c++`";
-      }
-      if (word == "arch") {
-        return "install one with `sudo pacman -S base-devel`";
-      }
-    }
-  }
-  return "install a C++ compiler (GCC or Clang) with your distribution's package manager";
+  constexpr PackageNames packages = {"build-essential", "gcc-c++", "gcc-c++", "base-devel",
+                                     "build-base"};
+  const Distribution distribution = distribution_of(os_release);
+  const std::string command = install_command(distribution, name_in(packages, distribution));
+  return command.empty()
+             ? "install a C++ compiler (GCC or Clang) with your distribution's package manager"
+             : "install one with `" + command + "`";
 }
 
 namespace {
