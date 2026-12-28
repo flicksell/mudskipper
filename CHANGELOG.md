@@ -31,6 +31,7 @@ New:
 
 Changed:
 
+- `BUILD_SHARED_LIBS = true` among a library's `options` gives a shared library. It used to build a static one, or end in an error.
 - A version under `[overrides]` that had no effect has one now: the next build may take another version of that library, and change `mud.lock`.
 - A library of which only pre-releases are left is an error until `mud.toml` names one of them. The newest of them used to be taken.
 - For those who use an index of their own: symbolic links in an index are refused, and one that is fetched from a server can name no source on this machine ([the rules](docs/contracts/index.md#what-an-index-may-make-mud-do)).

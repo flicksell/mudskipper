@@ -46,7 +46,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 - **Nothing has to be built again** because of the upgrade. The libraries that 0.1.0 built are used, and `mud.lock` stays as it is.
 - **A version under `[overrides]` is used as it stands**, also when `mud.lock` has a higher one. If a project had such a line without effect, its next build changes the version of that library, and `mud.lock` with it.
 - **A library of which only pre-releases are left** is an error until your `mud.toml` names one of them. The newest used to be taken unasked.
-- **`BUILD_SHARED_LIBS = true` on a library** is now followed. It used to end in an error.
+- **`BUILD_SHARED_LIBS = true` on a library** now gives a shared library. It used to build a static one, or end in an error.
 
 ## What does not work
 
