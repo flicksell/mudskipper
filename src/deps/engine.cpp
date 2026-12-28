@@ -1100,6 +1100,7 @@ private:
   std::unique_ptr<Engine> host_;
   DepsRequest host_request_;
   deps::Minimums host_minimums_;
+  std::map<std::string, std::string> host_asked_by_;
   std::map<std::string, ResolvedPackage> host_entries_;
   // Of that one: it is it, and what of a library it is to make in place of its entry.
   bool on_host_ = false;
@@ -2465,7 +2466,7 @@ Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
       host_request_.host_manifest = nullptr;
       host_ = std::make_unique<Engine>(manifest_deps(*request_.host_manifest), std::move(*index),
                                        *request_.host, tools_, host_request_, project_cpp_,
-                                       project_name_, host_minimums_, said_);
+                                       project_name_, host_minimums_, host_asked_by_, said_);
       host_->on_host_ = true;
       if (auto prepared = host_->prepare(lockfile_); !prepared) {
         host_.reset();
@@ -2480,10 +2481,12 @@ Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
     host_->wanted_programs_ = nullptr;
     if (!ensured && host_->chosen_again()) {
       host_minimums_ = host_->minimums();
+      host_asked_by_ = host_->asked_by();
       host_.reset();
       continue;
     }
     if (!ensured) {
+      apart_ = apart_ || host_->apart_;
       Error error = ensured.error();
       error.message += "; it is built for this machine because the build of " + ticked(user) +
                        " for " + compiler_.target->name + " runs a program of it";
