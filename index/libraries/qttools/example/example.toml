@@ -1,4 +1,3 @@
-target = "Qt6::Tools"
 # consumers/qttools: a Qt Widgets application with a database, translations and an SVG.
 deps = ["qt", "qtsvg"]
 timeout = 7200

@@ -927,7 +927,9 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
     return dep;
   }
   if (!value.is_table()) {
-    parent.wrong_type(dep.name, value, "a string or a table");
+    parent.wrong_type(dep.name, value, "a string or a table",
+                      value.is_number() ? "write the version in quotes, as in " + dep.name + " = \"12.2.1\""
+                                        : "");
     return dep;
   }
   const auto found = parent.child(dep.name);

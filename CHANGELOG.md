@@ -25,6 +25,13 @@ Fixed:
 - A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
 - `mud doctor` and the error about a missing compiler say what is wrong when Apple's developer tools are installed and do not answer.
 - A build that fails because an Objective-C file in `src/` is not compiled names the file.
+- `mud add fmt nlohmann-json` adds `nlohmann-json` when `fmt` is in `mud.toml` already, and says that `fmt` stays and at which version. It used to stop and add neither. When all are there already, it says so, changes nothing and succeeds.
+- `mud add fmt@11.2.0`, when another version of `fmt` is there, now says all that has to be done: change the version in `mud.toml`, then run `mud update fmt@11.2.0`. With the first alone, `mud.lock` kept the higher version.
+- `mud add ZLIB`, with a name as `find_package` writes it, says that the library is called `zlib`.
+- `fmt = 12` in `mud.toml` is still an error, and says that a version is written in quotes.
+- The documentation says how long the path of a project can be on Windows: under 145 characters, also where Windows is set to allow longer ones.
+- An isolated build that does not find Python's development files says to add `from-machine = ["Python"]`. It used to say that the machine does not have them, also when it did.
+- `mud clean` says so when there is nothing to remove.
 - A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
 
 New:

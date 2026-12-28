@@ -443,6 +443,9 @@ Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view w
 
 std::optional<PackageGuess> guess_package(const Index& index, std::string_view name) {
   const std::string wanted = ascii_lower(name);
+  if (const IndexEntry* entry = index.find(wanted); entry != nullptr && name != wanted) {
+    return PackageGuess{entry->name, true};
+  }
   for (const IndexEntry& entry : index.entries) {
     for (const std::string& find : entry.settings.find) {
       if (ascii_lower(find) == wanted) {

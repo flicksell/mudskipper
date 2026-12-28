@@ -38,6 +38,8 @@ The programs are not signed. An archive downloaded with a browser is held back b
 - **A merge conflict in `mud.lock`** was reported as a mistake in the file, with the advice to delete it, which moves every library to its newest version. The error now says how to resolve it and keep the pins.
 - **macOS: when Apple's developer tools were installed and did not answer**, for example after a system update, errors and `mud doctor` did not say so.
 - **Large CMake projects waited for `mud`** after an edit of a `CMakeLists.txt`: up to 25 seconds in ITK on Windows, now about one.
+- **`mud add` of several libraries added none** when one of them was in `mud.toml` already. It now adds the others, and says which stays.
+- **An isolated build that needs Python's development files** said that the machine does not have them, also when it did. It now says what to add to `mud.toml`.
 - **Install advice was missing or wrong on some Linux distributions.** Errors and `mud doctor` now give the command for openSUSE and Alpine too.
 
 ## What is new

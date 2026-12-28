@@ -1,2 +1,1 @@
-target = "Qt6::Qml"
 timeout = 14400

@@ -1,6 +1,6 @@
-#include <pybind11/pybind11.h>
+#include <pybind11/embed.h>
 
 int main() {
-    pybind11::arg a("x");
-    return a.name != nullptr && PYBIND11_VERSION_MAJOR >= 3 ? 0 : 1;
+    pybind11::scoped_interpreter python;
+    return pybind11::eval("6 * 7").cast<int>() == 42 ? 0 : 1;
 }

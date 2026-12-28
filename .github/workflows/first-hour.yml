@@ -16,6 +16,10 @@ on:
         description: A tag, such as v0.1.0; empty for this branch
         type: string
         default: ''
+      only:
+        description: One part of sessions.py to play, on one machine; empty for all
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -70,12 +74,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-2022, part: start documents existing }
-          - { os: windows-2025, part: start documents existing }
-          - { os: windows-2022, part: stranger faults }
-          - { os: windows-2025, part: stranger faults }
-          - { os: windows-2025, part: tools }
+        include: >-
+          ${{ fromJSON(inputs.only && format('[{{"os": "windows-2025", "part": {0}}}]', toJSON(inputs.only)) || '[
+          {"os": "windows-2022", "part": "start documents existing"},
+          {"os": "windows-2025", "part": "start documents existing"},
+          {"os": "windows-2022", "part": "stranger faults paths"},
+          {"os": "windows-2025", "part": "stranger faults paths"},
+          {"os": "windows-2025", "part": "tools"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

@@ -95,7 +95,7 @@ They write:
 
 ### `mud clean`
 
-Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. With nothing to delete it succeeds and prints nothing, else one line: `Removing .mud/ and compile_commands.json`, or the one of them that is there. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one more line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
+Needs a project: without a manifest, or a `CMakeLists.txt` in the starting folder ([wrapped.md](wrapped.md)), it is a usage error, so it never deletes anything in an unrelated folder. It prints one line: `Removing .mud/ and compile_commands.json`, or the one of them that is there; with nothing to delete it succeeds with `Removing nothing: there are no build files here`. In the per-user folder it deletes only the builds of the project's `path` dependencies, and of what was built against them, with one more line for each ([store.md](store.md), "Path sources"): they are part of what the user works on, and a file beside the folder can have changed unseen. All other built dependencies stay. A symbolic link in `.mud/`, or `.mud` itself as a link, is removed as a link: what it points at is not touched ([generated-cmake.md](generated-cmake.md), "No links").
 
 ### Dependencies in `build`, `run` and `test`
 
@@ -124,6 +124,7 @@ mud add <name> --path <folder>
 Each form takes `--dev`.
 
 - Of several names, in the order given, all are added or none: any error below, of any of them, leaves every file as it was. A name given twice is added once; at two different versions it is a usage error. A source goes with one name.
+- **A name that is in either table already is no error**, alone or with others, when what is asked for is what is there: no version and no source, the version it is at (the one `mud.lock` pins, else the one in `mud.toml`), or the source its entry gives. Its entry and its pin stay, the other names are added, and one line at the end names those that stayed: `Keeping fmt 12.2.1 in dependencies, catch2 3.16.0 in dev-dependencies: already in mud.toml`. With nothing to add, no file is changed, the index is not fetched, and the exit status is 0. For one in `[dev-dependencies]` that is asked for without `--dev`, a warning says that it is for tests only and to move its entry.
 - Adds one line for each to `[dependencies]`, or to `[dev-dependencies]` with `--dev`:
 
   | Form | Line written |
@@ -143,9 +144,9 @@ Each form takes `--dev`.
 Usage errors (exit 2), with nothing changed:
 
 - no dependency name is given;
-- the name is already in either table. The help says to edit `mud.toml`;
+- the name is already in either table at another version than the one after `@`, or with another source than the one given. The help says to edit `mud.toml`; for a version of the index, also to run `mud update <name>@<version>` then, without which a higher pin stays;
 - the name is in `[overrides]`. The help says to move its entry to the table it was added to;
-- the name is not a valid dependency name;
+- the name is not a valid dependency name. When the index knows it, as it does `ZLIB`, the help is that of a name the index does not have (below);
 - no source is given and the index has no such package. The help is, in this order of preference: the package the name means as a CMake package name (``the package is called `libpng`: mud add libpng``); an index name within two edits (``did you mean `zlib`?``); otherwise `mud search` and the `--git` form;
 - the version after `@` is not one the index has, whose help lists those it has, or is withdrawn, whose message is the reason; or a source is given as well;
 - `--git` or `--url` names a URL that belongs to an index package of another name. The help names it;
@@ -394,6 +395,7 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |
 | A required allowlisted system package is missing | `a system package that is not installed` | The distribution's install command, or switch the feature off | 1 |
 | A wrapped project's required lookup of an allowlisted tool finds nothing | `needs <program>, which is not installed` (`flex` for `FLEX`, `pkg-config` for `PkgConfig`); with components required, `needs <program> with <components>, which this machine does not have` | The platform's install command. On macOS `xcode-select --install`, and not Homebrew: the lookup sees only the build environment's `PATH` (`/usr/bin`, `/bin`), where the Xcode command line tools put `git`, `perl`, `flex`, `bison` and `python3` | 1 |
+| The same for `Python` or `Python3` with a `Development` component, which may be installed where an isolated build does not look | `needs Python's development files, which an isolated build did not find` | ``add `from-machine = ["Python"]` under [cmake], which lets it search this machine for Python``; on Linux then what installs them | 1 |
 | It installs no CMake package (and no `.pc` file, headers alone, or headers plus one static library to generate one from) | `installs no CMake package`, or `defines no target` | What headers and static libraries it installed, and what `mud` generates a package from | 1 |
 | Every installed CMake package failed to load or is broken | `installs no usable CMake package` | Set the library's option that leaves the broken part out, or name the components its package needs in `components` | 1 |
 | The same, and a package looked up Python's development files (pybind11) | `installs no usable CMake package: <package> looks up Python's development files, which mud does not provide` | Build a Python module with Python's own build tools (pip with scikit-build-core or setuptools) | 1 |

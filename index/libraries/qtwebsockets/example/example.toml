@@ -1,2 +1,1 @@
-target = "Qt6::WebSockets"
 timeout = 7200
