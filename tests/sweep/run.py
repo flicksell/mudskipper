@@ -669,6 +669,8 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         say(f"built in {result['build_s']}s; building again")
         again = run([mud, "build", *release], folder, log, 30 * 60, env)
         result["rebuild_s"] = again["seconds"] if again["exit"] == 0 else None
+        result["rebuild"] = ("timeout" if again["timed_out"] else
+                             "pass" if again["exit"] == 0 else "fail")
 
         if project.get("tests", True):
             say("mud test")
@@ -744,6 +746,7 @@ def comparison(here: list[dict]) -> list[str]:
     only = [r for r in cmake if not r["bare"]]
     mud = [r for r in compared if r["bare"] and r not in cmake]
     adds = [r for r in compared if r["status"] == "built" and not r["bare"] and r not in cmake]
+    second = [r for r in compared if r.get("rebuild", "pass") != "pass"]
     names = lambda rs: ", ".join(r["name"] for r in rs)
     return [f"Of the {len(cmake)} projects plain CMake builds, `mud build` builds {len(both)}.", "",
             "| | Count | Projects |", "|---|---:|---|",
@@ -753,6 +756,7 @@ def comparison(here: list[dict]) -> list[str]:
             f"| `mud build` after adds, not plain CMake | {len(adds)} | {names(adds)} |",
             f"| neither | {len(compared) - len(cmake) - len(mud) - len(adds)} | "
             f"{names([r for r in compared if r not in cmake and r not in mud and r not in adds])} |",
+            f"| built, and a second `mud build` does not | {len(second)} | {names(second)} |",
             ""]
 
 
@@ -812,7 +816,7 @@ def table(results: list[dict]) -> str:
             " ".join(filter(None, (control.get("result"), seconds(control.get("seconds"))))),
             outcome(r), ", ".join(r["adds"]),
             seconds(r["build_s"] if r["status"] == "built" else r["total_s"]),
-            seconds(r["rebuild_s"]), test_text if r["status"] == "built" else "",
+            seconds(r["rebuild_s"]) or r.get("rebuild", ""), test_text if r["status"] == "built" else "",
             run_text if r["status"] == "built" else "", cls,
             (r["first_error"] or "")[:300], control.get("first_error", "")[:300])) + " |")
     return "\n".join(rows)

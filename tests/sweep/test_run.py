@@ -173,7 +173,7 @@ class Reports(unittest.TestCase):
         built = {"result": "built", "seconds": 1, "first_error": ""}
         failed = {"result": "fail", "seconds": 1, "first_error": "no"}
         text = run.summary([
-            self.result(name="a", control=built),
+            self.result(name="a", control=built, rebuild="fail"),
             self.result(name="b", control=built, adds=["zlib"]),
             self.result(name="c", control=built, status="failed", bare=False, **{"class": "mud"}),
             self.result(name="d", control=failed, adds=["zlib"]),
@@ -186,6 +186,7 @@ class Reports(unittest.TestCase):
         self.assertIn("| `mud build`, not plain CMake | 1 | e |", text)
         self.assertIn("| `mud build` after adds, not plain CMake | 1 | d |", text)
         self.assertIn("| neither | 1 | f |", text)
+        self.assertIn("| built, and a second `mud build` does not | 1 | a |", text)
 
     def test_no_comparison_without_a_control(self):
         self.assertNotIn("plain CMake builds", run.summary([self.result(name="a")]))
