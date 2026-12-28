@@ -136,7 +136,7 @@ set(CMAKE_SYSTEM_PROCESSOR ARM64)
 
 A project may build a program and run it in the same build: a code generator, a shader compiler, a tool that embeds a file. Built for another system, that program does not start here. `mud` sees which programs your build runs, and builds those for this machine first. You write nothing for it.
 
-This `build.cmake` has the program `embed` write a source file of the program `motto`:
+This `build.cmake` has the program `embed` write a source file of the program `motto`. Both use `fmt`:
 
 ```cmake
 add_custom_command(
@@ -149,7 +149,19 @@ target_sources(bin_motto PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/motto.cpp")
 ```
 
 ```mud
-@@OUTPUT@@
+$ mud build --toolchain cmake/arm64.cmake
+...
+    Building fmt 12.2.1
+ Configuring motto v0.1.0 (dev)
+...
+    Building fmt 12.2.1 for this machine
+ Configuring motto v0.1.0 (dev) for this machine
+    Building bin_embed of motto v0.1.0 for this machine
+...
+    Building motto v0.1.0 (dev)
+...
+[3/6] Generating motto.cpp
+...
 ```
 
 It works in the same way in a project with its own `CMakeLists.txt`.
