@@ -1,5 +1,6 @@
 #include "doctest/doctest.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -38,6 +39,21 @@ bool contains(const std::string& text, const std::string& part) {
 // What a test that needed `result` shows when there is none.
 template <class T> std::string why(const mud::Result<T>& result) {
   return result ? "" : result.error().message;
+}
+
+// The exit code of a process that installed the tools of the fixture; says on stderr what is wrong.
+int installed_well(const mud::Result<mud::Tools>& tools) {
+  if (tools && tools->cmake_version == "9.8.7" && fs::is_regular_file(tools->cmake) &&
+      fs::is_regular_file(tools->ninja)) {
+    return 0;
+  }
+  const std::string text = "process " + std::to_string(test::process_id()) + ": " +
+                           (tools ? "CMake " + tools->cmake_version + " at " + tools->cmake.string() +
+                                        ", Ninja at " + tools->ninja.string()
+                                  : why(tools)) + "\n";
+  std::fputs(text.c_str(), stderr);
+  std::fflush(stderr);
+  return 1;
 }
 
 } // namespace
@@ -508,10 +524,7 @@ TEST_CASE("ensure_tools replaces what interrupted runs left") {
 TEST_CHILD(install_tools) {
   const ToolArchive cmake{args.at(0), args.at(1), args.at(2), args.at(3), args.at(4)};
   const ToolArchive ninja{args.at(5), args.at(6), args.at(7), args.at(8), args.at(9)};
-  const auto tools = ensure_tools_from(cmake, ninja);
-  const bool good = tools && tools->cmake_version == "9.8.7" &&
-                    fs::is_regular_file(tools->cmake) && fs::is_regular_file(tools->ninja);
-  return good ? 0 : 1;
+  return installed_well(ensure_tools_from(cmake, ninja));
 }
 #endif
 
@@ -538,10 +551,8 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
     const pid_t child = fork();
     REQUIRE(child >= 0);
     if (child == 0) {
-      const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-      const bool good = tools && tools->cmake_version == "9.8.7" &&
-                        fs::is_regular_file(tools->cmake) && fs::is_regular_file(tools->ninja);
-      _exit(good ? 0 : 1); // without running the test runner's own exit handlers
+      // Without running the test runner's own exit handlers.
+      _exit(installed_well(ensure_tools_from(fixture.cmake, fixture.ninja)));
     }
     children.push_back(child);
   }
