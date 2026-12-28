@@ -116,25 +116,51 @@ std::string found_at(const std::map<std::string, std::string, std::less<>>& cach
   return {};
 }
 
-// The Find<name>.cmake in the project at `source` that answers a lookup without searching for
-// anything, or empty: a project that builds a library itself has one, for its own
-// find_package(<name>) calls (fineftp-server's only sets fineftp_FOUND). What it found is the
-// project's.
-std::string module_that_looks_for_nothing(const fs::path& source, const std::string& name) {
-  for (const fs::path& file : project_cmake_files(source)) {
-    if (lowered(file.filename().string()) != "find" + lowered(name) + ".cmake") continue;
+// The Find modules of the project at `source` that answer a lookup without searching for
+// anything: a project that builds a library itself has one, for its own find_package(<name>) calls
+// (fineftp-server's only sets fineftp_FOUND). What it found is the project's. A project has
+// thousands of files and a configure hundreds of lookups, so its folders are gone through once, at
+// the first question, and each module is read once.
+class ModulesThatLookForNothing {
+public:
+  explicit ModulesThatLookForNothing(fs::path source) : source_(std::move(source)) {}
+
+  // The one for `name`, or empty.
+  const std::string& of(const std::string& name) {
+    if (!listed_) {
+      for (const fs::path& file : project_cmake_files(source_)) {
+        const std::string base = lowered(file.filename().string());
+        if (base.starts_with("find") && base.ends_with(".cmake")) files_[base].push_back(file);
+      }
+      listed_ = true;
+    }
+    const std::string wanted = "find" + lowered(name) + ".cmake";
+    const auto [answer, added] = answers_.try_emplace(wanted);
+    if (added) {
+      if (const auto files = files_.find(wanted); files != files_.end()) {
+        const auto file = std::ranges::find_if(files->second, looks_for_nothing);
+        if (file != files->second.end()) answer->second = file->generic_string();
+      }
+    }
+    return answer->second;
+  }
+
+private:
+  static bool looks_for_nothing(const fs::path& file) {
     const std::string written = read_file(file).value_or("");
     std::string text; // without its comments
     for (const std::string_view line : lines_of(written)) {
       text += lowered(line.substr(0, line.find('#'))) + '\n';
     }
     const auto calls = [&](std::string_view what) { return text.find(what) != std::string::npos; };
-    if (!calls("find_") && !calls("pkg_") && !calls("include") && !calls("execute_process")) {
-      return file.generic_string();
-    }
+    return !calls("find_") && !calls("pkg_") && !calls("include") && !calls("execute_process");
   }
-  return {};
-}
+
+  fs::path source_;
+  bool listed_ = false;
+  std::map<std::string, std::vector<fs::path>> files_; // by file name in lower case
+  std::map<std::string, std::string> answers_;
+};
 
 bool allowlisted(const std::vector<std::string>& names, const std::string& name) {
   return std::ranges::any_of(names,
@@ -244,8 +270,20 @@ Place place_of(const fs::path& root, const std::string& where) {
   return {false, "the project: " + *relative};
 }
 
-std::vector<fs::path> project_cmake_files(const fs::path& project_root) {
-  std::vector<fs::path> out;
+namespace {
+
+// The files project_cmake_files() listed, by the folder it was asked for.
+std::map<fs::path, std::vector<fs::path>> listed_projects;
+
+} // namespace
+
+void project_files_changed() { listed_projects.clear(); }
+
+const std::vector<fs::path>& project_cmake_files(const fs::path& project_root) {
+  const auto [known, added] = listed_projects.try_emplace(project_root);
+  std::vector<fs::path>& out = known->second;
+  if (!added) return out;
+  internal::count_tree_walk();
   std::error_code error;
   for (fs::recursive_directory_iterator it(project_root, error), end; !error && it != end;
        it.increment(error)) {
@@ -304,6 +342,7 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
   const auto home = cache.find("CMAKE_HOME_DIRECTORY");
   const fs::path source = home == cache.end() ? fs::path() : real_path(home->second);
   const std::string output = read_file(configure_output_file(hook_dir)).value_or("");
+  ModulesThatLookForNothing modules(source);
   for (std::size_t i = 0; i < requests.size(); ++i) {
     Request& request = requests[i];
     if (request.kind != Request::Kind::find_package || request.answer != Request::Answer::machine) {
@@ -324,7 +363,7 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
     }
     if (!request.found) request.where.clear();
     if (request.found && request.where.empty() && !source.empty()) {
-      request.where = module_that_looks_for_nothing(source, request.name);
+      request.where = modules.of(request.name);
     }
     // A file outside the source asked: a package's own, and so nested in the lookup that loaded
     // it, but for the wrapper vcpkg has its find_package run. A file of the project's own asks for
@@ -415,7 +454,8 @@ std::vector<fs::path> download_sources(const std::vector<fs::path>& cmake_files)
 }
 
 Result<void> record_downloads(const fs::path& hook_dir, std::string_view trace,
-                              const fs::path& project_root) {
+                              const fs::path& project_root,
+                              const std::vector<fs::path>& traced) {
   std::string text;
   std::set<std::string> seen;
   for (const Download& download : traced_downloads(trace)) {
@@ -425,7 +465,21 @@ Result<void> record_downloads(const fs::path& hook_dir, std::string_view trace,
     }
     text += download.url + '\t' + download_place(download, project_root) + '\n';
   }
+  std::string files;
+  for (const fs::path& file : traced) files += file.generic_string() + '\n';
+  if (auto written = write_file(hook_dir / traced_file, files); !written) return written;
   return write_file(hook_dir / downloads_file, text);
+}
+
+bool traced_file_edited(const fs::path& hook_dir) {
+  std::error_code error;
+  const auto recorded_at = fs::last_write_time(hook_dir / downloads_file, error);
+  if (error) return false;
+  const std::string text = read_file(hook_dir / traced_file).value_or("");
+  return std::ranges::any_of(lines_of(text), [&](std::string_view line) {
+    const auto edited_at = fs::last_write_time(fs::path(line), error);
+    return !error && edited_at > recorded_at;
+  });
 }
 
 std::vector<std::pair<std::string, std::string>> recorded_downloads(const fs::path& hook_dir) {
