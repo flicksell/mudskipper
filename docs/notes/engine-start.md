@@ -67,7 +67,7 @@ On GitHub's machines (4 processors; 3 on macOS), with nothing in the store at fi
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| First build, debug | 4 to 6 min | 4 to 5 min | 6 min |
+| First build, debug | 4 to 6 min | 3 to 5 min | 6 min |
 | Then the first release build | 4 to 6 min | 5 to 7 min | 4 to 5 min |
 | Fresh clone, libraries in the store | 8 to 13 s | 15 to 35 s | 8 to 10 s |
 | One shader changed | 2 s | 2 to 4 s | 2 s |
