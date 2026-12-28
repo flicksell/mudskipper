@@ -490,7 +490,9 @@ TEST_CASE("add: a library that is there as it is asked for stays, and any other 
   mud::deps::ManifestDep tagged = from_index("mylib", "");
   tagged.source = git("https://example.com/mylib.git", "tag", "v1.2");
   mud::deps::ManifestDep folder = from_index("greet", "");
-  folder.source = mud::Pin{.kind = mud::Pin::Kind::path, .url = "../greet"};
+  folder.source.emplace();
+  folder.source->kind = mud::Pin::Kind::path;
+  folder.source->url = "../greet";
   const std::vector<mud::deps::ManifestDep> manifest{from_index("zlib", "1.3"), from_index("fmt", "11.2.0"),
                                                      from_index("catch2", "3.8.0", true), tagged, folder};
   mud::Lockfile lockfile;
