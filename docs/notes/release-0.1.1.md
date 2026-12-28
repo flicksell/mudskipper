@@ -32,6 +32,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 - **A download from a server that sends nothing more** waited for ever. It now ends after a minute, with what to do.
 - **Windows: a file in use or a path that is too long** gave an error of CMake or the linker. `mud` now names the file, or says how long the path is and how long it may be.
 - **A merge conflict in `mud.lock`** was reported as a mistake in the file, with the advice to delete it, which moves every library to its newest version. The error now says how to resolve it and keep the pins.
+- **Large CMake projects waited for `mud`** after an edit of a `CMakeLists.txt`: up to 25 seconds in ITK on Windows, now about one.
 - **Install advice was missing or wrong on some Linux distributions.** Errors and `mud doctor` now give the command for openSUSE and Alpine too.
 
 ## What is new

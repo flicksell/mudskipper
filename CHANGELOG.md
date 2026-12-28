@@ -16,6 +16,7 @@ Fixed:
 - **Windows: a file in use, or a path that is too long**, is named in the error, with what to do.
 - **A merge conflict in `mud.lock`** is an error that says how to resolve it without losing the pins. It used to say that the file should be deleted.
 - `mud.lock` keeps the line ends that git gave it on Windows.
+- **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
 - **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
 - A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
 - A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
