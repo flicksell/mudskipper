@@ -135,9 +135,10 @@ class MacosTarget(MudTestCase):
         proj = self.app('if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)\n'
                         '  set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "" FORCE)\nendif()\n')
         # One file leaves the choice to the project, the other makes it.
+        # CMake reads it after the lines before project(), so it needs FORCE to have the last word.
         (proj / "mac.cmake").write_text("set(CMAKE_SYSTEM_NAME Darwin)\n", encoding="utf-8")
         (proj / "old.cmake").write_text(
-            "set(CMAKE_SYSTEM_NAME Darwin)\nset(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING \"\")\n",
+            "set(CMAKE_SYSTEM_NAME Darwin)\nset(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING \"\" FORCE)\n",
             encoding="utf-8")
         said = "Using macOS 13.0 for the dependencies of `app`"
         for name, version, follows in (("mac", "13.0", True), ("old", "12.0", False)):
