@@ -240,9 +240,16 @@ struct State {
   std::map<std::string, std::string> paths;
   // What the graph took from this machine -> what that was then (Graph::machine).
   std::map<std::string, std::string> machine;
+  // What the last build's compiler was taken from -> what that was then (toolchain_files), and
+  // the compiler's and the SDK's versions as they are said (toolchain_text).
+  std::map<std::string, std::string> toolchain;
+  std::string toolchain_name;
   // profile -> the MSVC runtime the project's last configure used ("MT", ...), which its
   // dependencies are built for (toolchain.md, "MSVC runtime library"). Windows only.
   std::map<std::string, std::string> msvc_runtime;
+  // profile -> what the project's last configure builds for, which its dependencies are built for
+  // too (toolchain.md, "macOS target"); none where that is mud's default. macOS only.
+  std::map<std::string, MacosTarget> macos_target;
   // profile -> the environment of Visual Studio it was configured in (Compiler::environment_id).
   // Windows only.
   std::map<std::string, std::string> msvc_environment;
@@ -307,6 +314,9 @@ State read_state(const fs::path& path) {
   if (const auto abi = json.find("mud_abi"); abi != json.end() && abi->is_number_integer()) {
     state.store_abi = abi->get<int>();
   }
+  if (const auto name = json.find("toolchain_name"); name != json.end() && name->is_string()) {
+    state.toolchain_name = name->get<std::string>();
+  }
   if (const auto all = json.find("configured"); all != json.end() && all->is_object()) {
     for (const auto& [profile, stamp] : all->items()) {
       if (stamp.is_string()) {
@@ -344,6 +354,7 @@ State read_state(const fs::path& path) {
   read_lists(json, "machine_lists", state.machine_lists);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine},
+                                 std::pair{"toolchain", &state.toolchain},
                                  std::pair{"seen", &state.seen},
                                  std::pair{"modules", &state.modules},
                                  std::pair{"msvc_environment", &state.msvc_environment}}) {
@@ -360,6 +371,18 @@ State read_state(const fs::path& path) {
       if (runtime.is_string()) {
         state.msvc_runtime[profile] = runtime.get<std::string>();
       }
+    }
+  }
+  if (const auto all = json.find("macos_target"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, words] : all->items()) {
+      if (!words.is_array() || words.empty() ||
+          !std::ranges::all_of(words, [](const auto& word) { return word.is_string(); })) {
+        continue;
+      }
+      auto list = words.template get<std::vector<std::string>>();
+      MacosTarget& target = state.macos_target[profile];
+      target.deployment_target = std::move(list.front());
+      target.architectures.assign(list.begin() + 1, list.end());
     }
   }
   for (const auto& [key, set] : {std::pair{"plain_fetch", &state.plain_fetch},
@@ -439,6 +462,10 @@ Result<void> write_state(const fs::path& path, const State& state) {
     json["modules"] = state.modules;
   }
   json["paths"] = state.paths;
+  if (!state.toolchain.empty()) {
+    json["toolchain"] = state.toolchain;
+    json["toolchain_name"] = state.toolchain_name;
+  }
   if (!state.machine.empty()) {
     json["machine"] = state.machine;
   }
@@ -453,6 +480,12 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.msvc_runtime.empty()) {
     json["msvc_runtime"] = state.msvc_runtime;
+  }
+  for (const auto& [profile, target] : state.macos_target) {
+    // The deployment target, which may be empty, then the architectures.
+    std::vector<std::string> words = target.architectures;
+    words.insert(words.begin(), target.deployment_target);
+    json["macos_target"][profile] = std::move(words);
   }
   for (const auto& [profile, target] : state.built_for) {
     json["built_for"][profile] = {{"name", target.name},
@@ -688,6 +721,7 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
   add(program_identity());
   add(get_env("CC").value_or(""));
   add(get_env("CXX").value_or(""));
+  add(get_env("DEVELOPER_DIR").value_or("")); // whose compiler and SDK xcrun gives on macOS
   add(get_env(names::env_registry).value_or(""));
   // The index: a changed entry can change the graph or what is linked. A folder that cannot be
   // read gives a hash no build has, so the slow path runs and reports it.
@@ -1770,9 +1804,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
   Generated generated = generate_project(project, graph, work_folder(options));
-  // Whose folders the compiler and the linker of an open build search before the machine's.
+  // Whose folders the compiler and the linker search before the machine's: an isolated build has
+  // the platform's (zlib in the macOS SDK), whose header would not be that of the library.
   std::vector<fs::path> searched_first;
-  if (open && wrapped) {
+  if (wrapped) {
     for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
       for (const Dependency& dep : *deps) {
         const ResolvedPackage* resolved = graph.find(dep.name);
@@ -1854,7 +1889,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     }
   }
 
-  if (open && wrapped) {
+  if (wrapped) {
     std::string& included = generated.files[std::string(wrapped_file)];
     included = search_first_text(searched_first) + included;
   }
@@ -2601,12 +2636,55 @@ bool downloads_outdated(const fs::path& project_root, const fs::path& hook_dir) 
   return !download_sources(edited).empty();
 }
 
+// "AppleClang 21.0.0 with the macOS SDK 27.3".
+std::string toolchain_text(const Compiler& compiler) {
+  return compiler.id + " " + compiler.version +
+         (this_os() == Os::macos && !compiler.sdk_version.empty()
+              ? " with the macOS SDK " + compiler.sdk_version
+              : "");
+}
+
+// "macOS 13.0", "arm64 and x86_64", "macOS 13.0 on arm64 and x86_64".
+std::string macos_target_text(const MacosTarget& target) {
+  if (target == MacosTarget{}) {
+    return "this machine's macOS and processor";
+  }
+  std::string text =
+      target.deployment_target.empty() ? std::string() : "macOS " + target.deployment_target;
+  for (std::size_t i = 0; i < target.architectures.size(); ++i) {
+    text += (i > 0 ? " and " : text.empty() ? "" : " on ") + target.architectures[i];
+  }
+  return text;
+}
+
 // Whether Ninja configured `build_dir` by itself since mud last did or recorded such a configure.
 bool ninja_configured(const fs::path& build_dir) {
   std::error_code error;
   const auto recorded_at =
       fs::last_write_time(configure_output_file(build_dir / names::project_hook_dir), error);
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
+}
+
+// For a link that lacks symbols: an Objective-C file under src/, which mud does not compile by
+// itself (manifest.md, "Layout conventions") and the project's script does not name; else empty.
+std::string left_out_source_help(std::string_view output, const fs::path& project_root,
+                                 const Package& package) {
+  if (output.find("Undefined symbols") == std::string_view::npos &&
+      output.find("undefined reference") == std::string_view::npos &&
+      output.find("undefined symbol") == std::string_view::npos) {
+    return {};
+  }
+  const std::string script =
+      package.script ? read_file(project_root / *package.script).value_or("") : std::string();
+  for (const std::string& file : list_files(project_root)) {
+    if (file.starts_with("src/") && (file.ends_with(".mm") || file.ends_with(".m")) &&
+        script.find(fs::path(file).filename().string()) == std::string::npos) {
+      return ticked(file) + " is not compiled, because it is Objective-C: add it in " +
+             std::string(names::default_script) + ", with enable_language(" +
+             (file.ends_with(".mm") ? "OBJCXX" : "OBJC") + ") and target_sources()";
+    }
+  }
+  return {};
 }
 
 // Says whose the folder `dir` of the build is, and that it is the one built last.
@@ -2675,6 +2753,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
+                       toolchain_unchanged(state.toolchain) &&
                        machine_unchanged(state, home_dir().value_or(fs::path())) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
@@ -2766,6 +2845,54 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                         ticked(package.manifest.name) + " for its dependencies");
     return true;
   };
+  // The same for the macOS release and the architectures the project is built for.
+  MacosTarget macos_target;
+  if (const auto recorded = state.macos_target.find(profile_name);
+      recorded != state.macos_target.end()) {
+    macos_target = recorded->second;
+  }
+  bool macos_followed = false;
+  const auto follow_macos_target = [&]() -> Result<bool> {
+    if (this_os() != Os::macos || macos_followed || state.prefixes[profile_name].empty()) {
+      return false;
+    }
+    const auto text = read_file(build_dir / compile_commands);
+    if (!text) {
+      return false;
+    }
+    MacosTarget wanted = macos_target_used(*text);
+    if (wanted == macos_target) {
+      return false;
+    }
+    if (!have_compiler) {
+      auto found = project_compiler_for(true, options, package.manifest, state, tools, &host);
+      if (!found) {
+        return std::unexpected(found.error());
+      }
+      compiler = std::move(*found);
+      have_compiler = true;
+    }
+    if (!follows_macos_target(compiler)) {
+      return false; // the toolchain file says it
+    }
+    macos_followed = true;
+    macos_target = std::move(wanted);
+    if (macos_target == MacosTarget{}) {
+      state.macos_target.erase(profile_name);
+    } else {
+      state.macos_target[profile_name] = macos_target;
+    }
+    if (auto written = write_state(dir / "state.json", state); !written) {
+      return std::unexpected(written.error());
+    }
+    status("Using", macos_target_text(macos_target) + " for the dependencies of " +
+                        ticked(package.manifest.name) + ", as for itself");
+    return true;
+  };
+  const auto follow_project = [&]() -> Result<bool> {
+    auto followed = follow_runtime();
+    return followed && !*followed ? follow_macos_target() : followed;
+  };
   // FetchContent declarations of the project that a configure stopped at are built, and the
   // project is configured again, as long as configures find new ones (wrapped.md,
   // "FetchContent declarations").
@@ -2839,6 +2966,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     state.hash.clear();
     current = false;
   }
+  bool toolchain_said = false;
   for (;;) {
     if (!current) {
       if (!have_compiler) {
@@ -2862,6 +2990,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         }
         state.store_abi = mud_abi;
       }
+      if (const std::string name = toolchain_text(compiler);
+          !toolchain_said && !state.toolchain_name.empty() && state.toolchain_name != name) {
+        status("Using", name + " in place of " + state.toolchain_name);
+        toolchain_said = true;
+      }
       if (compiler.target && system_of(*compiler.target) != target_system()) {
         // mud.toml's settings by system are the target's.
         set_target_system(system_of(*compiler.target));
@@ -2877,6 +3010,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
           package.manifest,
           DepsRequest{options.project_root, options.profile, options.jobs, declared,
                       plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
+                      follows_macos_target(compiler) ? macos_target : MacosTarget{},
                       package.manifest.debug_dependencies, in_tree, open,
                       host ? &*host : nullptr, &host_manifest,
                       runs == state.host_programs.end()
@@ -2903,6 +3037,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       hash = input_hash(options, project, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
+      state.toolchain = toolchain_files(compiler);
+      if (host) {
+        state.toolchain.merge(toolchain_files(*host)); // of the programs that run here
+      }
+      state.toolchain_name = toolchain_text(compiler);
       record_toolchain(state, options, package.manifest, compiler,
                        home_dir().value_or(fs::path()));
       state.msvc_environment.erase(profile_name);
@@ -2949,7 +3088,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
         continue;
       }
-      auto followed = follow_runtime();
+      auto followed = follow_project();
       if (!followed) {
         return std::unexpected(followed.error());
       }
@@ -3008,7 +3147,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       (void)write_file(configure_output_file(hook_dir), built->out + built->err);
       if (open) {
         if (!have_compiler) {
-          auto found = project_compiler_for(true, options, package.manifest, state, tools);
+          auto found = project_compiler_for(true, options, package.manifest, state, tools, &host);
           if (!found) {
             return std::unexpected(found.error());
           }
@@ -3091,8 +3230,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         current = false; // without the source folders: they are known then
         continue;
       }
-      // Ninja ran the configure again, and it chose another runtime.
-      auto followed = follow_runtime();
+      // Ninja ran the configure again, and it chose another runtime or macOS target.
+      auto followed = follow_project();
       if (!followed) {
         return std::unexpected(followed.error());
       }
@@ -3146,6 +3285,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       if (help.empty() && !is_wrapped(package)) {
         help = missing_dependency_help(built->out + built->err, project);
+        if (help.empty() && !project.workspace) {
+          help = left_out_source_help(built->out + built->err, options.project_root, package);
+        }
       }
       failure.output = built->out + built->err;
       if (failure.packages.empty()) { // configured by an earlier run
@@ -3164,6 +3306,18 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (is_wrapped(package) && !open) {
       if (auto wrapped_error = read_wrapped_error(build_dir)) {
         return std::unexpected(std::move(*wrapped_error));
+      }
+    }
+    // Ninja ran the configure again, and it chose another macOS: libraries for a newer one link
+    // with no more than a warning.
+    if (by_ninja) {
+      auto followed = follow_macos_target();
+      if (!followed) {
+        return std::unexpected(followed.error());
+      }
+      if (*followed) {
+        current = false;
+        continue;
       }
     }
     if (auto placed = place_dlls(package, build_dir, dlls); !placed) {

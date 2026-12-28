@@ -82,6 +82,8 @@ struct Compiler {
   // Windows: names mud's copy of `environment` when that is just Visual Studio's
   // (compiler_in_environment). Empty otherwise.
   std::string environment_id = {};
+  // macOS: the SDK as xcrun names it, which may be a link to `sysroot` that an update moves.
+  std::filesystem::path sdk_path = {};
   // Set when the project's toolchain file names a target: the fields above are then those of the
   // target's compilers.
   std::optional<ToolchainTarget> target = {};
@@ -109,6 +111,9 @@ struct Profile {
   std::optional<std::string> msvc_runtime;            // Windows only
   std::optional<std::string> macos_deployment_target; // macOS only
   std::optional<std::string> macos_sdk;               // macOS only
+  // macOS only: what a dependency is compiled for when that is not this machine's architecture
+  // alone, sorted ("arm64", "x86_64").
+  std::vector<std::string> macos_architectures = {};
   std::optional<std::string> windows_sdk;             // Windows only
   std::string cmake_version;
 };
@@ -131,6 +136,23 @@ std::optional<MsvcRuntime> parse_msvc_runtime(std::string_view flag);
 // "MDd", "MT", "MTd"): the last /MD, -MD, /MT ... flag of each command, as cl.exe takes the
 // last. Commands that name none are not counted; text that does not parse counts nothing.
 std::map<std::string, std::size_t> msvc_runtimes_used(std::string_view json);
+
+// What the project is built for on macOS where that differs from mud's default, which is this
+// machine's macOS release and architecture (toolchain.md, "macOS target").
+struct MacosTarget {
+  std::string deployment_target = {};          // "13.0"; empty: the default
+  std::vector<std::string> architectures = {}; // sorted; empty: the default
+  bool operator==(const MacosTarget&) const = default;
+};
+
+// The target that serves every compile command of compile_commands.json's text `json`: the lowest
+// -mmacosx-version-min below the default, and all the -arch they name together.
+MacosTarget macos_target_used(std::string_view json);
+
+// Whether what the project's own CMake asks for decides what a Mac's libraries are built for.
+// Not when its toolchain file is for another system, or names a deployment target or other
+// architectures itself: the libraries are built with that file.
+bool follows_macos_target(const Compiler& compiler);
 
 // Returns CMake and Ninja, downloading the pinned versions on first use unless
 // MUD_CMAKE / MUD_NINJA point at existing executables. On a system where the downloads cannot run
@@ -158,6 +180,17 @@ Result<std::vector<ToolChoice>> tool_choices();
 // its program, and the arguments reach only the project, whose CMake reads the variables itself.
 Result<Compiler> detect_compiler(bool arguments = false);
 
+// macOS: what to do when the developer tools do not answer, where `why` is what xcrun or a program
+// of /usr/bin that stands for one of theirs said. They may be installed, and another folder be
+// selected (`xcode-select`, DEVELOPER_DIR), as after Xcode was deleted.
+std::string developer_tools_help(std::string_view why);
+
+// What `compiler` was taken from, each file with what tells it from another there: an update of
+// the compiler or the SDK, and another choice with xcode-select, change one (toolchain.md, "An
+// updated compiler or SDK"). Nothing on Windows, where `environment_id` stands for Visual Studio.
+std::map<std::string, std::string> toolchain_files(const Compiler& compiler);
+// Whether all of `recorded`, an answer of toolchain_files, is as it was. A few stats.
+bool toolchain_unchanged(const std::map<std::string, std::string>& recorded);
 // What the toolchain file `file` of a project names, as CMake reports it after its compiler
 // checks: the target's compilers, with `target` set. Nothing when it names no target and is the
 // project's alone, as a package manager's is. `host` is mud's own compiler, or null when this
@@ -182,10 +215,11 @@ target_environment(const std::vector<std::filesystem::path>& compilers);
 
 // `for_dependency` selects the dependency column of the build-type table. `runtime` is the
 // MSVC runtime library, read only when the compiler uses that runtime. `debug_dependencies` is
-// `[build] debug-dependencies`, read only for a dependency.
+// `[build] debug-dependencies`, and `macos` what the project is built for: both read only for a
+// dependency.
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
                      bool for_dependency, const MsvcRuntime& runtime = {},
-                     bool debug_dependencies = false);
+                     bool debug_dependencies = false, const MacosTarget& macos = {});
 
 // Canonical JSON (sorted keys, no whitespace) and its SHA-256.
 std::string profile_json(const Profile& profile);

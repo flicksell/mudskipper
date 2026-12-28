@@ -91,7 +91,7 @@ main() {
 
   # Where mud keeps libraries and tools; the sources there are read-only.
   say "to uninstall mud and all it has built:"
-  printf '\n    chmod -R u+w "%s"; rm -rf "%s" "%s"\n\n' "${MUD_HOME:-$HOME/.mud}" "${MUD_HOME:-$HOME/.mud}" "$dir/mud"
+  printf '\n    chmod -R u+w "%s" 2>/dev/null; rm -rf "%s" "%s"\n\n' "${MUD_HOME:-$HOME/.mud}" "${MUD_HOME:-$HOME/.mud}" "$dir/mud"
 }
 
 main "$@"

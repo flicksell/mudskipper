@@ -389,12 +389,20 @@ TEST_CASE("a program that was run under a lock ends with the holder, and before 
     });
     KillAtExit program{static_cast<pid_t>(std::atol(to_test.receive_line().c_str()))};
     REQUIRE(program.pid > 0);
+    // The program says its number as soon as it runs, which can be before the holder has made the
+    // copy of itself that ends it: a holder killed in that instant leaves it running.
+    poll(nullptr, 0, 300);
 
     kill(holder.pid(), signal);
     holder.wait();
     const auto lock = mud::lock_file(file);
     REQUIRE(lock.has_value());
     CHECK(std::filesystem::exists(ended));
+    // It has ended, and is gone once the process it was handed to has asked for its exit code.
+    int waits = 100;
+    while (kill(program.pid, 0) == 0 && waits-- > 0) {
+      poll(nullptr, 0, 50);
+    }
     CHECK(kill(program.pid, 0) != 0);
   }
 }

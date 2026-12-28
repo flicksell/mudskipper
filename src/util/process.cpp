@@ -1022,15 +1022,19 @@ public:
       keep(parent, child);
     }
   }
-  ~Keeper() {
+  ~Keeper() { end(); }
+  Keeper(const Keeper&) = delete;
+  Keeper& operator=(const Keeper&) = delete;
+
+  // For when the child has ended.
+  void end() {
     if (pid_ > 0) {
       kill(pid_, SIGKILL);
       while (waitpid(pid_, nullptr, 0) < 0 && errno == EINTR) {
       }
+      pid_ = -1;
     }
   }
-  Keeper(const Keeper&) = delete;
-  Keeper& operator=(const Keeper&) = delete;
 
 private:
   // Only async-signal-safe calls: another thread may have held any lock of the C library.
@@ -1137,8 +1141,7 @@ Result<Captured> capture(const Command& command) {
     return std::unexpected(pid.error());
   }
 
-  std::optional<Keeper> keeper(std::in_place, *pid,
-                               std::initializer_list<int>{out_pipe[0], err_pipe[0]});
+  Keeper keeper(*pid, {out_pipe[0], err_pipe[0]});
 
   // Both pipes are drained together: a child that fills one while we wait on the other would
   // otherwise block for ever.
@@ -1184,7 +1187,7 @@ Result<Captured> capture(const Command& command) {
   }
 
   auto exit_code = wait_for(*pid, command);
-  keeper.reset();
+  keeper.end();
   if (!exit_code) {
     return std::unexpected(exit_code.error());
   }

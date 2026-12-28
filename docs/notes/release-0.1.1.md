@@ -28,10 +28,14 @@ The programs are not signed. An archive downloaded with a browser is held back b
 - **Alpine and NixOS: nothing could be built** until `MUD_CMAKE` and `MUD_NINJA` were set. `mud` now uses the system's CMake and Ninja where those it downloads cannot run.
 - **A build that was interrupted could leave a wrong result.** After Ctrl-C, a killed `mud`, a full disk, a clock that was set back or files that were deleted from `mud`'s folder, the next run now goes on from there, and makes again what was damaged.
 - **A version under `[overrides]` was not always the one that was built**, among others in a workspace and when `mud.lock` had a higher one. A pinned version such as `1.1.1w` could be lost when the index no longer had it.
+- **macOS: a program for an older macOS, or for both processors, got libraries for this Mac only.** They are now built for the deployment target and the architectures that the project sets.
+- **macOS: an isolated CMake project could get the header of the SDK's zlib** with the library of `mud`'s, of another version.
+- **An updated compiler or SDK was not noticed** by the next build. It is now, and the build says why it builds the libraries again.
 - **Windows: Ctrl-C did not end a build** while a step paid no heed to it.
 - **A download from a server that sends nothing more** waited for ever. It now ends after a minute, with what to do.
 - **Windows: a file in use or a path that is too long** gave an error of CMake or the linker. `mud` now names the file, or says how long the path is and how long it may be.
 - **A merge conflict in `mud.lock`** was reported as a mistake in the file, with the advice to delete it, which moves every library to its newest version. The error now says how to resolve it and keep the pins.
+- **macOS: when Apple's developer tools were installed and did not answer**, for example after a system update, errors and `mud doctor` did not say so.
 - **Large CMake projects waited for `mud`** after an edit of a `CMakeLists.txt`: up to 25 seconds in ITK on Windows, now about one.
 - **Install advice was missing or wrong on some Linux distributions.** Errors and `mud doctor` now give the command for openSUSE and Alpine too.
 
@@ -45,6 +49,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 
 - **Nothing has to be built again** because of the upgrade. The libraries that 0.1.0 built are used, and `mud.lock` stays as it is.
 - **A version under `[overrides]` is used as it stands**, also when `mud.lock` has a higher one. If a project had such a line without effect, its next build changes the version of that library, and `mud.lock` with it.
+- **On macOS, the libraries of a project that sets a deployment target or architectures** are built once more, for those.
 - **A library of which only pre-releases are left** is an error until your `mud.toml` names one of them. The newest used to be taken unasked.
 - **`BUILD_SHARED_LIBS = true` on a library** now gives a shared library. It used to build a static one, or end in an error.
 

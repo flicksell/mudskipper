@@ -11,6 +11,9 @@ Fixed:
 - **On Nix**, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
 - **An interrupted build left a wrong result** in some cases: after Ctrl-C, a `mud` that was killed, a full disk, a clock that was set back, or files deleted from `mud`'s folder. The next run goes on from there, and makes again what was damaged, with a warning.
 - **The version that `[overrides]` names** is the one that is built, also in a workspace and when `mud.lock` had a higher one. A pin with a letter or a pre-release in its version, such as `1.1.1w`, is kept when the index no longer has it. `mud update <name>` works for a library that only other libraries need.
+- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
+- An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
+- An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
 - **Windows: Ctrl-C ends a build** also while a step pays no heed to it.
 - **A download from a server that sends nothing more** ends after a minute, with what to do. It waited for ever.
 - **Windows: a file in use, or a path that is too long**, is named in the error, with what to do.
@@ -19,6 +22,8 @@ Fixed:
 - **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
 - **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
 - A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
+- `mud doctor` and the error about a missing compiler say what is wrong when Apple's developer tools are installed and do not answer.
+- A build that fails because an Objective-C file in `src/` is not compiled names the file.
 - A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
 
 New:
@@ -33,6 +38,7 @@ Changed:
 
 - `BUILD_SHARED_LIBS = true` among a library's `options` gives a shared library. It used to build a static one, or end in an error.
 - A version under `[overrides]` that had no effect has one now: the next build may take another version of that library, and change `mud.lock`.
+- On macOS, the libraries of a project that sets a deployment target or architectures are built once more, for those.
 - A library of which only pre-releases are left is an error until `mud.toml` names one of them. The newest of them used to be taken.
 - For those who use an index of their own: symbolic links in an index are refused, and one that is fetched from a server can name no source on this machine ([the rules](docs/contracts/index.md#what-an-index-may-make-mud-do)).
 
