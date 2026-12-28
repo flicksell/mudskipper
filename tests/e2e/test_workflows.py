@@ -6,6 +6,7 @@ what it names: the files are there, and no push to any branch at all starts one.
 The rules say what is allowed and refuse the rest, so that a way to write a workflow that nobody
 thought of here is an error too. GitHub reads `.yml` and `.yaml` alike, and so do these tests."""
 
+import os
 import re
 import subprocess
 import sys
@@ -248,7 +249,8 @@ class Workflows(unittest.TestCase):
         self.assertEqual(FILE.findall("python3 tests/gone.py --out docs/x; see docs/notes/a.md."),
                          ["tests/gone.py", "docs/notes/a.md"])
 
-    @unittest.skipIf(sys.version_info < (3, 11), "the sweeps read TOML with Python 3.11's tomllib")
+    @unittest.skipIf(os.name == "nt" or sys.version_info < (3, 11),
+                     "the workflows run them on Linux, with Python 3.11's tomllib")
     def test_the_tests_that_a_sweep_starts_with_pass(self):
         files = sorted((REPO / "tests" / "sweep").glob("test_*.py"))
         self.assertGreaterEqual(len(files), 2)
