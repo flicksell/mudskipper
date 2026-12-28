@@ -33,6 +33,8 @@ inline constexpr std::string_view env_pkg_config_roots = "MUD_PKG_CONFIG_ROOTS";
 inline constexpr std::string_view default_index =
     "https://github.com/flicksell/mudskipper-index#main";
 inline constexpr std::string_view builtin_index = "builtin";
+// Where a newer mud is.
+inline constexpr std::string_view releases = "https://github.com/flicksell/mudskipper/releases";
 // Set: a `commands` recipe from a library's own file is refused (index.md, "Trust").
 inline constexpr std::string_view env_no_package_commands = "MUD_NO_PACKAGE_COMMANDS";
 inline constexpr std::string_view env_no_agents = "MUD_NO_AGENTS";

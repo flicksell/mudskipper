@@ -201,6 +201,8 @@ Shows the index entry of a library and, in a project, what `mud.lock` pins for i
 
 Fetches the newest index. The other commands fetch it when they need to: `mud add` and `mud update` each time, and a build when a library is not pinned yet and the local copy is a day old or lacks it, or when a library asks for a version of another that the copy lacks.
 
+An older `mud` goes on working with a newer index. When the index gains something that it cannot read, it keeps the copy it has and says once how to get a newer `mud`; `mud doctor` says it too.
+
 ## The tool
 
 ### `mud doctor`

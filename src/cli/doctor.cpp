@@ -24,6 +24,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/update.hpp"
 
 namespace mud::cli {
 namespace {
@@ -305,6 +306,14 @@ Check index_check() {
             ""};
   }
   const IndexOrigin origin = index_origin(*index);
+  if (newer_index_waits() && !origin.passed_over) {
+    return {Status::warn, "index",
+            (origin.kind == IndexOrigin::Kind::fetched
+                 ? "fetched from " + origin.where + " at " + origin.commit.substr(0, 10)
+                 : "built into " + tool()) +
+                ", " + count + "; the newest one needs a newer " + tool(),
+            "update " + tool() + ": " + how_to_update()};
+  }
   if (origin.kind == IndexOrigin::Kind::fetched) {
     return {Status::ok, "index",
             "fetched from " + origin.where + " at " + origin.commit.substr(0, 10) + ", " + count +

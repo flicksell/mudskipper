@@ -2,6 +2,7 @@
 #include "index/index.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -22,6 +23,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/suggest.hpp"
+#include "util/update.hpp"
 
 namespace mud {
 namespace {
@@ -207,7 +209,7 @@ std::string without_carriage_returns(std::string_view text) {
 } // namespace
 
 bool index_reads(std::string_view path) {
-  return path == installs_file || index_path(path).kind != IndexPath::Kind::none;
+  return path == installs_file || path == format_file || index_path(path).kind != IndexPath::Kind::none;
 }
 
 bool index_leads_through(std::string_view path) {
@@ -221,7 +223,7 @@ bool index_leads_through(std::string_view path) {
     rest.remove_prefix(end + 1);
   }
   if (parts[0] != "libraries") {
-    return path == installs_file || installs_file.starts_with(std::string(path) + "/");
+    return path == installs_file || path == format_file || installs_file.starts_with(std::string(path) + "/");
   }
   if (parts.size() < 3) {
     return true;
@@ -236,7 +238,8 @@ bool index_leads_through(std::string_view path) {
 std::vector<std::string> index_read_patterns() {
   const std::string version = "/libraries/*/versions/*/";
   return {"/libraries/*/" + std::string(library_file), version + std::string(source_file),
-          version + "patches/", version + "files/", "/" + std::string(installs_file)};
+          version + "patches/", version + "files/", "/" + std::string(installs_file),
+          "/" + std::string(format_file)};
 }
 
 Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
@@ -371,14 +374,41 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
       !measured) {
     return std::unexpected(measured.error());
   }
-  if (auto installs = take(std::string(installs_file)); !installs) {
-    return std::unexpected(installs.error());
+  for (const std::string_view file : {installs_file, format_file}) {
+    if (auto taken = take(std::string(file)); !taken) {
+      return std::unexpected(taken.error());
+    }
   }
   return files;
 }
 
+Result<int> parse_index_format(std::string_view text) {
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+    text.remove_suffix(1);
+  }
+  int number = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+  if (error != std::errc() || end != text.data() + text.size() || number < 1) {
+    return fail(std::string(format_file) + " must hold one whole number, the format of the index");
+  }
+  return number;
+}
+
 Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where,
-                         std::string_view system) {
+                         std::string_view system, UnknownKeys unknown) {
+  if (const auto file = std::ranges::find(files, format_file, &IndexFile::name);
+      file != files.end()) {
+    const auto number = parse_index_format(file->text);
+    if (!number) {
+      return fail(std::string(where) + number.error().message);
+    }
+    if (*number > index_format) {
+      return fail(std::string(where) + std::string(format_file) + ": the index has format " +
+                      std::to_string(*number) + ", and this " + std::string(names::tool) +
+                      " reads up to " + std::to_string(index_format),
+                  "to update " + std::string(names::tool) + ": " + how_to_update());
+    }
+  }
   // By folder: they say which files belong together, and nothing else.
   struct Folder {
     std::optional<IndexFile> library;
@@ -425,7 +455,7 @@ Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view w
       }
       library.versions.push_back(std::move(own));
     }
-    auto versions = read_library(library, system);
+    auto versions = read_library(library, system, unknown);
     if (!versions) {
       return std::unexpected(versions.error());
     }
@@ -643,7 +673,7 @@ Result<Index> with_locked_entries(const Index& index, std::vector<IndexEntry> lo
 }
 
 Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::string_view where) {
-  auto index = read_index(files, where);
+  auto index = read_index(files, where, target_system(), UnknownKeys::ignored);
   const auto source = index_source();
   if (index && source && *source && names_host((*source)->url)) {
     if (auto checked = check_fetched_sources(*index); !checked) {
