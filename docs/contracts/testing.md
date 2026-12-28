@@ -15,6 +15,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | Adoption | `tests/adoption/projects.py` | Python 3 standard library | Real projects moved to `mud` a step at a time, beside plain CMake ("Adoption workflow", below). Not part of `ctest`; needs the network |
 | Another system | `tests/e2e/test_cross.py` | Python 3 standard library `unittest` | fmt and zlib built with a toolchain file for Linux arm64 and for Emscripten, and run. Skipped unless `MUD_TEST_CROSS` names the case, as `.github/workflows/cross.yml` does, started by hand: it installs the compilers. `test_toolchain_target.py` tests the same rules in every CI run, with a file that names this machine's system |
 | Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
+| Speed | `tests/sweep/speed.py` | Python 3 standard library | What `mud` adds to the configure and the builds of a few of those projects, timed beside plain CMake (`speed.yml`, started by hand). Not part of `ctest`; needs the network. That a cost stays gone is a matter of the other suites, which count what it was made of (files read, folders gone through, configures) and time nothing |
 
 ## Running
 
@@ -104,6 +105,7 @@ Each line is at least one end-to-end test. Together they are the offline form of
 | An optional lookup followed by the library's own fatal error | Promoted, with a warning; the build succeeds |
 | `vendor` | A `FetchContent` of something that is no package builds from the pinned source |
 | A library that builds a shared library whatever `BUILD_SHARED_LIBS` says | Rejected; accepted with its option set |
+| A library asked for as a shared one (`test_shared_libraries.py`) | The program starts from `mud run`, from `mud test` and by hand, with the library linked by target, by file, by name, and loaded while it runs; what cannot be shared is refused |
 | `subdir`, `find`, `module-only`, `targets`, `aliases`, `find-variables` | One fixture each that fails without the setting and works with it |
 | No install rules; no CMake package; no default target | The errors of [cli.md](cli.md) |
 | A leak | A fixture that finds a decoy library outside the allowed roots by a bare `find_library` fails, and the message names the path. The same for a decoy header and for a path exported in a config file |

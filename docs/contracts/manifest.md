@@ -185,7 +185,7 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
   | Of its manifest | When built as a dependency |
   |---|---|
   | `[package]`: `cpp`, `c`, `version` | Apply. The entry's `cpp` setting replaces its `cpp` |
-  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, as every dependency is. `[cmake] toolchain` and `msvc-runtime` do not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
+  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, and cannot be asked for as a shared one yet. `[cmake] toolchain` and `msvc-runtime` do not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
   | `[[bin]]`, `[[test]]`, executables and tests found by the layout conventions | Not built |
   | `[dependencies]` | Join the graph, below |
   | `[dev-dependencies]` | Ignored, without a message |

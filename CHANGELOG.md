@@ -6,8 +6,17 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 - **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was. `mud add` does the same for a library that the project has already ([Breaking releases](docs/dependencies.md#breaking-releases)).
 - A version in `mud.toml` no longer means one beyond such a release: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
-- **Building for another system** with a CMake toolchain file, on Linux and macOS: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)).
+- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
+- **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
+- `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
+- A library that runs a program while it is built for another system gets one that is built for this machine.
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+- **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
+
+- **Alpine and NixOS** need no `MUD_CMAKE` and `MUD_NINJA` any more: where the CMake and Ninja that `mud` downloads cannot run, it uses the system's. On Alpine install `ninja-build`, which goes together with `meson`.
+- **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
+- A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
+- On Nix, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
 
 ## 0.1.0
 

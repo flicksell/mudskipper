@@ -56,6 +56,18 @@ class BuildAndCleanTest(MudTestCase):
             msg=f"expected main.cpp in compile_commands.json: {entries!r}",
         )
 
+    def test_the_copied_compile_commands_are_known_by_their_time(self):
+        # A build reads neither file when both have one time and size: megabytes in a large project.
+        proj = self.project("exe-only")
+        self.assertOk(self.mud("build", cwd=proj))
+        copy, own = proj / "compile_commands.json", proj / ".mud/build/dev/compile_commands.json"
+        self.assertEqual(copy.stat().st_mtime_ns, own.stat().st_mtime_ns)
+        # One that was changed since is written again.
+        copy.write_text("[]\n", encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(copy.read_bytes(), own.read_bytes())
+        self.assertEqual(copy.stat().st_mtime_ns, own.stat().st_mtime_ns)
+
     def test_clean_removes_mud_and_compile_commands(self):
         proj = self.project("exe-only")
         before = self.project_entries(proj, ignore_mud=False)

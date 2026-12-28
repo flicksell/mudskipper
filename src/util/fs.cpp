@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <random>
 #include <string>
@@ -55,6 +57,18 @@ constexpr std::size_t longest_folder = 247;
 
 } // namespace
 
+namespace {
+std::atomic<std::size_t> files_read = 0;
+std::atomic<std::size_t> trees_walked = 0;
+std::atomic<std::size_t> indexes_read = 0;
+} // namespace
+
+internal::Work internal::work_done() { return {files_read, trees_walked, indexes_read}; }
+
+void internal::count_tree_walk() { ++trees_walked; }
+
+void internal::count_index_read() { ++indexes_read; }
+
 std::string long_path_help(const std::filesystem::path& path, std::size_t most) {
 #ifdef _WIN32
   if (const std::size_t length = path.native().size(); length > most) {
@@ -72,6 +86,7 @@ std::string long_path_help(const std::filesystem::path& path, std::size_t most) 
 }
 
 Result<std::string> read_file(const std::filesystem::path& path) {
+  ++files_read;
   std::error_code ignored;
   if (std::filesystem::is_directory(path, ignored)) {
     return fail("cannot read " + path.string() + ": it is a folder");
@@ -687,6 +702,96 @@ std::error_code remove_tree(const std::filesystem::path& path, std::filesystem::
   }
 #endif
   return error;
+}
+
+bool disk_full(std::string_view output) {
+  constexpr std::string_view signs[] = {"No space left on device",
+                                        "not enough space on the disk", // ERROR_DISK_FULL
+                                        "insufficient disk space"};     // link.exe's LNK1180
+  return std::ranges::any_of(signs, [&](std::string_view sign) {
+    return output.find(sign) != std::string_view::npos;
+  });
+}
+
+std::string disk_help(std::string_view reason) {
+  if (disk_full(reason)) {
+    return "the disk is full: free some space and try again";
+  }
+  const auto home = home_dir();
+  // The system's refusals, and what mud says when it cannot make or write a file at all: a home
+  // under something that is not a folder is refused in other words.
+  const bool refused =
+      std::ranges::any_of(std::initializer_list<std::string_view>{
+                              "Permission denied", "Read-only file system", "Access is denied",
+                              "Operation not permitted", "cannot create", "cannot write",
+                              "cannot open lock file"},
+                          [&](std::string_view sign) {
+                            return reason.find(sign) != std::string_view::npos;
+                          });
+  if (!home || !refused || reason.find(home->string()) == std::string_view::npos) {
+    return {};
+  }
+  return std::string(names::tool) + " keeps its files in " + home->string() +
+         ": make that folder and what is in it writable for you, or set " +
+         std::string(names::env_home) + " to another folder";
+}
+
+Result<std::string> file_list(const std::filesystem::path& root) {
+  namespace fs = std::filesystem;
+  std::vector<std::string> lines;
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(root, error), end; !error && it != end;
+       it.increment(error)) {
+    const fs::file_status status = it->symlink_status(error);
+    if (error) {
+      break;
+    }
+    const std::string name = generic_relative(it->path(), root);
+    if (fs::is_directory(status) || name.find('\n') != std::string::npos) {
+      continue;
+    }
+    std::string size = "-";
+    if (fs::is_regular_file(status)) {
+      size = std::to_string(it->file_size(error));
+      if (error) {
+        break;
+      }
+    }
+    lines.push_back(size + '\t' + name + '\n');
+  }
+  if (error) {
+    return fail("cannot read " + root.string() + ": " + os_message(error));
+  }
+  std::sort(lines.begin(), lines.end(), [](const std::string& a, const std::string& b) {
+    return std::string_view(a).substr(a.find('\t')) < std::string_view(b).substr(b.find('\t'));
+  });
+  std::string list;
+  for (const std::string& line : lines) {
+    list += line;
+  }
+  return list;
+}
+
+std::string damaged_file(const std::filesystem::path& root, std::string_view list) {
+  namespace fs = std::filesystem;
+  while (!list.empty()) {
+    const std::string_view line = list.substr(0, list.find('\n'));
+    list.remove_prefix(std::min(line.size() + 1, list.size()));
+    const std::size_t tab = line.find('\t');
+    if (tab == std::string_view::npos) {
+      continue;
+    }
+    const std::string name(line.substr(tab + 1));
+    const fs::path path = root / fs::path(name);
+    std::error_code error;
+    const fs::file_status status = fs::symlink_status(path, error);
+    if (!fs::exists(status) ||
+        (fs::is_regular_file(status) && line.substr(0, tab) != "-" &&
+         std::to_string(fs::file_size(path, error)) != line.substr(0, tab))) {
+      return name;
+    }
+  }
+  return {};
 }
 
 Result<void> remove_folder(const std::filesystem::path& path) {

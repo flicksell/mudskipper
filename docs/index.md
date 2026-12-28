@@ -25,7 +25,7 @@
 
 - It is a preview. What a project or a command means may still change between versions; the [changelog](../CHANGELOG.md) says how.
 - The first build of a library takes as long as compiling it: seconds for fmt, half an hour for Qt. After that, all your projects reuse it.
-- Libraries are static. `mud` offers no prebuilt binaries.
+- Libraries are static, unless you [ask for a shared one](dependencies.md#use-a-shared-library). `mud` offers no prebuilt binaries.
 
 ## Guides
 

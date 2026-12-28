@@ -16,6 +16,21 @@ namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
 
+namespace internal {
+// What this process has done so far, for the tests of what a step costs: how many files it read
+// whole, how many folder trees it went through for a project's CMake files, and how many times it
+// read the whole index.
+struct Work {
+  std::size_t files_read = 0;
+  std::size_t trees_walked = 0;
+  std::size_t indexes_read = 0;
+  bool operator==(const Work&) const = default;
+};
+Work work_done();
+void count_tree_walk();
+void count_index_read();
+} // namespace internal
+
 // Writes atomically (temporary file, then rename), creating parent folders. A symbolic link at
 // `path` is replaced by the file, never written through.
 Result<void> write_file(const std::filesystem::path& path, std::string_view content);
@@ -124,6 +139,21 @@ Result<void> remove_folder(const std::filesystem::path& path);
 // is longer than `most` characters: the message of the system, "no such file or directory", does
 // not say so. Else empty.
 std::string long_path_help(const std::filesystem::path& path, std::size_t most);
+
+// What to do about an error whose message `reason` says that a disk is full, or that a file of the
+// per-user folder cannot be written; empty for another one.
+std::string disk_help(std::string_view reason);
+
+// Whether `output` says that a disk is full, as the C library, Windows or its linker put it.
+bool disk_full(std::string_view output);
+
+// What is under `root`, to compare it with later: one line for each file and link, sorted, its
+// size (`-` for a link), a tab, and its path relative to `root`, with `/`.
+Result<std::string> file_list(const std::filesystem::path& root);
+
+// The first file of `list`, which file_list made of `root`, that is not there any more or has
+// another size; empty when there is none. Files that were added are nothing.
+std::string damaged_file(const std::filesystem::path& root, std::string_view list);
 
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts
 // with a capital and ends with a full stop, is given a lower-case start and no full stop.

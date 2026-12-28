@@ -118,11 +118,18 @@ constexpr std::array<std::string_view, 8> kDisallowedCompilerRoots = {
 
 bool is_disallowed_compiler_root(const fs::path& candidate,
                                  const std::vector<fs::path>& platform) {
-  for (const std::string_view raw : kDisallowedCompilerRoots) {
-    const fs::path disallowed(raw);
-    if (candidate == disallowed || candidate == resolve_path(disallowed)) {
-      return true;
+  // Each as written and with its links resolved, once: it is asked for every folder the compilers
+  // search, and on macOS a look into /home alone takes milliseconds.
+  static const std::vector<fs::path> disallowed = [] {
+    std::vector<fs::path> folders;
+    for (const std::string_view raw : kDisallowedCompilerRoots) {
+      folders.emplace_back(raw);
+      folders.push_back(resolve_path(folders.back()));
     }
+    return folders;
+  }();
+  if (std::ranges::find(disallowed, candidate) != disallowed.end()) {
+    return true;
   }
   for (const fs::path& root : platform) {
     if (candidate == root || candidate == resolve_path(root)) {
@@ -472,14 +479,17 @@ std::string target_text(const Profile& profile, const ToolchainTarget& target) {
     text += "unset(CMAKE_STAGING_PREFIX)\n";
     text += "unset(CMAKE_STAGING_PREFIX CACHE)\n";
   }
-  // With a root for the target, what lies outside it is the machine's. The hook adds the store's
-  // folders to the roots.
+  // With a root for the target, what lies outside it is the machine's, and only programs are the
+  // machine's to give. The hook adds the store's folders to the roots.
   text += "if(CMAKE_FIND_ROOT_PATH OR CMAKE_SYSROOT)\n";
   text += "  foreach(_mud_kind INCLUDE LIBRARY PACKAGE)\n";
   text += "    if(NOT DEFINED CMAKE_FIND_ROOT_PATH_MODE_${_mud_kind})\n";
   text += "      set(CMAKE_FIND_ROOT_PATH_MODE_${_mud_kind} ONLY)\n";
   text += "    endif()\n";
   text += "  endforeach()\n";
+  text += "  if(NOT DEFINED CMAKE_FIND_ROOT_PATH_MODE_PROGRAM)\n";
+  text += "    set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)\n";
+  text += "  endif()\n";
   text += "endif()\n";
   return text;
 }
@@ -565,9 +575,9 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
               "_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
     }
   }
-  if (target == nullptr && profile.os == Os::windows) {
+  if (profile.os == Os::windows) {
     // The resource compiler and the manifest tool are in the Windows SDK, which no search
-    // reaches with PATH out of it.
+    // reaches with PATH out of it. A target's compilers that are not Visual Studio's have none.
     const auto& environment = profile.compiler.environment;
     if (const auto bin = environment.find("WindowsSdkVerBinPath"); bin != environment.end()) {
       // With '/' as CMake wants it, whichever system this function runs on.
@@ -763,7 +773,9 @@ std::map<std::string, std::string> open_environment(const Compiler& compiler, co
   };
   const std::string separator = windows ? ";" : ":";
   const std::string path = key_of("PATH");
-  if (windows && !compiler.environment.empty()) {
+  // A target's compilers that are none of Visual Studio's need nothing of it.
+  if (windows && !compiler.environment.empty() &&
+      !(compiler.target && compiler.target->user_path)) {
     for (const auto& [name, value] : compiler.environment) {
       const std::string key = key_of(name);
       if (key == path) {
@@ -774,8 +786,10 @@ std::map<std::string, std::string> open_environment(const Compiler& compiler, co
         set_unless(name, value);
       }
     }
-    set_unless("CC", compiler.cc.string());
-    set_unless("CXX", compiler.cxx.string());
+    if (!compiler.target) { // whose toolchain file names them
+      set_unless("CC", compiler.cc.string());
+      set_unless("CXX", compiler.cxx.string());
+    }
   }
   for (const fs::path& tool : {tools.ninja, tools.cmake}) {
     const std::string folder = tool.parent_path().string();
@@ -794,7 +808,12 @@ std::map<std::string, std::string> nested_cmake_environment(const fs::path& tool
 
 std::map<std::string, std::string> build_environment(const Compiler& compiler) {
   if (internal::host_os() == Os::windows && !compiler.environment.empty()) {
-    return windows_additions(compiler.environment);
+    auto environment = windows_additions(compiler.environment);
+    if (compiler.target && compiler.target->user_path) {
+      // For the programs its compilers start by name. What find_program searches stays as it is.
+      environment["PATH"] += ";" + get_env("PATH").value_or("");
+    }
+    return environment;
   }
   return build_environment();
 }
@@ -915,6 +934,18 @@ std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compil
       continue;
     }
     roots.push_back(folder);
+    // Nix keeps the kernel's headers in a package of their own, to which the folders of glibc's
+    // (include/linux, include/asm) are links.
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+      std::error_code ignored;
+      if (it->is_symlink(ignored) && it->is_directory(ignored)) {
+        const fs::path linked = resolve_path(it->path());
+        if (!under_any(linked, roots) && !under_any(linked, platform)) {
+          roots.push_back(linked);
+        }
+      }
+    }
   }
   return roots;
 }

@@ -67,6 +67,13 @@ struct DepsRequest {
   // declared library requires is the machine's too, so one that requires any is built in the
   // project's tree, never against a second copy from the index.
   bool open = false;
+  // For a build for another system: the compiler of this machine and the manifest with its
+  // settings, for libraries whose programs the build runs (toolchain.md, "Programs that run on this
+  // machine"). Null when the target's programs run here, or this machine has no compiler.
+  const Compiler* host = nullptr;
+  const Manifest* host_manifest = nullptr;
+  // The packages whose programs the project's own build was found to run.
+  std::set<std::string> host_programs = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml. A project without mud.toml has the mud.lock
@@ -106,6 +113,10 @@ struct ResolvedPackage {
   // It, or something it was built against, looked Vulkan up on the machine, so that what is under
   // VULKAN_SDK may be in what it installs and compiles its users with.
   bool vulkan_sdk = false;
+  // One of DepsRequest::host_programs: its entry for this machine.
+  std::filesystem::path host_prefix = {};
+  // Its shared libraries, when it was asked for as one (asks_for_shared); empty otherwise.
+  std::vector<std::filesystem::path> shared = {};
 };
 
 struct Graph {
@@ -126,6 +137,11 @@ struct Graph {
 
 // What `what`, a name of KeyInput::machine, is on this machine now; empty when it is not there.
 std::string machine_identity(const std::string& what, const std::filesystem::path& home);
+
+// The packages among `packages` whose programs the build configured in `build_dir` starts, or
+// hands to what it starts, as built for the target: those without a `host_prefix`.
+std::set<std::string> programs_run(const Tools& tools, const std::filesystem::path& build_dir,
+                                   const std::vector<const ResolvedPackage*>& packages);
 
 // Makes every dependency of the manifest, and everything those turn out to need, exist in
 // the store for the dependency profile that goes with `request.profile`, and writes the

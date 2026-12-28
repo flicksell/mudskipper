@@ -330,8 +330,9 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
                                                                         : " " + locked->version;
   };
   const fs::path root = real_path(project_root);
-  const std::optional<NameMap> map = index_names();
-  const std::optional<Lookups> last = *own ? last_configure(project_root) : std::nullopt;
+  const PackageNamer namer;
+  const std::optional<NameMap>& map = namer.map;
+  const std::optional<Lookups> last = *own ? last_configure(project_root, namer) : std::nullopt;
 
   std::vector<Row> rows;
   std::set<std::string> seen;
@@ -357,7 +358,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
   std::vector<UsedPackage> used;
   if (last) {
     store = store_libraries(project_root, last->build_dir);
-    used = used_packages(root, *last, store, PackageNamer{});
+    used = used_packages(root, *last, store, namer);
   }
   for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (const Dependency& dep : *deps) {

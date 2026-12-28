@@ -44,6 +44,27 @@ mud::IndexEntry read_entry(const std::string& rest, const std::string& version =
 
 } // namespace
 
+TEST_CASE("combine: a library asked for as a shared one is not looked up as a static one") {
+  const mud::IndexEntry fmt =
+      read_entry("find-variables = { FMT_USE_STATIC_LIBS = true, FMT_LEVEL = 2 }\n");
+  const auto variables = [&](const mud::deps::ManifestDep& dep) {
+    const auto spec = mud::deps::combine("fmt", &dep, &fmt);
+    REQUIRE(spec);
+    return spec->settings.find_variables;
+  };
+  using Map = std::map<std::string, std::string>;
+  mud::deps::ManifestDep dep;
+  dep.name = "fmt";
+  dep.version = "*";
+  CHECK(variables(dep) == Map{{"FMT_LEVEL", "2"}, {"FMT_USE_STATIC_LIBS", "ON"}});
+  dep.settings.options["BUILD_SHARED_LIBS"] = "OFF";
+  CHECK(variables(dep) == Map{{"FMT_LEVEL", "2"}, {"FMT_USE_STATIC_LIBS", "ON"}});
+  dep.settings.options["BUILD_SHARED_LIBS"] = "ON";
+  CHECK(variables(dep) == Map{{"FMT_LEVEL", "2"}, {"FMT_USE_STATIC_LIBS", "OFF"}});
+  dep.settings.find_variables["FMT_USE_STATIC_LIBS"] = "YES"; // what the user says stands
+  CHECK(variables(dep) == Map{{"FMT_LEVEL", "2"}, {"FMT_USE_STATIC_LIBS", "YES"}});
+}
+
 TEST_CASE("locked: an index package's entry pins the index's source and nothing else") {
   const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
   const auto spec = mud::deps::combine("fmt", nullptr, &fmt);

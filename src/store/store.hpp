@@ -97,6 +97,10 @@ struct KeyInput {
   // `package <name>`, a variable of the user's environment as `$<name>`. Found by configuring. An
   // empty identity is one that is not there, and does not change the key.
   std::map<std::string, std::string> machine;
+  // In a build for another system: the packages whose programs it runs on this machine, each with
+  // the build key of its entry for this machine (toolchain.md, "Programs that run on this
+  // machine"). Found by configuring.
+  std::map<std::string, std::string> host_programs = {};
 };
 
 // The key object as canonical JSON (sorted keys, no whitespace), and its SHA-256 in
@@ -104,8 +108,8 @@ struct KeyInput {
 std::string build_key_json(const KeyInput& input);
 std::string build_key(const KeyInput& input);
 
-// The same hash without what is found by configuring (`deps`, `given`, `trimmed`, `machine`; only
-// whether trimming is on): names what is known about a dependency before its own dependencies
+// The same hash without what is found by configuring (`deps`, `given`, `trimmed`, `machine`,
+// `host_programs`; only whether trimming is on): names what is known about a dependency before its own dependencies
 // are. The engine files a recorded resolution under it.
 std::string resolution_id(const KeyInput& input);
 
@@ -211,13 +215,17 @@ Result<EntryMeta> parse_meta(std::string_view json_text);
 
 // ---------------------------------------------------------------------------- entries
 
-// The entry's metadata, or nullopt when the entry is not there or has no metadata file yet.
-// Takes no lock: a metadata file is written once, atomically, and never changed. An error when
-// the entry folder or its metadata file is a symbolic link or, on Linux and macOS, belongs to
-// another user, or when the metadata does not parse or names another package, key or (when
-// `source` is given) source, or when a file in its `nested_machine` is not what it was.
+// The entry's metadata, or nullopt when the entry is not there, has no metadata file yet, or was
+// damaged since it was built: its metadata does not parse, or a file of it is gone or has another
+// size. Takes no lock: a metadata file is written once, atomically, and never changed. An error
+// when the entry folder or its metadata file is a symbolic link or, on Linux and macOS, belongs to
+// another user, or when the metadata names another package, key or (when `source` is given)
+// source, or when a file in its `nested_machine` is not what it was.
 Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_view name,
                                             std::string_view key, std::string_view source = {});
+
+// Whether the entry at `prefix` is as it was built, as read_entry judges it.
+bool entry_whole(const std::filesystem::path& prefix);
 
 // Takes the entry's lock, `locks/<name>-<key16>.lock`. `on_wait` as in lock_file.
 Result<FileLock> lock_entry(const Layout& layout, std::string_view name, std::string_view key,
@@ -226,7 +234,8 @@ Result<FileLock> lock_entry(const Layout& layout, std::string_view name, std::st
 // Everything below is called with the entry's lock held.
 
 // Removes whatever earlier attempts left: an entry folder without metadata, the staging
-// folder, the build folder, the hook folder and the log. Leaves a complete entry alone.
+// folder, the build folder, the hook folder and the log. Leaves a complete entry alone, but for a
+// damaged one (read_entry), which it removes with a warning.
 Result<void> reset_entry(const Layout& layout, std::string_view name, std::string_view key);
 
 // `store/<name>-<key16>.tmp-<pid>`: what DESTDIR is set to for the install step.
@@ -246,7 +255,8 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
 Result<void> check_install(const Layout& layout, std::string_view name, std::string_view key,
                            const std::filesystem::path& manifest);
 
-// Writes the metadata file, atomically and last. From here on the entry exists.
+// Writes the list of the entry's files, then the metadata file, atomically and last. From here on
+// the entry exists.
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta);
 
 // Removes the entry folder of a build that failed after adopt_stage.

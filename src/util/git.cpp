@@ -39,6 +39,8 @@ std::optional<Command> git_command(std::vector<std::string> args,
         // The rest of what it asks for is switched off where it is checked out (source.cpp).
         std::string("core.autocrlf=false"), std::string("core.eol=lf"),
         "core.attributesFile=" + null, std::string("core.longpaths=true"),
+        // A server that sends nothing more is given up on, as in download() (fetch.cpp).
+        std::string("http.lowSpeedLimit=1"), std::string("http.lowSpeedTime=60"),
 #ifdef _WIN32
         // Whether a link can be made depends on the user's rights there: always the file git
         // writes in its place.

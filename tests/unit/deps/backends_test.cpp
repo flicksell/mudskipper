@@ -622,7 +622,13 @@ TEST_CASE("the Meson a library asks for is read from its own meson.build") {
   CHECK(meson_needed("project('x', 'c', meson_version: '< 2')\nif v.version_compare('>= 3')\n")
             .empty());
   CHECK(meson_needed("").empty());
-  CHECK(mud::deps::new_meson_help("1.4.0", mud::Os::linux_os).find("1.4.0 or newer") !=
+  using mud::deps::new_meson_help;
+  // The distribution's own first, unless that is what is too old.
+  CHECK(new_meson_help("1.4.0", mud::Os::linux_os, "ID=fedora\n", false)
+            .starts_with("sudo dnf install meson; if that is older than 1.4.0, pipx install meson"));
+  CHECK(new_meson_help("1.4.0", mud::Os::linux_os, "ID=fedora\n", true).find("1.4.0 or newer") !=
+        std::string::npos);
+  CHECK(new_meson_help("1.4.0", mud::Os::linux_os, "ID=gentoo\n", false).find("1.4.0 or newer") !=
         std::string::npos);
 }
 
@@ -657,6 +663,11 @@ TEST_CASE("backends: the help for a missing tool names an install that the searc
         "`variables-from-machine = [\"GPERF_EXECUTABLE\"]` under [cmake]");
   CHECK(tool_install_help("hg", Os::linux_os, "ID=fedora\n", "") ==
         "sudo dnf install mercurial");
+  CHECK(tool_install_help("msgfmt", Os::linux_os, "ID=\"opensuse-leap\"\nID_LIKE=\"suse\"\n", "") ==
+        "sudo zypper install gettext-tools");
+  CHECK(tool_install_help("make", Os::linux_os, "ID=alpine\n", "") == "apk add make");
+  CHECK(tool_install_help("make", Os::linux_os, "ID=nixos\nHOME_URL=\"https://a/search\"\n", "") ==
+        "install `make` with your system's package manager");
   // Windows: winget and choco, flex and bison from WinFlexBison (thrift), gperf (TDLib), nasm,
   // gettext; Perl from winget, nmake from Visual Studio's C++ tools.
   for (const std::string_view tool : {"flex", "bison"}) {

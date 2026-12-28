@@ -205,6 +205,15 @@ struct Settings {
 // building.
 Settings merge_settings(const Settings& base, const Settings& over);
 
+// CMake's truth of a constant, as `if(<constant>)` reads it.
+bool is_cmake_true(std::string_view value);
+
+// The option that asks for a library as a shared one, by CMake's own name for it.
+inline constexpr std::string_view shared_option = "BUILD_SHARED_LIBS";
+
+// Whether `settings` ask for the library as a shared one (interception.md, "Shared libraries").
+bool asks_for_shared(const Settings& settings);
+
 // The systems an entry can give settings for, as the tables `[linux]`, `[macos]`, `[windows]`.
 inline constexpr std::string_view system_names[] = {"linux", "macos", "windows"};
 

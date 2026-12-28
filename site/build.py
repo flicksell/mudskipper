@@ -1825,7 +1825,7 @@ def build_site(out_dir: Path, base: BaseUrl) -> None:
         "",
         "> Build and package tool for C and C++ that drives CMake and Ninja underneath.",
         "",
-        "`mud` builds existing CMake projects unchanged (`mud build` with no `mud.toml` builds as CMake does on this machine; `mud add` moves one library at a time to `mud`; `mud init` or `mud init --isolated` isolates the build) and builds new projects from `mud.toml`. Dependencies managed by `mud` are pinned in `mud.lock`, built statically into a shared per-user store (`~/.mud` or `%LOCALAPPDATA%\\mud`), and isolated from host libraries.",
+        "`mud` builds existing CMake projects unchanged (`mud build` with no `mud.toml` builds as CMake does on this machine; `mud add` moves one library at a time to `mud`; `mud init` or `mud init --isolated` isolates the build) and builds new projects from `mud.toml`. Dependencies managed by `mud` are pinned in `mud.lock`, built from source, as static libraries unless a shared one is asked for, into a per-user store (`~/.mud` or `%LOCALAPPDATA%\\mud`), and isolated from host libraries.",
         "",
         "## Documentation",
         "",

@@ -294,6 +294,26 @@ TEST_CASE("trim: a static build is asked for only beside the option for the shar
         std::map<std::string, std::string>{{"Foo_Static", "ON"}});
 }
 
+TEST_CASE("trim: the linkages change places for a library asked for as a shared one") {
+  const std::string text = "//Shared build\nCARES_SHARED:BOOL=OFF\n"
+                           "//Static build\nCARES_STATIC:BOOL=ON\n"
+                           "//Leave out the shared build\nFOO_DISABLE_SHARED:BOOL=ON\n"
+                           "//Build the tests\nCARES_TESTS:BOOL=ON\n"
+                           "//Link libsodium statically\nWITH_LIBSODIUM_STATIC:BOOL=ON\n";
+  for (const char* asked : {"ON", "TRUE", "1"}) {
+    CHECK(mud::deps::trim_options(text, {{"BUILD_SHARED_LIBS", asked}}) ==
+          std::map<std::string, std::string>{{"CARES_SHARED", "ON"},
+                                             {"CARES_STATIC", "OFF"},
+                                             {"CARES_TESTS", "OFF"},
+                                             {"FOO_DISABLE_SHARED", "OFF"}});
+  }
+  test::TempDir temp;
+  test::put(temp.path / "CMakeLists.txt", "option(FOO_SHARED \"Shared build\" OFF)\n"
+                                          "option(FOO_STATIC \"Static build\" ON)\n");
+  CHECK(mud::deps::trim_guess(temp.path, {{"BUILD_SHARED_LIBS", "ON"}}) ==
+        std::map<std::string, std::string>{{"FOO_SHARED", "ON"}, {"FOO_STATIC", "OFF"}});
+}
+
 TEST_CASE("trim: CRLF line endings, an empty cache, and the rule's own options given back") {
   std::string crlf;
   for (const char c : cache) {
