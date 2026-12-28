@@ -1,8 +1,8 @@
 #!/bin/sh
 # Release smoke test on Linux and macOS: installs mud with install.sh from the archives in the
 # folder $1, then makes a first project with it. Run by .github/workflows/release.yml on a clean
-# machine or container that has a C++ compiler, curl, tar and git, and no CMake or Ninja on PATH
-# (unless MUD_CMAKE and MUD_NINJA name them).
+# machine or container that has a C++ compiler, curl, tar and git, and no CMake or Ninja on PATH.
+# With musl for its C library it has to have both, since those that mud downloads need glibc.
 set -eu
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -12,6 +12,8 @@ work=$(mktemp -d)
 # A home of its own: an empty ~/.mud, so mud fetches its own CMake and Ninja, and no ~/.local/bin.
 export HOME="$work/home"
 mkdir -p "$HOME"
+# Settings that a new user has not made.
+unset MUD_CMAKE MUD_NINJA MUD_HOME
 installed="$HOME/.local/bin/mud"
 step() { printf '\n=== %s\n' "$1"; }
 fail() { printf 'smoke: FAILED: %s\n' "$1" >&2; exit 1; }
@@ -72,9 +74,10 @@ sh "$repo/.github/release/licences.sh" "$work/licences" "$target"
 cmp "$repo/LICENSE" "$work/archive/LICENSE"
 cmp "$work/licences" "$work/archive/THIRD-PARTY-LICENSES"
 
-# Only the system's folders and the installed mud: no CMake or Ninja from the machine.
+# Only the system's folders and the installed mud: no CMake or Ninja from the machine, but with musl.
 export PATH="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-if [ -z "${MUD_CMAKE:-}" ]; then
+musl=$(ls /lib/ld-musl-* 2>/dev/null || true)
+if [ -z "$musl" ]; then
   if command -v cmake || command -v ninja; then fail "cmake or ninja is on PATH"; fi
 fi
 
@@ -93,6 +96,16 @@ step "mud build"
 mud build
 step "mud run"
 prints "Hello from hello!" mud run
+
+step "whose CMake and Ninja that took"
+downloaded=$(ls "$HOME/.mud/tools" 2>/dev/null || true)
+echo "downloaded: ${downloaded:-nothing}"
+for tool in cmake ninja; do
+  case $downloaded in
+    *"$tool-"*) [ -z "$musl" ] || fail "mud downloaded a $tool that needs glibc" ;;
+    *) [ -n "$musl" ] || fail "mud did not download its own $tool" ;;
+  esac
+done
 
 step "an existing CMake project, unchanged"
 cp -R "$repo/.github/release/packer" "$work/packer"
