@@ -74,6 +74,9 @@ struct DepsRequest {
   const Manifest* host_manifest = nullptr;
   // The packages whose programs the project's own build was found to run.
   std::set<std::string> host_programs = {};
+  // It is itself the build for this machine that a build for another system needs, which said
+  // already which libraries it leaves out.
+  bool on_host = false;
 };
 
 // The project's lockfile: mud.lock beside mud.toml. A project without mud.toml has the mud.lock
@@ -142,6 +145,26 @@ std::string machine_identity(const std::string& what, const std::filesystem::pat
 // hands to what it starts, as built for the target: those without a `host_prefix`.
 std::set<std::string> programs_run(const Tools& tools, const std::filesystem::path& build_dir,
                                    const std::vector<const ResolvedPackage*>& packages);
+
+// The project's own programs in a build for another system (toolchain.md, "Programs that run on
+// this machine"). The targets of those that its commands start or hand on, but for what
+// `emulator`, the program of CMAKE_CROSSCOMPILING_EMULATOR, starts.
+std::set<std::string> own_programs_run(const Tools& tools, const std::filesystem::path& build_dir,
+                                       const std::string& emulator);
+// Every program that the build configured in `build_dir` makes: its target -> its file.
+std::map<std::string, std::string> own_program_files(const std::filesystem::path& build_dir);
+// Puts the files of `made`, by target, in the place of those programs in the commands of
+// `build_dir`'s build.ninja, which keeps its time of change.
+Result<void> give_own_programs(const std::filesystem::path& build_dir,
+                               const std::map<std::string, std::string>& made,
+                               const std::string& emulator);
+// The help for a build in `build_dir` for `target` that failed with `output` because a program did
+// not start; empty when it failed for something else. `toolchain` is the project's toolchain file,
+// and `replaced` says whether its programs were built for this machine.
+std::string unstarted_program_help(const std::string& output,
+                                   const std::filesystem::path& build_dir,
+                                   const std::string& target, const std::string& toolchain,
+                                   bool replaced);
 
 // Makes every dependency of the manifest, and everything those turn out to need, exist in
 // the store for the dependency profile that goes with `request.profile`, and writes the

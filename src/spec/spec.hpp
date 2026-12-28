@@ -221,11 +221,23 @@ inline constexpr std::string_view system_names[] = {"linux", "macos", "windows"}
 std::string_view host_system();
 
 // The system libraries are built for: the one this program runs on, until set_target_system names
-// another, which the driver does once in a run, when the project's toolchain file names it
+// another, which the driver does when the project's toolchain file names it
 // (toolchain.md, "A toolchain file that names a target"). One without a table in `system_names`
 // ("emscripten") gets the settings at the top.
 std::string_view target_system();
 void set_target_system(std::string system);
+
+// While it stands, settings by system are those of this machine, as in a build for it.
+class OnThisMachine {
+public:
+  OnThisMachine() : target_(target_system()) { set_target_system({}); }
+  ~OnThisMachine() { set_target_system(std::move(target_)); }
+  OnThisMachine(const OnThisMachine&) = delete;
+  OnThisMachine& operator=(const OnThisMachine&) = delete;
+
+private:
+  std::string target_;
+};
 
 // The settings that apply on `system`: its table in `systems` (when there is one) laid over
 // `top`, and then the `[sources.<system>]` part of a `sources` recipe added to the recipe's own

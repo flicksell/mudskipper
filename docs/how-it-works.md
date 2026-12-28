@@ -129,6 +129,7 @@ Everything is in `.mud/`, in your project:
 | `.mud/toolchain/` | The toolchain file |
 | `.mud/build/dev/`, `.mud/build/release/` | The build folders, with CMake's and Ninja's files |
 | `.mud/targets/<name>/` | The same three for a build with [`--toolchain`](cross-platform.md#build-for-another-system) |
+| `.mud/host/` | The same three for [programs that a build for another system runs](cross-platform.md#programs-your-build-runs) |
 
 For a project with only a `mud.toml`, `.mud/gen/CMakeLists.txt` is an ordinary CMake file you can read:
 
