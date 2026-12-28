@@ -207,7 +207,7 @@ int main() {{
         """The define of the shared build is the user's to give; on Windows a `.def` file among the
         sources, as libusb has one, says what the library exports, or CMake exports all of it."""
         url, rev = self.lib_repo("mv-tern")
-        rev = self.lib_commit("mv-tern", {"tern.def": "EXPORTS\n  tern_origin\n"})
+        rev = self.lib_commit("mv-tern", {"tern.def": '; what it exports\nLIBRARY "tern-1.0.dll"\nEXPORTS\n  tern_origin\n'})
         program = {"src/main.cpp": '#include <cstdio>\n#include <tern.h>\n'
                                    'int main() { std::printf("%d\\n", tern_origin()); }\n'}
         everything = "options = { BUILD_SHARED_LIBS = true, CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true }"
@@ -218,6 +218,9 @@ int main() {{
                 self.registry(self.index)
                 self.runs(self.make_project(name, {
                     "mud.toml": manifest(f'tern = {{ version = "*", {options} }}'), **program}), "66\n")
+                if WINDOWS and name == "exports":  # the name that the import library asks for
+                    (entry,) = self.entries("tern")
+                    self.assertTrue((entry.path / "bin" / "tern-1.0.dll").is_file(), msg=str(entry.path))
                 self.runs(self.make_project(name + "-static", {"mud.toml": manifest('tern = "*"'), **program}), "66\n")
         if WINDOWS:
             self.fails(self.make_project("none", {

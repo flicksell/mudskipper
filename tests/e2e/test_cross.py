@@ -3,6 +3,7 @@ where they can be (docs/notes/cross-building.md). Run by .github/workflows/cross
 what each needs and names it in MUD_TEST_CROSS; elsewhere every test here is skipped."""
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -114,6 +115,20 @@ class Cross(MudTestCase):
         machines = {machine_of(member) for member in archive_members(library.read_bytes())}
         self.assertEqual(machines, {wanted}, msg=str(library))
 
+    def each_builds(self, toolchain, names, rest="", **files):
+        """Every library of `names` by itself, so that one that fails does not hide the next."""
+        for name in names:
+            with self.subTest(name):
+                proj = self.make_project("only-" + name, {
+                    "mud.toml": f'[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n{name} = "*"\n\n'
+                                f'[cmake]\ntoolchain = "{toolchain}"\n' + rest,
+                    "src/main.cpp": "int main() {}\n",
+                    **{file.replace("_", "."): text for file, text in files.items()}})
+                built = self.mud("build", cwd=proj, timeout=900)
+                self.assertOk(built)
+                for library in self.libraries(name):
+                    self.members_are(library, "ELF arm64")
+
     def runs_programs_here(self, toolchain, extra="", **files):
         """A project that runs a program of its library, whose own build runs two that it made, and
         a library between them that runs one: with a toolchain file that names no emulator."""
@@ -204,6 +219,8 @@ class LinuxArm64(Cross):
 
     def test_recipes(self):
         """Libraries of the index whose own configure script or Meson build a recipe runs."""
+        self.each_builds("arm64.cmake", ("libffi", "libusb", "pixman", *self.MORE, "libev", "readline"),
+                         arm64_cmake=ARM64 + EMULATOR)
         proj = self.make_project("recipes", {
             "mud.toml": recipes_manifest("arm64.cmake", *self.MORE), "arm64.cmake": ARM64 + EMULATOR,
             "src/main.cpp": RECIPES_MAIN})
@@ -211,9 +228,6 @@ class LinuxArm64(Cross):
         print(run.err, run.out)
         self.assertOk(run)
         self.assertRegex(run.out, r"^42 ffff0000 1 118181 ncurses \S+ 1 0$")  # 7 to the 77th
-        for name in ("libffi", "libusb", "pixman", *self.MORE):
-            for library in self.libraries(name):
-                self.members_are(library, "ELF arm64")
 
         # As shared ones, and beside the static ones.
         (proj / "mud.toml").write_text(recipes_manifest("arm64.cmake", *self.MORE, shared=("libusb", "pixman")),
@@ -396,13 +410,11 @@ extern "C" __attribute__((visibility("default"))) int engine_size() {
     def test_recipes(self):
         proj = self.make_project("recipes", {
             "mud.toml": recipes_manifest(self.TOOLCHAIN) + self.OPTIONS, "src/main.cpp": RECIPES_MAIN})
+        self.each_builds(self.TOOLCHAIN, ("libffi", "libusb", "pixman", "libsodium"), self.OPTIONS)
         built = self.mud("build", cwd=proj, timeout=1500)
         print(built.err)
         self.assertOk(built)
         self.assertEqual(machine_of((proj / ".mud/build/dev/bin/app").read_bytes()), "ELF arm64")
-        for name in ("libffi", "libusb", "pixman"):
-            for library in self.libraries(name):
-                self.members_are(library, "ELF arm64")
 
     def test_what_runs_here_is_built_for_this_machine(self):
         proj, _ = self.runs_programs_here(self.TOOLCHAIN, self.OPTIONS)
@@ -549,18 +561,23 @@ int main() {
 
     @unittest.skipIf(os.name == "nt", "for Linux and macOS")
     def test_libusb_and_pixman(self):
-        manifest = ('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nlibusb = "*"\n'
-                    'pixman = { version = "*", options = { BUILD_SHARED_LIBS = true } }\n\n'
-                    '[cmake]\nroot = "CMakeLists.txt"\n')
-        proj = self.make_project("app", {"mud.toml": manifest, "CMakeLists.txt": self.LISTS,
-                                         "src/main.cpp": self.MAIN})
+        proj = self.make_project("app", {"CMakeLists.txt": self.LISTS, "src/main.cpp": self.MAIN})
+
+        def ask(name):
+            text = (proj / "mud.toml").read_text(encoding="utf-8")
+            changed = re.sub(rf'(?m)^{name} = ("[^"]*")',
+                             rf"{name} = {{ version = \1, options = {{ BUILD_SHARED_LIBS = true }} }}", text)
+            self.assertNotEqual(changed, text)
+            (proj / "mud.toml").write_text(changed, encoding="utf-8")
+
+        self.assertOk(self.mud("add", "libusb", "pixman", cwd=proj))
+        ask("pixman")
         failed = self.mud("build", cwd=proj, timeout=900)
         print(failed.err)
         self.assertExit(failed, 1)
         self.assertIn("this project needs `libusb` as a shared library: set `options = { BUILD_SHARED_LIBS = "
                       "true }` on it in mud.toml", failed.err)
-        (proj / "mud.toml").write_text(manifest.replace(
-            'libusb = "*"', 'libusb = { version = "*", options = { BUILD_SHARED_LIBS = true } }'), encoding="utf-8")
+        ask("libusb")
         run = self.mud("run", cwd=proj, timeout=900)
         print(run.err, run.out)
         self.assertOk(run)

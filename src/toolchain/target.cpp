@@ -186,6 +186,7 @@ endforeach()
 say(byte-order "${CMAKE_C_BYTE_ORDER}")
 set(CMAKE_BUILD_TYPE "")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_LINK_DEPENDS_USE_LINKER FALSE) # which names a file of this build
 file(WRITE "${CMAKE_BINARY_DIR}/flags.c" "")
 file(WRITE "${CMAKE_BINARY_DIR}/flags.cxx" "")
 add_library(mud_flags OBJECT "${CMAKE_BINARY_DIR}/flags.c" "${CMAKE_BINARY_DIR}/flags.cxx")
@@ -325,7 +326,8 @@ std::vector<std::string> ninja_link_flags(std::string_view ninja, std::string_vi
   }
   std::vector<std::string> flags = shell_words(text, windows);
   std::erase_if(flags, [](const std::string& flag) { // what is linked, which others say themselves
-    return flag == "-shared" || flag == "-dynamiclib" || flag == "-bundle";
+    return flag == "-shared" || flag == "-dynamiclib" || flag == "-bundle" ||
+           flag.starts_with("-Wl,--dependency-file");
   });
   return flags;
 }

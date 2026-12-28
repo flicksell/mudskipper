@@ -216,6 +216,20 @@ Result<void> expand_library(std::string_view name, const SourcesPart& part,
   return {};
 }
 
+// A `.def` file may say what its DLL is called (`LIBRARY "libusb-1.0.dll"`), and the import library
+// then asks for that one: the DLL gets the name.
+std::string dll_name(const std::string& library, const std::string& file) {
+  return "if(WIN32)\n"
+         "  file(STRINGS \"${MUD_SOURCE_ROOT}/" + cmake_escaped_item(file) +
+         "\" mud_dll REGEX \"^[ \\t]*LIBRARY[ \\t]+[^ \\t]\")\n"
+         "  if(mud_dll MATCHES \"LIBRARY[ \\t]+\\\"?([^\\\" \\t]+)\")\n"
+         "    string(REGEX REPLACE \"[.][Dd][Ll][Ll]$\" \"\" mud_dll \"${CMAKE_MATCH_1}\")\n"
+         "    set_target_properties(" + library +
+         " PROPERTIES RUNTIME_OUTPUT_NAME \"${mud_dll}\")\n"
+         "  endif()\n"
+         "endif()\n";
+}
+
 // The CMake text of one library of a `sources` build: the target and what it installs, with a
 // `.pc` file when `version` is given. `main` is empty for the entry's main library, and names it
 // for another.
@@ -233,6 +247,11 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
       text += "  \"${MUD_SOURCE_ROOT}/" + cmake_escaped_item(file) + "\"\n";
     }
     text += ")\n";
+    for (const std::string& file : layout.files) {
+      if (layout.shared && ascii_lower(file).ends_with(".def")) {
+        text += dll_name(name, file);
+      }
+    }
   }
   if (!layout.include.empty()) {
     text += "target_include_directories(" + name + " " + scope + "\n";

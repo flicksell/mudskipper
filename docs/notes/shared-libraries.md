@@ -122,7 +122,7 @@ By the same word, on Linux and macOS: `--enable-shared --disable-static`, and `-
 
 ## `sources` recipes
 
-On every system. The CMakeLists.txt that `mud` writes says `SHARED`, and everything after that is a CMake build's. What a library's own build would add is what it exports on Windows. libusb lists its functions in a `.def` file, which CMake takes among the sources; its header needs no define of the user's. Others mark functions with a define of the shared build, which has no word in a recipe: for those there is `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` in `options`, which does for functions and not for variables.
+On every system. The CMakeLists.txt that `mud` writes says `SHARED`, and everything after that is a CMake build's. What a library's own build would add is what it exports on Windows. libusb lists its functions in a `.def` file, which CMake takes among the sources and which also says that the DLL is `libusb-1.0.dll`; its header needs no define of the user's. Others mark functions with a define of the shared build, which has no word in a recipe: for those there is `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` in `options`, which does for functions and not for variables.
 
 ## The advice of an error
 
