@@ -648,6 +648,7 @@ Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::strin
 }
 
 Result<Index> load_index() {
+  internal::count_index_read();
   auto used = used_index();
   if (!used) {
     return std::unexpected(used.error());

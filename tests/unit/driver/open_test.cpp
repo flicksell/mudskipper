@@ -2,6 +2,7 @@
 // "Open and isolated builds".
 #include "doctest/doctest.h"
 
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 #include "driver/driver.hpp"
 #include "driver/uses.hpp"
 #include "intercept/intercept.hpp"
+#include "util/fs.hpp"
 
 namespace fs = std::filesystem;
 
@@ -103,7 +105,7 @@ TEST_CASE("open: a download without a hash is recorded with its place, once") {
       call(R"("DOWNLOAD","https://example.com/a.h","a.h")", 1) +
       call(R"("DOWNLOAD","https://example.com/a.h","a.h")", 2) +
       call(R"("DOWNLOAD","https://example.com/b.h","b.h","EXPECTED_HASH","SHA256=ab")", 3);
-  REQUIRE(mud::record_downloads(temp.path, trace, temp.path).has_value());
+  REQUIRE(mud::record_downloads(temp.path, trace, temp.path, {}).has_value());
   const auto downloads = mud::recorded_downloads(temp.path);
   REQUIRE(downloads.size() == 1);
   CHECK(downloads[0].first == "https://example.com/a.h");
@@ -124,4 +126,76 @@ TEST_CASE("open: a preset's toolchain file counts only through a variable the us
   const test::ScopedEnv root("MUD_TEST_VCPKG_ROOT", (temp.path / "vcpkg").generic_string());
   preset("$env{MUD_TEST_VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake");
   CHECK(mud::find_project_toolchain(temp.path, true));
+}
+
+TEST_CASE("open: what reading a configure costs does not grow with its lookups") {
+  test::TempDir temp;
+  const fs::path root = fs::weakly_canonical(temp.path) / "p";
+  const fs::path build = root / ".mud" / "build" / "dev";
+  test::put(root / "CMakeLists.txt", "");
+  // A module that looks for nothing, and one of the same kind of name that does.
+  test::put(root / "cmake" / "FindOwn.cmake", "# find_library\nset(Own_FOUND TRUE)\n");
+  test::put(root / "cmake" / "FindOther.cmake", "find_library(OTHER other)\n");
+  test::put(build / "CMakeCache.txt",
+            "CMAKE_HOME_DIRECTORY:INTERNAL=" + root.generic_string() + "\n");
+  test::put(build / ".mud-hook" / "found.txt", "Own\nOther\nThreads\n.\n");
+  const mud::PackageNamer namer;
+  const auto cost = [&](int times) {
+    std::string log;
+    int index = 0;
+    for (int i = 0; i < times; ++i) {
+      for (const char* name : {"Own", "Other", "Threads"}) { // found, and CMake says not where
+        log += R"({"index":)" + std::to_string(index++) + R"(,"depth":0,"kind":"find_package","name":")" +
+               name + R"(","required":false,"quiet":true,"mode":"default","version":"",)" +
+               R"("components":[],"url":"","ref":"","from":")" +
+               (root / "CMakeLists.txt").generic_string() +
+               R"(","answer":"machine","found":false,"targets":[],"reason":"","where":"","message":""})" +
+               "\n";
+      }
+    }
+    test::put(build / ".mud-hook" / "requests.jsonl", log);
+    mud::project_files_changed();
+    const auto before = mud::internal::work_done();
+    const mud::Lookups lookups = mud::configured_lookups(build, namer);
+    const auto after = mud::internal::work_done();
+    REQUIRE(lookups.requests.size() == static_cast<std::size_t>(index));
+    CHECK(lookups.requests[0].where == (root / "cmake" / "FindOwn.cmake").generic_string());
+    CHECK(lookups.requests[1].where.empty());
+    CHECK(lookups.requests[1].found);
+    return mud::internal::Work{after.files_read - before.files_read,
+                               after.trees_walked - before.trees_walked,
+                               after.indexes_read - before.indexes_read};
+  };
+  const auto once = cost(1);
+  CHECK(once.trees_walked == 1);
+  CHECK(once.indexes_read == 0); // the caller's is used
+  CHECK(cost(40) == once);
+}
+
+TEST_CASE("open: a project's folders are gone through once between two configures") {
+  test::TempDir temp;
+  test::put(temp.path / "CMakeLists.txt", "");
+  const auto walks = [] { return mud::internal::work_done().trees_walked; };
+  const auto before = walks();
+  CHECK(mud::project_cmake_files(temp.path).size() == 1);
+  test::put(temp.path / "cmake" / "Made.cmake", "");
+  CHECK(mud::project_cmake_files(temp.path).size() == 1);
+  CHECK(walks() == before + 1);
+  mud::project_files_changed();
+  CHECK(mud::project_cmake_files(temp.path).size() == 2);
+  CHECK(walks() == before + 2);
+}
+
+TEST_CASE("open: an edit of a file whose downloads were traced is seen") {
+  test::TempDir temp;
+  const fs::path file = temp.path / "CMakeLists.txt";
+  const fs::path hook = temp.path / "hook";
+  test::put(file, "file(DOWNLOAD x y)\n");
+  CHECK_FALSE(mud::traced_file_edited(hook)); // nothing was recorded
+  REQUIRE(mud::record_downloads(hook, "", temp.path, {file, temp.path / "gone.cmake"}));
+  const auto recorded = fs::last_write_time(hook / mud::downloads_file);
+  fs::last_write_time(file, recorded - std::chrono::seconds(1));
+  CHECK_FALSE(mud::traced_file_edited(hook));
+  fs::last_write_time(file, recorded + std::chrono::seconds(1));
+  CHECK(mud::traced_file_edited(hook));
 }
