@@ -171,6 +171,18 @@ TEST_CASE("hook: a package's names, config folders and what it was built against
   CHECK(known.aliases.at("png") == "PNG::PNG");
 }
 
+TEST_CASE("hook: a static target is known by the plain name of the shared one too") {
+  mud::ResolvedPackage mixer;
+  mixer.name = "mixer";
+  mixer.settings.aliases = {{"C::c", "C::other"}};
+  mixer.meta.packages = {{"Mixer", false, "lib/cmake/Mixer",
+                          {{"A::a-static", "STATIC_LIBRARY", ""}, {"B::b", "STATIC_LIBRARY", ""},
+                           {"B::b_static", "STATIC_LIBRARY", ""}, {"C::c_static", "STATIC_LIBRARY", ""},
+                           {"plain-static", "STATIC_LIBRARY", ""}}}};
+  CHECK(mud::deps::known_package(mixer, {}).aliases ==
+        std::map<std::string, std::string>{{"A::a", "A::a-static"}, {"C::c", "C::other"}});
+}
+
 TEST_CASE("hook: a find name that differs from the package name only in case is kept") {
   mud::ResolvedPackage zlib;
   zlib.name = "zlib";

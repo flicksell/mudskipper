@@ -184,6 +184,36 @@ class MoveOver(MudTestCase):
                 self.assertEqual(ran.out, "66\n", msg=repr(ran))
                 self.assertEqual(said(ran, "warning"), [], msg=repr(ran))
 
+    def test_the_module_a_library_brings_for_its_own_package(self):
+        # libzip's package finds zstd with a module of its own, which looks for a zstd.dll and then
+        # by other names: one of the machine's is not the store's business.
+        env = self.machine()
+        (self.prefix / "bin").mkdir()
+        (self.prefix / "bin" / "tern.dll").write_text("", encoding="utf-8")
+        url, _ = self.lib_repo("mv-heron")
+        text = (self.tmp / "libs" / "mv-heron" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-heron", {
+            "CMakeLists.txt": text.replace("EXPORT HeronConfig", "EXPORT HeronTargets") +
+                              "find_package(tern REQUIRED)\n"
+                              "install(FILES HeronConfig.cmake Findtern.cmake DESTINATION lib/cmake/Heron)\n",
+            "HeronConfig.cmake":
+                "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})\n"
+                "include(CMakeFindDependencyMacro)\nfind_dependency(tern)\n"
+                "include(${CMAKE_CURRENT_LIST_DIR}/HeronTargets.cmake)\n",
+            "Findtern.cmake":
+                "find_file(TERN_DLL tern.dll PATH_SUFFIXES bin)\nset(name tern)\n"
+                "if(TERN_DLL)\n  set(name tern-static)\nendif()\nfind_library(TERN_FILE NAMES ${name})\n"
+                "include(FindPackageHandleStandardArgs)\n"
+                "find_package_handle_standard_args(tern REQUIRED_VARS TERN_FILE)\n"})
+        self.registry({**self.index, "heron": {"version": "1.0.0", "git": url, "rev": rev,
+                                               "find": ["Heron"]}})
+        project = self.make_project("brought", {
+            "CMakeLists.txt": HEAD + "find_package(Heron REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE Heron::heron)\n",
+            "main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("add", "heron", cwd=project, env=env))
+        self.assertOk(self.mud("build", cwd=project, env=env))
+
     def test_find_commands(self):
         env = self.machine()
         # CMake logs what these commands find since 4.1.
@@ -224,6 +254,36 @@ class MoveOver(MudTestCase):
         self.assertEqual(said(built, "warning"), [], msg=repr(built))
         self.assertIn("isolated: its headers, the build links no library of it",
                       self.rows(project, env)["tern"])
+
+    @unittest.skipIf(os.name == "nt", "the dependencies' folders come first there")
+    def test_a_folder_with_the_headers_of_many_libraries(self):
+        """The folder of a package manager, given for another library (vcpkg's, forgottenserver)."""
+        env = self.machine()
+        shared = f'"{self.prefix.as_posix()}/include"'
+        main = ("#include <tern.h>\n#ifdef TERN_OF_THE_MACHINE\nconst int made = 7;\n#else\n"
+                "const int made = 66;\n#endif\n#include <cstdio>\n"
+                "int main() { std::printf(\"%d\\n\", made); }\n")
+        for way, cmake in (("target", f"target_include_directories(app PRIVATE {shared})\n"),
+                           ("package", "add_library(Other::other INTERFACE IMPORTED)\nset_target_properties("
+                                       f"Other::other PROPERTIES INTERFACE_INCLUDE_DIRECTORIES {shared})\n"
+                                       "add_library(plain INTERFACE)\ntarget_link_libraries(app PRIVATE plain Other::other)\n"),
+                           ("library", f"add_library(mid INTERFACE)\ntarget_include_directories(mid "
+                                       f"INTERFACE {shared})\ntarget_link_libraries(app PRIVATE mid)\n")):
+            with self.subTest(way):
+                project = self.make_project("shared-" + way, {
+                    "CMakeLists.txt": HEAD + APP + cmake, "main.cpp": main})
+                before = self.mud("run", cwd=project, env=env)
+                self.assertOk(before)
+                self.assertEqual(before.out, "7\n")
+                self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+                after = self.mud("run", cwd=project, env=env)
+                self.assertOk(after)
+                self.assertEqual(after.out, "66\n", msg=repr(after))
+                # The folder is no sign that the library is used.
+                (project / "main.cpp").write_text("int main() {}\n", encoding="utf-8")
+                self.assertOk(self.mud("clean", cwd=project, env=env))
+                self.assertIn("nothing in the project's build uses it",
+                              self.mud("build", cwd=project, env=env).err)
 
     @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
     def test_a_library_only_the_store_needs(self):

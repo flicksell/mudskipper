@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,10 +19,12 @@
 #include "cli/commands.hpp"
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
+#include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
 #include "inspect/inspect.hpp"
 #include "intercept/intercept.hpp"
+#include "manifest/manifest.hpp"
 #include "manifest/workspace.hpp"
 #include "model/package.hpp"
 #include "util/fetch.hpp"
@@ -98,6 +101,7 @@ const std::vector<Flag>& flags() {
       {"--name", true, {"init"}},
       {"--no-agents", false, {"new", "init"}},
       {"--isolated", false, {"init"}},
+      {"-D", true, {"init"}},
       {"--all", false, {"help"}},
       {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
@@ -128,6 +132,7 @@ struct Args {
   std::optional<std::string> name;
   bool no_agents = false;
   bool isolated = false;
+  std::map<std::string, std::string> cmake_options; // -D, by name, without a `:<type>`
   bool all = false; // help --all
   std::optional<std::string> why; // tree --why
   bool dev = false;
@@ -164,7 +169,7 @@ Result<Args> parse(int argc, char** argv) {
       continue;
     }
 
-    // `--flag=value` and `-j4` carry their value with them.
+    // `--flag=value`, `-j4` and `-DNAME=value` carry their value with them.
     std::string_view name = arg;
     std::optional<std::string_view> attached;
     if (arg.starts_with("--")) {
@@ -172,8 +177,8 @@ Result<Args> parse(int argc, char** argv) {
         name = arg.substr(0, equals);
         attached = arg.substr(equals + 1);
       }
-    } else if (arg.starts_with("-j") && arg.size() > 2) {
-      name = "-j";
+    } else if ((arg.starts_with("-j") || arg.starts_with("-D")) && arg.size() > 2) {
+      name = arg.substr(0, 2);
       attached = arg.substr(2);
     }
 
@@ -256,6 +261,14 @@ Result<Args> parse(int argc, char** argv) {
       args.no_agents = true;
     } else if (name == "--isolated") {
       args.isolated = true;
+    } else if (name == "-D") {
+      const std::size_t equals = value.find('=');
+      const std::string option = value.substr(0, std::min(value.find(':'), equals));
+      if (equals == std::string::npos || option.empty()) {
+        return usage_error("`-D` takes `<name>=<value>`, and " + ticked(value) + " is not that",
+                           "for example: " + tool + " init -DBUILD_DOCS=OFF");
+      }
+      args.cmake_options[option] = value.substr(equals + 1);
     } else if (name == "--all") {
       args.all = true;
     } else if (name == "--why") {
@@ -308,7 +321,8 @@ std::string usage(std::string_view command) {
            "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "init") {
-    return "Usage: " + tool + " init [--lib | --isolated] [--name <name>] [--no-agents]\n\n"
+    return "Usage: " + tool +
+           " init [--lib | --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]\n\n"
            "Creates " + manifest_name +
            ", a starter source file, .gitignore and AGENTS.md in the current folder.\n"
            "In a folder with a CMakeLists.txt, writes no starter files: it configures the project\n"
@@ -319,6 +333,8 @@ std::string usage(std::string_view command) {
            "      --lib          Create a library with a test instead of an application\n"
            "      --isolated     With a CMakeLists.txt: list nothing, so that nothing of this\n"
            "                     machine is used\n"
+           "  -D <name>=<value>  With a CMakeLists.txt: an option of the project's CMake, as cmake\n"
+           "                     takes it, kept in " + manifest_name + "; may be repeated\n"
            "      --name <name>  The package name. Default: project() name or folder name\n"
            "      --no-agents    Do not write AGENTS.md\n";
   }
@@ -621,10 +637,19 @@ std::string wrapped_manifest_label(const WrappedName& name) {
   return label;
 }
 
-// No `cpp`: the project keeps the C++ standard its own CMake chooses (wrapped.md).
-std::string wrapped_manifest_text(std::string_view name) {
-  return "[package]\nname = \"" + std::string(name) +
-         "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
+// No `cpp`: the project keeps the C++ standard its own CMake chooses (wrapped.md). `options` are
+// the project's own, as `-D` gave them.
+std::string wrapped_manifest_text(std::string_view name,
+                                  const std::map<std::string, std::string>& options = {}) {
+  std::string text = "[package]\nname = \"" + std::string(name) +
+                     "\"\nversion = \"0.1.0\"\n\n[cmake]\nroot = \"CMakeLists.txt\"\n";
+  std::string list;
+  for (const auto& [option, value] : options) {
+    const bool bare = option.find('.') == std::string::npos;
+    list += (list.empty() ? "" : ", ") + (bare ? option : adopt::toml_string(option)) + " = " +
+            (value == "ON" ? "true" : value == "OFF" ? "false" : adopt::toml_string(value));
+  }
+  return list.empty() ? text : text + "options = { " + list + " }\n";
 }
 
 // The first line of `new` and `init`. A mud.toml that is there already is kept as it is.
@@ -964,10 +989,20 @@ Result<int> execute(const Args& args) {
         return usage_error("there is a " + manifest_name + " already",
                            "for an isolated build, take the `from-machine` line out of its [cmake]");
       }
-      if (present(cwd / manifest_name) || args.isolated) {
-        return create_wrapped(cwd, name, wrapped_manifest_text(name.name), write_agents(args));
+      if (present(cwd / manifest_name) && !args.cmake_options.empty()) {
+        return usage_error("there is a " + manifest_name + " already",
+                           "put the options of the project's CMake in its [cmake] table: options = { " +
+                               args.cmake_options.begin()->first + " = ... }");
       }
-      auto adopted = adopt::observe_project(cwd, name.name, wrapped_manifest_text(name.name));
+      const std::string text = wrapped_manifest_text(name.name, args.cmake_options);
+      const auto manifest = parse_manifest(text, names::manifest);
+      if (!manifest) {
+        return std::unexpected(manifest.error());
+      }
+      if (present(cwd / manifest_name) || args.isolated) {
+        return create_wrapped(cwd, name, text, write_agents(args));
+      }
+      auto adopted = adopt::observe_project(cwd, name.name, text, manifest->cmake_options);
       if (!adopted) {
         return std::unexpected(adopted.error());
       }
@@ -976,6 +1011,10 @@ Result<int> execute(const Args& args) {
       }
       adopt::print_rows(adopted->rows);
       return 0;
+    }
+    if (!args.cmake_options.empty()) {
+      return usage_error("`-D` gives an option to a project's own CMake, and there is no "
+                         "CMakeLists.txt here");
     }
     const std::string name = args.name.value_or(cwd.filename().string());
     if (!valid_package_name(name)) {
@@ -1131,6 +1170,7 @@ Result<int> execute(const Args& args) {
     return 0;
   }
   if (command == "add") {
+    std::error_code fs_ignored;
     AddRequest request;
     request.project_root = *root;
     if (member != nullptr) {
@@ -1180,6 +1220,20 @@ Result<int> execute(const Args& args) {
       }
       request.entries.push_back(std::move(entry));
     }
+    // What has to move with them goes along in one step (wrapped.md, "Packages that move
+    // together"). The last configure says what the project asks for.
+    std::map<std::string, std::string> why;
+    if (workspace == nullptr && !args.git && !args.url && !args.path &&
+        fs::is_regular_file(*root / "CMakeLists.txt", fs_ignored)) {
+      for (const MovesAlong& other : packages_along(*root, args.positional)) {
+        AddEntry entry;
+        entry.name = other.package;
+        entry.dev = args.dev;
+        entry.with = other.with;
+        why[other.package] = other.why;
+        request.entries.push_back(std::move(entry));
+      }
+    }
     auto added = add_dependencies(request);
     if (!added) {
       return std::unexpected(added.error());
@@ -1188,7 +1242,9 @@ Result<int> execute(const Args& args) {
       status("Creating", wrapped_manifest_label(wrapped_name));
     }
     for (const Added& one : added->entries) {
-      status("Adding", one.label + " to " + one.table);
+      const auto reason = why.find(one.name);
+      status("Adding", one.label + " to " + one.table +
+                           (reason == why.end() ? "" : ": " + reason->second));
       for (const auto& [key, name] : one.moved_from_machine) {
         status("Removing", name + " from [cmake] " + key + ": " + one.name + " answers it now");
       }
@@ -1205,7 +1261,8 @@ Result<int> execute(const Args& args) {
       return std::unexpected(removed.error());
     }
     for (const Removed& entry : *removed) {
-      status("Removing", entry.name + " from " + entry.table);
+      status("Removing", entry.name + " from " + entry.table +
+                             (entry.with.empty() ? "" : ": it was added with " + entry.with));
       for (const auto& [key, name] : entry.back_to_machine) {
         status("Adding", name + " to [cmake] " + key + ": this machine answers it again");
       }

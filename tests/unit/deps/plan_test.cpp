@@ -1207,9 +1207,7 @@ TEST_CASE("recorded entry: used only for the pinned release from the index's sou
 }
 
 TEST_CASE("declarations: the store refusals a library built in the project's tree mends") {
-  const auto store_cannot_stand_in = [](std::string_view name, const mud::Error& failure) {
-    return mud::deps::store_cannot_stand_in(name, failure, false);
-  };
+  using mud::deps::store_cannot_stand_in;
   const auto error = [](std::string message) { return mud::Error{std::move(message), {}, 1}; };
   CHECK(store_cannot_stand_in("uvwasi", error("`uvwasi` installs a shared library: lib/libuvwasi.so")) ==
         "it installs a shared library");
@@ -1235,9 +1233,6 @@ TEST_CASE("declarations: the store refusals a library built in the project's tre
         "mud cannot build it on its own: it needs `doxygen`");
   CHECK(store_cannot_stand_in("x", mud::deps::machine_dependency_error("x", "qt").error()) ==
         "it requires `qt`, which comes from this machine");
-  // Without its patch it fails in the project's tree too.
-  CHECK_FALSE(mud::deps::store_cannot_stand_in("x", error("building `x` failed"), true));
-  CHECK(mud::deps::store_cannot_stand_in("x", error("`x` installs nothing"), true));
   // Another package's failure, a source that cannot be fetched and a leak are not mended by it.
   CHECK_FALSE(store_cannot_stand_in("uvwasi", error("`libuv` installs a shared library: lib/x.so")));
   CHECK_FALSE(store_cannot_stand_in("x", error("building `y` failed")));

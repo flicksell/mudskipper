@@ -31,7 +31,6 @@ What `mud` does not do. Where another page says more, it is linked.
 - **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there. On Linux and macOS a program with a [shared library](dependencies.md#use-a-shared-library) looks for it in the store of this machine.
 - **Libraries written with `mud` are for `mud`.** A `mud.toml` library installs nothing that a plain CMake project could use.
 - **No CMake presets.** `mud` does not apply the configure presets of a CMake project.
-- **No `PATCH_COMMAND`.** `mud` does not run it for a [`FetchContent` library](adopting.md#fetchcontent-and-cpm) that it builds.
 - **Workspaces take `mud.toml` packages only.** A project with its own `CMakeLists.txt` cannot be a member.
 
 ## Isolation
