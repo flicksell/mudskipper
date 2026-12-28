@@ -3793,9 +3793,12 @@ Result<void> clean(const std::filesystem::path& project_root) {
     }
     // What says that a build folder is whole goes first: a program that has a file of it open
     // stops the removal half-way on Windows, and the next build then starts from nothing.
-    std::ranges::sort(entries, {}, [&](const fs::path& entry) {
-      return std::pair(entry != state_path, entry);
+    // That holds for the folder of each toolchain file as well.
+    std::ranges::sort(entries);
+    std::erase_if(entries, [&](const fs::path& entry) {
+      return std::ranges::find(states, entry) != states.end();
     });
+    entries.insert(entries.begin(), states.begin(), states.end());
     for (const fs::path& entry : entries) {
       if (auto removed = remove_folder(entry); !removed) {
         return removed;
