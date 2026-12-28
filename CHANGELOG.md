@@ -13,6 +13,11 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - A library that runs a program while it is built for another system gets one that is built for this machine.
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
 - **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
+- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
+- An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
+- An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
+- `mud doctor` and the error about a missing compiler say what is wrong when Apple's developer tools are installed and do not answer.
+- A build that fails because an Objective-C file in `src/` is not compiled names the file.
 
 - **Alpine and NixOS** need no `MUD_CMAKE` and `MUD_NINJA` any more: where the CMake and Ninja that `mud` downloads cannot run, it uses the system's. On Alpine install `ninja-build`, which goes together with `meson`.
 - **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.

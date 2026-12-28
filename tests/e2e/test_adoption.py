@@ -144,9 +144,8 @@ target_link_libraries(app PRIVATE ix-base)
         self.assertOk(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
 
-    def test_init_leaves_a_project_that_patches_a_declared_library_to_cmake(self):
-        # tracy patches what it declares. mud applies no patch, so only a build that can leave the
-        # library to FetchContent is sure to build what CMake builds.
+    def test_init_isolates_a_project_that_patches_a_declared_library(self):
+        # tracy patches what it declares: the library is built with the project, patched.
         url, _ = self.lib_repo("ix-base", tag="v1")
         cmake = (self.tmp / "libs" / "ix-base" / "CMakeLists.txt").read_text(encoding="utf-8")
         self.lib_commit("ix-base", {
@@ -165,12 +164,40 @@ target_link_libraries(app PRIVATE ix-base)
                         "int main() { std::printf(\"base=%d\\n\", ix_base_value()); }\n"})
         res = self.mud("init", cwd=proj)
         self.assertOk(res)
-        self.assertIn("everything stays this machine's: it patches `mybase`", res.err,
-                      msg=repr(res))
-        self.assertIn('from-machine = ["*"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+        self.assertNotIn("everything stays this machine's", res.err, msg=repr(res))
+        self.assertNotIn('"*"', (proj / "mud.toml").read_text(encoding="utf-8"))
         ran = self.mud("run", cwd=proj)
         self.assertOk(ran)
         self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+
+    def test_init_takes_the_options_of_the_projects_cmake(self):
+        # A project that configures only with an option of its own (86Box and USE_QT6).
+        proj = self.make_project("choosy", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(choosy CXX)\n"
+                              'if(NOT USE_NEW OR USE_OLD OR NOT "${WORDS}" STREQUAL "a \\"b\\"=c")\n'
+                              '  message(FATAL_ERROR "choose one")\nendif()\n'
+                              "add_executable(choosy main.cpp)\n",
+            "main.cpp": "int main() {}\n"})
+        options = ["-DUSE_NEW:BOOL=ON", "-D", "USE_OLD=OFF", '-DWORDS=a "b"=c']
+        self.assertExit(self.mud("init", cwd=proj), 1)
+        self.assertFalse((proj / "mud.toml").exists())
+        self.assertOk(self.mud("init", *options, cwd=proj))
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        self.assertIn('options = { USE_NEW = true, USE_OLD = false, WORDS = "a \\"b\\"=c" }\n', text)
+        self.assertOk(self.mud("build", cwd=proj))
+        again = self.mud("init", "-DUSE_NEW=OFF", cwd=proj)
+        self.assertExit(again, 2)
+        self.assertIn("there is a mud.toml already", again.err)
+        self.assertEqual((proj / "mud.toml").read_text(encoding="utf-8"), text)
+        # Without a look at the machine too.
+        (proj / "mud.toml").unlink()
+        self.assertOk(self.mud("init", "--isolated", *options, cwd=proj))
+        self.assertEqual((proj / "mud.toml").read_text(encoding="utf-8"), text)
+        for wrong, where in (("-DUSE_NEW", proj), ("-D=ON", proj), ("-DA=1", self.make_project("no", {}))):
+            with self.subTest(wrong):
+                if where == proj:
+                    (proj / "mud.toml").unlink(missing_ok=True)
+                self.assertExit(self.mud("init", wrong, cwd=where), 2)
 
     def test_init_leaves_what_an_isolated_build_refuses_to_cmake(self):
         # endless-sky sets vcpkg's toolchain file before project(). What `mud init` writes builds.

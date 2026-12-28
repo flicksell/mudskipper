@@ -295,6 +295,7 @@ struct NameSource {
   std::string name;
   std::vector<std::string> find; // the entry's effective `find` list
   std::vector<std::string> urls; // its source URL, when it has one of its own
+  std::string version = {};      // the one the build has, when it is known
 };
 
 // One package a normalised URL means.
@@ -312,6 +313,9 @@ struct NameMap {
   // Index packages built on other systems only (their `systems` leave this one out): package ->
   // the systems they are built on. Their names still mean them, for the errors that say so.
   std::map<std::string, std::vector<std::string>> elsewhere;
+  // The versions the index has of each package, but for withdrawn ones, oldest first.
+  std::map<std::string, std::vector<std::string>> versions;
+  std::map<std::string, std::string> in_use; // package -> NameSource::version, where given
 
   // The package a `find_package(<cmake_name>)` means. Case is ignored. When that name means none,
   // the first of `names`, the lookup's own NAMES, that means one: find_package(QT NAMES Qt6 Qt5).

@@ -271,6 +271,8 @@ TEST_CASE("profile_key changes when any field of the profile changes") {
       [](Profile& p) { p.macos_deployment_target.reset(); },
       [](Profile& p) { p.macos_sdk = "27.2"; },
       [](Profile& p) { p.macos_sdk.reset(); },
+      [](Profile& p) { p.macos_architectures = {"x86_64"}; },
+      [](Profile& p) { p.macos_architectures = {"arm64", "x86_64"}; },
       [](Profile& p) { p.windows_sdk = "10.0.26100.0"; },
       [](Profile& p) { p.cmake_version = "4.5.0"; },
   };
@@ -377,7 +379,9 @@ TEST_CASE("toolchain_file on macOS") {
       "\"$ENV{MUD_NINJA}\" STREQUAL \"\")\n"
       "  set(CMAKE_MAKE_PROGRAM \"$ENV{MUD_NINJA}\" CACHE FILEPATH \"\")\n"
       "endif()\n"
-      "set(CMAKE_OSX_DEPLOYMENT_TARGET \"27.0\" CACHE STRING \"\" FORCE)\n"
+      "if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)\n"
+      "  set(CMAKE_OSX_DEPLOYMENT_TARGET \"27.0\" CACHE STRING \"\")\n"
+      "endif()\n"
       "set(CMAKE_OSX_SYSROOT \"/Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk\" CACHE "
       "PATH \"\" FORCE)\n"
       "set(CMAKE_FIND_USE_PACKAGE_REGISTRY OFF)\n"
@@ -537,4 +541,41 @@ TEST_CASE("toolchain_file escapes paths and gives the same result when read agai
   }
   CHECK(contains(text, "AND NOT CMAKE_MAKE_PROGRAM AND"));
   CHECK_FALSE(contains(text, "set(CMAKE_GENERATOR"));
+}
+
+TEST_CASE("macos_target_used takes what serves every compile command") {
+  const auto used = [](std::vector<std::string> commands) {
+    std::string json = "[";
+    for (const std::string& command : commands) {
+      json += (json.size() > 1 ? "," : "") + ("{\"command\":\"" + command + "\"}");
+    }
+    return mud::internal::macos_target_used(json + "]", "27.0", "arm64");
+  };
+  // Nothing that differs from the default: no flag, the default's, or a newer macOS.
+  CHECK(used({}) == mud::MacosTarget{});
+  CHECK(used({"cc -c a.c"}) == mud::MacosTarget{});
+  CHECK(used({"cc -arch arm64 -mmacosx-version-min=27.0 -c a.c"}) == mud::MacosTarget{});
+  CHECK(used({"cc -mmacosx-version-min=27.2 -c a.c"}) == mud::MacosTarget{});
+  // The lowest of the project, by number, where the last flag of a command counts.
+  CHECK(used({"cc -mmacosx-version-min=13.0 -c a.c", "cc -mmacos-version-min=9.4 -c b.c"}) ==
+        mud::MacosTarget{"9.4", {}});
+  CHECK(used({"cc -mmacosx-version-min=11 -mmacosx-version-min=14.0 -c a.c"}) ==
+        mud::MacosTarget{"14.0", {}});
+  // All the architectures together.
+  CHECK(used({"cc -arch x86_64 -arch arm64 -c a.c"}) == mud::MacosTarget{"", {"arm64", "x86_64"}});
+  CHECK(used({"cc -arch x86_64 -c a.c", "cc -arch arm64 -c b.c"}) ==
+        mud::MacosTarget{"", {"arm64", "x86_64"}});
+  CHECK(used({"cc -arch x86_64 -c a.c"}) == mud::MacosTarget{"", {"x86_64"}});
+  CHECK(mud::internal::macos_target_used("not json", "27.0", "arm64") == mud::MacosTarget{});
+}
+
+TEST_CASE("a dependency's toolchain file sets the macOS target of the project") {
+  Profile profile = macos_profile();
+  profile.debug_info = false; // a dependency
+  profile.macos_deployment_target = "13.0";
+  CHECK_FALSE(contains(mud::toolchain_file(profile), "CMAKE_OSX_ARCHITECTURES"));
+  profile.macos_architectures = {"arm64", "x86_64"};
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(contains(text, "\nset(CMAKE_OSX_DEPLOYMENT_TARGET \"13.0\" CACHE STRING \"\" FORCE)\n"));
+  CHECK(contains(text, "set(CMAKE_OSX_ARCHITECTURES \"arm64;x86_64\" CACHE STRING \"\" FORCE)\n"));
 }

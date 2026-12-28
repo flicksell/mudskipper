@@ -1,0 +1,2 @@
+- **One file of the program holds volk's code:** `#define VOLK_IMPLEMENTATION` before `#include <volk.h>`. Define `VK_NO_PROTOTYPES` for the whole program, or include `volk.h` before any other header that includes Vulkan's.
+- **No Vulkan SDK is needed to build.** The machine that runs the program needs a loader and a driver, and `volkInitialize` fails where there is none ([where they come from](../platforms.md#libraries-of-the-platform)).

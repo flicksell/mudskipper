@@ -107,6 +107,11 @@ Check xcode_check(const Result<Compiler>& compiler) {
             "xcode-select --install"};
   }
   std::string finding = printed->out.substr(0, printed->out.find_first_of("\r\n"));
+  // Where xcode-select was last told they are, which it prints whether they are there or not.
+  if (std::error_code error; !fs::is_directory(finding, error)) {
+    return {Status::fail, "xcode", finding + " is selected and does not exist",
+            developer_tools_help("developer path")};
+  }
   if (compiler && !compiler->sdk_version.empty()) {
     finding += ", macOS SDK " + compiler->sdk_version;
   }
@@ -187,8 +192,20 @@ Check git_check() {
             git_install_help()};
   }
   const std::string version = version_line(*command, "git version ");
-  return {Status::ok, "git",
-          (version.empty() ? "" : version + ", ") + command->program.string(), ""};
+  if (version.empty()) {
+    std::string help = "install git again";
+#if defined(__APPLE__)
+    // The one in /usr/bin runs that of the selected developer tools.
+    if (command->program.parent_path() == "/usr/bin") {
+      auto said = capture(*command);
+      help = developer_tools_help(said ? said->err : "");
+    }
+#endif
+    return {Status::warn, "git",
+            command->program.string() + " does not run: needed for libraries with a git source",
+            std::move(help)};
+  }
+  return {Status::ok, "git", version + ", " + command->program.string(), ""};
 }
 
 #if defined(_WIN32)

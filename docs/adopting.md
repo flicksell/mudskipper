@@ -81,6 +81,17 @@ zlib = "1.4"
 
 It does not matter how the project looks the library up. `find_package`, `pkg_check_modules`, `find_library`, `find_path`, and an `#include` with a library linked by name all get the store's copy first. When a project names the machine's file in a way that nothing can redirect, `mud build` warns that the project still takes the library from the machine.
 
+Some libraries have to move together, and `mud add` takes them along. Qt is several libraries in the index, so a project that asks CMake for `Qt6` with `Svg` gets two:
+
+```mud
+$ mud add qt
+    Creating mud.toml for `viewer`
+      Adding qt 6.12.1 to dependencies
+      Adding qtsvg 6.12.1 to dependencies: the project asks `Qt6` for `Svg`
+```
+
+`mud remove qt` then removes both.
+
 Commit `mud.toml` and `mud.lock`. Then add the next library.
 
 ## 3. Go back
@@ -101,7 +112,12 @@ $ mud build
 
 To leave `mud` altogether, delete `mud.toml`, `mud.lock` and `.mud/`. Your CMake files never depended on them.
 
-When a library from the store does not fit the project, the build stops, names the library, and gives this command. The usual reasons are that the project needs it as a shared library, or that a library left on the machine was built against the machine's copy. In the first case [ask for a shared one](dependencies.md#use-a-shared-library). In the second move both: for example `sdl2` together with `sdl2_mixer`.
+When a library from the store does not fit the project, the build stops, names the library, and gives this command. That library then stays on the machine, and the others go on coming from the store. The usual reasons:
+
+- **The project needs it as a shared library.** `mud` builds static ones unless you [ask for a shared one](dependencies.md#use-a-shared-library).
+- **The project asks for a version the index does not have**, such as SFML 2. When the index has a version that fits, the error names the command that takes it (`mud add fmt@11.2.0`).
+- **A library left on the machine was built against the machine's copy.** The error names the one to move as well.
+- **Building it needs a program** that this machine does not have. The error says how to install it.
 
 ## 4. Isolate the build
 
@@ -157,6 +173,7 @@ $ mud build
 - Packages found by `find_package` go into `from-machine`, pkg-config modules into `pkg-config-from-machine`, and results of the project's own `find_library` and similar calls into `variables-from-machine`.
 - When a list is not enough, for example because the project downloads files during its configure, `mud init` writes `from-machine = ["*"]` and a `Note` line with the reason.
 - When the project does not configure on this machine, `mud init` shows CMake's error and writes nothing.
+- When the project configures only with options of its own, give them as you give them to `cmake`: `mud init -DUSE_QT6=ON`. They are kept as `options` in `mud.toml`.
 - `mud init --isolated` looks at nothing and lists nothing. Build, and add what the errors name.
 
 `mud init` sees the machine it runs on. A package that another machine lacks is reported when you build there.
@@ -188,7 +205,7 @@ There is nothing to write in `mud.toml`. CPM.cmake 0.40 or newer works the same 
 
 - **Some libraries are built inside your project instead.** This happens when the store cannot hold the library (it installs nothing, or a shared library), or when your CMake changes its targets. `mud` says so once: `Using <library> in the project's build (<reason>)`. The source is pinned all the same.
 - **Variables you set before `FetchContent_MakeAvailable`** do not reach a library that is built in the store. Add the library to `mud.toml` with those `options`; an entry there takes the place of the declaration.
-- **A `PATCH_COMMAND` is not run** for a library that `mud` builds. A build that is not isolated then leaves all declared libraries to CMake's own `FetchContent`, and `mud` says so. An isolated build warns and builds the library unpatched.
+- **A library with a `PATCH_COMMAND`** (or CPM's `PATCHES`) is built inside your project too, from a patched copy of the pinned source.
 - **Without a `mud.toml`** the pins are in `.mud/mud.lock`. To share them, copy that file to `mud.lock` beside `CMakeLists.txt` and commit it.
 
 ## vcpkg and Conan

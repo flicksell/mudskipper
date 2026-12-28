@@ -39,9 +39,17 @@ These are part of the system and are never built by `mud`. An isolated build may
 | Linux | `X11`, `Wayland`, `ALSA`, `PulseAudio`, `PipeWire`, `EGL`, `GLX`, `udev`, `DBus1`, `xkbcommon` |
 | macOS | `Curses`, `Cups`, `GLUT`, `OpenCL`, `BLAS`, `LAPACK`, and the frameworks of the SDK |
 
-`Vulkan` is looked up with your whole environment, so that `VULKAN_SDK` works.
+`Vulkan` is looked up with your whole environment, so that `VULKAN_SDK` works. A program that loads Vulkan while it runs needs no SDK to build: `mud add vulkan-headers volk`. The machine it runs on needs a loader and a driver:
 
-Everything else that the system ships, such as zlib or curl in the macOS SDK, does not count as part of the platform. An isolated build takes those from the store.
+| System | Loader and driver |
+|---|---|
+| Windows | Come with the graphics driver |
+| Linux | On Debian and Ubuntu, `libvulkan1` and `mesa-vulkan-drivers`, or the driver of the card's maker |
+| macOS | MoltenVK, from the [Vulkan SDK](https://vulkan.lunarg.com) or `brew install molten-vk vulkan-loader`. For Homebrew's, link the program with `-Wl,-rpath,/opt/homebrew/lib` |
+
+Everything else that the system ships, such as zlib or curl in the macOS SDK, does not count as part of the platform. An isolated build takes those from the store when the project looks them up with `find_package` or pkg-config.
+
+A project that finds such a library of the macOS SDK with `find_library`, or links it by name (`-lz`), gets the SDK's until you add the library. `mud` does not list it, and still calls the build isolated. `mud add zlib` moves it to the store like any other.
 
 ## Programs that a build runs
 
@@ -64,6 +72,38 @@ Some libraries of the index are built by programs you install yourself:
 
 - An isolated build ignores Homebrew, MacPorts, `/usr/local` and frameworks outside the SDK.
 - `/usr/bin/bison` is version 2.3. A project that needs a newer one has to name Homebrew's, as above.
+- **Install with the script or with Homebrew, not from a browser.** `mud` is not notarised by Apple. macOS lets you run it when `curl` downloaded it, as both do, and blocks it when a browser did. [Troubleshooting](troubleshooting.md#macos-blocks-mud) says how to allow such a copy.
+
+### Frameworks and Objective-C
+
+In a project without CMake files, a framework is linked and an Objective-C or Objective-C++ file is added in [`build.cmake`](new-project.md#custom-cmake-buildcmake), here for a program called `viewer`:
+
+```cmake
+enable_language(OBJCXX)
+target_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")
+target_link_libraries(bin_viewer PRIVATE "-framework Cocoa" "-framework Metal")
+```
+
+`mud` does not pick up `.m` and `.mm` files by itself. A project with its own CMake files uses both as it always did.
+
+### After an update of Xcode or macOS
+
+The next build notices a new compiler or SDK, says which, and builds the libraries again for it.
+
+### Programs for an older macOS
+
+A program built by `mud` runs on the macOS release you build it on and on newer ones, not on older ones: on macOS 27.2 it needs 27.0. To give it to people with an older Mac, name the oldest release in `mud.toml`:
+
+```toml
+[cmake]
+options = { CMAKE_OSX_DEPLOYMENT_TARGET = "13.0" }
+```
+
+`mud` builds your code and every library for that release. In a project with its own CMake files, `mud` follows what they set. `MACOSX_DEPLOYMENT_TARGET` in the environment counts only for a project that is [not isolated](adopting.md#1-build-it-unchanged).
+
+### Programs for Apple silicon and Intel
+
+A project that sets `CMAKE_OSX_ARCHITECTURES` to `arm64;x86_64`, in its CMake files or under `[cmake] options`, gets libraries for both processors. A library that is built by its own script, such as `openssl` or `ffmpeg`, is built for your machine's processor alone, and `mud` refuses it in such a project.
 
 ## Linux
 

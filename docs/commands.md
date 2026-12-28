@@ -56,7 +56,7 @@ Creates the folder `<name>` with `mud.toml`, `src/main.cpp`, `.gitignore` and `A
 ### `mud init`
 
 ```text
-mud init [--lib | --isolated] [--name <name>] [--no-agents]
+mud init [--lib | --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]
 ```
 
 Does the same in the current folder, and leaves files that exist alone.
@@ -67,6 +67,7 @@ In a folder with a `CMakeLists.txt` it writes no source files. It configures the
 |---|---|
 | `--lib` | A library with a test in place of an application |
 | `--isolated` | With a `CMakeLists.txt`: look at nothing and list nothing |
+| `-D <name>=<value>` | With a `CMakeLists.txt`: an option of the project's CMake, as `cmake` takes it. It is kept in `mud.toml`. May be repeated |
 | `--name <name>` | The package name. Default: the name in `project()`, or the folder's |
 | `--no-agents` | No `AGENTS.md` |
 
@@ -138,7 +139,7 @@ Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It lea
 | `--path <folder>` | From a folder, relative to the current one |
 | `-p <member>` | In a workspace, the member that gets them |
 
-In a CMake project without `mud.toml` it creates one that leaves everything else to the machine. When the library is listed under `from-machine`, it is taken off that list.
+In a CMake project without `mud.toml` it creates one that leaves everything else to the machine. When the library is listed under `from-machine`, it is taken off that list. What has to move together with it is added too, with the reason: see [Move one library](adopting.md#2-move-one-library).
 
 ### `mud remove`
 
@@ -146,7 +147,7 @@ In a CMake project without `mud.toml` it creates one that leaves everything else
 mud remove <name>... [-p <member>]
 ```
 
-Deletes the entries from `mud.toml` and `mud.lock`. Names that `mud add` took off `from-machine` go back there. It does not touch `[overrides]`.
+Deletes the entries from `mud.toml` and `mud.lock`. What `mud add` brought along with one goes with it, and names that `mud add` took off `from-machine` go back there. It does not touch `[overrides]`.
 
 ### `mud update`
 

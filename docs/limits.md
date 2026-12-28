@@ -19,7 +19,7 @@ What `mud` does not do. Where another page says more, it is linked.
 
 ## Compilers and systems
 
-- **Building for another system** needs a [CMake toolchain file](cross-platform.md#build-for-another-system). Libraries with a build system of their own, such as `openssl` and `ffmpeg`, are refused. A program that your project builds and then runs while it is built is not built for this machine by itself; those of libraries are.
+- **Building for another system** needs a [CMake toolchain file](cross-platform.md#build-for-another-system). A Mac program [for both processors](platforms.md#programs-for-apple-silicon-and-intel) needs none. Libraries with a build system of their own, such as `openssl` and `ffmpeg`, are refused. A program that your project builds and then runs while it is built is not built for this machine by itself; those of libraries are.
 - **C and C++ only.** Other sources, such as Objective-C or assembly, are added in `build.cmake`.
 - **No C++20 modules in a `mud.toml` project.** Module files are not picked up, and scanning for modules is off.
 - **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist.
@@ -32,7 +32,6 @@ What `mud` does not do. Where another page says more, it is linked.
 - **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there. On Linux and macOS a program with a [shared library](dependencies.md#use-a-shared-library) looks for it in the store of this machine.
 - **Libraries written with `mud` are for `mud`.** A `mud.toml` library installs nothing that a plain CMake project could use.
 - **No CMake presets.** `mud` does not apply the configure presets of a CMake project.
-- **No `PATCH_COMMAND`.** `mud` does not run it for a [`FetchContent` library](adopting.md#fetchcontent-and-cpm) that it builds.
 - **Workspaces take `mud.toml` packages only.** A project with its own `CMakeLists.txt` cannot be a member.
 
 ## Isolation
@@ -40,6 +39,7 @@ What `mud` does not do. Where another page says more, it is linked.
 - **Hermetic for libraries only.** The compiler, the platform's libraries and the programs a build runs come from the machine.
 - **Not a sandbox.** Building a library runs its build scripts as your user.
 - **On Linux, packages in `/usr` can be found** by a library that searches there without `find_package`.
+- **On macOS, the SDK's own zlib, sqlite or curl can be found** [in the same way](platforms.md#libraries-of-the-platform).
 - **The store is not for sharing.** It belongs to the machine that built it.
 
 [How it works](how-it-works.md#what-isolation-does-not-cover) explains these.

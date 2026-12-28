@@ -3,6 +3,7 @@
 // command") and cli.md.
 #pragma once
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include "driver/wrapped.hpp"
 #include "intercept/intercept.hpp"
+#include "manifest/manifest.hpp"
 #include "model/package.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/result.hpp"
@@ -275,9 +277,11 @@ struct Observation {
 // mud init's observing configure, into `.mud/observe`: the project's configure as mud would run
 // it, with every lookup left to the machine and logged, FetchContent fetching as without mud, and
 // `toolchain` chained when given. Leaves nothing behind in `.mud/` (nor `.mud/` itself when it
-// was not there). An error only when it could not be run at all.
+// was not there). `options` are the project's own, as [cmake] options holds them. An error only
+// when it could not be run at all.
 Result<Observation> observe(const std::filesystem::path& project_root,
-                            const std::optional<std::string>& toolchain);
+                            const std::optional<std::string>& toolchain,
+                            const std::map<std::string, OptionValue>& options = {});
 
 // Why a mud.toml with a list of names would not build a project that an open build builds, as far
 // as its last open build showed: its configure downloads files with no hash, or mud's copies of

@@ -16,6 +16,8 @@ namespace mud {
 
 // A CMake cache value from `options = { ... }`.
 using OptionValue = std::variant<std::string, bool, std::int64_t>;
+// It as the text after `-D<NAME>=`.
+std::string option_text(const OptionValue& value);
 
 struct GitSource {
   std::string url;

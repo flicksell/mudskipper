@@ -49,15 +49,27 @@ bool names_file(std::string_view text, std::string_view name) {
   return has_word(text, name, "_-.+");
 }
 
-// What the output says went wrong, less the commands it shows: those name every dependency. From
-// the first error of CMake's or a tool's on.
+// The library file of `files` whose shared form `missing`, a library the linker did not find, is:
+// Visual C++'s names have it that boost_x.lib is the DLL's and libboost_x.lib the static library.
+std::string static_form(const std::vector<std::string>& files,
+                        const std::vector<MissingFile>& missing) {
+  for (const MissingFile& file : missing) {
+    const auto found = std::ranges::find(files, "lib" + file.name + ".lib");
+    if (file.library && found != files.end()) return *found;
+  }
+  return {};
+}
+
+// What the output says went wrong, less its warnings and the commands it shows: those name every
+// dependency. From the first error of CMake's or a tool's on.
 std::string complaints(std::string_view output) {
   std::string text;
   bool begun = false;
   for (const std::string_view line : lines_of(output)) {
     begun = begun || line.find("rror") != std::string_view::npos ||
             line.starts_with("FAILED: ") || line.find("undefined ") != std::string_view::npos;
-    if (begun && line.find(" -o ") == std::string_view::npos &&
+    if (begun && line.find(": warning") == std::string_view::npos &&
+        line.find(" -o ") == std::string_view::npos &&
         line.find(" /Fo") == std::string_view::npos && line.find(" /out:") == std::string_view::npos) {
       text.append(line).append("\n");
     }
@@ -71,8 +83,10 @@ bool points_at(const StorePackage& package, const std::string& text,
   if (text.find("/" + package.prefix.filename().generic_string() + "/") != std::string::npos) {
     return true;
   }
-  return std::ranges::any_of(library_files(package.prefix),
+  const std::vector<std::string> files = library_files(package.prefix);
+  return std::ranges::any_of(files,
                              [&](const std::string& file) { return names_file(text, file); }) ||
+         !static_form(files, missing).empty() ||
          std::ranges::any_of(missing, [&](const MissingFile& file) {
            return !file.library && installs_header(package.prefix, file.name);
          });
@@ -132,12 +146,12 @@ std::string wanted_shared(const StorePackage& package, std::string_view output) 
       }
     }
   }
-  return {};
+  return static_form(files, missing_files(output));
 }
 
 std::string way_back(const std::set<std::string>& dependencies,
                      const std::optional<std::set<std::string>>& built_with, const Error& error,
-                     const Failure& failure) {
+                     const Failure& failure, const std::map<std::string, std::string>& along) {
   std::set<std::string> added;
   std::ranges::set_difference(dependencies, built_with.value_or(std::set<std::string>()),
                               std::inserter(added, added.end()));
@@ -145,8 +159,17 @@ std::string way_back(const std::set<std::string>& dependencies,
   const auto undo = [](const std::string& name) {
     return "`" + std::string(names::tool) + " remove " + name + "` undoes the add";
   };
-  const std::set<std::string> pointed = pointed_at(added, error, failure);
-  const std::set<std::string>& suspects = pointed.empty() ? added : pointed;
+  // One that came along with another goes with it.
+  const auto as_added = [&](const std::set<std::string>& names) {
+    std::set<std::string> out;
+    for (const std::string& name : names) {
+      const auto with = along.find(name);
+      out.insert(with != along.end() && added.contains(with->second) ? with->second : name);
+    }
+    return out;
+  };
+  const std::set<std::string> pointed = as_added(pointed_at(added, error, failure));
+  const std::set<std::string> suspects = pointed.empty() ? as_added(added) : pointed;
   if (suspects.size() > 1) {
     std::string list;
     for (const std::string& name : suspects) list += (list.empty() ? "`" : ", `") + name + "`";
