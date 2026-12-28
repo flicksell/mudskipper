@@ -191,7 +191,7 @@ int main() {{
     def test_a_project_that_needs_what_cannot_be_shared(self):
         """The help names the option only where it is not refused."""
         url, rev = self.lib_repo("mv-tern")
-        cmake = ["cmake", "-G", "Ninja", "-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_BUILD_TYPE=Release", "{source}"]
+        cmake = ["cmake", "-G", "Ninja", "-DCMAKE_INSTALL_PREFIX={prefix}", "{source}"]
         self.index["tern"] = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev, "build": "commands",
                               "commands": {"tools": ["cmake", "ninja"], "configure": [cmake],
                                            "build": [["cmake", "--build", "."]],

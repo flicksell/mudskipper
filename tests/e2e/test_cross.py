@@ -125,6 +125,11 @@ class Cross(MudTestCase):
                     "src/main.cpp": "int main() {}\n",
                     **{file.replace("_", "."): text for file, text in files.items()}})
                 built = self.mud("build", cwd=proj, timeout=900)
+                if built.code != 0:  # what its configure tried
+                    for log in (*self.home.glob(f"build/{name}-*/config.log"),
+                                *self.home.glob(f"build/{name}-*/meson-logs/meson-log.txt")):
+                        text = log.read_text(encoding="utf-8", errors="replace")
+                        print(f"--- {log}", text[:6000], "...", text[-3000:], sep="\n")
                 self.assertOk(built)
                 for library in self.libraries(name):
                     self.members_are(library, "ELF arm64")
