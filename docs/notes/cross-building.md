@@ -143,6 +143,7 @@ The system is CMake's name for it and the processor is the one the compiler says
 | | |
 |---|---|
 | Works, proven on GitHub's machines (`cross.yml`, started by hand; protobuf, which takes 18 minutes, when asked) | From Linux x86-64: Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`, with protobuf and a program that uses its messages; Android arm64 with the NDK; Emscripten, run under Node. From Windows x64: Android arm64; Emscripten, run under Node; Windows arm64 with `cl` and with `clang-cl`. A file that names this machine's system |
+| Recipes, proven by the same workflow from Linux x86-64 | For Linux arm64, run under `qemu-aarch64`: gmp, libexif, libffi, libsodium, libusb, ncurses and pixman in one program, libusb and pixman as shared libraries too; libev and readline, built. For Android arm64, linked: libffi, libusb and pixman; libsodium, built |
 | Works, tried on a Mac | macOS arm64 to x86-64 |
 | Should work, not tried | iOS, bare metal, Conan's file for another system, MinGW from Linux or Windows |
 | Refused, with an error that says so | Recipes that run a build system that is neither autoconf's nor Meson; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; `[cmake] toolchain` in a member of a workspace (`--toolchain` works there) |
