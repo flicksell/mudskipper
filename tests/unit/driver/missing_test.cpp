@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "driver/driver.hpp"
+#include "driver/uses.hpp"
 #include "intercept/intercept.hpp"
 #include "util/fs.hpp"
 
@@ -134,9 +135,10 @@ TEST_CASE("missing: a part of a library that another package provides, by its co
              Request::Answer::not_found, false),
   };
   requests[0].components = {"Core", "Svg"};
-  const std::vector<MissingLookup> missing = mud::split_parts_not_found(requests);
+  const mud::PackageNamer namer;
+  const std::vector<MissingLookup> missing = mud::split_parts_not_found(requests, namer);
   REQUIRE(names_of(missing) == std::vector<std::string>{"Qt6Svg"});
   CHECK(missing[0].package == "qtsvg");
   requests[0].found = true;
-  CHECK(mud::split_parts_not_found(requests).empty());
+  CHECK(mud::split_parts_not_found(requests, namer).empty());
 }

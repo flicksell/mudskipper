@@ -311,8 +311,7 @@ void include_misses(std::vector<MissingLookup>& missing, const fs::path& build_d
 // Sets `package` of each lookup the index answers, and drops those neither the index nor a
 // [cmake] line can, and those of a package the build has already.
 void name_packages(std::vector<MissingLookup>& missing, const std::set<std::string>& dependencies,
-                   std::string_view output) {
-  const PackageNamer namer;
+                   std::string_view output, const PackageNamer& namer) {
   const std::optional<Index>& index = namer.index;
   const std::optional<NameMap>& map = namer.map;
   const std::size_t error_at = output.find("CMake Error");
@@ -414,20 +413,17 @@ std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>&
   return missing;
 }
 
-std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& requests) {
+std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& requests,
+                                                 const PackageNamer& namer) {
   std::vector<MissingLookup> missing;
+  if (!namer.map) return missing;
   std::vector<const Request*> log;
   for (const Request& request : requests) {
     log.push_back(&request);
   }
-  std::optional<NameMap> map;
   for (std::size_t i = 0; i < log.size(); ++i) {
     if (log[i]->answer != Request::Answer::store_rejected || log[i]->depth != 0) continue;
-    if (!map) {
-      map = PackageNamer().map;
-      if (!map) break;
-    }
-    for (const deps::MissingPart& part : deps::missing_parts(log, i, *map)) {
+    for (const deps::MissingPart& part : deps::missing_parts(log, i, *namer.map)) {
       add_missing(missing, {MissingLookup::Kind::find_package, part.name, {}, log[i]->required,
                             part.package, false});
     }
@@ -435,13 +431,17 @@ std::vector<MissingLookup> split_parts_not_found(const std::vector<Request>& req
   return missing;
 }
 
-std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
-                                           const std::set<std::string>& dependencies) {
+namespace {
+
+// `requests` are the lookups of the last configure into `build_dir`.
+std::vector<MissingLookup> missing_among(const fs::path& build_dir,
+                                         const std::vector<Request>& requests,
+                                         const std::set<std::string>& dependencies,
+                                         const PackageNamer& namer) {
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<MissingLookup> missing;
-  const std::vector<Request> requests = configured_requests(build_dir);
   missing = project_lookups_not_found(requests, cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
-  for (MissingLookup& part : split_parts_not_found(requests)) {
+  for (MissingLookup& part : split_parts_not_found(requests, namer)) {
     add_missing(missing, std::move(part));
   }
   for (const MissingFind& find : read_missing_finds(hook_dir)) {
@@ -455,9 +455,16 @@ std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
   const bool open = read_found_packages(hook_dir).open;
   pkg_config_misses(missing, output, found_modules(build_dir));
   include_misses(missing, build_dir);
-  name_packages(missing, dependencies, output);
+  name_packages(missing, dependencies, output, namer);
   for (MissingLookup& lookup : missing) lookup.open = open;
   return likely_first(std::move(missing));
+}
+
+} // namespace
+
+std::vector<MissingLookup> missing_lookups(const fs::path& build_dir,
+                                           const std::set<std::string>& dependencies) {
+  return missing_among(build_dir, configured_requests(build_dir), dependencies, PackageNamer{});
 }
 
 std::vector<MissingLookup> likely_first(std::vector<MissingLookup> missing) {
@@ -690,14 +697,14 @@ std::string lacking_help(const std::vector<MissingFile>& files,
   return {};
 }
 
-Lookups configured_lookups(const fs::path& build_dir) {
+Lookups configured_lookups(const fs::path& build_dir, const PackageNamer& namer) {
   Lookups lookups;
   lookups.build_dir = build_dir;
   lookups.requests = configured_requests(build_dir);
   lookups.downloads = recorded_downloads(build_dir / names::project_hook_dir);
   lookups.modules = found_modules(build_dir);
   lookups.variables = read_machine_variables(build_dir / names::project_hook_dir);
-  lookups.missing = missing_lookups(build_dir, {});
+  lookups.missing = missing_among(build_dir, lookups.requests, {}, namer);
   if (wrapped::has_reply(build_dir)) {
     if (auto subprojects = wrapped::subprojects(build_dir)) {
       lookups.subprojects = std::move(*subprojects);
@@ -967,7 +974,7 @@ Result<Observation> observe(const fs::path& project_root,
 
   Observation observation;
   observation.configured = result->exit_code == 0;
-  observation.lookups = configured_lookups(build_dir);
+  observation.lookups = configured_lookups(build_dir, PackageNamer{});
   // cmake_pkg_config() modules the machine's pkg-config has are its to give, as
   // pkg_check_modules ones are.
   if (const std::vector<std::string> imported = cmake_pkg_config_modules(project_root);
@@ -1024,10 +1031,10 @@ Result<Observation> observe(const fs::path& project_root,
   return observation;
 }
 
-std::optional<Lookups> last_configure(const fs::path& project_root) {
+std::optional<Lookups> last_configure(const fs::path& project_root, const PackageNamer& namer) {
   for (const char* profile : {"dev", "release"}) {
     const fs::path build_dir = last_work_dir(project_root) / "build" / profile;
-    if (has_requests(build_dir / names::project_hook_dir)) return configured_lookups(build_dir);
+    if (has_requests(build_dir / names::project_hook_dir)) return configured_lookups(build_dir, namer);
   }
   return std::nullopt;
 }

@@ -118,11 +118,18 @@ constexpr std::array<std::string_view, 8> kDisallowedCompilerRoots = {
 
 bool is_disallowed_compiler_root(const fs::path& candidate,
                                  const std::vector<fs::path>& platform) {
-  for (const std::string_view raw : kDisallowedCompilerRoots) {
-    const fs::path disallowed(raw);
-    if (candidate == disallowed || candidate == resolve_path(disallowed)) {
-      return true;
+  // Each as written and with its links resolved, once: it is asked for every folder the compilers
+  // search, and on macOS a look into /home alone takes milliseconds.
+  static const std::vector<fs::path> disallowed = [] {
+    std::vector<fs::path> folders;
+    for (const std::string_view raw : kDisallowedCompilerRoots) {
+      folders.emplace_back(raw);
+      folders.push_back(resolve_path(folders.back()));
     }
+    return folders;
+  }();
+  if (std::ranges::find(disallowed, candidate) != disallowed.end()) {
+    return true;
   }
   for (const fs::path& root : platform) {
     if (candidate == root || candidate == resolve_path(root)) {

@@ -1,0 +1,140 @@
+name: Speed
+
+# mud beside plain CMake on real projects, timed (tests/sweep/speed.py). Started by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Another commit whose mud is timed beside this one's (empty: none)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mud:
+    name: Build mud, ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: windows, os: windows-latest }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: ./.github/actions/build-mud
+
+      - name: Build the other mud
+        shell: bash
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          mkdir -p muds
+          cp build/mud muds/ 2>/dev/null || cp build/mud.exe muds/
+          if [[ -n "${BASE}" ]]; then
+            git worktree add base "$(git rev-parse --verify "${BASE}^{commit}")"
+            python=python3; if [[ "${RUNNER_OS}" == Windows ]]; then python=python; fi
+            (cd base && "${python}" .github/actions/build-mud/build.py --type Release --targets mud --folder build)
+            cp base/build/mud muds/base 2>/dev/null || cp base/build/mud.exe muds/base.exe
+          fi
+          ls -l muds
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: speed-mud-${{ matrix.system }}
+          path: muds
+          retention-days: 14
+
+  measure:
+    name: ${{ matrix.system }}, ${{ matrix.projects }}
+    needs: mud
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [linux, windows]
+        projects: [llama.cpp openttd, mixxx, itk]
+        include:
+          - { system: linux, os: ubuntu-24.04 }
+          - { system: windows, os: windows-latest }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: speed-mud-${{ matrix.system }}
+          path: muds
+
+      - name: Prepare the machine (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            strace linux-tools-common "linux-tools-$(uname -r)" bison flex pkg-config \
+            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
+            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            > /dev/null
+          sudo sysctl -q kernel.perf_event_paranoid=-1
+
+      - name: Prepare the machine (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          # The scanner reads every file a build writes, and takes as long as it likes.
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+
+      - name: Measure
+        shell: bash
+        env:
+          PROJECTS: ${{ matrix.projects }}
+          SYSTEM: ${{ matrix.system }}
+          MUD_INDEX: builtin
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          chmod +x muds/*
+          muds=()
+          for name in base mud; do
+            for file in "muds/${name}" "muds/${name}.exe"; do
+              if [[ -f "${file}" ]]; then muds+=(--mud "${name}=${file}"); break; fi
+            done
+          done
+          # The setups install packages, and only root empties the file cache.
+          if [[ "${RUNNER_OS}" == Windows ]]; then
+            as=(); python=python; root=C:/s
+          else
+            as=(sudo -E env "PATH=${PATH}"); python=python3; root=/s
+          fi
+          export MUD_HOME="${root}/h"
+          "${as[@]}" mkdir -p "${root}/h" "${root}/w"
+          read -ra names <<< "${PROJECTS}"
+          status=0
+          "${as[@]}" "${python}" -u tests/sweep/speed.py "${muds[@]}" --system "${SYSTEM}" \
+            --work "${root}/w" --out speed-out "${names[@]}" || status=$?
+          "${as[@]}" chmod -R a+rwX speed-out
+          "${python}" tests/sweep/speed.py --merge speed-out >> "${GITHUB_STEP_SUMMARY}"
+          exit "${status}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: speed-${{ matrix.system }}-${{ strategy.job-index }}
+          path: speed-out
+          retention-days: 30
