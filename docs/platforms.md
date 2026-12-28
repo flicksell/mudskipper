@@ -39,7 +39,13 @@ These are part of the system and are never built by `mud`. An isolated build may
 | Linux | `X11`, `Wayland`, `ALSA`, `PulseAudio`, `PipeWire`, `EGL`, `GLX`, `udev`, `DBus1`, `xkbcommon` |
 | macOS | `Curses`, `Cups`, `GLUT`, `OpenCL`, `BLAS`, `LAPACK`, and the frameworks of the SDK |
 
-`Vulkan` is looked up with your whole environment, so that `VULKAN_SDK` works.
+`Vulkan` is looked up with your whole environment, so that `VULKAN_SDK` works. A program that loads Vulkan while it runs needs no SDK to build: `mud add vulkan-headers volk`. The machine it runs on needs a loader and a driver:
+
+| System | Loader and driver |
+|---|---|
+| Windows | Come with the graphics driver |
+| Linux | On Debian and Ubuntu, `libvulkan1` and `mesa-vulkan-drivers`, or the driver of the card's maker |
+| macOS | MoltenVK, from the [Vulkan SDK](https://vulkan.lunarg.com) or `brew install molten-vk vulkan-loader`. For Homebrew's, link the program with `-Wl,-rpath,/opt/homebrew/lib` |
 
 Everything else that the system ships, such as zlib or curl in the macOS SDK, does not count as part of the platform. An isolated build takes those from the store when the project looks them up with `find_package` or pkg-config.
 
