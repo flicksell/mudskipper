@@ -1770,6 +1770,12 @@ TEST_CASE("an open configure answers from the store, logs the rest and leaves it
   CHECK(run.requests[9].version == "2.1");
   CHECK(run.requests[9].components == std::vector<std::string>{"part"});
 
+  // Each line of the log is a file opened and closed, which a configure of thousands of lookups
+  // waits for: one line for a lookup left to CMake, and two for one that loads a store entry's
+  // files, which may stop the configure.
+  const std::string log = test::get(temp.path / "hook" / "requests.jsonl");
+  CHECK(std::ranges::count(log, '\n') == 11);
+
   // What CMake found, written when the configure is over.
   const mud::FoundPackages found = mud::read_found_packages(temp.path / "hook");
   CHECK(found.open);
@@ -1831,6 +1837,19 @@ TEST_CASE("an open configure's own finds look in the dependencies' folders first
   REQUIRE(run.exit_code == 0);
   CHECK(printed(run, "SEVERAL=machine:/lib/" + only));
   CHECK(printed(run, "FOLDER=machine:/include/sub"));
+}
+
+TEST_CASE("the hook's folder of Find modules is made only where the module path has it") {
+  for (const bool project : {true, false}) {
+    test::TempDir temp;
+    mud::HookState state;
+    state.project = project;
+    state.known.push_back(alpha(temp.path / "store"));
+    const itest::Run run = configure(temp.path, "store_config", state);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(fs::exists(temp.path / "hook" / "modules" / "FindZLIB.cmake") == !project);
+  }
 }
 
 TEST_CASE("an open configure that stops keeps its log, and is not called complete") {

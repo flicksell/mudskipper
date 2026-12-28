@@ -347,6 +347,19 @@ class OpenBuild(MudTestCase):
         self.assertIn("1 file its configure downloads, with no hash", ran.err, msg=repr(ran))
         self.assertTrue(_said(ran, "Finished")[0].endswith(", not isolated"), msg=repr(ran))
 
+        # An edit of that file has the project configured once, by mud, which sees the downloads:
+        # not by Ninja and then again.
+        for file in ("answer", "again"):
+            lists = proj / "CMakeLists.txt"
+            text = lists.read_text(encoding="utf-8")
+            lists.write_text(text + text.splitlines()[2].replace("answer.cmake", f"{file}.cmake") + "\n",
+                             encoding="utf-8")
+            built = self.mud("-v", "build", cwd=proj, env=env)
+            self.assertOk(built)
+            self.assertEqual((built.out + built.err).count("Build files have been written to"), 1,
+                             msg=repr(built))
+        self.assertIn("2 files its configure downloads, with no hash", built.err, msg=repr(built))
+
 
 class OpenFetchContent(MudTestCase):
     def declaring(self, name, declare, uses="", main=BASE_MAIN):
