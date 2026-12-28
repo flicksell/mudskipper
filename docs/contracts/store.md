@@ -180,7 +180,7 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.
-- A process holds at most one entry lock at a time: it releases `D`'s lock before it builds a dependency of `D`. Two processes therefore cannot wait for each other.
+- A process holds at most one entry lock at a time: it releases `D`'s lock before it builds a dependency of `D`. Two processes therefore cannot wait for each other. The one exception: a build for another system keeps its lock while programs of the same library are made for this machine ([toolchain.md](toolchain.md), "Programs that run on this machine"), which takes locks of builds for this machine only, and those never wait for one for another system.
 - Two processes that need the same entry build it once. The second waits, finds the entry and uses it.
 
 ## Build key
@@ -207,6 +207,8 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 ```
 
 An entry is used again when its key is the same, so whatever a build depends on is in the key, or is checked when the entry is used, or is named below with the reason why it is neither. Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
+
+A build for another system that runs programs of its dependencies on this machine has one member more, `"host_programs": { "protobuf": "<its build key for this machine>" }` ([toolchain.md](toolchain.md), "Programs that run on this machine"). No other build has it. The programs of its own that it runs are not in the key: they come from the same source and settings, and what they write is taken to be the same whichever compiler of this machine made them.
 
 **How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 

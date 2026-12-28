@@ -27,13 +27,17 @@ struct BuildOptions {
   // In a workspace (docs/contracts/workspace.md), whose root `project_root` then is: the names of
   // the members to build, run or test. Empty: every member. Empty for a project of one package.
   std::vector<std::string> members = {};
+  // `--toolchain`: the toolchain file for this build alone, in place of `[cmake] toolchain` and
+  // written as that is. Such a build has a folder of its own in .mud (generated-cmake.md, "Files
+  // in the project").
+  std::optional<std::string> toolchain = {};
 };
 
 struct BuildResult {
   // The project. For a workspace its combined manifest, with the executables and tests of the
   // selected members.
   Package package;
-  std::filesystem::path build_dir; // .mud/build/<profile>
+  std::filesystem::path build_dir; // <work folder>/build/<profile>
 };
 
 // Generates, configures when needed, builds every target (of a workspace, those of the selected
@@ -273,6 +277,9 @@ std::string isolation_obstacle(const std::filesystem::path& project_root);
 
 // What the last configure into `build_dir` looked up.
 Lookups configured_lookups(const std::filesystem::path& build_dir);
+
+// The folder in .mud that the last build worked in: .mud itself, or the one of its --toolchain.
+std::filesystem::path last_work_dir(const std::filesystem::path& project_root);
 
 // The last configure of the project's build folder (`dev`, else `release`), as `mud status`
 // reports it; nothing when neither was configured.

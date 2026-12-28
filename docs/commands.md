@@ -79,6 +79,7 @@ In a folder with a `CMakeLists.txt` it writes no source files. It configures the
 |---|---|
 | `--release` | Optimised build, in `.mud/build/release/` |
 | `-j <n>`, `--jobs <n>` | Parallel jobs, for libraries as well. Default: Ninja's |
+| `--toolchain <file>` | Build with this CMake toolchain file, [for another system](cross-platform.md#build-for-another-system), in `.mud/targets/<name of the file>/` |
 | `-p <member>`, `--package <member>` | In a [workspace](workspaces.md), the member to work on. `build` and `test` take several |
 
 ### `mud build`

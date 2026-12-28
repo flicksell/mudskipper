@@ -93,6 +93,7 @@ const std::vector<Flag>& flags() {
       {"--release", false, {"build", "run", "test"}},
       {"-j", true, {"build", "run", "test"}},
       {"--jobs", true, {"build", "run", "test"}},
+      {"--toolchain", true, {"build", "run", "test"}},
       {"-p", true, {"build", "run", "test", "add", "remove"}},
       {"--package", true, {"build", "run", "test", "add", "remove"}},
       {"--bin", true, {"run"}},
@@ -124,6 +125,7 @@ struct Args {
   std::optional<std::string> dir; // -C
   bool release = false;
   std::optional<int> jobs;
+  std::optional<std::string> toolchain;
   std::vector<std::string> packages; // -p, as given
   std::string bin;
   bool lib = false;
@@ -245,6 +247,8 @@ Result<Args> parse(int argc, char** argv) {
                            ticked(name) + " takes a whole number, 1 or more");
       }
       args.jobs = jobs;
+    } else if (name == "--toolchain") {
+      args.toolchain = value;
     } else if (name == "-p" || name == "--package") {
       args.packages.push_back(value);
     } else if (name == "--bin") {
@@ -301,7 +305,10 @@ Result<Args> parse(int argc, char** argv) {
 
 std::string usage(std::string_view command) {
   const std::string build_flags = "      --release      Use the release profile\n"
-                                  "  -j, --jobs <n>     Parallel build jobs, 1 or more\n";
+                                  "  -j, --jobs <n>     Parallel build jobs, 1 or more\n"
+                                  "      --toolchain <file>\n"
+                                  "                     Build with this CMake toolchain file, for the\n"
+                                  "                     system it names, in a folder of its own\n";
   const std::string members_flag =
       "  -p, --package <m>  In a workspace: the member <m>; may be repeated\n";
   const std::string member_flag = "  -p, --package <m>  In a workspace: the member <m>\n";
@@ -332,7 +339,7 @@ std::string usage(std::string_view command) {
            "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "build") {
-    return "Usage: " + tool + " build [-p <member>]... [--release] [-j <n>]\n\n"
+    return "Usage: " + tool + " build [-p <member>]... [--release] [-j <n>] [--toolchain <file>]\n\n"
            "Builds every target of the project. A CMake project with no " + manifest_name + " is built as\n"
            "CMake builds it on this machine, and what it takes from the machine is said.\n"
            "In a workspace: every member at its root, and in a member's folder that member and\n"
@@ -341,7 +348,8 @@ std::string usage(std::string_view command) {
   }
   if (command == "run") {
     return "Usage: " + tool +
-           " run [-p <member>] [--bin <name>] [--release] [-j <n>] [-- <args>...]\n\n"
+           " run [-p <member>] [--bin <name>] [--release] [-j <n>] [--toolchain <file>]\n"
+           "           [-- <args>...]\n\n"
            "Builds, then runs an executable in the current folder. What follows `--` is\n"
            "passed to the program, and " + tool + " exits with the program's exit code.\n\n"
            "Options:\n"
@@ -349,7 +357,8 @@ std::string usage(std::string_view command) {
            build_flags + member_flag;
   }
   if (command == "test") {
-    return "Usage: " + tool + " test [<name>...] [-p <member>]... [--release] [-j <n>]\n\n"
+    return "Usage: " + tool + " test [<name>...] [-p <member>]... [--release] [-j <n>]\n"
+           "           [--toolchain <file>]\n\n"
            "Builds, then runs the tests: all of them, or only the ones named.\n"
            "In a workspace: every member's at its root, and in a member's folder its own.\n\n"
            "Options:\n" + build_flags + members_flag;
@@ -1296,6 +1305,17 @@ Result<int> execute(const Args& args) {
   options.profile = args.release ? ProfileName::release : ProfileName::dev;
   options.jobs = args.jobs;
   options.members = scope.members;
+  if (args.toolchain) {
+    const fs::path file = (cwd / *args.toolchain).lexically_normal(); // as the user's shell meant it
+    std::error_code file_error;
+    if (!fs::is_regular_file(file, file_error)) {
+      return usage_error("`--toolchain` names " + ticked(*args.toolchain) + ", which is not a file",
+                         "it takes the path of a CMake toolchain file, from the current folder");
+    }
+    // As `[cmake] toolchain` writes it: relative to the project when it is in it.
+    const fs::path inside = file.lexically_relative(*root);
+    options.toolchain = (inside.empty() || *inside.begin() == ".." ? file : inside).generic_string();
+  }
   if (command == "run") {
     return run(options, args.bin, args.program_args, cwd);
   }

@@ -42,6 +42,9 @@ struct KnownUrl {
 struct KnownPackage {
   std::string name;                 // the mud package name
   std::filesystem::path prefix;     // the entry's install prefix
+  // In a build for another system: that of the entry of the same package for this machine, whose
+  // programs take the place of this one's. Empty when none is needed.
+  std::filesystem::path host_prefix = {};
   std::filesystem::path source_dir; // mud's checkout of its source
   std::vector<KnownName> names;
   // CMake package names of everything the entry was built against, transitively,

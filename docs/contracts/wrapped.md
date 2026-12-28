@@ -238,7 +238,7 @@ The variables of [generated-cmake.md](generated-cmake.md), "Variables available 
 
 A project that replaces `mud`'s toolchain file or disables its dependency hook loses the compiler, the search restrictions, the ABI match, and dependency interception. The generated file checks both, in an isolated build:
 
-1. It compares `CMAKE_TOOLCHAIN_FILE` with `${MUD_PROJECT_DIR}/.mud/toolchain/${MUD_PROFILE}.cmake`, both with symbolic links resolved.
+1. It compares `CMAKE_TOOLCHAIN_FILE` with `${MUD_PROJECT_DIR}/.mud/toolchain/${MUD_PROFILE}.cmake` (in a build with `--toolchain` the one in `.mud/targets/<name>/`), both with symbolic links resolved.
 2. It verifies that `mud`'s dependency hook ran (checking the marker the hook sets).
 
 When either check fails it writes the error to `.mud/build/<profile>/mud-error.txt` (the message on the first line, the help on the second) and stops with `message(FATAL_ERROR)`. `mud` deletes that file before each configure and before each build (in case Ninja re-runs CMake during the build step); when a configure or build fails and the file exists, the error is that file's, exit 2. A build whose re-run of CMake rebuilt the cache around another toolchain file fails with the first error below even when it compiled (CMake can find a compiler and Ninja without `mud`'s toolchain file, as on Windows from the MSVC environment):

@@ -377,7 +377,9 @@ public:
   void add(const Request& request) {
     // The lookup of every dependency that mud adds to the project's configure says nothing.
     if (request.depth == 0) {
-      outer = under(root / names::project_dir / "gen", real_path(request.from)) ? nullptr : &request;
+      // <folder>/build/<profile> and <folder>/gen.
+      const fs::path generated = build.parent_path().parent_path() / "gen";
+      outer = under(generated, real_path(request.from)) ? nullptr : &request;
       if (!outer) return;
     }
     if ((!own_lookup(request) && !part_of_outer(request)) || tool_from_platform(request)) return;

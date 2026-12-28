@@ -94,5 +94,7 @@ TEST_CASE("a program for another system that was started here") {
   CHECK(foreign_program("[3/5] a\n/bin/sh: 1: tc-writer: not found\nninja: stopped\n", ninja));
   CHECK(foreign_program("/bin/sh: tc-writer: command not found\n", ninja));
   CHECK_FALSE(foreign_program("/bin/sh: 1: perl: not found\n", ninja));
+  CHECK(foreign_program("'tc-writer' is not recognized as an internal or external command,\r\n", ninja));
+  CHECK_FALSE(foreign_program("'perl' is not recognized as an internal or external command,\r\n", ninja));
   CHECK_FALSE(foreign_program("/bin/sh: 1: writer: not found\n", ninja));
 }

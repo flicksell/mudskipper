@@ -320,9 +320,13 @@ parse_identity(const std::map<std::string_view, std::string_view>& defined) {
 
 // ---------------------------------------------------------------------------- Windows
 
-// The Visual Studio install with the C++ tools for this machine's architecture, from vswhere:
-// the one at `wanted` when that is given and installed, else the newest.
-Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted) {
+// The processor of this machine, as Visual Studio names it.
+std::string msvc_host() { return internal::host_arch() == Arch::arm64 ? "arm64" : "x64"; }
+
+// The Visual Studio install with the C++ tools that build for `target` (internal::msvc_target),
+// from vswhere: the one at `wanted` when that is given and installed, else the newest.
+Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted,
+                                                  const std::string& target) {
   const auto program_files = get_env("ProgramFiles(x86)");
   const fs::path vswhere = fs::path(program_files.value_or("C:\\Program Files (x86)")) /
                            "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
@@ -337,7 +341,7 @@ Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted) {
                   "-products",
                   "*",
                   "-requires",
-                  internal::host_arch() == Arch::arm64
+                  target == "arm64"
                       ? "Microsoft.VisualStudio.Component.VC.Tools.ARM64"
                       : "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                   "-format",
@@ -352,6 +356,10 @@ Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted) {
     return fail("cannot ask vswhere for Visual Studio: " + first_line(printed->err));
   }
   auto found = internal::parse_vswhere_all(printed->out);
+  if (found.empty() && target != msvc_host()) {
+    return fail("no C++ compiler found: no Visual Studio install has the C++ tools for " + target,
+                "add the MSVC build tools for " + target + " with the Visual Studio Installer");
+  }
   if (found.empty()) {
     // An install without them is added to: winget does nothing for a package that is there.
     command.args = {"-latest", "-products", "*", "-format", "json", "-utf8", "-nologo"};
@@ -376,8 +384,6 @@ Result<internal::VisualStudio> find_visual_studio(const fs::path* wanted) {
   return found.front();
 }
 
-std::string_view msvc_arch() { return internal::host_arch() == Arch::arm64 ? "arm64" : "x64"; }
-
 // The folders of the base environment's PATH: the system's, then Windows PowerShell's.
 std::string system_folders() {
   const std::string root = get_env("SystemRoot").value_or("C:\\Windows");
@@ -389,9 +395,10 @@ std::string powershell_folder() {
 
 // Runs vcvarsall.bat once and returns the environment it leaves behind. `toolset` is an MSVC
 // toolset version to set up instead of the install's default (vcvarsall's -vcvars_ver), or
-// empty.
+// empty. The compiler it sets up builds for `target`.
 Result<std::map<std::string, std::string>> capture_vcvars(const internal::VisualStudio& studio,
-                                                          const std::string& toolset) {
+                                                          const std::string& toolset,
+                                                          const std::string& target) {
   const fs::path vcvarsall = studio.path / "VC" / "Auxiliary" / "Build" / "vcvarsall.bat";
   std::error_code ignored;
   if (!fs::is_regular_file(vcvarsall, ignored)) {
@@ -404,7 +411,8 @@ Result<std::map<std::string, std::string>> capture_vcvars(const internal::Visual
   // /u: `set` writes UTF-16, so that no character is lost to a code page. /s: cmd strips the
   // outer quotes and keeps the rest of the line as it is.
   command.args = {"/d", "/s", "/u", "/c",
-                  "\"\"" + vcvarsall.string() + "\" " + std::string(msvc_arch()) +
+                  "\"\"" + vcvarsall.string() + "\" " + msvc_host() +
+                      (target == msvc_host() ? "" : "_" + target) +
                       (toolset.empty() ? "" : " -vcvars_ver=" + toolset) + " >nul && set\""};
   // vcvarsall.bat runs Visual Studio's vcpkg-init.cmd, which starts PowerShell on a script that
   // takes up to half a minute and sets nothing a compiler uses. With no PowerShell on PATH it
@@ -468,24 +476,26 @@ std::optional<std::map<std::string, std::string>> read_msvc_environment(const fs
 }
 
 // The same with the Windows SDKs of this machine.
-std::string msvc_environment_id(const internal::VisualStudio& studio, const std::string& toolset) {
+std::string msvc_environment_id(const internal::VisualStudio& studio, const std::string& toolset,
+                                const std::string& target) {
   return internal::msvc_environment_id(studio, toolset,
-                                       internal::windows_sdks(internal::windows_kits()));
+                                       internal::windows_sdks(internal::windows_kits()), target);
 }
 
-// The environment of `studio` (with `toolset`, when not empty), from
+// The environment of `studio` (with `toolset`, when not empty) that builds for `target`, from
 // <home>/toolchain/msvc-<id>.json when an earlier run captured it, else captured now and saved
 // there.
 Result<std::map<std::string, std::string>> msvc_environment(const internal::VisualStudio& studio,
-                                                            const std::string& toolset) {
-  const auto cache = msvc_environment_file(msvc_environment_id(studio, toolset));
+                                                            const std::string& toolset,
+                                                            const std::string& target) {
+  const auto cache = msvc_environment_file(msvc_environment_id(studio, toolset, target));
   if (!cache) {
     return std::unexpected(cache.error());
   }
   if (auto kept = read_msvc_environment(*cache)) {
     return std::move(*kept);
   }
-  auto environment = capture_vcvars(studio, toolset);
+  auto environment = capture_vcvars(studio, toolset, target);
   if (!environment) {
     return std::unexpected(environment.error());
   }
@@ -611,13 +621,13 @@ Result<std::optional<fs::path>> named_windows_compiler(const Language& language,
   return std::optional<fs::path>();
 }
 
-// Visual Studio's cl.exe in its captured environment.
+// Visual Studio's cl.exe in its captured environment, the one that builds for `target`.
 Result<fs::path> visual_studio_cl(const Language& language,
-                                  const std::map<std::string, std::string>& env) {
+                                  const std::map<std::string, std::string>& env,
+                                  const std::string& target) {
   const auto tools = env.find("VCToolsInstallDir");
-  const std::string_view arch = msvc_arch();
   const fs::path cl = fs::path(tools == env.end() ? "" : tools->second) / "bin" /
-                      ("Host" + std::string(arch)) / std::string(arch) / "cl.exe";
+                      ("Host" + msvc_host()) / target / "cl.exe";
   std::error_code ignored;
   if (!fs::is_regular_file(cl, ignored)) {
     return fail("no " + std::string(language.name) + " compiler found: " + cl.string() +
@@ -625,6 +635,16 @@ Result<fs::path> visual_studio_cl(const Language& language,
                 host_install_help());
   }
   return cl;
+}
+
+// The version of the Windows SDK that `environment`, Visual Studio's, names (`10.0.26100.0\`).
+std::string windows_sdk_version(const std::map<std::string, std::string>& environment) {
+  const auto sdk = environment.find("WindowsSDKVersion");
+  std::string version = sdk == environment.end() ? std::string() : sdk->second;
+  while (version.ends_with('\\') || version.ends_with('/')) {
+    version.pop_back();
+  }
+  return version;
 }
 
 Result<Compiler> detect_windows_compiler(bool arguments) {
@@ -649,9 +669,10 @@ Result<Compiler> detect_windows_compiler(bool arguments) {
   // Visual Studio's environment. A compiler that targets MinGW does without it, so a missing
   // Visual Studio is an error only once the C++ compiler turns out to need it.
   std::optional<std::map<std::string, std::string>> msvc;
-  auto studio = find_visual_studio(toolset ? &toolset->studio : nullptr);
+  auto studio = find_visual_studio(toolset ? &toolset->studio : nullptr, msvc_host());
   if (studio) {
-    auto environment = msvc_environment(*studio, toolset ? toolset->version : std::string());
+    auto environment =
+        msvc_environment(*studio, toolset ? toolset->version : std::string(), msvc_host());
     if (!environment) {
       return std::unexpected(environment.error());
     }
@@ -664,7 +685,7 @@ Result<Compiler> detect_windows_compiler(bool arguments) {
   if (*named_cxx) {
     cxx = **named_cxx;
   } else {
-    auto cl = visual_studio_cl(cxx_language, *msvc);
+    auto cl = visual_studio_cl(cxx_language, *msvc, msvc_host());
     if (!cl) {
       return std::unexpected(cl.error());
     }
@@ -701,7 +722,7 @@ Result<Compiler> detect_windows_compiler(bool arguments) {
     }
     cc = *c_driver;
   } else {
-    auto cl = visual_studio_cl(c_language, environment);
+    auto cl = visual_studio_cl(c_language, environment, msvc_host());
     if (!cl) {
       return std::unexpected(cl.error());
     }
@@ -723,21 +744,137 @@ Result<Compiler> detect_windows_compiler(bool arguments) {
   if (uses_msvc) {
     if (compiler->frontend == "msvc" && compiler->c_frontend == "msvc") {
       compiler->environment_id =
-          msvc_environment_id(*studio, toolset ? toolset->version : std::string());
+          msvc_environment_id(*studio, toolset ? toolset->version : std::string(), msvc_host());
     }
-    if (const auto sdk = environment.find("WindowsSDKVersion"); sdk != environment.end()) {
-      std::string version = sdk->second;
-      while (!version.empty() && (version.back() == '\\' || version.back() == '/')) {
-        version.pop_back();
-      }
-      compiler->sdk_version = std::move(version);
-    }
+    compiler->sdk_version = windows_sdk_version(environment);
   }
   compiler->environment = std::move(environment);
   return compiler;
 }
 
+// The first item of a compiler as a toolchain file writes it, which may have arguments after it.
+std::string first_item(const std::string& list) { return list.substr(0, list.find(';')); }
+
+// Whether `compiler`, a path or a name, is one with cl's command line: `cl` or `clang-cl`.
+bool named_like_cl(const std::string& compiler) {
+  std::string stem = fs::path(compiler).stem().string();
+  std::transform(stem.begin(), stem.end(), stem.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return stem == "cl" || stem == "clang-cl";
+}
+
 } // namespace
+
+std::string internal::msvc_target(std::string_view processor) {
+  std::string name(processor);
+  std::transform(name.begin(), name.end(), name.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  for (const auto& [known, target] :
+       {std::pair{"arm64", "arm64"}, std::pair{"aarch64", "arm64"}, std::pair{"amd64", "x64"},
+        std::pair{"x86_64", "x64"}, std::pair{"x64", "x64"}, std::pair{"x86", "x86"},
+        std::pair{"i386", "x86"}, std::pair{"i686", "x86"}, std::pair{"win32", "x86"}}) {
+    if (name == known) {
+      return target;
+    }
+  }
+  return {};
+}
+
+std::map<std::string, std::string>
+target_environment(const std::vector<fs::path>& compilers) {
+  std::map<std::string, std::string> environment = internal::windows_base_environment();
+  for (const fs::path& compiler : compilers) {
+    if (compiler.is_absolute()) {
+      environment = with_folder_on_path(std::move(environment), compiler.parent_path());
+    }
+  }
+  return environment;
+}
+
+Result<Compiler> internal::windows_target_compiler(const NamedTarget& named,
+                                                   const Compiler* host) {
+  const std::string cc = first_item(named.cc);
+  const std::string cxx = first_item(named.cxx);
+  const std::string& compiler = cxx.empty() ? cc : cxx;
+  std::string system = named.system;
+  std::transform(system.begin(), system.end(), system.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  const bool windows = system.empty() || system.starts_with("windows");
+  Compiler out;
+  std::vector<fs::path> folders; // of compilers that are not Visual Studio's
+  bool visual_studio = compiler.empty() ? windows : named_like_cl(compiler);
+  if (!visual_studio && !compiler.empty()) {
+    for (const std::string& one : {cc, cxx}) {
+      if (const auto found = one.empty() ? std::nullopt : find_program(one)) {
+        folders.push_back(*found);
+      } else if (fs::path(one).is_absolute()) { // a script: `emcc.bat`
+        folders.emplace_back(one);
+      }
+    }
+    if (windows) {
+      // MinGW's GCC does without Visual Studio, and Clang's own driver may be for either.
+      const auto found = find_program(compiler);
+      const auto identified =
+          found ? identify_windows(*found, !cxx.empty(), target_environment(folders))
+                : Result<Compiler>(Compiler{});
+      visual_studio = identified && identified->stdlib == "msvc";
+    }
+  }
+  if (!visual_studio) {
+    out.environment = target_environment(folders);
+    return out;
+  }
+
+  std::string target = msvc_target(named.processor);
+  const auto toolset = msvc_toolset_of(compiler);
+  if (named.processor.empty()) {
+    // A cl.exe is for the processor its folder names: `bin/Hostx64/arm64`.
+    target = toolset ? msvc_target(fs::path(compiler).parent_path().filename().string()) : "";
+    if (target.empty()) {
+      target = msvc_host();
+    }
+  } else if (target.empty()) {
+    return fail("Visual Studio has no compiler for the processor " + named.processor,
+                "CMAKE_SYSTEM_PROCESSOR of a build for Windows is one of ARM64, AMD64 and x86",
+                exit_usage);
+  }
+  if (compiler.empty() && target == msvc_host() && host != nullptr) {
+    return *host;
+  }
+  auto studio = find_visual_studio(toolset ? &toolset->studio : nullptr, target);
+  if (!studio) {
+    return std::unexpected(studio.error());
+  }
+  const std::string version = toolset ? toolset->version : std::string();
+  auto environment = msvc_environment(*studio, version, target);
+  if (!environment) {
+    return std::unexpected(environment.error());
+  }
+  auto cl = visual_studio_cl(Language{"C++", "CXX", "", ""}, *environment, target);
+  if (!cl) {
+    return std::unexpected(cl.error());
+  }
+  out.cc = *cl;
+  out.cxx = std::move(*cl);
+  out.sdk_version = windows_sdk_version(*environment);
+  out.environment = std::move(*environment);
+  if (folders.empty()) {
+    out.environment_id = mud::msvc_environment_id(*studio, version, target);
+  }
+  for (const fs::path& path : folders) {
+    out.environment = with_folder_on_path(std::move(out.environment), path.parent_path());
+  }
+  return out;
+}
+
+Result<std::string> internal::msvc_macros(const fs::path& compiler, bool cxx,
+                                          const std::map<std::string, std::string>& environment) {
+  auto printed = run_msvc_probe(compiler, cxx, environment);
+  if (!printed) {
+    return std::unexpected(printed.error());
+  }
+  return printed->exit_code == 0 ? macros_hash(printed->out) : std::string();
+}
 
 // The environment vcvarsall.bat is run in: the system's folders and the user's own, and
 // nothing that could steer a build.
@@ -846,10 +983,7 @@ bool internal::msvc_environment_stands(const std::map<std::string, std::string>&
     const auto it = environment.find(name);
     return it == environment.end() ? std::string() : it->second;
   };
-  std::string version = value("WindowsSDKVersion"); // `10.0.26100.0\`
-  while (version.ends_with('\\') || version.ends_with('/')) {
-    version.pop_back();
-  }
+  const std::string version = windows_sdk_version(environment);
   std::error_code ignored;
   return fs::is_directory(value("VCToolsInstallDir"), ignored) && !version.empty() &&
          fs::is_regular_file(fs::path(value("WindowsSdkDir")) / "Include" / version / "um" /
@@ -884,9 +1018,10 @@ fs::path internal::windows_kits() {
 }
 
 std::string internal::msvc_environment_id(const VisualStudio& studio, const std::string& toolset,
-                                          const std::vector<std::string>& sdks) {
-  std::string text = studio.path.string() + '\n' + studio.version + '\n' +
-                     std::string(msvc_arch()) + '\n' + toolset;
+                                          const std::vector<std::string>& sdks,
+                                          const std::string& target) {
+  std::string text = studio.path.string() + '\n' + studio.version + '\n' + msvc_host() +
+                     (target.empty() || target == msvc_host() ? "" : "_" + target) + '\n' + toolset;
   for (const std::string& sdk : sdks) {
     text += '\n' + sdk;
   }
@@ -1205,7 +1340,10 @@ std::optional<Compiler> compiler_in_environment(const std::string& environment_i
   if (!environment) {
     return std::nullopt;
   }
-  auto cl = visual_studio_cl(Language{"C++", "CXX", "", ""}, *environment);
+  // Which processor it was set up for, it says itself.
+  const auto target = environment->find("VSCMD_ARG_TGT_ARCH");
+  auto cl = visual_studio_cl(Language{"C++", "CXX", "", ""}, *environment,
+                             target == environment->end() ? msvc_host() : target->second);
   if (!cl) {
     return std::nullopt;
   }

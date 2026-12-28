@@ -93,7 +93,7 @@ Json settings_json(const Settings& settings) {
 // `question`: without what is known only once the package's dependencies and what it finds are.
 Json key_object(const KeyInput& input, bool question) {
   const auto& [name, source, settings, options, vendor, tools, generated, profile, deps, given,
-               trimmed, machine] = input;
+               trimmed, machine, host_programs] = input;
   Json object{
       {"mud_abi", mud_abi},     {"name", name},         {"source", source},
       {"settings", settings_json(settings)},            {"options", options},
@@ -118,6 +118,9 @@ Json key_object(const KeyInput& input, bool question) {
     }
   }
   object["machine"] = std::move(found);
+  if (!host_programs.empty()) { // no other build has the member
+    object["host_programs"] = host_programs;
+  }
   return object;
 }
 

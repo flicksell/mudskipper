@@ -309,7 +309,7 @@ std::vector<KnownName> known_names(const ResolvedPackage& package) {
 std::string given_json(const ResolvedPackage& package) {
   // By all of its fields, as key.cpp does: one added to it is put in or left out with a reason.
   const auto& [name, label, pin, settings, key, prefix, source_dir, urls, meta, deps, link_targets,
-               declared, url_hash, in_tree, populate, vulkan_sdk] = package;
+               declared, url_hash, in_tree, populate, vulkan_sdk, host_prefix] = package;
   std::vector<std::string> meant; // the FetchContent requests it answers
   for (const KnownUrl& url : urls) {
     const auto& [url_key, ref_prefix] = url;
@@ -328,6 +328,7 @@ std::string given_json(const ResolvedPackage& package) {
   (void)meta;
   (void)deps;
   (void)vulkan_sdk; // for the leak checks
+  (void)host_prefix; // the project's; a library's are KeyInput::host_programs
   // Told to the project's own configure only.
   (void)declared;
   (void)url_hash;
@@ -343,6 +344,7 @@ KnownPackage known_package(const ResolvedPackage& package,
   KnownPackage known;
   known.name = package.name;
   known.prefix = package.prefix;
+  known.host_prefix = package.host_prefix;
   known.source_dir = package.source_dir;
   known.names = known_names(package);
   for (const ResolvedPackage* dep : closure) {

@@ -310,8 +310,18 @@ std::string settings_text(const Package& package, const Shape& shape, bool enabl
   return out;
 }
 
+// The line that sets `variable` to the project's folder, in a file in `gen` of `work_dir`.
+std::string project_dir_line(std::string_view variable, std::string_view work_dir) {
+  std::string up = "../..";
+  for (const char c : work_dir) {
+    up += c == '/' ? "/.." : "";
+  }
+  return "get_filename_component(" + std::string(variable) + " \"${CMAKE_CURRENT_LIST_DIR}/" + up +
+         "\" ABSOLUTE)\n";
+}
+
 // docs/contracts/wrapped.md, "mud-targets.cmake".
-std::string wrapped_text(const Package& package, const Shape& shape) {
+std::string wrapped_text(const Package& package, const Shape& shape, std::string_view work_dir) {
   const Manifest& manifest = package.manifest;
   // The project's own CMakeLists.txt chooses the languages of what its script adds.
   const bool enable_cxx = shape.needs_cxx(false);
@@ -328,12 +338,12 @@ std::string wrapped_text(const Package& package, const Shape& shape) {
   out += "endif()\n";
   out += "set_property(GLOBAL PROPERTY MUD_WRAPPED_INCLUDED TRUE)\n";
   out += "unset(_mud_included)\n";
-  out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  out += project_dir_line("MUD_PROJECT_DIR", work_dir);
   out += '\n';
   // An open build has no toolchain file of mud's, and leaves the project's commands alone.
   if (!is_open(manifest)) {
   out += "# The project must not have replaced mud's toolchain file.\n";
-  out += "file(REAL_PATH \"${MUD_PROJECT_DIR}/" + std::string(names::project_dir) +
+  out += "file(REAL_PATH \"${MUD_PROJECT_DIR}/" + cmake_escaped(work_dir) +
          "/toolchain/${MUD_PROFILE}.cmake\" _mud_expected)\n";
   out += "if(CMAKE_TOOLCHAIN_FILE)\n";
   out += "  file(REAL_PATH \"${CMAKE_TOOLCHAIN_FILE}\" _mud_actual)\n";
@@ -456,7 +466,8 @@ std::string script_text(const Package& package) {
 
 // The root CMakeLists.txt of native mode; `installable` writes the form of a package built as a
 // dependency, whose folder MUD_PROJECT_DIR is given on the configure command line.
-std::string native_text(const Package& package, const Shape& shape, bool installable) {
+std::string native_text(const Package& package, const Shape& shape, bool installable,
+                        std::string_view work_dir = names::project_dir) {
   const Manifest& manifest = package.manifest;
   const bool script = package.script.has_value();
   const bool enable_cxx = shape.needs_cxx(script);
@@ -470,7 +481,7 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += "  message(FATAL_ERROR \"MUD_PROJECT_DIR must name the package's folder\")\n";
     out += "endif()\n";
   } else {
-    out += "get_filename_component(MUD_PROJECT_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+    out += project_dir_line("MUD_PROJECT_DIR", work_dir);
   }
   out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
   out += '\n' + package_settings(manifest, installable) + output_folders;
@@ -740,7 +751,8 @@ unset(_mud_deferred)
   return out + '\n';
 }
 
-Generated generate(const Package& package, const DependencyLinks& links) {
+Generated generate(const Package& package, const DependencyLinks& links,
+                   std::string_view work_dir) {
   const Shape shape = shape_of(package);
 
   Generated generated;
@@ -748,10 +760,10 @@ Generated generate(const Package& package, const DependencyLinks& links) {
     generated.files[std::string(deps_file)] = deps_text(links);
   }
   if (is_wrapped(package)) {
-    generated.files[std::string(wrapped_file)] = wrapped_text(package, shape);
+    generated.files[std::string(wrapped_file)] = wrapped_text(package, shape, work_dir);
     return generated;
   }
-  generated.files["CMakeLists.txt"] = native_text(package, shape, false);
+  generated.files["CMakeLists.txt"] = native_text(package, shape, false, work_dir);
   return generated;
 }
 
@@ -761,7 +773,8 @@ std::string member_part(std::string_view name) {
 }
 
 Generated generate_workspace(const std::vector<GeneratedMember>& members,
-                             const std::vector<DependencyLinks::Find>& finds) {
+                             const std::vector<DependencyLinks::Find>& finds,
+                             std::string_view work_dir) {
   Generated generated;
   bool cxx = false;
   bool c = false;
@@ -781,7 +794,7 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     generated.files[member_part(name) + "/CMakeLists.txt"] = member_text(member);
   }
   std::string out = root_head();
-  out += "get_filename_component(MUD_WORKSPACE_DIR \"${CMAKE_CURRENT_LIST_DIR}/../..\" ABSOLUTE)\n";
+  out += project_dir_line("MUD_WORKSPACE_DIR", work_dir);
   out += "project(workspace LANGUAGES " + languages_of(cxx, c) + ")\n\n";
   out += folders;
   if (!finds.empty()) {
