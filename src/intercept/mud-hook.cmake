@@ -2507,6 +2507,12 @@ function(_mud_patched_source out name source git words)
   # The project may be in a repository, whose `git apply` would pass over the copy's files.
   set(ceiling "$ENV{GIT_CEILING_DIRECTORIES}")
   set(ENV{GIT_CEILING_DIRECTORIES} "${folder}")
+  # On Windows an isolated build has only Visual Studio's folders on its PATH. The command runs git,
+  # and what the project names, where find_program looks for them.
+  set(path "$ENV{PATH}")
+  if(CMAKE_HOST_WIN32 AND NOT "$ENV{MUD_PROGRAM_PATH}" STREQUAL "")
+    set(ENV{PATH} "${path};$ENV{MUD_PROGRAM_PATH}")
+  endif()
   cmake_policy(PUSH)
   if(POLICY CMP0168)
     if(direct)
@@ -2518,6 +2524,7 @@ function(_mud_patched_source out name source git words)
   cmake_language(EVAL CODE "${code}")
   cmake_policy(POP)
   set(ENV{GIT_CEILING_DIRECTORIES} "${ceiling}")
+  set(ENV{PATH} "${path}")
   file(WRITE "${folder}/made.txt" "${made}")
 endfunction()
 

@@ -155,7 +155,6 @@ class MovedBack(MudTestCase):
         self.assertIn('from-machine = ["Gull"]', (project / "mud.toml").read_text(encoding="utf-8"))
         self.assertOk(self.mud("build", cwd=project, env=env))
 
-    @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
     def machine_of(self, packages):
         """The environment of a machine with these CMake packages: name -> its config file."""
         prefix = self.make_project("packages", {
@@ -259,6 +258,7 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("build", cwd=project, env=env))
         self.assertRegex(self.mud("status", cwd=project, env=env).out, r"(?m)^heron +mud store")
 
+    @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
     def test_a_library_the_project_needs_shared(self):
         env = self.machine("SHARED")
         project = self.make_project("shared", {

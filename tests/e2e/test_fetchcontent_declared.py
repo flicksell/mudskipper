@@ -4,6 +4,7 @@
 import hashlib
 import http.server
 import json
+import os
 import re
 import shutil
 import sys
@@ -379,8 +380,10 @@ class FetchContentDeclared(DeclaredTestCase):
         self._git(source, "tag", "v3")
         head = cmake.splitlines()[:3]
         self.assertEqual(head[0], "cmake_minimum_required(VERSION 3.16)")
-        good = (f"--- a/CMakeLists.txt\n+++ b/CMakeLists.txt\n@@ -1,3 +1,3 @@\n-{head[0]}\n"
-                f"+cmake_minimum_required(VERSION 3.21)\n {head[1]}\n {head[2]}\n")
+        # The line ends of the file, as lib_commit wrote it on this system.
+        body = (f"-{head[0]}", "+cmake_minimum_required(VERSION 3.21)", f" {head[1]}", f" {head[2]}")
+        good = ("--- a/CMakeLists.txt\n+++ b/CMakeLists.txt\n@@ -1,3 +1,3 @@\n"
+                + "".join(line + os.linesep for line in body))
         # It writes into a file that git left alone, too.
         script = ('file(APPEND src/ix_base.cpp "// ${WHAT}\\n")\nfile(READ CMakeLists.txt text)\nstring(REGEX REPLACE "message.FATAL_ERROR[^\\n]*" "" '
                   'text "${text}")\nfile(WRITE CMakeLists.txt "${text}\\nset(PATCHED ${WHAT})\\n")\n')
