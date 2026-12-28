@@ -4,6 +4,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
+- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
 - **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
 - `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
 - A library that runs a program while it is built for another system gets one that is built for this machine.

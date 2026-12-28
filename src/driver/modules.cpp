@@ -45,7 +45,8 @@ std::optional<std::string> link_name(const fs::path& file) {
 std::optional<fs::path> library_in(const std::vector<fs::path>& folders, const std::string& name) {
   std::error_code error;
   for (const fs::path& folder : folders) {
-    for (const std::string& file : {"lib" + name + ".a", name + ".lib"}) {
+    for (const std::string& file :
+         {"lib" + name + ".so", "lib" + name + ".dylib", "lib" + name + ".a", name + ".lib"}) {
       if (fs::is_regular_file(folder / file, error)) return folder / file;
     }
   }
@@ -88,7 +89,9 @@ struct StoreCopies {
 #ifdef _WIN32
       const fs::path copy = folder / (name + ".lib");
 #else
-      const fs::path copy = folder / ("lib" + name + ".a");
+      const std::string extension = file.extension().string();
+      const fs::path copy =
+          folder / ("lib" + name + (extension == ".so" || extension == ".dylib" ? extension : ".a"));
 #endif
       if (!error) copy_one_file(file, copy, error);
       if (error) {
