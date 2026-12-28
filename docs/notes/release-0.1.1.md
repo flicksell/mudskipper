@@ -1,0 +1,66 @@
+`mud` is a build and package tool for C and C++ on Linux, macOS and Windows. You name a library, and `mud` fetches its source, builds it with your compiler and has it ready to include. It runs CMake, so it also builds the CMake project you already have, with no file changed.
+
+This version repairs what the first users of 0.1.0 could run into, and adds building for another system and shared libraries. It is still a preview.
+
+## Install or upgrade
+
+The same command does both. Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
+
+With Homebrew: `brew install flicksell/mud/mud`, later `brew upgrade mud`. With Scoop: `scoop bucket add mud https://github.com/flicksell/scoop-mud` and `scoop install mud`, later `scoop update mud`. Both have a new version within six hours of its release.
+
+You need a C++ compiler and git; `mud doctor` says what is missing. New here: [Getting started](https://github.com/flicksell/mudskipper/blob/main/docs/getting-started.md), or `mud build` in the folder of your `CMakeLists.txt`.
+
+The programs are not signed. An archive downloaded with a browser is held back by macOS until you run `xattr -d com.apple.quarantine mud`, and Windows may show "Windows protected your PC". The install scripts, Homebrew and Scoop do not run into either.
+
+## What is fixed
+
+- **Windows: `mud` ended without a word** when the name of the user or of a folder had a letter outside ASCII, such as `José`.
+- **Alpine and NixOS: nothing could be built** until `MUD_CMAKE` and `MUD_NINJA` were set. `mud` now uses the system's CMake and Ninja where those it downloads cannot run.
+- **A build that was interrupted could leave a wrong result.** After Ctrl-C, a killed `mud`, a full disk, a clock that was set back or files that were deleted from `mud`'s folder, the next run now goes on from there, and makes again what was damaged.
+- **A version under `[overrides]` was not always the one that was built**, among others in a workspace and when `mud.lock` had a higher one. A pinned version such as `1.1.1w` could be lost when the index no longer had it.
+- **Windows: Ctrl-C did not end a build** while a step paid no heed to it.
+- **A download from a server that sends nothing more** waited for ever. It now ends after a minute, with what to do.
+- **Windows: a file in use or a path that is too long** gave an error of CMake or the linker. `mud` now names the file, or says how long the path is and how long it may be.
+- **A merge conflict in `mud.lock`** was reported as a mistake in the file, with the advice to delete it, which moves every library to its newest version. The error now says how to resolve it and keep the pins.
+- **Install advice was missing or wrong on some Linux distributions.** Errors and `mud doctor` now give the command for openSUSE and Alpine too.
+
+## What is new
+
+- **Building for another system** with a CMake toolchain file: Android, WebAssembly, Linux on arm64 and, from Windows on x64, Windows on ARM. `mud` builds the libraries for it too. Name the file as `toolchain` under `[cmake]`, or give it once with `mud build --toolchain <file>` ([how](https://github.com/flicksell/mudskipper/blob/main/docs/cross-platform.md#build-for-another-system)).
+- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and your program finds it when it starts ([how](https://github.com/flicksell/mudskipper/blob/main/docs/dependencies.md#use-a-shared-library)).
+- **A command that installs what is missing** for [each Linux distribution](https://github.com/flicksell/mudskipper/blob/main/docs/platforms.md#install-what-is-missing).
+
+## What behaves differently
+
+- **Nothing has to be built again** because of the upgrade. The libraries that 0.1.0 built are used, and `mud.lock` stays as it is.
+- **A version under `[overrides]` is used as it stands**, also when `mud.lock` has a higher one. If a project had such a line without effect, its next build changes the version of that library, and `mud.lock` with it.
+- **A library of which only pre-releases are left** is an error until your `mud.toml` names one of them. The newest used to be taken unasked.
+- **`BUILD_SHARED_LIBS = true` on a library** is now followed. It used to end in an error.
+
+## What does not work
+
+- Libraries are built from source, so the first build takes as long as compiling them: seconds for fmt, half an hour for Qt. There is one version of each in a build.
+- When you build for another system, libraries with a build system of their own, such as `openssl` and `ffmpeg`, are refused.
+- There is no `mud` for Windows on ARM, and no command to install or package your program.
+- On NixOS, libraries with a configure script or a Meson build do not work in isolated builds.
+- `mud update` takes the newest version of a library, also across a major release. It says so and how to go back.
+- `mud` never deletes old builds of libraries: `mud doctor` shows how much they take.
+- Libraries have no debug information unless you ask for it with `debug-dependencies = true` under `[build]`.
+
+[Limits](https://github.com/flicksell/mudskipper/blob/main/docs/limits.md) has the whole list, and the [changelog](https://github.com/flicksell/mudskipper/blob/main/CHANGELOG.md) every change.
+
+## Report a problem
+
+Open an [issue](https://github.com/flicksell/mudskipper/issues/new/choose). The most useful one is a CMake project that builds with CMake and not with `mud build`. Report a vulnerability in private, as [SECURITY.md](https://github.com/flicksell/mudskipper/blob/main/SECURITY.md) says.
+
+`mud` is under the MIT licence. Each archive has it, with the licences of the code compiled in.

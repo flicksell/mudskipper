@@ -4,16 +4,35 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
-- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
+Fixed:
+
+- **Windows: `mud` ended without a word** when the name of the user or of a folder had a letter outside ASCII, such as `José`. Colours and such letters are shown as they are in every console.
+- **Alpine and NixOS** need no `MUD_CMAKE` and `MUD_NINJA` any more: where the CMake and Ninja that `mud` downloads cannot run, it uses the system's. On Alpine install `ninja-build`, which goes together with `meson`.
+- **On Nix**, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
+- **An interrupted build left a wrong result** in some cases: after Ctrl-C, a `mud` that was killed, a full disk, a clock that was set back, or files deleted from `mud`'s folder. The next run goes on from there, and makes again what was damaged, with a warning.
+- **The version that `[overrides]` names** is the one that is built, also in a workspace and when `mud.lock` had a higher one. A pin with a letter or a pre-release in its version, such as `1.1.1w`, is kept when the index no longer has it. `mud update <name>` works for a library that only other libraries need.
+- **Windows: Ctrl-C ends a build** also while a step pays no heed to it.
+- **A download from a server that sends nothing more** ends after a minute, with what to do. It waited for ever.
+- **Windows: a file in use, or a path that is too long**, is named in the error, with what to do.
+- **A merge conflict in `mud.lock`** is an error that says how to resolve it without losing the pins. It used to say that the file should be deleted.
+- `mud.lock` keeps the line ends that git gave it on Windows.
+- **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
+- A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
+- A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+
+New:
+
 - **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
 - `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
 - A library that runs a program while it is built for another system gets one that is built for this machine.
-- `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+- `[cmake] toolchain` works in a project without a `CMakeLists.txt` too.
+- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
 
-- **Alpine and NixOS** need no `MUD_CMAKE` and `MUD_NINJA` any more: where the CMake and Ninja that `mud` downloads cannot run, it uses the system's. On Alpine install `ninja-build`, which goes together with `meson`.
-- **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
-- A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
-- On Nix, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
+Changed:
+
+- A version under `[overrides]` that had no effect has one now: the next build may take another version of that library, and change `mud.lock`.
+- A library of which only pre-releases are left is an error until `mud.toml` names one of them. The newest of them used to be taken.
+- For those who use an index of their own: symbolic links in an index are refused, and one that is fetched from a server can name no source on this machine ([the rules](docs/contracts/index.md#what-an-index-may-make-mud-do)).
 
 ## 0.1.0
 
