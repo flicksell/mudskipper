@@ -1,45 +1,105 @@
 name: Cross
 
-# For one run: the tests that install CMake and Ninja, again and again, with the source before the
-# fix and after.
+# Builds for a system other than the runner's, with a toolchain file, from Linux and from Windows:
+# tests/e2e/test_cross.py, once for each case. Started by hand; docs/notes/cross-building.md says
+# what is covered.
+
 on:
   workflow_dispatch:
+    inputs:
+      protobuf:
+        description: Also build protobuf, for Linux arm64 and for the runner (18 minutes)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+concurrency:
+  group: cross-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  loop:
-    name: Source ${{ matrix.source }} on ${{ matrix.os }}
+  mud:
+    name: Build mud (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
-        source: [before, after]
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-24.04, windows-2025]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: The source before the fix, with the tests of today
-        if: matrix.source == 'before'
-        run: git checkout 0bf52739dae296bb73beadafcec9c1ee767c2c20 -- src
       - uses: ./.github/actions/build-mud
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          type: Debug
-          targets: mud_unit
-      - name: Again and again
+          name: mud-${{ matrix.os }}
+          path: |
+            build/mud
+            build/mud.exe
+          retention-days: 7
+
+  test:
+    name: ${{ matrix.cases }} from ${{ matrix.os }}
+    needs: mud
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cases: "${{ inputs.protobuf && 'arm64 protobuf' || 'arm64' }}", os: ubuntu-24.04 }
+          - { cases: emscripten android, os: ubuntu-24.04 }
+          - { cases: emscripten, os: windows-2025 }
+          - { cases: android windows-arm64, os: windows-2025 }
+    env:
+      MUD_TEST_CROSS: ${{ matrix.cases }}
+      MUD_TEST_NETWORK: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mud-${{ matrix.os }}
+          path: mud-bin
+
+      # Without qemu-user-binfmt, which would start arm64 programs unasked: one test is about a
+      # machine that cannot.
+      - name: The arm64 cross compiler and QEMU
+        if: startsWith(matrix.cases, 'arm64')
         run: |
-          cat > one.sh <<'SH'
-          # one.sh <name> <test case> <number>
-          ./build/mud_unit -tc="$2" > "out/$1-$3.log" 2>&1 && echo "$1 pass" || echo "$1 FAIL"
-          SH
-          mkdir -p out
-          loop() { seq "$3" | timeout 420 xargs -P "$4" -I{} bash one.sh "$1" "$2" {} | sort | uniq -c; }
-          loop interrupted "ensure_tools replaces what interrupted runs left" 4000 12
-          loop processes "processes that install the same tools at the same time all succeed" 3000 6
-          echo "--- why"
-          grep -hE "^process [0-9]+:|does not run on this machine|ERROR:|cannot " out/*.log | sed -E 's#/tmp/[^ ]*/#/tmp/.../#g; s/process [0-9]+/process N/' | sort | uniq -c | sort -rn | head -20
-          echo "--- end"
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends g++-aarch64-linux-gnu qemu-user
+          aarch64-linux-gnu-g++ --version
+          qemu-aarch64 --version
+          ls /proc/sys/fs/binfmt_misc
+
+      - name: Emscripten
+        if: contains(matrix.cases, 'emscripten')
+        run: |
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          sdk="$("$python" -c 'import pathlib; print((pathlib.Path.home() / "emsdk").as_posix())')"
+          git clone --quiet --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          "$python" "$sdk/emsdk.py" install 7.0.5
+          "$python" "$sdk/emsdk.py" activate 7.0.5
+          echo "EMSDK=$sdk" >> "$GITHUB_ENV"
+
+      # Of the runner's image, as ANDROID_NDK_HOME says.
+      - name: The Android NDK
+        if: contains(matrix.cases, 'android')
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME ANDROID_NDK_LATEST_HOME=$ANDROID_NDK_LATEST_HOME"
+          cat "$ANDROID_NDK_HOME/source.properties"
+
+      - name: Build for it
+        run: |
+          chmod +x mud-bin/mud* || true
+          mud=mud-bin/mud python=python3
+          if [ "$RUNNER_OS" = Windows ]; then mud=mud-bin/mud.exe python=python; fi
+          "$python" tests/e2e/run.py --mud "$mud" --file test_cross.py
