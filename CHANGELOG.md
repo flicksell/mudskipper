@@ -11,6 +11,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - `mud add ZLIB`, with a name as `find_package` writes it, says that the library is called `zlib`.
 - `fmt = 12` in `mud.toml` is still an error, and says that a version is written in quotes.
 - The documentation says how long the path of a project can be on Windows: under 145 characters, also where Windows is set to allow longer ones.
+- An isolated build that does not find Python's development files says to add `from-machine = ["Python"]`. It used to say that the machine does not have them, also when it did.
 - `mud clean` says so when there is nothing to remove.
 
 ## 0.1.0

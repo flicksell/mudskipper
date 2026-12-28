@@ -622,6 +622,7 @@ constexpr ToolPackage tool_packages[] = {
     {"java", "default-jdk", "java-latest-openjdk-devel", "jdk-openjdk", "openjdk", ""},
     {"tclsh", "tcl", "tcl", "tcl", "tcl-tk", ""},
     {"wish", "tk", "tk", "tk", "tcl-tk", ""},
+    {"python3-dev", "", "python3-devel", "python", "", ""},
     {"icotool", "icoutils", "icoutils", "icoutils", "icoutils", ""},
 };
 
