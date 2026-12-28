@@ -1383,6 +1383,10 @@ TEST_CASE("versions: two parts of a build that ask for what does not fit togethe
   CHECK(other.help == "a build has one version of a library: use versions of the two that go "
                       "together, or build both with 2.0: foo = \"2.0\" in [overrides] of mud.toml");
 
+  // No version is named that the index does not have.
+  CHECK(mud::deps::versions_apart(index, "foo", {"`a`", "1.0"}, {"`b`", "2.5"}, true).help ==
+        "a build has one version of a library: use versions of the two that go together");
+
   mud::deps::ManifestDep entry = from_index("foo", "2.0");
   CHECK_FALSE(mud::deps::members_apart(index, entry));
   entry.asked = {{"a", "2.0"}, {"b", "2"}};

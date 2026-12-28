@@ -1124,7 +1124,9 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     }
     return {};
   }
-  if (!first && !compatible_versions(version, minimum, used->breaks_at)) {
+  // One that is higher than any the index has is that error first, which a newer index may mend.
+  if (!first && !compatible_versions(version, minimum, used->breaks_at) &&
+      compare_versions(available_.versions(name).back()->version, version) >= 0) {
     apart_ = true;
     const ManifestDep* own = deps::manifest_entry(entries_, name);
     return std::unexpected(deps::versions_apart(available_, name, {asked_by, minimum},

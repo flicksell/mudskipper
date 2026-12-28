@@ -326,15 +326,16 @@ Error versions_apart(const Index& index, std::string_view name,
     std::swap(one, other);
   }
   const auto chosen = choose_version(index, name, other.second);
-  const std::string higher =
-      chosen && *chosen != nullptr ? (*chosen)->version : std::string(other.second);
+  std::string help = "a build has one version of a library: use versions of the two that go together";
+  if (chosen && *chosen != nullptr) {
+    const std::string& higher = (*chosen)->version;
+    help += ", or build both with " + higher + ": " +
+            (named ? "mud update " + std::string(name) + "@" + higher
+                   : std::string(name) + " = \"" + higher + "\" in [overrides] of mud.toml");
+  }
   return Error{one.first + " asks for " + ticked(name) + " " + one.second + " and " + other.first +
                    " for " + other.second + ", and code written for one may not work with the other",
-               "a build has one version of a library: use versions of the two that go together, or "
-               "build both with " +
-                   higher + ": " +
-                   (named ? "mud update " + std::string(name) + "@" + higher
-                          : std::string(name) + " = \"" + higher + "\" in [overrides] of mud.toml"),
+               std::move(help),
                exit_usage};
 }
 
