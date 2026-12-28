@@ -188,13 +188,13 @@ ADD_HELP = re.compile(
 MISSING_ADD = re.compile(r"^\s*Missing `[^`]+` \([^)]*\): mud add ([^\s,;]+)\s*$", re.M)
 
 
-def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
+def index_names(libraries: Path = REPO / "index" / "libraries") -> dict[str, str]:
     """Every name the index answers, lower-cased, to its package."""
     names: dict[str, str] = {}
-    for path in sorted(registry.glob("*.toml")):
+    for path in sorted(libraries.glob("*/library.toml")):
         with open(path, "rb") as fh:
             entry = tomllib.load(fh)
-        package = entry.get("name", path.stem)
+        package = entry.get("name", path.parent.name)
         for name in [package, *entry.get("find", [])]:
             names[name.lower()] = package
     return names

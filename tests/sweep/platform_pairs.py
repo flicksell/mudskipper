@@ -19,7 +19,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-REGISTRY = Path(__file__).resolve().parents[2] / "registry"
+LIBRARIES = Path(__file__).resolve().parents[2] / "index" / "libraries"
 # Hours of building, for packages that others here stand for.
 LARGE = {"arrow", "folly", "grpc", "opencv", "qt", "qt5compat", "qtdeclarative", "qtimageformats",
          "qtmultimedia", "qtshadertools", "qtsvg", "qttools", "qtwebsockets", "tesseract"}
@@ -28,12 +28,12 @@ ABSOLUTE = re.compile(r"(?<![\w$}])(/(?:usr|lib|lib64|etc|opt)/[^\s\";$<>)]+)")
 
 def entries() -> list[str]:
     names = []
-    for file in sorted(REGISTRY.glob("*.toml")):
-        if file.name == "installs.toml" or file.stem in LARGE:
+    for file in sorted(LIBRARIES.glob("*/library.toml")):
+        if file.parent.name in LARGE:
             continue
         systems = tomllib.loads(file.read_text(encoding="utf-8")).get("systems")
         if not systems or "linux" in systems:
-            names.append(file.stem)
+            names.append(file.parent.name)
     return names
 
 
