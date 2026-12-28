@@ -707,13 +707,13 @@ class UpdateCommandTest(MudTestCase):
             },
         )
         subprocess.run(
-            ["git", "tag", "v2", opts_rev2],
+            ["git", "tag", "v1.1", opts_rev2],
             cwd=file_url_path(opts_url),
             check=True,
             capture_output=True,
         )
         self.registry(
-            {"basic-opts": index_toml("basic-opts", "2.0.0", git=opts_url, tag="v2", rev=opts_rev2)}
+            {"basic-opts": index_toml("basic-opts", "1.1.0", git=opts_url, tag="v1.1", rev=opts_rev2)}
         )
 
         # Updating a single dependency re-resolves only that one and builds nothing.
@@ -761,8 +761,8 @@ class UpdateCommandTest(MudTestCase):
                     {"name": "basic-leaf", "source": f"git+{leaf_url}?branch=main#{leaf_rev2}"},
                     {
                         "name": "basic-opts",
-                        "version": "2.0.0",
-                        "source": f"git+{opts_url}?tag=v2#{opts_rev2}",
+                        "version": "1.1.0",
+                        "source": f"git+{opts_url}?tag=v1.1#{opts_rev2}",
                         "entry": self.registry_text("basic-opts"),
                     },
                 ]

@@ -31,8 +31,8 @@ struct Declaration {
   std::string ref;   // GIT_TAG as written, or empty
   std::string hash;  // URL_HASH as written ("SHA256=<hex>"), or empty
   std::string where; // "<file>:<line>" of its FetchContent_Declare, for messages; may be empty
-  // Its PATCH_COMMAND, words joined by spaces, or empty. mud does not run it: the source is
-  // built as fetched, and a failed build says so.
+  // Its PATCH_COMMAND, words joined by spaces, or empty. One with a patch is built with the
+  // project, where FetchContent runs the command (wrapped.md, "Built with the project").
   std::string patch = {};
   // Populated with FetchContent_Populate, not made available: only its source is wanted, given
   // to the configure as FETCHCONTENT_SOURCE_DIR_<NAME>.
@@ -233,6 +233,8 @@ struct AddEntry {
   std::string sha256;   // only with `url`; empty = download the archive and compute it
   // A folder: absolute, or relative to the current folder. Written relative to the project.
   std::filesystem::path path;
+  // The package of the same request that it was added for: removing that one removes it too.
+  std::string with = {};
 };
 
 struct AddRequest {
@@ -246,6 +248,13 @@ struct AddRequest {
   std::string initial_manifest;
 };
 
+// A library that stays below a newer version, which may break code written for the one it is at.
+struct Held {
+  std::string name;
+  std::string version;
+  std::string beyond; // the newest version there is
+};
+
 struct Added {
   std::string name;
   std::string label; // "fmt 12.2.1"
@@ -254,6 +263,7 @@ struct Added {
   // removed from mud.toml in the same step.
   // Each as the key it was in and the name.
   std::vector<std::pair<std::string, std::string>> moved_from_machine = {};
+  std::optional<Held> held = {}; // when nobody named a version
 };
 
 struct AddResult {
@@ -272,28 +282,33 @@ struct Removed {
   // The entries its add had taken off [cmake] from-machine and pkg-config-from-machine, which are
   // there again: each as the key and the name.
   std::vector<std::pair<std::string, std::string>> back_to_machine = {};
+  std::string with = {}; // not named itself: the named one that its add had brought it with
 };
 
-// Removes the named entries from the manifest and the lockfile. Nothing is changed when any
-// of the names is not a dependency.
+// Removes the named entries, and those an add brought along with them (AddEntry::with), from the
+// manifest and the lockfile. Nothing is changed when any of the names is not a dependency.
 // `member`: as in AddRequest.
 Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& project_root,
                                                  const std::vector<std::string>& names,
                                                  const std::string& member = {});
 
+// The dependencies that an add brought along with another one, by name, with that one.
+std::map<std::string, std::string> added_along(const std::filesystem::path& project_root);
+
 struct Updated {
   std::string name;
   std::string before; // label before; empty when the lockfile had no such entry
   std::string after;  // label now; empty when the entry was dropped from the lockfile
-  // The version before, when the newest one was taken and has a higher first number: until the
-  // index says which versions fit together, that is what tells of a release that may break code.
-  std::string crossed = {};
-  bool can_go_back = false; // whether `mud update <name>@<crossed>` would be done
+};
+
+struct UpdateResult {
+  std::vector<Updated> changed; // only the entries that did
+  std::vector<Held> held;
 };
 
 // Resolves the named dependencies again (all of them when `names` is empty) and rewrites the
-// lockfile. Returns only the entries that changed. Fetches and builds nothing.
-Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& project_root,
+// lockfile. Fetches and builds nothing.
+Result<UpdateResult> update_dependencies(const std::filesystem::path& project_root,
                                                  const std::vector<std::string>& names);
 
 } // namespace mud

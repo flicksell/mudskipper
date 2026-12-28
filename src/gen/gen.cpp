@@ -617,6 +617,137 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
     out += "_mud_search_first(" + cmake_quoted(link) +
            "\n  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)\n";
   }
+#ifndef _WIN32
+  std::string folders;
+  for (const std::filesystem::path& prefix : prefixes) {
+    std::error_code ignored;
+    if (!std::filesystem::is_directory(prefix / "include", ignored)) continue;
+    folders += "\n  " + cmake_quoted((prefix / "include").generic_string());
+  }
+  if (!folders.empty()) {
+    out += R"(
+# A folder of this machine that holds the headers of many libraries (Homebrew's, vcpkg's) may have
+# a dependency's too, and what a target is given comes before the flags above. A target that is
+# given such a folder, by itself or by what it links, gets the dependency's folder before it, both
+# as system folders: a plain -I comes before every one of those. Not a target that links this
+# machine's copy of the dependency, whose headers it needs.
+function(_mud_library_stem out file)
+  get_filename_component(name "${file}" NAME)
+  string(REGEX REPLACE "^lib|([.][0-9]+)*[.](a|so|dylib|tbd)([.][0-9]+)*$" "" name "${name}")
+  set(${out} "${name}" PARENT_SCOPE)
+endfunction()
+function(_mud_shared_folders)
+  set(count 0)
+  foreach(folder IN LISTS ARGN)
+    file(GLOB headers_${count} RELATIVE "${folder}" "${folder}/*")
+    set(stems_${count} "")
+    file(GLOB libraries "${folder}/../lib/*.a")
+    foreach(library IN LISTS libraries)
+      _mud_library_stem(stem "${library}")
+      list(APPEND stems_${count} "${stem}")
+    endforeach()
+    cmake_path(GET folder PARENT_PATH prefix_${count})
+    math(EXPR count "${count} + 1")
+  endforeach()
+  set(queue "${CMAKE_CURRENT_SOURCE_DIR}")
+  while(queue)
+    list(POP_FRONT queue dir)
+    get_property(subdirectories DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+    list(APPEND queue ${subdirectories})
+    get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+      get_target_property(type ${target} TYPE)
+      if(type MATCHES "^(UTILITY|INTERFACE_LIBRARY)$")
+        continue()
+      endif()
+      # What it is given: its own folders, and those of all it links; and the libraries it links.
+      get_target_property(given ${target} INCLUDE_DIRECTORIES)
+      get_target_property(links ${target} LINK_LIBRARIES)
+      set(seen "")
+      set(linked "")
+      if(NOT links)
+        set(links "")
+      endif()
+      while(NOT links STREQUAL "")
+        list(POP_FRONT links link)
+        if(link MATCHES "^\\$<LINK_ONLY:(.*)>$")
+          set(link "${CMAKE_MATCH_1}")
+        endif()
+        if(IS_ABSOLUTE "${link}")
+          list(APPEND linked "${link}")
+        elseif(TARGET "${link}" AND NOT link IN_LIST seen)
+          list(APPEND seen "${link}")
+          get_target_property(folders "${link}" INTERFACE_INCLUDE_DIRECTORIES)
+          get_target_property(more "${link}" INTERFACE_LINK_LIBRARIES)
+          if(folders)
+            list(APPEND given ${folders})
+          endif()
+          if(more) # else the list would end in -NOTFOUND
+            list(APPEND links ${more})
+          endif()
+          get_target_property(imported "${link}" IMPORTED)
+          get_target_property(kind "${link}" TYPE)
+          if(imported AND NOT kind STREQUAL "INTERFACE_LIBRARY")
+            foreach(property IMPORTED_LOCATION IMPORTED_LOCATION_NOCONFIG IMPORTED_LOCATION_DEBUG
+                IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO)
+              get_target_property(file "${link}" ${property})
+              if(file)
+                list(APPEND linked "${file}")
+              endif()
+            endforeach()
+          endif()
+        endif()
+      endwhile()
+      list(REMOVE_DUPLICATES given)
+      set(first "")
+      set(shared "")
+      set(i 0)
+      while(i LESS count)
+        list(GET ARGN ${i} own)
+        set(machine FALSE)
+        foreach(library IN LISTS linked)
+          _mud_library_stem(stem "${library}")
+          cmake_path(IS_PREFIX prefix_${i} "${library}" NORMALIZE ours)
+          if(stem IN_LIST stems_${i} AND NOT ours)
+            set(machine TRUE)
+          endif()
+        endforeach()
+        foreach(folder IN LISTS given)
+          if(machine OR NOT IS_ABSOLUTE "${folder}" OR folder IN_LIST ARGN)
+            continue()
+          endif()
+          cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${folder}" NORMALIZE in_source)
+          cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${folder}" NORMALIZE in_build)
+          if((in_source OR in_build) AND NOT folder MATCHES "/vcpkg_installed/")
+            continue() # the project's own
+          endif()
+          foreach(header IN LISTS headers_${i})
+            if(EXISTS "${folder}/${header}")
+              list(APPEND first "${own}/.") # so written, it is mud's doing and no sign of use
+              list(APPEND shared "${folder}")
+              break()
+            endif()
+          endforeach()
+        endforeach()
+        math(EXPR i "${i} + 1")
+      endwhile()
+      if(first)
+        list(REMOVE_DUPLICATES first)
+        target_include_directories(${target} SYSTEM BEFORE PRIVATE ${first})
+        target_include_directories(${target} SYSTEM PRIVATE ${shared})
+      endif()
+    endforeach()
+  endwhile()
+endfunction()
+get_property(_mud_deferred GLOBAL PROPERTY _MUD_SHARED_FOLDERS)
+if(NOT _mud_deferred)
+  set_property(GLOBAL PROPERTY _MUD_SHARED_FOLDERS TRUE)
+  cmake_language(DEFER CALL _mud_shared_folders)" + folders + R"()
+endif()
+unset(_mud_deferred)
+)";
+  }
+#endif
   return out + '\n';
 }
 

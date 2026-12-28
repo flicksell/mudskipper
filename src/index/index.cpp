@@ -476,13 +476,22 @@ std::vector<const IndexEntry*> Index::versions(std::string_view name) const {
   return found;
 }
 
-const IndexEntry* Index::find(std::string_view name) const {
+const IndexEntry* Index::newest(std::string_view name, std::string_view beside) const {
   const std::vector<const IndexEntry*> all = versions(name);
   for (auto it = all.rbegin(); it != all.rend(); ++it) {
-    if ((*it)->withdrawn.empty() && !is_prerelease((*it)->version)) {
+    if ((*it)->withdrawn.empty() && !is_prerelease((*it)->version) &&
+        (beside.empty() || compatible_versions((*it)->version, beside, (*it)->breaks_at))) {
       return *it;
     }
   }
+  return nullptr;
+}
+
+const IndexEntry* Index::find(std::string_view name) const {
+  if (const IndexEntry* usable = newest(name)) {
+    return usable;
+  }
+  const std::vector<const IndexEntry*> all = versions(name);
   return all.empty() ? nullptr : all.back();
 }
 
@@ -946,6 +955,9 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
         own->ref_prefix = entry_ref_prefix(entry.source); // the newest version's
       }
     };
+    if (entry.withdrawn.empty()) {
+      map.versions[entry.name].push_back(entry.version);
+    }
     add_index_url(entry.source.url);
     for (const std::string& repo : entry.repositories) {
       add_index_url(repo);
@@ -968,6 +980,9 @@ Result<NameMap> make_name_map(const Index& index, const std::vector<NameSource>&
 
   for (std::size_t i = 0; i < roots.size(); ++i) {
     const NameSource& root = roots[i];
+    if (!root.version.empty()) {
+      map.in_use[root.name] = root.version;
+    }
 
     const auto claim_root_find = [&](std::string_view cmake_name) -> Result<void> {
       if (cmake_name.empty()) {

@@ -183,18 +183,18 @@ MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
 # or a semicolon and another way out ("..., or leave it to this machine with ...", "...; `mud
 # init` writes ..."); not `mud add <name> --git <url>`. A Windows log ends its lines in \r.
 ADD_HELP = re.compile(
-    r"^[ \t]*help: (?:.*?: )?mud add ([A-Za-z0-9_.+-]+)[ \t]*(?:[,;].*)?\r?$", re.M)
+    r"^[ \t]*help: (?:.*?: )?mud add ([A-Za-z0-9_.+-]+)(?: [A-Za-z0-9_.+-]+)*[ \t]*(?:[,;].*)?\r?$", re.M)
 # A lookup mud answered "not found" that an index library could answer, listed before the error.
 MISSING_ADD = re.compile(r"^\s*Missing `[^`]+` \([^)]*\): mud add ([^\s,;]+)\s*$", re.M)
 
 
-def index_names(registry: Path = REPO / "registry") -> dict[str, str]:
+def index_names(libraries: Path = REPO / "index" / "libraries") -> dict[str, str]:
     """Every name the index answers, lower-cased, to its package."""
     names: dict[str, str] = {}
-    for path in sorted(registry.glob("*.toml")):
+    for path in sorted(libraries.glob("*/library.toml")):
         with open(path, "rb") as fh:
             entry = tomllib.load(fh)
-        package = entry.get("name", path.stem)
+        package = entry.get("name", path.parent.name)
         for name in [package, *entry.get("find", [])]:
             names[name.lower()] = package
     return names

@@ -49,7 +49,7 @@ A library given by `path` is recorded by its path alone. Such a project does not
 | `mud add`, `mud remove` | One entry is added or removed |
 | Edit `mud.toml`, then build | Entries that no longer match are pinned again |
 | Build | Libraries that others bring are added. Nothing is removed, since another system may need it |
-| `mud update` | Every tag and branch is looked up again, and the newest index is used. Entries that only other libraries need are dropped, and the next build pins them again |
+| `mud update` | Every tag and branch is looked up again, and libraries of the index move to their newest version before a [breaking release](dependencies.md#breaking-releases). Entries that only other libraries need are dropped, and the next build pins them again, unless that would take them past such a release |
 | `mud update <name>` | The same for one library |
 | `mud update <name>@<version>` | The library is pinned to that version, which may be older |
 

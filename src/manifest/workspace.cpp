@@ -310,6 +310,9 @@ private:
     Entry& known = it->second;
     known.dep.from_overrides = overridden;
     known.dev = known.dev && dev;
+    if (!overridden && !dep.source && is_library_version(dep.version)) {
+      known.dep.asked.emplace_back(member.manifest.name, dep.version);
+    }
     if (first || overridden) {
       return {};
     }

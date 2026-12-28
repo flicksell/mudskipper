@@ -1053,6 +1053,25 @@ About take_about(Context& ctx, toml::table& root) {
   return about;
 }
 
+constexpr std::string_view breaks_at_key = "breaks-at";
+
+// Which number of the library's versions breaks code, taken out of the entry: it says how versions
+// are chosen, not how one is built, so no lockfile records it.
+std::optional<int> take_breaks_at(Context& ctx, toml::table& root) {
+  std::optional<int> out;
+  if (const toml::node* node = root.get(breaks_at_key)) {
+    const auto* number = node->as_integer();
+    if (number == nullptr || number->get() < 0 || number->get() > 4) {
+      ctx.fail(node->source(), ticked(breaks_at_key) + " must be a number from 0 to 4",
+               "1 is the first number of a version, and 0 says that no release breaks code");
+    } else {
+      out = static_cast<int>(number->get());
+    }
+    root.erase(breaks_at_key);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------- an entry in one piece
 
 std::string toml_string(std::string_view text) {
@@ -1190,7 +1209,7 @@ Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::str
           }
         }
       }
-      for (const std::string_view key : {"name", "title"}) {
+      for (const std::string_view key : {std::string_view("name"), std::string_view("title"), breaks_at_key}) {
         if (own.contains(key)) {
           ctx.fail(own.get(key)->source(), ticked(key) + " is the same for every version",
                    "set it in " + std::string(library_file));
@@ -1202,6 +1221,7 @@ Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::str
       std::vector<std::string> path;
       lay_over(ctx, entry, own, path);
       About about = take_about(ctx, entry);
+      const std::optional<int> breaks_at = take_breaks_at(ctx, entry);
       std::string withdrawn;
       if (auto why = Section{ctx, entry, ""}.text("withdrawn")) {
         withdrawn = one_line(*why);
@@ -1226,6 +1246,7 @@ Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::str
       }
       read.about = std::move(about);
       read.withdrawn = std::move(withdrawn);
+      read.breaks_at = breaks_at;
       read.changes = version.changes;
       write_table(read.text, entry, "");
       versions.push_back(std::move(read));

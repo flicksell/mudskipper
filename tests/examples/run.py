@@ -57,6 +57,7 @@ LIST = [
     Example("plain-c", [(["--", "src/main.c"], "came back the same")], edit="src/main.c"),
     Example("sqlite-notes", [(["--", "--check"], "1 of 3 notes")]),
     Example("protobuf-messages", [([], '"name":"Ada Lovelace"')], edit="proto/address_book.proto"),
+    Example("engine-start", [([], "every part started")], tests=True, edit="shaders/camera.glsl"),
     Example("existing-cmake", [(["--", "hello"], "3610a686  hello")], edit="main.cpp"),
 ]
 
@@ -143,7 +144,7 @@ def run_programs(session, example, flags):
 
 
 def check_project(session, example, profile, row):
-    """A mud.toml project: build, run, test, change a file, build again."""
+    """A mud.toml project: build, build again with the libraries in the store, run, test, change a file, build."""
     flags = ["--release"] if profile == "release" else []
     lock = session.folder / "mud.lock"
     committed = contents(lock)
@@ -152,6 +153,8 @@ def check_project(session, example, profile, row):
 
     row["build"] = "fails"
     _, row["first"] = session.mud_command("build", *flags)
+    session.mud_command("clean")
+    _, row["again"] = session.mud_command("build", *flags)
     row["build"] = "yes"
     if example.runs:
         row["run"] = "fails"
@@ -248,12 +251,12 @@ def table(rows):
     order = {example.name: at for at, example in enumerate(LIST)}
     rows = sorted(rows, key=lambda row: (order[row["example"]], row["system"], row["profile"]))
     seconds = lambda row, key: f"{row[key]:.1f} s" if key in row else ""
-    lines = ["| Example | System | Profile | Builds | Runs | Tests | First build | Rebuild | Failure |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| Example | System | Profile | Builds | Runs | Tests | First build | From the store | One change | Failure |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for row in rows:
         lines.append(f"| {row['example']} | {row['system']} | {row['profile']} | {row.get('build', '')} | "
                      f"{row.get('run', '')} | {row.get('test', '')} | {seconds(row, 'first')} | "
-                     f"{seconds(row, 'rebuild')} | {row.get('failure', '')} |")
+                     f"{seconds(row, 'again')} | {seconds(row, 'rebuild')} | {row.get('failure', '')} |")
     return "\n".join(lines) + "\n"
 
 

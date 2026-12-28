@@ -841,4 +841,31 @@ int compare_versions(std::string_view a, std::string_view b) {
          static_cast<int>(first.prerelease.has_value());
 }
 
+bool compatible_versions(std::string_view a, std::string_view b, std::optional<int> breaks_at) {
+  const std::vector<std::string_view> left = read_library_version(a).numbers;
+  const std::vector<std::string_view> right = read_library_version(b).numbers;
+  if (!breaks_at) {
+    // The first number of a date is a year, or holds one: 2026.12.8, 20190702.
+    const auto is_date = [](const std::vector<std::string_view>& numbers) {
+      return compare_numbers(numbers.front(), "1990") >= 0;
+    };
+    if (is_date(left) || is_date(right)) {
+      return is_date(left) && is_date(right);
+    }
+  }
+  const std::size_t written = std::min(left.size(), right.size());
+  for (std::size_t at = 0; at < written; ++at) {
+    if (breaks_at && at >= static_cast<std::size_t>(*breaks_at)) {
+      return true;
+    }
+    if (compare_numbers(left[at], right[at]) != 0) {
+      return false;
+    }
+    if (!breaks_at && compare_numbers(left[at], "0") != 0) {
+      return true;
+    }
+  }
+  return true;
+}
+
 } // namespace mud

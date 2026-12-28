@@ -1387,6 +1387,12 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
 
 } // namespace
 
+std::string option_text(const OptionValue& value) {
+  if (const auto* text = std::get_if<std::string>(&value)) return *text;
+  if (const auto* flag = std::get_if<bool>(&value)) return *flag ? "ON" : "OFF";
+  return std::to_string(std::get<std::int64_t>(value));
+}
+
 std::string generated_variable_help(const Manifest& manifest, std::string_view name) {
   if (name == "CMAKE_CXX_STANDARD") return "set `cpp` in [package]";
   if (name == "CMAKE_C_STANDARD" && manifest.c) return "set `c` in [package]";
