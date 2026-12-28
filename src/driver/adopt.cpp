@@ -28,6 +28,7 @@
 #include "manifest/manifest.hpp"
 #include "nlohmann/json.hpp"
 #include "util/build_output.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -472,7 +473,7 @@ std::string missing_hint(const MissingLookup& missing) {
 #elif defined(_WIN32)
   return missing_hint(missing, Os::windows, "");
 #else
-  return missing_hint(missing, Os::linux_os, read_file("/etc/os-release").value_or(""));
+  return missing_hint(missing, Os::linux_os, host_os_release());
 #endif
 }
 

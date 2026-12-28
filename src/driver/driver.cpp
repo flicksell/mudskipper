@@ -35,6 +35,7 @@
 #include "source/source.hpp"
 #include "util/build_output.hpp"
 #include "util/credentials.hpp"
+#include "util/distribution.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -223,6 +224,8 @@ struct State {
   // profile -> the store prefixes of the dependency graph, and their folders of .pc files
   std::map<std::string, std::vector<std::string>> prefixes;
   std::map<std::string, std::vector<std::string>> pkgconfig;
+  // profile -> the DLLs of the graph, which its programs need beside them. Windows only.
+  std::map<std::string, std::vector<std::string>> dlls;
   // profile -> the declared packages its last configure gave to FetchContent_Populate, by
   // FETCHCONTENT_SOURCE_DIR_<NAME>: made by that configure, though the hook did not see it.
   std::map<std::string, std::vector<std::string>> populated;
@@ -327,6 +330,7 @@ State read_state(const fs::path& path) {
   }
   read_lists(json, "prefixes", state.prefixes);
   read_lists(json, "pkgconfig", state.pkgconfig);
+  read_lists(json, "dlls", state.dlls);
   read_lists(json, "populated", state.populated);
   read_lists(json, "built_with", state.built_with);
   read_lists(json, "host_programs", state.host_programs);
@@ -402,6 +406,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   json["roots"] = state.roots;
   json["prefixes"] = state.prefixes;
   json["pkgconfig"] = state.pkgconfig;
+  if (!state.dlls.empty()) {
+    json["dlls"] = state.dlls;
+  }
   if (!state.populated.empty()) {
     json["populated"] = state.populated;
   }
@@ -608,9 +615,10 @@ std::string configure_environment(const Manifest& manifest) {
   if (!manifest.from_machine.empty() || !manifest.variables_from_machine.empty() ||
       !manifest.pkg_config_from_machine.empty()) {
     for (const std::string& name : machine_environment_names(inherited_environment())) {
-      // Folders of the shell and of temporary files, which change from one terminal to the next.
+      // Folders of the shell and of temporary files, which change from one terminal to the next
+      // (TEMPDIR with each nix-shell).
       if (const auto value = get_env(name);
-          value && name != "TMPDIR" && !name.ends_with("ZDOTDIR")) {
+          value && name != "TMPDIR" && name != "TEMPDIR" && !name.ends_with("ZDOTDIR")) {
         text += name + "=" + *value + "\n";
       }
     }
@@ -717,6 +725,67 @@ std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
     texts.push_back(path.string());
   }
   return texts;
+}
+
+// The DLLs of the graph's shared libraries.
+std::vector<std::string> dlls_of(const Graph& graph) {
+  std::vector<std::string> dlls;
+  for (const ResolvedPackage& package : graph.packages) {
+    for (const fs::path& library : package.shared) {
+      if (same_path(library.extension().string(), ".dll")) {
+        dlls.push_back(library.string());
+      }
+    }
+  }
+  return dlls;
+}
+
+// Copies `dlls` into each folder of `build_dir` that holds a program of the build: Windows looks for
+// them there, also when the program is started by hand (interception.md, "Shared libraries"). All of
+// them, since one may be loaded while the program runs, which nothing in the build says.
+Result<void> place_dlls(const Package& package, const fs::path& build_dir,
+                        const std::vector<std::string>& dlls) {
+  if (dlls.empty()) {
+    return {};
+  }
+  std::set<fs::path> folders = {build_dir / "bin"}; // where every program of a mud.toml is
+  if (is_wrapped(package)) {
+    auto programs = wrapped::executables(build_dir);
+    if (!programs) {
+      return std::unexpected(programs.error());
+    }
+    folders.clear();
+    for (const wrapped::Executable& program : *programs) {
+      folders.insert(program.file.parent_path());
+    }
+  }
+  for (const fs::path& folder : folders) {
+    std::error_code error;
+    if (!fs::is_directory(folder, error)) {
+      continue; // its programs are not built yet
+    }
+    for (const fs::path dll : dlls) {
+      const fs::path copy = folder / dll.filename();
+      const auto time = fs::last_write_time(dll, error);
+      std::error_code none;
+      if (!error && fs::file_size(copy, none) == fs::file_size(dll, error) && !none &&
+          fs::last_write_time(copy, none) == time) {
+        continue;
+      }
+      if (!error) {
+        fs::copy_file(dll, copy, fs::copy_options::overwrite_existing, error);
+      }
+      if (!error) {
+        fs::last_write_time(copy, time, error);
+      }
+      if (error) {
+        return fail("cannot copy " + dll.string() + " to " + copy.string() + ": " +
+                        os_message(error),
+                    "a program that uses it may still be running");
+      }
+    }
+  }
+  return {};
 }
 
 // The whole environment of a CMake process for the project (toolchain.md, "Build
@@ -1050,15 +1119,6 @@ constexpr Os this_os() {
 #endif
 }
 
-// The text of /etc/os-release on Linux, for system-package install hints; empty elsewhere.
-std::string os_release() {
-#if defined(__linux__)
-  return read_file("/etc/os-release").value_or("");
-#else
-  return {};
-#endif
-}
-
 // The names of the packages the lockfile pins for the project's FetchContent declarations.
 std::set<std::string> declared_names(const fs::path& project_root) {
   std::set<std::string> names;
@@ -1117,7 +1177,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
     return std::nullopt;
   }
   return wrapped::diagnose_configure_failure(package.manifest.name, requests, *names, this_os(),
-                                             os_release());
+                                             host_os_release());
 }
 
 // The FetchContent declarations of the project that the last configure stopped at: requests
@@ -1771,6 +1831,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
 
   Command configure;
   configure.program = tools.cmake;
+  const std::vector<std::string> dlls = dlls_of(graph);
+  add_dll_folders(*env, {dlls.begin(), dlls.end()}); // for what it tries to run
   configure.base_env = *env;
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
   configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(),
@@ -2270,6 +2332,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   state.roots[profile_name] = root_path;
   state.prefixes[profile_name] = graph_prefixes;
   state.pkgconfig[profile_name] = graph_pkgconfig;
+  state.dlls.erase(profile_name);
+  if (!dlls.empty()) {
+    state.dlls[profile_name] = dlls;
+  }
   state.populated[profile_name] = populated_packages;
   state.machine_lists[profile_name] = machine_lists;
   state.modules[profile_name] = modules_stamp;
@@ -2443,8 +2509,38 @@ bool prefixes_exist(const State& state, const std::string& profile) {
   }
   std::error_code error;
   return std::all_of(all.begin(), all.end(), [&](const std::string& prefix) {
-    return fs::is_regular_file(fs::path(prefix) / names::entry_meta, error);
+    const fs::path meta = fs::path(prefix) / names::entry_meta;
+    return fs::is_regular_file(meta, error) && fs::file_size(meta, error) > 0;
   });
+}
+
+// Whether each store entry the last build used still has all its files: more work than
+// prefixes_exist, so asked only when a build failed.
+bool entries_whole(const State& state, const std::string& profile) {
+  const auto recorded = state.prefixes.find(profile);
+  return recorded == state.prefixes.end() ||
+         std::ranges::all_of(recorded->second,
+                             [](const std::string& prefix) { return entry_whole(prefix); });
+}
+
+// Whether the last build in `build_dir` was made at a time that is still to come: the clock was set
+// back since. An edit made now looks older than what was built from the file before, and Ninja would
+// leave that alone.
+bool built_in_the_future(const fs::path& build_dir) {
+  std::error_code error;
+  const auto last = fs::last_write_time(build_dir / ".ninja_log", error);
+  if (error || last <= fs::file_time_type::clock::now()) {
+    return false;
+  }
+  // By the clock that gives the files their times, which for a folder of another machine is not ours.
+  const fs::path probe = build_dir / "clock";
+  if (!write_file(probe, "")) {
+    return false;
+  }
+  const auto now = fs::last_write_time(probe, error);
+  const bool future = !error && last > now + std::chrono::seconds(2);
+  fs::remove(probe, error);
+  return future;
 }
 
 // Whether a CMake file of the project that says DOWNLOAD, or made a recorded download, was edited
@@ -2537,6 +2633,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   std::string hash = input_hash(options, project, tools);
   State state = read_state(dir / "state.json");
   std::error_code ignored;
+  if (built_in_the_future(build_dir)) {
+    warning("the clock was set back since the last build, so what was built looks newer than what "
+            "is edited now: everything is built again");
+    if (auto removed = remove_folder(build_dir); !removed) {
+      return std::unexpected(removed.error());
+    }
+  }
   bool current = state.hash == hash &&
                        fs::is_regular_file(build_dir / "build.ninja", ignored) &&
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
@@ -2829,6 +2932,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (!env) {
       return std::unexpected(env.error());
     }
+    std::vector<std::string> dlls; // `state` is read again after a configure
+    if (const auto recorded = state.dlls.find(profile_name); recorded != state.dlls.end()) {
+      dlls = recorded->second;
+    }
+    add_dll_folders(*env, {dlls.begin(), dlls.end()});
     std::vector<std::string> wanted;
     for (const std::string& member : project.selected) {
       // Everything in its folder of the build, and through Ninja what that needs.
@@ -2877,6 +2985,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
     }
     if (built->exit_code != 0) {
+      // A file of a library is gone from the store: that library is built again.
+      if (!entries_whole(state, profile_name)) {
+        current = false;
+        continue;
+      }
       if (is_wrapped(package) && !open) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
           return std::unexpected(std::move(*wrapped_error));
@@ -2970,7 +3083,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help += (help.empty() ? "" : "; ") + old_tool;
       }
       if (const std::string lacking =
-              lacking_help(files, state.prefixes[profile_name], os_release());
+              lacking_help(files, state.prefixes[profile_name], host_os_release());
           !lacking.empty()) {
         help += (help.empty() ? "" : "; ") + lacking;
       }
@@ -2998,6 +3111,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       if (auto wrapped_error = read_wrapped_error(build_dir)) {
         return std::unexpected(std::move(*wrapped_error));
       }
+    }
+    if (auto placed = place_dlls(package, build_dir, dlls); !placed) {
+      return std::unexpected(placed.error());
     }
     const std::set<std::string> dependencies = dependency_names(package.manifest);
     std::vector<std::string> built_with(dependencies.begin(), dependencies.end());
@@ -3291,6 +3407,10 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   if (!env) {
     return std::unexpected(env.error());
   }
+  const auto recorded_dlls = state.dlls.find(std::string(to_string(options.profile)));
+  const std::vector<std::string> dlls =
+      recorded_dlls == state.dlls.end() ? std::vector<std::string>() : recorded_dlls->second;
+  add_dll_folders(*env, {dlls.begin(), dlls.end()});
   std::error_code ignored;
   fs::remove(built.build_dir / wrapped_error_file, ignored);
   auto ran = run_ninja(tools, built.build_dir, std::move(*env), options, {target},
@@ -3308,6 +3428,9 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
     return fail("building " + ticked(target) + " failed");
   }
   if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
+  if (auto placed = place_dlls(built.package, built.build_dir, dlls); !placed) {
+    return std::unexpected(placed.error());
+  }
   if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
     return std::unexpected(copied.error());
   }
@@ -3776,9 +3899,12 @@ Result<void> clean(const std::filesystem::path& project_root) {
     }
     // What says that a build folder is whole goes first: a program that has a file of it open
     // stops the removal half-way on Windows, and the next build then starts from nothing.
-    std::ranges::sort(entries, {}, [&](const fs::path& entry) {
-      return std::pair(entry.filename() != "state.json", entry);
+    // That holds for the folder of each toolchain file as well.
+    std::ranges::sort(entries);
+    std::erase_if(entries, [&](const fs::path& entry) {
+      return std::ranges::find(states, entry) != states.end();
     });
+    entries.insert(entries.begin(), states.begin(), states.end());
     for (const fs::path& entry : entries) {
       if (auto removed = remove_folder(entry); !removed) {
         return removed;

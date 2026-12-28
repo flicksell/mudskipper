@@ -4,8 +4,10 @@
 #include <iterator>
 #include <map>
 #include <system_error>
+#include <utility>
 
 #include "driver/driver.hpp"
+#include "spec/spec.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
 #include "util/text.hpp"
@@ -130,13 +132,18 @@ std::set<std::string> pointed_at(const std::set<std::string>& names, const Error
 
 std::string wanted_shared(const StorePackage& package, std::string_view output) {
   const std::vector<std::string> files = library_files(package.prefix);
+  std::string_view before; // CMake breaks a message after a path as long as the store's
   for (const std::string_view line : lines_of(output)) {
+    const std::string_view above = std::exchange(before, line);
     if (line.find(" -o ") != std::string_view::npos ||
         line.find("shared") == std::string_view::npos || line.starts_with("-- ")) {
       continue;
     }
     for (const std::string& file : files) {
-      if (names_file(line, file)) return file;
+      if (names_file(line, file) ||
+          (above.find(" -o ") == std::string_view::npos && names_file(above, file))) {
+        return file;
+      }
     }
   }
   return static_form(files, missing_files(output));
@@ -173,8 +180,9 @@ std::string way_back(const std::set<std::string>& dependencies,
   const auto package = std::ranges::find(failure.packages, name, &StorePackage::name);
   if (package != failure.packages.end() &&
       !wanted_shared(*package, complaints(failure.output)).empty()) {
-    return "`" + name + "` cannot come from mud, which builds static libraries, while this project "
-           "needs it as a shared one: " + undo(name);
+    return "this project needs `" + name + "` as a shared library: set `options = { " +
+           std::string(shared_option) + " = true }` on it in " + std::string(names::manifest) +
+           ", or " + undo(name);
   }
   if (built_with) {
     return "the last build that worked was without `" + name + "`: " + undo(name);

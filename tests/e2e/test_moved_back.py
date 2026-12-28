@@ -268,8 +268,8 @@ class MovedBack(MudTestCase):
         failed = self.mud("build", cwd=project, env=env)
         self.assertExit(failed, 1)
         _, help_line = self.assertErrorFormat(failed, require_help=True)
-        self.assertIn("`gull` cannot come from mud, which builds static libraries, while this "
-                      "project needs it as a shared one: " + UNDO, help_line)
+        self.assertIn("this project needs `gull` as a shared library: set `options = "
+                      "{ BUILD_SHARED_LIBS = true }` on it in mud.toml, or " + UNDO, help_line)
         self.assertNotIn("Missing", failed.err)
         # That one stays on the machine, and the other one stays moved.
         self.assertOk(self.mud("remove", "gull", cwd=project, env=env))

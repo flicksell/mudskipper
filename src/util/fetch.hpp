@@ -19,7 +19,8 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
 std::uintmax_t content_length(std::string_view headers);
 
 // What to do about `reason`, a failure curl or git gives, when it is that the network cannot be
-// reached; else empty.
+// reached, or that this machine has no certificates to check a server with (a container image
+// without `ca-certificates`); else empty.
 std::string network_help(std::string_view reason);
 
 // What an archive is, by its first bytes, whatever its name: a NuGet package (.nupkg) is a zip

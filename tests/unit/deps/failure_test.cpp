@@ -5,8 +5,9 @@
 #include <vector>
 
 #include "deps/failure.hpp"
+#include "util/fs.hpp"
 
-using mud::deps::disk_full;
+using mud::disk_full;
 using mud::deps::unfetched_submodule;
 
 namespace {

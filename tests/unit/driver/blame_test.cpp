@@ -101,10 +101,14 @@ TEST_CASE("blame: the way back names one library, or those that may be meant") {
   store.failure.output = "x.c: fatal error: 'libusb-1.0/libusb.h' file not found\n";
   CHECK(back({"libusb", "zlib"}, std::nullopt) ==
         "`libusb` from mud is the likely cause: " + undo);
-  store.failure.output = "CMake Error:\n  \"libusb-1.0.a\" is not a .so shared library\n";
-  for (const auto& before : {std::optional<Names>(), std::optional<Names>(Names{})}) {
-    CHECK(back({"libusb"}, before) ==
-          "`libusb` cannot come from mud, which builds static libraries, while this project needs "
-          "it as a shared one: " + undo);
+  for (const char* output :
+       {"CMake Error:\n  \"libusb-1.0.a\" is not a .so shared library\n",
+        "CMake Error:\n  \"/store/libusb/lib/libusb-1.0.a\"\n  is not a .so shared library\n"}) {
+    store.failure.output = output;
+    for (const auto& before : {std::optional<Names>(), std::optional<Names>(Names{})}) {
+      CHECK(back({"libusb"}, before) ==
+            "this project needs `libusb` as a shared library: set `options = { BUILD_SHARED_LIBS = "
+            "true }` on it in mud.toml, or " + undo);
+    }
   }
 }

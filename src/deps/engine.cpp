@@ -40,6 +40,7 @@
 #include "source/source.hpp"
 #include "store/store.hpp"
 #include "util/build_output.hpp"
+#include "util/distribution.hpp"
 #include "util/fetch.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
@@ -139,6 +140,31 @@ std::optional<Error> unreached_by_target(const std::string& name, const Settings
                exit_failure};
 }
 
+// Why a library whose settings ask for a shared one cannot be built so, when it cannot
+// (interception.md, "Shared libraries").
+std::optional<Error> shared_refused(const std::string& name, const Settings& settings,
+                                    bool mud_project, const Profile& profile) {
+  const std::string option(shared_option);
+  const auto refuse = [&](const std::string& why, std::string help) {
+    return Error{ticked(name) + " is asked for as a shared library (" + ticked(option) + "), " + why,
+                 std::move(help), exit_failure};
+  };
+  const std::string without = "remove " + ticked(option) + " from its entry for the static library";
+  if (mud_project) {
+    return refuse("and it is a mud project, which mud builds as a static one", without);
+  }
+  if (settings.build == "sources" || settings.build == "commands") {
+    return refuse("and it is built by a recipe, which makes a static one",
+                  without + "; only a library with a CMake build of its own can be a shared one");
+  }
+  if (profile.msvc_runtime && profile.msvc_runtime->starts_with("MT")) {
+    return refuse("and this project links the static MSVC runtime, of which each DLL would have a "
+                  "copy of its own",
+                  "use the DLL runtime, or " + without);
+  }
+  return std::nullopt;
+}
+
 // The folders of the Vulkan SDK that VULKAN_SDK names: that one, and on macOS MoltenVK beside it,
 // where CMake's Find module looks too.
 std::vector<fs::path> vulkan_sdk_folders() {
@@ -162,6 +188,14 @@ HookState make_hook_state(const std::vector<const ResolvedPackage*>& packages,
   state.known = deps::known_packages(packages, all);
   state.system_allowlist = system_allowlist(system_built_for(compiler));
   state.tool_allowlist = tool_allowlist(python);
+  for (const ResolvedPackage* package : packages) {
+    for (const fs::path& library : package->shared) {
+      if (const fs::path folder = library.parent_path();
+          std::ranges::find(state.run_paths, folder) == state.run_paths.end()) {
+        state.run_paths.push_back(folder);
+      }
+    }
+  }
   if (foreign(compiler)) {
     return state; // the Vulkan SDK of this machine is for this machine
   }
@@ -223,7 +257,7 @@ std::string failure_help(const fs::path& log, const Captured& output, const fs::
                          const fs::path& copy, const Pin& pin, const Compiler& compiler) {
   std::string help = "see " + log.string();
   const std::string text = output.out + "\n" + output.err;
-  if (deps::disk_full(text)) {
+  if (disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
   }
   // The log is beside the build folder, under its name.
@@ -357,11 +391,6 @@ constexpr char path_separator = ';'; // of PATH
 constexpr char path_separator = ':'; // of PATH
 #endif
 
-// The text of /etc/os-release on Linux, for install hints; empty elsewhere.
-std::string os_release() {
-  return current_os() == Os::linux_os ? read_file("/etc/os-release").value_or("") : std::string();
-}
-
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
 // environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's;
 // `own` holds mud's CMake and Ninja, for a machine without them, and the Python it chose. A Meson
@@ -442,10 +471,10 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     if (!found.contains(tool) && !needed.empty()) {
       return fail(ticked(name) + " needs " + ticked(tool) + " " + needed + " or newer" +
                       (old.empty() ? ", which is not installed" : ", and " + old),
-                  deps::new_meson_help(needed, current_os()));
+                  deps::new_meson_help(needed, current_os(), host_os_release(), !old.empty()));
     }
     if (!found.contains(tool)) {
-      std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
+      std::string help = deps::tool_install_help(tool, current_os(), host_os_release(), "");
       if (!passed_over.empty()) {
         help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
       }
@@ -801,6 +830,26 @@ private:
   Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
                                    const Pin& library_pin, const fs::path& library_dir);
   Result<LockedPackage> pin(const PackageSpec& spec);
+  // For the help of a failed configure on Linux: what the index says that the machine needs first
+  // for `name`, which the lockfile's copy of the entry leaves out; empty when it says nothing for
+  // this distribution, or the build is for another system, whose packages are not this machine's.
+  std::string needed_first(std::string_view name) const {
+    if (compiler_.target) {
+      return {};
+    }
+    const Distribution distribution = distribution_of(host_os_release());
+    constexpr PackageNames managers = {"apt", "dnf", "", "pacman", ""};
+    const IndexEntry* indexed = index_entry(name) != nullptr ? available_.find(name) : nullptr;
+    if (indexed == nullptr) {
+      return {};
+    }
+    const auto packages =
+        indexed->about.install_first.find(std::string(name_in(managers, distribution)));
+    return packages == indexed->about.install_first.end()
+               ? std::string()
+               : "; it needs packages of the system, so if they are not installed: " +
+                     install_command(distribution, packages->second);
+  }
   void warn_once(const std::string& message) {
     if (said_.insert(message).second) {
       warning(message);
@@ -1298,6 +1347,11 @@ Engine::environment(const std::vector<const ResolvedPackage*>& closure, const Bu
   if (std::string flags = link_flags(prefixes); !flags.empty()) {
     env["LDFLAGS"] = std::move(flags);
   }
+  std::vector<fs::path> shared;
+  for (const ResolvedPackage* package : closure) {
+    shared.insert(shared.end(), package->shared.begin(), package->shared.end());
+  }
+  add_dll_folders(env, shared);
   return env;
 }
 
@@ -1590,6 +1644,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
                    request_.msvc_runtime, request_.debug_dependencies);
+  if (asks_for_shared(settings)) {
+    if (auto refused = shared_refused(name, settings, project && project->package, profile)) {
+      return std::unexpected(std::move(*refused));
+    }
+  }
   const std::string profile_id = profile_key(profile);
   build.build_type = profile.build_type;
   build.profile = profile;
@@ -1913,8 +1972,11 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       announced = true;
     }
     const auto closure = closure_of(build.deps);
-    if (auto written = write_hook_state(hook_dir, hook_state_for(closure, build.host_programs));
-        !written) {
+    HookState told = hook_state_for(closure, build.host_programs);
+    if (asks_for_shared(settings)) { // its libraries may load one another
+      told.run_paths.push_back(layout_.entry_dir(name, build.key) / "lib");
+    }
+    if (auto written = write_hook_state(hook_dir, told); !written) {
       return std::unexpected(written.error());
     }
     auto env = environment(closure, build);
@@ -2103,12 +2165,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (decision->missing_system) {
       return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
                       ", a system package that is not installed",
-                  deps::system_install_help(*decision->missing_system, os_release()));
+                  deps::system_install_help(*decision->missing_system, host_os_release()));
     }
     if (decision->missing_tool) {
       const std::string program = tool_program(*decision->missing_tool, current_os());
       return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
-                  deps::dependency_tool_help(program, current_os(), os_release()));
+                  deps::dependency_tool_help(program, current_os(), host_os_release()));
     }
     // A configure that failed for no lookup it had to have, and that writes into its source, runs
     // again in a copy of it before anything is guessed from the failure. This pass's lookups
@@ -2255,7 +2317,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       if (decision->configure_error) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
-                                 build.pin, compiler_));
+                                 build.pin, compiler_) +
+                        needed_first(name));
       }
       return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
                                  "found no source for",
@@ -2565,11 +2628,11 @@ Result<std::pair<Pin, std::string>> Engine::pin_declared_archive(
 
 Result<void> Engine::write_toolchain(Build& build, const std::string& text) const {
   build.toolchain = layout_.toolchain_file(sha256_hex(text));
-  std::error_code error;
-  if (fs::is_regular_file(build.toolchain, error)) {
-    return {};
+  // Compared, not only looked for: one that was cut short would build without mud's flags.
+  if (auto written = write_file_if_changed(build.toolchain, text); !written) {
+    return std::unexpected(written.error());
   }
-  return write_file(build.toolchain, text);
+  return {};
 }
 
 // store.md, "Sources": a build that writes into its source gets a copy of it, under the build
@@ -3274,17 +3337,38 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (!lacked.empty()) {
     warning(ticked(name) + " looked for libraries this machine does not have, and is built without "
             "what needs them: " + deps::platform_lacks_text(lacked) + "; " +
-            deps::platform_lacks_help(lacked, os_release()));
+            deps::platform_lacks_help(lacked, host_os_release()));
   }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {
     return discard(shared.error());
   }
-  if (!shared->empty()) {
+  const bool asked_shared = asks_for_shared(build.spec.settings);
+  if (!asked_shared && !shared->empty()) {
     return discard(Error{ticked(name) + " installs a shared library: " + shared->front(),
                          "set the library's own option that switches its shared build off, in "
-                         "`options`; dependencies are static",
+                         "`options`; for the shared library itself, set " +
+                             ticked(std::string(shared_option) + " = true") + " there",
                          exit_failure});
+  }
+  if (asked_shared) {
+    std::vector<fs::path> prefixes = {prefix};
+    prefixes.insert(prefixes.end(), built_against.begin(), built_against.end());
+    auto leaks = check_shared_libraries(prefix, *shared, roots, prefixes);
+    if (!leaks) {
+      return discard(leaks.error());
+    }
+    if (!leaks->empty()) {
+      return discard(leak_error(*leaks));
+    }
+    if (compiler_.stdlib == "msvc" && !shared->empty() && !installs_import_library(prefix)) {
+      return discard(Error{ticked(name) + " installs " + shared->front() +
+                               ", which exports nothing that a program could link",
+                           "its sources mark nothing for export: set "
+                           "`CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true` in its `options` to export "
+                           "every function",
+                           exit_failure});
+    }
   }
   ProbeRequest probe;
   probe.tools = tools_;
@@ -3374,6 +3458,19 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
       candidates.push_back(ExportedPackage{broken.find, false, {}, broken.targets});
     }
   }
+  // Of a library that installs its static build too, the default is the kind that is asked for.
+  if (asked_shared) {
+    const auto is = [](std::string_view type) {
+      return [type](const ExportedTarget& target) { return target.type == type; };
+    };
+    if (std::ranges::any_of(candidates, [&](const ExportedPackage& package) {
+          return std::ranges::any_of(package.targets, is("SHARED_LIBRARY"));
+        })) {
+      for (ExportedPackage& package : candidates) {
+        std::erase_if(package.targets, is("STATIC_LIBRARY"));
+      }
+    }
+  }
   if (candidates.empty() && !programs) {
     if (discovery->broken.empty()) {
       return discard(Error{ticked(name) + " installs no CMake package",
@@ -3452,6 +3549,22 @@ Result<const ResolvedPackage*> Engine::finish(const Build& build, EntryMeta meta
   package.declared = is_declared(build.name);
   if (package.declared) {
     package.url_hash = declared_.at(build.name).url_hash;
+  }
+  // Here and not only where it is built: an entry of an older mud may have been built all the same.
+  if (asks_for_shared(package.settings)) {
+    auto shared = find_shared_libraries(package.prefix);
+    if (!shared) {
+      return std::unexpected(shared.error());
+    }
+    if (shared->empty()) {
+      return fail(ticked(build.name) + " is asked for as a shared library (" +
+                      ticked(shared_option) + "), and its build installs none",
+                  "set the library's own option for its shared build in `options`, if it has one; "
+                  "else remove " + ticked(shared_option) + " from its entry for the static library");
+    }
+    for (const std::string& library : *shared) {
+      package.shared.push_back(package.prefix / library);
+    }
   }
   const ManifestDep* own = entry(build.name);
   // A declared package is linked by the project's own CMake, by the names it chooses.
@@ -4541,13 +4654,15 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
       return std::unexpected(written.error());
     }
   }
-  if (auto written = write_file(files->manifest_path, edits.text); !written) {
-    return std::unexpected(written.error());
-  }
+  // The lockfile first: when this is stopped between the two, it holds a pin too many, which does
+  // no harm. The other way round, a new mud.toml would stand without the pins of .mud/mud.lock.
   if (edits.pinned) {
     if (auto saved = save_lockfile(request.project_root, edits.lockfile); !saved) {
       return std::unexpected(saved.error());
     }
+  }
+  if (auto written = write_file(files->manifest_path, edits.text); !written) {
+    return std::unexpected(written.error());
   }
   if (old_lockfile != request.project_root / names::lockfile) {
     std::error_code ignored;

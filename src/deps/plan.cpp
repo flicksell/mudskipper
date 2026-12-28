@@ -165,6 +165,16 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   if (manifest != nullptr) {
     layered = merge_settings(layered, manifest->settings);
   }
+  // Asked for as a shared library, one is not looked up as a static one, whatever the index says of
+  // the static build: `<Name>_USE_STATIC_LIBS` is what CMake's Find modules call that.
+  if (asks_for_shared(layered)) {
+    for (auto& [variable, value] : layered.find_variables) {
+      if (variable.ends_with("_USE_STATIC_LIBS") &&
+          (manifest == nullptr || !manifest->settings.find_variables.contains(variable))) {
+        value = "OFF";
+      }
+    }
+  }
   spec.settings = std::move(layered);
   if (manifest != nullptr || has_own) {
     if (auto checked = check_merged_module_only(name, spec.settings, has_own); !checked) {

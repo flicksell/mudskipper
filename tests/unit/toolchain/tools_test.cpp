@@ -195,6 +195,68 @@ TEST_CASE("ensure_tools uses MUD_CMAKE and MUD_NINJA as they are") {
   CHECK_FALSE(fs::exists(fixture.home)); // nothing was downloaded
 }
 
+TEST_CASE("the archives for Linux run where glibc's loader is") {
+  using mud::internal::downloads_run;
+  test::TempDir root; // Alpine's: /lib64 does not exist
+  CHECK_FALSE(downloads_run(Os::linux_os, Arch::x86_64, root.path));
+  CHECK_FALSE(downloads_run(Os::linux_os, Arch::arm64, root.path));
+  CHECK(downloads_run(Os::macos, Arch::arm64, root.path));
+  CHECK(downloads_run(Os::windows, Arch::x86_64, root.path));
+  test::put(root.path / "lib/ld-musl-x86_64.so.1", "");
+  CHECK_FALSE(downloads_run(Os::linux_os, Arch::x86_64, root.path));
+  test::put(root.path / "lib64/ld-linux-x86-64.so.2", "");
+  CHECK(downloads_run(Os::linux_os, Arch::x86_64, root.path));
+  CHECK_FALSE(downloads_run(Os::linux_os, Arch::arm64, root.path));
+  test::put(root.path / "lib/ld-linux-aarch64.so.1", "");
+  CHECK(downloads_run(Os::linux_os, Arch::arm64, root.path));
+}
+
+TEST_CASE("where the downloads cannot run, the tools are the ones on PATH" * test::unix_only) {
+  Fixture fixture;
+  const fs::path bin = fixture.temp.path / "bin";
+  fs::create_directories(bin);
+  ScopedEnv path("PATH", bin.string() + ":/usr/bin:/bin");
+
+  fake_tool(bin / "cmake", "cmake version 4.1.2");
+  fake_tool(bin / "samu", "1.9.0");
+  fs::create_symlink("samu", bin / "ninja"); // as Alpine's samurai installs it
+  const auto samurai = ensure_tools_from(fixture.cmake, fixture.ninja, false);
+  REQUIRE_FALSE(samurai.has_value());
+  CHECK(contains(samurai.error().message, "needs glibc, which this system does not have"));
+  CHECK(contains(samurai.error().message, (bin / "ninja").string() + " is samurai"));
+  CHECK_FALSE(samurai.error().help.empty());
+
+  fs::remove(bin / "ninja");
+  fake_tool(bin / "ninja", "1.12.1");
+  const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja, false);
+  REQUIRE(tools.has_value());
+  CHECK(tools->cmake == bin / "cmake");
+  CHECK(tools->ninja == bin / "ninja");
+  CHECK(tools->cmake_version == "4.1.2"); // asked, not the archive's
+  CHECK_FALSE(fs::exists(fixture.home)); // nothing was downloaded
+
+  // The variables still come first.
+  const fs::path given = fake_tool(fixture.temp.path / "given", "cmake version 3.31.0");
+  ScopedEnv set_cmake("MUD_CMAKE", given.string());
+  const auto named = ensure_tools_from(fixture.cmake, fixture.ninja, false);
+  REQUIRE(named.has_value());
+  CHECK(named->cmake == given);
+}
+
+TEST_CASE("a download that does not start is reported and not installed" * test::unix_only) {
+  Fixture fixture;
+  fs::remove_all(fixture.temp.path / "cmake-content");
+  fake_tool(fixture.temp.path / "cmake-content/cmake-9.8.7-test/bin/cmake", "no", 3);
+  const ToolArchive broken = pack("cmake", "9.8.7", fixture.temp.path / "cmake-content",
+                                  fixture.temp.path / "served/broken.tar.gz",
+                                  "cmake-9.8.7-test/bin/cmake");
+  const auto tools = ensure_tools_from(broken, fixture.ninja);
+  REQUIRE_FALSE(tools.has_value());
+  CHECK(contains(tools.error().message, "does not run on this machine: exit code 3"));
+  CHECK(contains(tools.error().help, "MUD_CMAKE"));
+  CHECK(names_in(fixture.tools) == std::vector<std::string>{"ninja-1.2.3"});
+}
+
 TEST_CASE("the window program of CMake's app stands for the command-line one beside it" *
           test::unix_only) {
   Fixture fixture;
@@ -403,31 +465,29 @@ TEST_CASE("ensure_tools rejects a managed tool that is not executable") {
   CHECK(contains(tools.error().message, "does not contain ninja"));
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7"});
 
-  // An installed copy that has lost it is a damaged install, not a tool to use.
+  // An installed copy that has lost it is a damaged install, not a tool to use: it is replaced.
   test::put(fixture.tools / "ninja-1.2.3/ninja", "#!/bin/sh\necho '1.2.3'\n");
-  const auto damaged = ensure_tools_from(fixture.cmake, good_ninja);
-  REQUIRE_FALSE(damaged.has_value());
-  CHECK(contains(damaged.error().message, "cannot install ninja-1.2.3"));
-  CHECK(contains(damaged.error().help, "delete " + (fixture.tools / "ninja-1.2.3").string()));
+  const auto replaced = ensure_tools_from(fixture.cmake, good_ninja);
+  REQUIRE(replaced.has_value());
+  CHECK(mud::find_program(replaced->ninja.string()).has_value());
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
 }
 
 #endif
 
-TEST_CASE("ensure_tools does not build on a damaged tool folder") {
+TEST_CASE("ensure_tools replaces a damaged tool folder") {
   Fixture fixture;
   test::put(fixture.tools / "cmake-9.8.7/leftover", "half of something");
 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-  REQUIRE_FALSE(tools.has_value());
-  CHECK(contains(tools.error().message, "cannot install cmake-9.8.7"));
-  CHECK(contains(tools.error().help, "delete " + (fixture.tools / "cmake-9.8.7").string()));
+  REQUIRE(tools.has_value());
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
-  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"leftover"});
+  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
 }
 
-TEST_CASE("ensure_tools replaces what an interrupted run with the same process id left") {
+TEST_CASE("ensure_tools replaces what interrupted runs left") {
   Fixture fixture;
+  test::put(fixture.tools / "cmake-9.8.7.tmp-99999999" / "cmake.tar.gz.part1", "half of a download");
   test::put(fixture.tools / ("cmake-9.8.7.tmp-" + std::to_string(test::process_id())) / "unpacked/junk",
             "from a process that died");
 

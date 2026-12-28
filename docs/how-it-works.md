@@ -18,7 +18,7 @@ Everything that projects share is in one folder for each user: `~/.mud`, `%LOCAL
 
 | Folder | Holds |
 |---|---|
-| `store/<name>-<key>/` | A built library: headers, static libraries, CMake files |
+| `store/<name>-<key>/` | A built library: headers, libraries, CMake files |
 | `src/<name>-<id>/` | The source of a library, at one commit or archive |
 | `build/` | Work folders and the logs of library builds |
 | `index/` | The fetched index |
@@ -54,10 +54,12 @@ chmod -R u+w ~/.mud/src && rm -rf ~/.mud/src
 ## How a library is built
 
 - **Its source is checked.** A git source has to be the pinned commit, and an archive has to have the pinned SHA-256. Your git settings, such as line-end conversion and filters, do not change what is checked out.
-- **It is configured on its own**, as a static library, without its tests, examples, benchmarks, documentation and tools, and without `-Werror`. `mud` turns those off by the names of the library's options. `mud build -v` shows which.
+- **It is configured on its own**, as a static library unless you [ask for a shared one](dependencies.md#use-a-shared-library), without its tests, examples, benchmarks, documentation and tools, and without `-Werror`. `mud` turns those off by the names of the library's options. `mud build -v` shows which.
 - **Its dependencies are found by watching it.** `mud` records what the library's CMake looks up. A required package comes from your `mud.toml` or the index, is built first, and the library is configured again. An optional package is given only when your project names it, so the result does not depend on chance.
 - **It is installed and read.** `mud` loads the installed CMake package and lists its targets. For a library that installs no CMake package, `mud` writes one from its `.pc` files or, without those, from its headers and its single static library.
 - **It is checked for leaks**, described below, and only then becomes visible in the store. A build that fails or is interrupted leaves no entry.
+
+You can stop `mud` at any moment and run it again: it goes on from there, and there is nothing to clean up. An entry that loses a file later is built again when it is needed.
 
 Two `mud` processes never build the same library twice at once: the second waits for the first.
 
@@ -81,7 +83,7 @@ After building a library, `mud` looks for anything that came from elsewhere, and
 - paths in the CMake cache
 - every header the compiler opened
 - paths in the installed CMake and pkg-config files
-- shared libraries among the installed files
+- shared libraries among the installed files that you did not ask for, and what a shared library loads (Linux)
 
 The error names the file that was picked up.
 

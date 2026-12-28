@@ -196,7 +196,7 @@ TEST_CASE("build key: what a build is told about a package it sees") {
   using mud::ResolvedPackage;
   [[maybe_unused]] const auto& [name, label, pin, settings, key, prefix, source_dir, urls, meta,
                                 deps, link_targets, declared, url_hash, in_tree, populate,
-                                vulkan_sdk, host_prefix] = ResolvedPackage{};
+                                vulkan_sdk, host_prefix, shared] = ResolvedPackage{};
   const ResolvedPackage base;
   const std::string text = mud::deps::given_json(base);
   const std::vector<Field<ResolvedPackage>> fields = {
@@ -218,8 +218,9 @@ TEST_CASE("build key: what a build is told about a package it sees") {
       {"populate", [](ResolvedPackage& p) { p.populate = "zlib"; }},
       {"vulkan_sdk", [](ResolvedPackage& p) { p.vulkan_sdk = true; }, "in its key"},
       {"host_prefix", [](ResolvedPackage& p) { p.host_prefix = "/h"; }, "told to the project only"},
+      {"shared", [](ResolvedPackage& p) { p.shared = {"/p/lib/libz.so"}; }, "what its key made"},
   };
-  CHECK(fields.size() == 17);
+  CHECK(fields.size() == 18);
   for (const Field<ResolvedPackage>& field : fields) {
     const std::string field_name = field.name;
     CAPTURE(field_name);
@@ -251,6 +252,20 @@ TEST_CASE("build key: the object as the contract gives it") {
         R"("trimmed":{"PNG_TESTS":"OFF"},"vendor":{}})");
   CHECK(mud::build_key(input) == mud::sha256_hex(mud::build_key_json(input)));
   CHECK(mud::build_key(input).size() == 64);
+}
+
+TEST_CASE("build key: a library asked for as a shared one is another entry, for its users too") {
+  KeyInput fixed;
+  fixed.options = {{"BUILD_SHARED_LIBS", "OFF"}};
+  KeyInput shared = fixed;
+  shared.options["BUILD_SHARED_LIBS"] = "ON";
+  CHECK(mud::build_key(shared) != mud::build_key(fixed));
+  CHECK(mud::resolution_id(shared) != mud::resolution_id(fixed));
+  KeyInput user;
+  user.deps["otter"] = mud::build_key(fixed);
+  KeyInput user_of_shared = user;
+  user_of_shared.deps["otter"] = mud::build_key(shared);
+  CHECK(mud::build_key(user_of_shared) != mud::build_key(user));
 }
 
 TEST_CASE("build key: lists without an order, and what changes nothing") {

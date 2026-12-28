@@ -12,8 +12,9 @@ namespace mud {
 // Holds one exclusive lock for as long as it lives. Movable, not copyable.
 //
 // The lock belongs to the process, not to the file's contents: the operating system drops it
-// when the process ends, however it ends, so a crash never leaves a lock behind. The file
-// itself is never deleted, because deleting it would let two processes lock two different
+// when the process ends, however it ends, so a crash never leaves a lock behind; when the process
+// is killed while a program it started runs, once that program has ended (util/process.hpp). The
+// file itself is never deleted, because deleting it would let two processes lock two different
 // files of the same name.
 class FileLock {
 public:
@@ -31,6 +32,10 @@ private:
   friend Result<std::optional<FileLock>> try_lock_file(const std::filesystem::path& path);
   std::intptr_t handle_ = -1; // a file descriptor, or a HANDLE on Windows
 };
+
+// Whether this process holds a lock. What it runs meanwhile works on what the lock is for
+// (util/process.cpp, "Keeper").
+bool holds_lock();
 
 // Takes the lock at once, or returns nullopt when another process holds it. Creates the file
 // and its parent folders. Fails only when the file cannot be created or opened.

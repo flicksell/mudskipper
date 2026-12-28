@@ -115,6 +115,8 @@ struct ResolvedPackage {
   bool vulkan_sdk = false;
   // One of DepsRequest::host_programs: its entry for this machine.
   std::filesystem::path host_prefix = {};
+  // Its shared libraries, when it was asked for as one (asks_for_shared); empty otherwise.
+  std::vector<std::filesystem::path> shared = {};
 };
 
 struct Graph {

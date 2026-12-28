@@ -5,7 +5,7 @@ What `mud` does not do. Where another page says more, it is linked.
 ## Libraries
 
 - **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
-- **Static libraries only.** A dependency that installs a shared library is refused. Your own `[lib]` can be `type = "shared"`.
+- **Libraries are static unless you ask.** [Asking for a shared one](dependencies.md#use-a-shared-library) works for libraries with a CMake build of their own. Those built by a recipe (`autotools`, `meson`, `sources`, `commands`) and `mud` libraries are static only.
 - **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release).
 - **One version of a library in a build.** All parts of a project use the same one.
 - **Not every version is in the index.** `mud info <name>` lists those of a library. For another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
@@ -23,12 +23,12 @@ What `mud` does not do. Where another page says more, it is linked.
 - **No C++20 modules in a `mud.toml` project.** Module files are not picked up, and scanning for modules is off.
 - **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist.
 - **Flags reach your code, not your libraries.** A sanitizer set in `build.cmake` does not apply to them.
-- **MinGW, Alpine and NixOS** work in part or not at all: see [Supported compilers](compilers.md#known-limits) and [Supported systems](platforms.md#linux).
+- **MinGW and NixOS** work in part: see [Supported compilers](compilers.md#known-limits) and [Supported systems](platforms.md#linux).
 
 ## Projects
 
 - **Ninja only.** `mud` generates no Visual Studio solution, Xcode project or makefile, and does not build CMake projects that need one.
-- **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there.
+- **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there. On Linux and macOS a program with a [shared library](dependencies.md#use-a-shared-library) looks for it in the store of this machine.
 - **Libraries written with `mud` are for `mud`.** A `mud.toml` library installs nothing that a plain CMake project could use.
 - **No CMake presets.** `mud` does not apply the configure presets of a CMake project.
 - **Workspaces take `mud.toml` packages only.** A project with its own `CMakeLists.txt` cannot be a member.

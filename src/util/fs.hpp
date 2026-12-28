@@ -125,6 +125,21 @@ Result<void> remove_folder(const std::filesystem::path& path);
 // not say so. Else empty.
 std::string long_path_help(const std::filesystem::path& path, std::size_t most);
 
+// What to do about an error whose message `reason` says that a disk is full, or that a file of the
+// per-user folder cannot be written; empty for another one.
+std::string disk_help(std::string_view reason);
+
+// Whether `output` says that a disk is full, as the C library, Windows or its linker put it.
+bool disk_full(std::string_view output);
+
+// What is under `root`, to compare it with later: one line for each file and link, sorted, its
+// size (`-` for a link), a tab, and its path relative to `root`, with `/`.
+Result<std::string> file_list(const std::filesystem::path& root);
+
+// The first file of `list`, which file_list made of `root`, that is not there any more or has
+// another size; empty when there is none. Files that were added are nothing.
+std::string damaged_file(const std::filesystem::path& root, std::string_view list);
+
 // What `error` says, written as mud's messages are: on Windows the system's text, which starts
 // with a capital and ends with a full stop, is given a lower-case start and no full stop.
 std::string os_message(const std::error_code& error);

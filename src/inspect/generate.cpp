@@ -87,12 +87,20 @@ std::string printable(std::string_view text) {
 // What the entry holds, as paths relative to its root.
 struct Contents {
   std::vector<std::string> pc_files;
-  std::vector<std::string> libraries;
+  std::vector<std::string> libraries; // static ones and import libraries; or, instead, `shared`
   std::size_t headers = 0;
 };
 
+// Whether a file is a shared library by the name a linker looks for: libfoo.so and libfoo.dylib, not
+// the versions behind them (libfoo.so.1, libfoo.1.dylib).
+bool is_linked_shared_library(const fs::path& path) {
+  const std::string ext = path.extension().string();
+  return ext == ".so" || (ext == ".dylib" && !path.stem().has_extension());
+}
+
 Contents survey(const fs::path& root, std::vector<SkippedFile>& skipped) {
   Contents contents;
+  std::vector<std::string> shared; // there only when it was asked for
   for (const std::string& rel : list_files(root)) {
     if (rel.starts_with(std::string(kGeneratedDir) + "/")) {
       continue;
@@ -106,9 +114,14 @@ Contents survey(const fs::path& root, std::vector<SkippedFile>& skipped) {
       contents.pc_files.push_back(rel);
     } else if (is_static_library(path)) {
       contents.libraries.push_back(rel);
+    } else if (is_linked_shared_library(path)) {
+      shared.push_back(rel);
     } else if (rel.starts_with("include/")) {
       ++contents.headers;
     }
+  }
+  if (!shared.empty()) {
+    contents.libraries = std::move(shared);
   }
   return contents;
 }
@@ -170,7 +183,10 @@ public:
       const std::string name = cmake_quoted_item(target.name);
       out += "if(NOT TARGET " + name + ")\n";
       out += "  add_library(" + name +
-             (target.location.empty() ? " INTERFACE IMPORTED)\n" : " STATIC IMPORTED)\n");
+             (target.location.empty() ? " INTERFACE IMPORTED)\n"
+             : is_linked_shared_library(target.location)
+                 ? " UNKNOWN IMPORTED)\n"
+                 : " STATIC IMPORTED)\n");
       std::string properties;
       const auto property = [&](std::string_view key, const std::vector<std::string>& values) {
         if (values.empty()) {
@@ -499,7 +515,8 @@ private:
       }
     }
     const auto find_library = [&](const std::string& lib) -> std::optional<fs::path> {
-      const std::string names[] = {"lib" + lib + ".a", lib + ".lib"};
+      const std::string names[] = {"lib" + lib + ".so", "lib" + lib + ".dylib",
+                                   "lib" + lib + ".a", lib + ".lib"};
       for (const fs::path& dir : search) {
         for (const std::string& candidate : names) {
           if (is_file(dir / candidate) && relative_inside(dir / candidate, root_)) {

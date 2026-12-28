@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "spec/spec.hpp"
 #include "util/cmake_reader.hpp"
 #include "util/fs.hpp"
 
@@ -85,17 +86,6 @@ bool mentions(std::string_view help, std::string_view part) {
   return lower.find(part) != std::string::npos;
 }
 
-// CMake's truth of a constant, as `if(<constant>)` reads it.
-bool truthy(std::string_view value) {
-  std::string upper(value);
-  std::transform(upper.begin(), upper.end(), upper.begin(), to_upper);
-  if (upper == "ON" || upper == "YES" || upper == "TRUE" || upper == "Y") {
-    return true;
-  }
-  return !upper.empty() && std::all_of(upper.begin(), upper.end(), is_digit) &&
-         upper.find_first_not_of('0') != std::string::npos;
-}
-
 std::string_view take_line(std::string_view& text) {
   const std::size_t end = text.find('\n');
   std::string_view line = text.substr(0, end);
@@ -147,7 +137,7 @@ std::optional<CacheEntry> parse_entry(std::string_view line) {
 
 } // namespace
 
-std::optional<std::string> trim_value(std::string_view name, std::string_view help) {
+std::optional<std::string> trim_value(std::string_view name, std::string_view help, bool shared) {
   std::vector<std::string> words = words_of(name);
   if (words.empty() || one_of(foreign_prefixes, words.front())) {
     return std::nullopt;
@@ -201,7 +191,9 @@ std::optional<std::string> trim_value(std::string_view name, std::string_view he
       }
     }
   }
-  return std::string(inverted != wants_static ? "ON" : "OFF");
+  // Everything is switched off but one linkage: the static one, or the one asked for.
+  const bool wanted = linkage && wants_static != shared;
+  return std::string(inverted != wanted ? "ON" : "OFF");
 }
 
 namespace {
@@ -225,6 +217,12 @@ bool may_switch(const std::string& name, const std::set<std::string>& declared,
                 const std::map<std::string, std::string>& given) {
   const std::string twin = shared_twin(name);
   return twin.empty() || declared.contains(twin) || given.contains(twin);
+}
+
+// Whether the options on the command line ask for the shared library.
+bool shared_given(const std::map<std::string, std::string>& given) {
+  const auto option = given.find(std::string(shared_option));
+  return option != given.end() && is_cmake_true(option->second);
 }
 
 struct Candidate {
@@ -254,7 +252,7 @@ std::vector<Candidate> declared_options(std::string_view cache_text) {
     if (std::optional<CacheEntry> entry = parse_entry(line)) {
       constexpr std::string_view advanced_suffix = "-ADVANCED";
       if (entry->type == "INTERNAL" && entry->name.ends_with(advanced_suffix)) {
-        if (truthy(entry->value)) {
+        if (is_cmake_true(entry->value)) {
           advanced.insert(entry->name.substr(0, entry->name.size() - advanced_suffix.size()));
         }
       } else if (entry->type == "BOOL" && !help.empty() && help != command_line_help) {
@@ -283,8 +281,8 @@ std::map<std::string, std::string> trim_options(std::string_view cache_text,
     if (given.contains(name) || !may_switch(name, declared, given)) {
       continue;
     }
-    std::optional<std::string> value = trim_value(name, candidate.help);
-    if (value && truthy(candidate.entry.value) != truthy(*value)) {
+    std::optional<std::string> value = trim_value(name, candidate.help, shared_given(given));
+    if (value && is_cmake_true(candidate.entry.value) != is_cmake_true(*value)) {
       out[name] = std::move(*value);
     }
   }
@@ -325,9 +323,9 @@ std::map<std::string, std::string> trim_guess(const std::filesystem::path& sourc
         continue;
       }
       const std::string_view standard = args.size() > 2 ? std::string_view(args[2]) : "OFF";
-      const auto value = trim_value(args[0], args[1]);
+      const auto value = trim_value(args[0], args[1], shared_given(given));
       if (value && (standard.find('$') != std::string_view::npos ||
-                    truthy(standard) != truthy(*value))) {
+                    is_cmake_true(standard) != is_cmake_true(*value))) {
         out[args[0]] = *value;
       }
     }

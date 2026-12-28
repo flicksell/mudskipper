@@ -255,7 +255,8 @@ Result<std::string> state_text(const HookState& state) {
   for (const auto& [variable, folders, what] :
        {std::tuple{"MUD_PLATFORM_ROOTS", &state.platform_roots, "platform root"},
         std::tuple{"MUD_PLATFORM_SDK", &state.platform_sdk, "platform SDK"},
-        std::tuple{"MUD_SDKS", &state.sdks, "SDK folder"}}) {
+        std::tuple{"MUD_SDKS", &state.sdks, "SDK folder"},
+        std::tuple{"MUD_RUN_PATHS", &state.run_paths, "run path"}}) {
     std::vector<std::string> paths;
     for (const fs::path& folder : *folders) {
       paths.push_back(path_text(folder));
@@ -591,11 +592,9 @@ Result<fs::path> install_hook(const fs::path& home) {
   }
   const std::string id = sha256_hex(*hook).substr(0, 16);
   const fs::path path = home / "hook" / ("mud-hook-" + id + ".cmake");
-  std::error_code error;
-  if (fs::is_regular_file(path, error)) {
-    return path;
-  }
-  if (auto written = write_file(path, *hook); !written) {
+  // Compared, not only looked for: a build with a hook that was cut short would not be told of its
+  // dependencies.
+  if (auto written = write_file_if_changed(path, *hook); !written) {
     return std::unexpected(written.error());
   }
   return path;
@@ -1022,6 +1021,28 @@ std::string link_flags([[maybe_unused]] const std::vector<fs::path>& prefixes) {
   }
 #endif
   return flags;
+}
+
+void add_dll_folders([[maybe_unused]] std::map<std::string, std::string>& env,
+                     [[maybe_unused]] const std::vector<fs::path>& libraries) {
+#ifdef _WIN32
+  std::vector<std::string> folders;
+  for (const fs::path& library : libraries) {
+    if (std::string folder = library.parent_path().string();
+        std::ranges::find(folders, folder) == folders.end()) {
+      folders.push_back(std::move(folder));
+    }
+  }
+  if (folders.empty()) {
+    return;
+  }
+  // The user's environment may call it `Path`.
+  const auto named = std::ranges::find_if(env, [](const auto& variable) {
+    return lower(variable.first) == "path";
+  });
+  std::string& path = named == env.end() ? env["PATH"] : named->second;
+  path = joined(folders, ";") + (path.empty() ? "" : ";" + path);
+#endif
 }
 
 fs::path system_pc_dir(const fs::path& home) { return home / "pkgconfig" / "system"; }
