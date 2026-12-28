@@ -194,7 +194,7 @@ add_executable""")
 
     def test_a_library_with_its_own_build_system_is_refused(self):
         url, rev = self.lib_repo("be-commands")
-        recipe = {"tools": ["sh", "make"], "configure": [["sh", "{source}/configure"]],
+        recipe = {"tools": ["sh", "make"], "configure": [["make", "-f", "{source}/Makefile"]],
                   "build": [["make"]], "install": [["make", "install"]]}
         entry = {"version": "1.0.0", "git": url, "rev": rev, "build": "commands"}
         self.registry({"be-commands": {**entry, "commands": recipe}})
@@ -208,13 +208,12 @@ add_executable""")
             self.assertErrorFormat(failed, require_help=True)
             self.assertIn("`be-commands` is built by its own build system, which mud cannot aim at "
                           f"{NAME} yet", failed.err)
-        # A `configure` by hand, as FFmpeg's, does not take the options of autoconf's.
-        refused()
-        recipe["configure"] = [["make", "-f", "{source}/Makefile", "configure"]]
-        self.registry({"be-commands": {**entry, "commands": recipe}})
-        shutil.rmtree(self.home / "src")
         refused()
         self.assertEqual(list((self.home / "src").glob("be-commands-*")), [])
+        # A `configure` by hand, as FFmpeg's, does not take the options of autoconf's.
+        recipe["configure"] = [["sh", "{source}/configure"]]
+        self.registry({"be-commands": {**entry, "commands": recipe}})
+        refused()
 
     def recipe_app(self, name, target, build="autotools", emulator="", **recipe):
         """A project whose library a recipe for a build system of its own builds."""
