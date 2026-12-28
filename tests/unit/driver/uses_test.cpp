@@ -313,7 +313,7 @@ TEST_CASE("uses: what moves along with a package") {
   test::put(cmake / "SDL2_net" / "SDL2_netConfig.cmake", "# made for libSDL2::none\n");
   test::put(cmake / "Qt6Tools" / "Qt6ToolsConfig.cmake", "target_link_libraries(x Qt6::Core)\n");
   mud::NameMap map;
-  map.by_find = {{"qt6", "qt"},           {"qt6core", "qt"},        {"qt6svg", "qtsvg"},
+  map.by_find = {{"qt", "qt"}, {"qt6", "qt"}, {"qt6core", "qt"},        {"qt6svg", "qtsvg"},
                  {"qt6tools", "qttools"}, {"qt6quick", "qtquick"},  {"sdl2", "sdl2"},
                  {"sdl2_mixer", "sdl2_mixer"}, {"sdl2_net", "sdl2_net"}};
   map.elsewhere = {{"qtquick", {"windows"}}};

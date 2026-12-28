@@ -721,12 +721,10 @@ std::vector<MovesAlong> moves_along(const std::vector<Request>& requests, const 
     const auto package = map.package_for_find(request.name, request.names);
     if (!package || !added.contains(*package)) continue;
     // The one of its names the package goes by: Qt6 of find_package(QT NAMES Qt6 Qt5).
-    std::string name = request.name;
-    if (!map.package_for_find(name)) {
-      name = *std::ranges::find_if(request.names, [&](const std::string& other) {
-        return map.package_for_find(other).has_value();
-      });
-    }
+    const auto named = std::ranges::find_if(request.names, [&](const std::string& other) {
+      return map.package_for_find(other) == package;
+    });
+    const std::string name = named == request.names.end() ? request.name : *named;
     names.emplace(name, *package);
     for (const std::string& part : request.components) {
       const auto provider = map.package_for_find(name + part);

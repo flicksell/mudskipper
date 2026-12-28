@@ -354,6 +354,23 @@ KnownPackage known_package(const ResolvedPackage& package,
   known.urls = package.urls;
   known.link_targets = package.link_targets;
   known.aliases = package.settings.aliases;
+  // A library that names its static target apart from its shared one (SDL2_mixer) exports only that
+  // here, and a project written for either links the plain name.
+  std::set<std::string> exported;
+  for (const ExportedPackage& of : package.meta.packages) {
+    for (const ExportedTarget& target : of.targets) {
+      exported.insert(target.name);
+    }
+  }
+  for (const std::string& target : exported) {
+    if (target.find("::") != std::string::npos &&
+        (target.ends_with("-static") || target.ends_with("_static"))) {
+      const std::string plain = target.substr(0, target.size() - 7);
+      if (!exported.contains(plain)) {
+        known.aliases.emplace(plain, target);
+      }
+    }
+  }
   known.find_variables = package.settings.find_variables;
   known.in_tree = package.in_tree;
   if (package.declared) {
