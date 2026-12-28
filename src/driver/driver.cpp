@@ -1075,11 +1075,22 @@ Result<void> refresh_compile_commands(const BuildOptions& options, const fs::pat
   if (!has_manifest(project_root) || !options.host_programs.empty()) {
     return {};
   }
-  if (auto commands = read_file(build_dir / compile_commands)) {
-    auto copied = write_file_if_changed(project_root / compile_commands, *commands);
+  // The copy gets the time of the file it is of, and one with its size and time is not read again:
+  // a large project's has megabytes, and every build comes here twice.
+  std::error_code error;
+  const fs::path from = build_dir / compile_commands;
+  const fs::path to = project_root / compile_commands;
+  const auto time = fs::last_write_time(from, error);
+  if (!error && fs::last_write_time(to, error) == time && !error &&
+      fs::file_size(from, error) == fs::file_size(to, error) && !error) {
+    return {};
+  }
+  if (auto commands = read_file(from)) {
+    auto copied = write_file_if_changed(to, *commands);
     if (!copied) {
       return std::unexpected(copied.error());
     }
+    fs::last_write_time(to, time, error);
   } else if (const auto old = read_file(project_root / compile_commands);
              old && (old->find("/.mud/build/") != std::string::npos ||
                      old->find("/.mud/targets/") != std::string::npos)) { // each entry's `directory`
@@ -1434,6 +1445,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   detail(display(command));
   if (verbosity() == Verbosity::quiet) {
     auto captured = capture(command);
+    project_files_changed();
     if (!captured) {
       return std::unexpected(captured.error());
     }
@@ -1466,6 +1478,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
     }
   });
   auto captured = capture(command);
+  project_files_changed();
   {
     const std::lock_guard lock(mutex);
     done = true;
@@ -2142,9 +2155,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     }
     // The downloads an open configure makes are its own to make; which they were is said after.
     const fs::path trace_file = build_dir / names::project_hook_dir / "trace.json";
+    std::vector<fs::path> traced;
     if (open) {
-      const std::vector<fs::path> traced =
-          download_sources(project_cmake_files(options.project_root));
+      traced = download_sources(project_cmake_files(options.project_root));
       if (!traced.empty()) {
         for (std::string& argument : trace_arguments(trace_file)) {
           configure.args.push_back(std::move(argument));
@@ -2173,6 +2186,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       // Captured in every case, and shown as it comes with -v: a configure that succeeds may
       // still say that a FetchContent_Populate found no source.
       auto result = verbose ? capture_and_print(configure) : capture(configure);
+      project_files_changed();
       if (!result) {
         return std::unexpected(result.error());
       }
@@ -2189,7 +2203,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           return recorded;
         }
         if (auto recorded = record_downloads(hook_dir, read_file(trace_file).value_or(""),
-                                             options.project_root);
+                                             options.project_root, traced);
             !recorded) {
           return recorded;
         }
@@ -2287,6 +2301,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
             traced.args.insert(traced.args.end(), trace.begin(), trace.end());
             detail(display(traced));
             auto ran = capture(traced);
+            project_files_changed();
             if (!ran) {
               return std::unexpected(ran.error());
             }
@@ -2908,6 +2923,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   if (open && (package.manifest.toolchain || !options.host_programs.empty())) {
     state.plain_fetch.insert(profile_name);
   }
+  if (open && traced_file_edited(hook_dir)) {
+    state.configured[profile_name].clear();
+    state.hash.clear();
+    current = false;
+  }
   for (;;) {
     if (!current) {
       if (!have_compiler) {
@@ -3432,12 +3452,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   if (unseen && (open || (is_wrapped(package) && has_dependencies))) {
     // Whether the project really took each library mud.toml gives it (wrapped.md, "Where a
     // package comes from").
-    const Lookups lookups = configured_lookups(build_dir);
+    const PackageNamer namer;
+    const Lookups lookups = configured_lookups(build_dir, namer);
     const std::vector<StoreLibrary> store =
         has_dependencies ? store_libraries(options.project_root, build_dir)
                          : std::vector<StoreLibrary>{};
     const std::vector<UsedPackage> used =
-        used_packages(options.project_root, lookups, store, PackageNamer{});
+        used_packages(options.project_root, lookups, store, namer);
     from_machine = static_cast<std::size_t>(std::ranges::count_if(
         used, [](const UsedPackage& one) { return !one.machine.empty(); }));
     downloaded = lookups.downloads.size();

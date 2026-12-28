@@ -15,6 +15,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | Adoption | `tests/adoption/projects.py` | Python 3 standard library | Real projects moved to `mud` a step at a time, beside plain CMake ("Adoption workflow", below). Not part of `ctest`; needs the network |
 | Another system | `tests/e2e/test_cross.py` | Python 3 standard library `unittest` | fmt and zlib built with a toolchain file for Linux arm64 and for Emscripten, and run; and projects that run programs of their own (`tests/fixtures/generators/`). Skipped unless `MUD_TEST_CROSS` names the case, as `.github/workflows/cross.yml` does, started by hand: it installs the compilers. `test_toolchain_target.py` tests the same rules in every CI run, with a file that names this machine's system |
 | Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
+| Speed | `tests/sweep/speed.py` | Python 3 standard library | What `mud` adds to the configure and the builds of a few of those projects, timed beside plain CMake (`speed.yml`, started by hand). Not part of `ctest`; needs the network. That a cost stays gone is a matter of the other suites, which count what it was made of (files read, folders gone through, configures) and time nothing |
 
 ## Running
 
