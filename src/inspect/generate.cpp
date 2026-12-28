@@ -91,11 +91,23 @@ struct Contents {
   std::size_t headers = 0;
 };
 
-// Whether a file is a shared library by the name a linker looks for: libfoo.so and libfoo.dylib, not
-// the versions behind them (libfoo.so.1, libfoo.1.dylib).
-bool is_linked_shared_library(const fs::path& path) {
-  const std::string ext = path.extension().string();
-  return ext == ".so" || (ext == ".dylib" && !path.stem().has_extension());
+// Of the shared libraries `files`, those with the name a linker looks for: libfoo.so and libfoo.dylib,
+// not the versions behind them (libfoo.so.1, libfoo.1.dylib). A name may hold a version itself:
+// libusb-1.0.dylib, whose own version is libusb-1.0.0.dylib.
+std::vector<std::string> linked_shared_libraries(const std::vector<std::string>& files) {
+  std::vector<std::string> out;
+  for (const std::string& file : files) {
+    fs::path stem = fs::path(file).replace_extension();
+    bool behind = false;
+    while (!behind && stem.has_extension()) {
+      stem.replace_extension();
+      behind = std::ranges::find(files, stem.generic_string() + ".dylib") != files.end();
+    }
+    if (!behind || fs::path(file).extension() == ".so") {
+      out.push_back(file);
+    }
+  }
+  return out;
 }
 
 Contents survey(const fs::path& root, std::vector<SkippedFile>& skipped) {
@@ -114,14 +126,14 @@ Contents survey(const fs::path& root, std::vector<SkippedFile>& skipped) {
       contents.pc_files.push_back(rel);
     } else if (is_static_library(path)) {
       contents.libraries.push_back(rel);
-    } else if (is_linked_shared_library(path)) {
+    } else if (path.extension() == ".so" || path.extension() == ".dylib") {
       shared.push_back(rel);
     } else if (rel.starts_with("include/")) {
       ++contents.headers;
     }
   }
   if (!shared.empty()) {
-    contents.libraries = std::move(shared);
+    contents.libraries = linked_shared_libraries(shared);
   }
   return contents;
 }
@@ -184,9 +196,9 @@ public:
       out += "if(NOT TARGET " + name + ")\n";
       out += "  add_library(" + name +
              (target.location.empty() ? " INTERFACE IMPORTED)\n"
-             : is_linked_shared_library(target.location)
-                 ? " UNKNOWN IMPORTED)\n"
-                 : " STATIC IMPORTED)\n");
+             : is_static_library(target.location)
+                 ? " STATIC IMPORTED)\n"
+                 : " UNKNOWN IMPORTED)\n"); // which is what it is called for a shared one
       std::string properties;
       const auto property = [&](std::string_view key, const std::vector<std::string>& values) {
         if (values.empty()) {

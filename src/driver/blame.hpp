@@ -17,6 +17,7 @@ struct StorePackage {
   std::string name;
   std::filesystem::path prefix;
   std::vector<std::string> deps;
+  bool static_only = false; // EntryMeta's
 };
 
 // What is known of a build that failed, besides its error.

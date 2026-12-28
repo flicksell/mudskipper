@@ -15,6 +15,7 @@
 namespace {
 
 using mud::CommandsRecipe;
+using mud::Profile;
 using mud::Settings;
 using mud::SourcesRecipe;
 
@@ -164,6 +165,11 @@ TEST_CASE("backends: the CMakeLists.txt written for a sources recipe") {
       "write_basic_package_version_file(\"${CMAKE_CURRENT_BINARY_DIR}/sqlite3-config-version.cmake\" "
       "VERSION 3.50.4 COMPATIBILITY AnyNewerVersion)\n";
   CHECK(mud::deps::sources_cmakelists(layout) == expected);
+  layout.shared = true;
+  std::string shared = expected;
+  shared.replace(shared.find(" STATIC\n"), 8, " SHARED\n");
+  CHECK(mud::deps::sources_cmakelists(layout) == shared);
+  layout.shared = false;
 
   layout.files.clear();
   layout.version.clear();
@@ -330,6 +336,8 @@ TEST_CASE("backends: the rules of the build setting") {
   Settings with_options = with_commands(commands());
   with_options.options["X"] = "ON";
   CHECK(mud::check_build_settings(with_options).find("`options` cannot") != std::string::npos);
+  with_options.options = {{"BUILD_SHARED_LIBS", "ON"}}; // which asks nothing of a configure
+  CHECK(mud::check_build_settings(with_options).empty());
 
   CommandsRecipe bad_placeholder = commands();
   bad_placeholder.build = {{"make", "{nope}"}};
@@ -414,6 +422,137 @@ TEST_CASE("backends: profile flags") {
   linux_profile.build_type = "Debug";
   CHECK(mud::deps::profile_flags(linux_profile).cflags == "-g -fPIC");
   CHECK(mud::deps::profile_flags(linux_profile).ldflags.empty());
+}
+
+namespace {
+
+// Linux arm64 from Linux x86-64, as CMake resolves the file of a cross compiler.
+Profile cross_profile() {
+  Profile profile;
+  profile.os = mud::Os::linux_os;
+  profile.compiler.id = profile.compiler.c_id = "GNU";
+  profile.compiler.frontend = "gnu";
+  profile.compiler.cc = "/usr/bin/aarch64-linux-gnu-gcc";
+  profile.compiler.cxx = "/usr/bin/aarch64-linux-gnu-g++";
+  profile.build_type = "RelWithDebInfo";
+  profile.debug_info = false;
+  profile.cpp = 20;
+  mud::ToolchainTarget target;
+  target.file = "/p/arm64.cmake";
+  target.system = "Linux";
+  target.name = "Linux arm64";
+  target.foreign = true;
+  target.emulator = {"/usr/bin/qemu-aarch64", "-L", "/usr/aarch64-linux-gnu"};
+  mud::TargetCommands& commands = target.commands;
+  commands.cc = {"--sysroot=/an sdk", "-mcpu=cortex-a72"};
+  commands.cxx = {"--sysroot=/an sdk", "-std=gnu++17"};
+  commands.link_program = {"-Wl,--gc-sections"};
+  commands.link_shared = {"-Wl,-z,defs"};
+  commands.build_types = {{"C_RELWITHDEBINFO", {"-O2", "-g", "-DNDEBUG"}},
+                          {"CXX_RELWITHDEBINFO", {"-O2", "-g", "-DNDEBUG"}}};
+  commands.tools = {{"AR", "/usr/bin/aarch64-linux-gnu-ar"}, {"LINKER", "/usr/bin/aarch64-linux-gnu-ld"}};
+  commands.triple = "aarch64-linux-gnu";
+  commands.processor = "arm64";
+  commands.crosses = true;
+  commands.own_cc = {"/usr/bin/cc"};
+  commands.own_cxx = {"/usr/bin/c++"};
+  commands.own_triple = "x86_64-linux-gnu";
+  profile.compiler.target = target;
+  return profile;
+}
+
+CommandsRecipe recipe_of(const std::string& build) {
+  const auto entry = mud::parse_index_entry(
+      "name = \"x\"\ngit = \"https://e/x\"\nrev = \"" + std::string(40, 'a') + "\"\nversion = \"1.0\"\nbuild = \"" + build + "\"\n",
+      "x.toml");
+  REQUIRE(entry);
+  return *entry->settings.commands;
+}
+
+} // namespace
+
+TEST_CASE("backends: a configure script for another system") {
+  using mud::deps::BuildSystem;
+  const Profile profile = cross_profile();
+  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  CHECK(flags.cflags == "-O2 -DNDEBUG -fPIC");
+  CHECK(flags.cxxflags == "-O2 -DNDEBUG -fPIC"); // the toolchain file chose the standard
+  CHECK(flags.ldflags == "-Wl,--gc-sections");
+  CHECK(mud::deps::profile_flags(profile, true).ldflags == "-Wl,-z,defs");
+  const mud::deps::Aim aim =
+      mud::deps::aim(BuildSystem::autoconf, profile, flags, "-L/store/z/lib " + flags.ldflags, {}, {});
+  CHECK(aim.args == std::vector<std::string>{"--host=aarch64-linux-gnu", "--build=x86_64-linux-gnu"});
+  CHECK(aim.cross_file.empty());
+  CHECK(aim.environment.at("CC") ==
+        "/usr/bin/aarch64-linux-gnu-gcc '--sysroot=/an sdk' -mcpu=cortex-a72");
+  CHECK(aim.environment.at("AR") == "/usr/bin/aarch64-linux-gnu-ar");
+  CHECK(aim.environment.at("LD") == "/usr/bin/aarch64-linux-gnu-ld");
+  CHECK(aim.environment.at("CC_FOR_BUILD") == "/usr/bin/cc");
+
+  // Two of one name: the script finds out by itself. This machine's own system: nothing is said.
+  Profile same = profile;
+  same.compiler.target->commands.own_triple = "aarch64-linux-gnu";
+  CHECK(mud::deps::aim(BuildSystem::autoconf, same, flags, "", {}, {}).args ==
+        std::vector<std::string>{"--host=aarch64-linux-gnu"});
+  same.compiler.target->commands.crosses = false;
+  const mud::deps::Aim here = mud::deps::aim(BuildSystem::autoconf, same, flags, "", {}, {});
+  CHECK(here.args.empty());
+  CHECK_FALSE(here.environment.contains("CC_FOR_BUILD"));
+}
+
+TEST_CASE("backends: a Meson build for another system") {
+  using mud::deps::BuildSystem;
+  const Profile profile = cross_profile();
+  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  const mud::deps::Aim aim = mud::deps::aim(BuildSystem::meson, profile, flags,
+                                            "-L\"/a home/z/lib\" -Wl,--gc-sections", "/b/target.ini", "/h/pkg-config");
+  CHECK(aim.args == std::vector<std::string>{"--cross-file=/b/target.ini"});
+  for (const char* line :
+       {"\nc = '/usr/bin/aarch64-linux-gnu-gcc'\n", "\nar = '/usr/bin/aarch64-linux-gnu-ar'\n",
+        "\npkg-config = '/h/pkg-config'\n",
+        "\nexe_wrapper = ['/usr/bin/qemu-aarch64', '-L', '/usr/aarch64-linux-gnu']\n",
+        "\nc_args = ['--sysroot=/an sdk', '-mcpu=cortex-a72', '-O2', '-DNDEBUG', '-fPIC']\n",
+        "\nc_link_args = ['--sysroot=/an sdk', '-mcpu=cortex-a72', '-L/a home/z/lib', '-Wl,--gc-sections']\n",
+        "\nneeds_exe_wrapper = true\n", "\nsystem = 'linux'\ncpu_family = 'aarch64'\ncpu = 'aarch64'\nendian = 'little'\n"}) {
+    CAPTURE(line);
+    CHECK(aim.cross_file.find(line) != std::string::npos);
+  }
+  // The key says what the target is, and not where the packages are, whose keys say it.
+  CHECK(aim.identity == mud::deps::aim(BuildSystem::meson, profile, flags, flags.ldflags, {}, {}).identity);
+  Profile other = profile;
+  other.compiler.target->commands.cc.push_back("-DX");
+  CHECK(aim.identity != mud::deps::aim(BuildSystem::meson, other, flags, flags.ldflags, {}, {}).identity);
+}
+
+TEST_CASE("backends: the shared library of an autotools or a meson recipe") {
+  using mud::deps::BuildSystem;
+  const auto has = [](const CommandsRecipe& recipe, const std::string& word) {
+    const auto& words = recipe.configure.front();
+    return std::find(words.begin(), words.end(), word) != words.end();
+  };
+  CommandsRecipe recipe = recipe_of("autotools");
+  CHECK(mud::deps::build_system(recipe) == BuildSystem::autoconf);
+  CHECK(mud::deps::with_arguments(recipe, {}, false) == recipe);
+  recipe = mud::deps::with_arguments(recipe, {"--host=x"}, true);
+  CHECK(has(recipe, "--enable-shared"));
+  CHECK(has(recipe, "--disable-static"));
+  CHECK_FALSE(has(recipe, "--disable-shared"));
+  CHECK_FALSE(has(recipe, "--enable-static"));
+  CHECK(recipe.configure.front().back() == "--host=x");
+  recipe = recipe_of("meson");
+  CHECK(mud::deps::build_system(recipe) == BuildSystem::meson);
+  recipe = mud::deps::with_arguments(recipe, {}, true);
+  CHECK(has(recipe, "--default-library=shared"));
+  CHECK_FALSE(has(recipe, "--default-library=static"));
+  // OpenSSL's `Configure` is no script of autoconf's, nor is what a shell is given to run.
+  recipe.configure = {{"perl", "{source}/Configure"}, {"sh", "-ec", "{source}/configure"}};
+  CHECK(mud::deps::build_system(recipe) == BuildSystem::other);
+
+  CHECK(mud::deps::made_by_autoconf("#! /bin/sh\n# Guess values.\n# Generated by GNU Autoconf 2.72 for x.\n"));
+  CHECK(mud::deps::made_by_autoconf("#! /bin/sh\n# Generated by Autoconf 2.52.20250126.\n"));
+  CHECK_FALSE(mud::deps::made_by_autoconf("#!/bin/sh\n# FFmpeg configure script, not autoconf's\n"));
+  CHECK(mud::deps::run_path_flags({}).empty());
+  CHECK(mud::deps::run_path_flags({"/s/a/lib", "/s/b/lib"}) == "-Wl,-rpath,/s/a/lib -Wl,-rpath,/s/b/lib");
 }
 
 TEST_CASE("backends: a .pdb file that a library installs may be missing") {

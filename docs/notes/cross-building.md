@@ -108,17 +108,26 @@ What this does not reach:
 | One that has an option for the folder of such programs and builds nothing else: `QT_HOST_PATH` of Qt, `LLVM_NATIVE_TOOL_DIR` of LLVM | Needs a key in the index: `{host}` in the value of an option, for the prefix of the entry for this machine, in a table that applies when building for another system. Not built: no library that works without it needs it |
 | A program the **project** builds and runs | The project would have to be configured for this machine too. Many have a way of their own |
 
-## Recipes that can never cross-build as written
+## Recipes
 
-A library with a `commands` recipe has a build system of its own, which no toolchain file reaches. 26 libraries of the index have one on Linux and macOS, among them openssl, ffmpeg, icu, glib, libpq, ncurses and luajit. All are refused before they are fetched. (`spirv-tools` and `mariadb-connector-c` have a `commands` recipe that runs CMake alone. It reads the toolchain file from its environment, so they are not refused.) What each kind needs:
+A library with a `commands` recipe has a build system of its own, which no toolchain file reaches. 26 libraries of the index have one on Linux and macOS. What each kind gets:
 
-| Kind | Needs |
+| Kind | How |
 |---|---|
-| Autoconf (gmp, icu, libffi, libpq, ncurses, readline and most others) | `--host=<triple>`, `CC` with the target's flags. icu also `--with-cross-build`, a host build |
-| Meson (cairo, glib, libepoxy, libsixel, pixman) | A cross file, which `mud` can write from what it knows of the target |
-| Scripts of their own (openssl, ffmpeg, liburing, luajit) | Their names for each target (`linux-aarch64`, `--arch`, `HOST_CC`), which only the recipe can know |
+| Autoconf (gmp, libffi, libusb, libsodium, ncurses, readline and most others) | `--host`, and in the environment the compiler with the target's flags, the binary tools and a compiler for this machine |
+| Meson (cairo, glib, libepoxy, libsixel, pixman) | A cross file that `mud` writes |
+| CMake (`spirv-tools`, `mariadb-connector-c`) | The toolchain file, from the environment |
+| Scripts of their own (openssl, ffmpeg, liburing, luajit) | Refused before they are fetched. Each has its own names for a target, which only the recipe can know |
 
-So a recipe needs placeholders (`{host-triple}`, `{target-triple}`, `{meson-cross-file}`, and `{cflags}` with the target's), and a table for the last kind. `sources` recipes are built with a `CMakeLists.txt` of `mud`'s, and work.
+The rules are in [backends.md](../contracts/backends.md), "For another system". Why it is done so:
+
+- **The flags are read from commands that CMake writes**, not put together from variables. The small project that asks CMake about the target has three targets of its own; `compile_commands.json` and `build.ninja` then hold what CMake would run, with the triple, the sysroot, `-arch`, a GCC toolchain and `add_compile_options` in their places. A list of variables would always miss one.
+- **They go with the compiler**, in `CC`. A configure script preprocesses with `$CC -E` and no `CFLAGS`; libtool drops `--target` and `--sysroot` when it links a shared library.
+- **The triple is the compiler's own** (`-dumpmachine`), so nobody writes it. `arm64` becomes `aarch64` for Apple, and `x86_64` becomes `i686` under `-m32`, because many a `config.sub` knows no other.
+- **The guess first, the emulator second.** Every distribution builds with the guesses of a configure script, and its library's authors tested them. With an emulator from the start a script would believe that it builds for this machine, and the build would then start programs that are not wrapped. So the emulator is for the script that has no guess. It is a script in the place of the compiler, because autoconf has no word for an emulator.
+- **What is not reached:** icu, which asks for the folder of a build for this machine (`--with-cross-build`); a makefile that runs a program it built with `$(CC)`.
+
+**OpenSSL** needs a target of its own list (`linux-aarch64`, `android-arm64`, `linux-generic32`, `darwin64-arm64-cc`), given to `Configure` in place of the guess it makes from `uname`. It takes `CC`, `AR`, `RANLIB` and `CFLAGS` from the environment as they are here, and runs only Perl while it builds. So what is missing is the name. A recipe cannot say it today: that needs a table in the index from `mud`'s names of a target to the library's.
 
 ## What is said
 
@@ -136,12 +145,12 @@ The system is CMake's name for it and the processor is the one the compiler says
 | Works, proven on GitHub's machines (`cross.yml`, started by hand; protobuf, which takes 18 minutes, when asked) | From Linux x86-64: Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`, with protobuf and a program that uses its messages; Android arm64 with the NDK; Emscripten, run under Node. From Windows x64: Android arm64; Emscripten, run under Node; Windows arm64 with `cl` and with `clang-cl`. A file that names this machine's system |
 | Works, tried on a Mac | macOS arm64 to x86-64 |
 | Should work, not tried | iOS, bare metal, Conan's file for another system, MinGW from Linux or Windows |
-| Refused, with an error that says so | Recipes that run a build system of their own; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; `[cmake] toolchain` in a member of a workspace (`--toolchain` works there) |
+| Refused, with an error that says so | Recipes that run a build system that is neither autoconf's nor Meson; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; `[cmake] toolchain` in a member of a workspace (`--toolchain` works there) |
 | Stops with an explanation | A library that runs a program it built, on a machine without a compiler of its own and without an emulator |
 
 ## Next, in this order
 
-1. **`commands` recipes**: Autoconf and Meson from what is known of the target, then openssl and ffmpeg by table.
+1. **openssl, then ffmpeg and luajit**, by a table of the target's names.
 2. **Programs the project builds and runs**, such as a generator of a game engine: the same as for a library, with a build folder of the project for this machine.
 3. **The key for Qt and LLVM**, as above.
 4. **For a console**: a trial with a real SDK, by someone who has one. What to look at first: the variables its compiler reads, `try_run` in libraries, which CMake cannot answer without a console, and libraries that need its system's name in the index's settings.

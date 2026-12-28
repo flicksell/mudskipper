@@ -322,7 +322,7 @@ A library configured as a top-level project builds its own tests, examples, benc
 
 | | |
 |---|---|
-| A `sources` or `commands` recipe (`autotools` and `meson` among them), and a native `mud` project | Before anything is built: `mud` builds these static |
+| A `commands` recipe that is neither `autotools` nor `meson` ([backends.md](backends.md), "Shared libraries"), on Windows any `commands` recipe, and a native `mud` project | Before anything is built: `mud` builds these static. The entry of such a library, built as the static one, has `static_only` in its metadata |
 | A project that links the static MSVC runtime | Before anything is built: each DLL would have a runtime of its own |
 | An entry that holds no shared library | Whenever it is used: the user must not get a static library that was asked for as a shared one |
 | With Visual C++, a DLL installed with no `.lib` file | The library marks nothing for export; the help is `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` |

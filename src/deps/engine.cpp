@@ -123,27 +123,48 @@ std::string commands_in(const Tools& tools, const fs::path& build_dir) {
   return printed && printed->exit_code == 0 ? std::move(printed->out) : std::string();
 }
 
-// The error of a library whose recipe runs a build system of its own when `compiler` builds for a
-// target: only CMake reads the target's toolchain file, which it finds in its environment.
+// Whether the `configure` in `work_dir` that a recipe for autoconf's scripts runs is not one.
+bool own_configure_script(const CommandsRecipe& recipe, const fs::path& work_dir) {
+  return deps::build_system(recipe) == deps::BuildSystem::autoconf &&
+         !deps::made_by_autoconf(read_file(work_dir / "configure").value_or(""));
+}
+
+// Why a library's recipe cannot be aimed at the target of `compiler`, when it cannot (backends.md,
+// "For another system"). `work_dir` is empty while its source is not fetched.
 std::optional<Error> unreached_by_target(const std::string& name, const Settings& settings,
-                                         const Compiler& compiler) {
+                                         const Compiler& compiler, const fs::path& work_dir) {
   if (!compiler.target || !settings.commands || settings.build != "commands" ||
       std::ranges::all_of(settings.commands->tools, [](const std::string& tool) {
-        return tool == "cmake" || tool == "ninja";
+        return tool == "cmake" || tool == "ninja"; // CMake finds the toolchain file by itself
       })) {
+    return std::nullopt;
+  }
+  const deps::BuildSystem system = deps::build_system(*settings.commands);
+  const TargetCommands& commands = compiler.target->commands;
+  const std::string help = "switch off what needs it with `options`, or build it for that system "
+                           "yourself and link it in the project's CMake";
+  if (commands.processors > 1 && system != deps::BuildSystem::other) {
+    return Error{ticked(name) + " is built by its own build system, which " +
+                     std::string(names::tool) + " can aim at one processor only, and " +
+                     ticked(compiler.target->file.generic_string()) + " names " +
+                     std::to_string(commands.processors),
+                 "name one processor in CMAKE_OSX_ARCHITECTURES, or " + help, exit_failure};
+  }
+  if (system != deps::BuildSystem::other &&
+      (system != deps::BuildSystem::autoconf || !commands.crosses || !commands.triple.empty()) &&
+      (work_dir.empty() || !own_configure_script(*settings.commands, work_dir))) {
     return std::nullopt;
   }
   return Error{ticked(name) + " is built by its own build system, which " +
                    std::string(names::tool) + " cannot aim at " + compiler.target->name + " yet",
-               "switch off what needs it with `options`, or build it for that system yourself and "
-               "link it in the project's CMake",
-               exit_failure};
+               help, exit_failure};
 }
 
-// Why a library whose settings ask for a shared one cannot be built so, when it cannot
+// Why a library with `settings`, but for that request, cannot be built as a shared one, when it cannot
 // (interception.md, "Shared libraries").
 std::optional<Error> shared_refused(const std::string& name, const Settings& settings,
-                                    bool mud_project, const Profile& profile) {
+                                    const fs::path& work_dir, bool mud_project,
+                                    const Profile& profile) {
   const std::string option(shared_option);
   const auto refuse = [&](const std::string& why, std::string help) {
     return Error{ticked(name) + " is asked for as a shared library (" + ticked(option) + "), " + why,
@@ -153,9 +174,14 @@ std::optional<Error> shared_refused(const std::string& name, const Settings& set
   if (mud_project) {
     return refuse("and it is a mud project, which mud builds as a static one", without);
   }
-  if (settings.build == "sources" || settings.build == "commands") {
-    return refuse("and it is built by a recipe, which makes a static one",
-                  without + "; only a library with a CMake build of its own can be a shared one");
+  if (settings.build == "commands" &&
+      (current_os() == Os::windows ||
+       deps::build_system(*settings.commands) == deps::BuildSystem::other ||
+       own_configure_script(*settings.commands, work_dir))) {
+    return refuse("and it is built by the commands of a recipe, which make a static one",
+                  without + "; a library with a CMake build of its own or a `sources` recipe can be "
+                            "a shared one, and on Linux and macOS one with an `autotools` or "
+                            "`meson` recipe");
   }
   if (profile.msvc_runtime && profile.msvc_runtime->starts_with("MT")) {
     return refuse("and this project links the static MSVC runtime, of which each DLL would have a "
@@ -252,13 +278,30 @@ Result<Captured> run_logged(const Command& command, const fs::path& log, bool bu
 // The help of a configure, build or install that failed with `output`, of the package whose source
 // is in `source_dir`, or was built from `copy`, the private copy of it: the log, and that the disk
 // was full, which submodule was not fetched, or that a program built for the target of `compiler`
-// was started here, when the output says so.
+// was started here, when the output says so. `recipe`: its build is not CMake's.
 std::string failure_help(const fs::path& log, const Captured& output, const fs::path& source_dir,
-                         const fs::path& copy, const Pin& pin, const Compiler& compiler) {
+                         const fs::path& copy, const Pin& pin, const Compiler& compiler,
+                         bool recipe = false) {
   std::string help = "see " + log.string();
   const std::string text = output.out + "\n" + output.err;
   if (disk_full(text)) {
     return "the disk is full: free some space and build again; " + help;
+  }
+  if (compiler.target && deps::wants_to_run(text)) {
+    return "its configure runs a program that it has just built, for " + compiler.target->name +
+           ", which this machine cannot start" +
+           (compiler.target->emulator.empty()
+                ? ": set CMAKE_CROSSCOMPILING_EMULATOR in " +
+                      ticked(compiler.target->file.generic_string()) +
+                      " to a program that runs those"
+                : ", also through " + ticked(compiler.target->emulator.front())) +
+           "; " + help;
+  }
+  if (recipe && compiler.target && deps::foreign_program(text, "")) {
+    return "its build runs a program that it has just built, for " + compiler.target->name +
+           ", which this machine cannot start: this library cannot be built for another system by "
+           "its own build system; build it there and link it in the project's CMake, or switch off "
+           "what needs it; " + help;
   }
   // The log is beside the build folder, under its name.
   if (compiler.target &&
@@ -921,6 +964,7 @@ private:
     std::set<std::string> machine;
     // KeyInput::host_programs, found in the same way.
     std::map<std::string, std::string> host_programs;
+    bool static_only = false; // EntryMeta's
   };
   // What the CMake processes and commands of `build` get, which sees `closure`.
   Result<std::map<std::string, std::string>>
@@ -1400,7 +1444,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                     std::string(target_system()) + ", switch off what needs it with `options`");
   }
   if (!only_fetched) {
-    if (auto refused = unreached_by_target(name, spec->settings, compiler_)) {
+    if (auto refused = unreached_by_target(name, spec->settings, compiler_, {})) {
       return std::unexpected(std::move(*refused));
     }
   }
@@ -1604,11 +1648,16 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(about(name, layout.error()));
     }
     sources_layout = std::move(*layout);
+    sources_layout->shared = asks_for_shared(settings);
+    for (deps::SourcesLayout& library : sources_layout->libraries) {
+      library.shared = sources_layout->shared;
+    }
   } else if (project && project->package) {
     // Written once its dependencies are built: it links what they export.
   } else if (backend == "commands") {
-    if (auto refused = unreached_by_target(name, settings, compiler_)) {
-      return std::unexpected(std::move(*refused)); // the library's own file has the recipe
+    // The library's own file may have the recipe, and its source has the script.
+    if (auto refused = unreached_by_target(name, settings, compiler_, build.work_dir)) {
+      return std::unexpected(std::move(*refused));
     }
     auto tools =
         find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir);
@@ -1632,10 +1681,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
                    request_.msvc_runtime, request_.debug_dependencies);
-  if (asks_for_shared(settings)) {
-    if (auto refused = shared_refused(name, settings, project && project->package, profile)) {
+  if (auto refused = shared_refused(name, settings, build.work_dir, project && project->package,
+                                    profile)) {
+    if (asks_for_shared(settings)) {
       return std::unexpected(std::move(*refused));
     }
+    build.static_only = true;
   }
   const std::string profile_id = profile_key(profile);
   build.build_type = profile.build_type;
@@ -1673,6 +1724,17 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   input.profile = profile_id;
   if (backend != "commands") { // which configures nothing with them
     input.options = options;
+  } else {
+    if (asks_for_shared(settings)) { // the one option that means something to a recipe
+      input.options[std::string(shared_option)] = "ON";
+    }
+    if (const deps::BuildSystem system = deps::build_system(*settings.commands);
+        compiler_.target && system != deps::BuildSystem::other) {
+      const deps::CompilerFlags flags =
+          deps::profile_flags(profile, asks_for_shared(settings));
+      input.generated["target"] =
+          sha256_hex(deps::aim(system, profile, flags, flags.ldflags, {}, {}).identity);
+    }
   }
   for (const auto& [tool, path] : build.tools) {
     input.tools[tool] = path.generic_string() + " " + file_identity(path);
@@ -3038,13 +3100,15 @@ bool Engine::uses_vulkan_sdk(const Build& build) const {
 // backends.md, "Running": the recipe's commands in the build folder, the install staged.
 Result<EntryMeta> Engine::build_commands(const Build& build) {
   const std::string& name = build.name;
-  const CommandsRecipe& recipe = *build.spec.settings.commands;
+  CommandsRecipe recipe = *build.spec.settings.commands;
+  const deps::BuildSystem system = deps::build_system(recipe);
+  const bool shared_build = asks_for_shared(build.spec.settings);
   const fs::path build_dir = layout_.build_dir(name, build.key);
   const fs::path log = layout_.log_file(name, build.key);
   const auto see_log = [&](const Captured& output) {
     std::string help =
         failure_help(log, output, build.source_dir, private_source_dir(build), build.pin,
-                     compiler_);
+                     compiler_, true);
     const std::string home = layout_.home.string();
     if (home.find(' ') != std::string::npos) {
       // No link without a space helps: they write the prefix itself into their commands.
@@ -3114,15 +3178,57 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   }
   (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
 #endif
-  deps::CompilerFlags flags = deps::profile_flags(build.profile);
+  deps::CompilerFlags flags = deps::profile_flags(build.profile, shared_build);
+  if (compiler_.target && system == deps::BuildSystem::other) {
+    flags.ldflags.clear(); // CMake's build, which has them from the toolchain file
+  }
+  const deps::CompilerFlags own_flags = flags;
+  const auto before = [](std::string& text, const std::string& more) {
+    text = more + (text.empty() || more.empty() ? "" : " ") + text;
+  };
+#ifndef _WIN32
+  // What it links starts from the store, as with a CMake build (interception.md, "Shared
+  // libraries"): the folders of the shared libraries it is built against, and its own.
+  std::vector<fs::path> run_paths;
+  for (const ResolvedPackage* package : closure) {
+    for (const fs::path& library : package->shared) {
+      if (std::ranges::find(run_paths, library.parent_path()) == run_paths.end()) {
+        run_paths.push_back(library.parent_path());
+      }
+    }
+  }
+  if (shared_build) {
+    run_paths.push_back(layout_.entry_dir(name, build.key) / "lib");
+  }
+  before(flags.ldflags, deps::run_path_flags(run_paths));
+#endif
   if (const auto folders = env->find("LDFLAGS"); folders != env->end()) {
-    flags.ldflags = folders->second + (flags.ldflags.empty() ? "" : " ") + flags.ldflags;
+    before(flags.ldflags, folders->second);
   }
   (*env)["CC"] = compiler_.cc.string();
   (*env)["CXX"] = compiler_.cxx.string();
   (*env)["CFLAGS"] = flags.cflags;
   (*env)["CXXFLAGS"] = flags.cxxflags;
   (*env)["LDFLAGS"] = flags.ldflags;
+  std::vector<std::string> added; // to its configure command
+  if (compiler_.target && system != deps::BuildSystem::other) {
+    const fs::path cross_file = bin / "target.ini";
+    const auto program = own_pkg_config(layout_.home);
+    if (!program) {
+      return std::unexpected(program.error());
+    }
+    deps::Aim aimed = deps::aim(system, build.profile, own_flags, flags.ldflags, cross_file, *program);
+    for (auto& [variable, value] : aimed.environment) {
+      (*env)[variable] = std::move(value);
+    }
+    added = std::move(aimed.args);
+    if (!aimed.cross_file.empty()) {
+      if (auto written = write_file(cross_file, aimed.cross_file); !written) {
+        return std::unexpected(written.error());
+      }
+    }
+  }
+  recipe = deps::with_arguments(std::move(recipe), added, shared_build);
 #ifndef _WIN32
   // The headers of `deps`, as LDFLAGS has their libraries, for a script that does not ask
   // pkg-config.
@@ -3204,6 +3310,31 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
         command.base_env->insert_or_assign("DESTDIR", stage.string());
       }
       auto ran = run_logged(command, log);
+#ifndef _WIN32
+      // A configure script guesses what it could only learn from a program that runs, as it does
+      // for everyone who builds for another system, and stops where it has no guess. Then it is
+      // run again with the emulator of the toolchain file before its test programs. Meson has the
+      // emulator from the start.
+      if (ran && ran->exit_code != 0 && step == &recipe.configure && compiler_.target &&
+          system == deps::BuildSystem::autoconf && !compiler_.target->emulator.empty() &&
+          deps::wants_to_run(ran->out + ran->err)) {
+        for (const char* variable : {"CC", "CXX"}) {
+          const fs::path script = bin / ("mud-" + std::string(variable));
+          if (auto written = write_file(script, deps::emulated_compiler(
+                                                    (*env)[variable], compiler_.target->emulator));
+              !written) {
+            return std::unexpected(written.error());
+          }
+          fs::permissions(script, fs::perms::owner_exec, fs::perm_options::add, error);
+          (*env)[variable] = script.string();
+          command.base_env->insert_or_assign(variable, script.string());
+        }
+        std::erase_if(command.args, [](const std::string& arg) {
+          return arg.starts_with("--build="); // with it, the script does not try
+        });
+        ran = run_logged(command, log);
+      }
+#endif
       if (!ran) {
         return std::unexpected(about(name, ran.error()));
       }
@@ -3467,6 +3598,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   meta.name = name;
   meta.version = build.version;
   meta.key = build.key;
+  meta.static_only = build.static_only;
   meta.source = source_identity(build.pin);
   for (const std::string& dep : build.deps) {
     meta.deps[dep] = built_.at(dep).key;

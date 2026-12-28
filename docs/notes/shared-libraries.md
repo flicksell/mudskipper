@@ -67,7 +67,7 @@ A header often reads another define when the library is shared: `FMT_SHARED`, `Z
 
 - **A CMake build** carries it on its targets (`INTERFACE_COMPILE_DEFINITIONS`), and what installs with the shared build is the shared build's. `mud` adds nothing.
 - **CMake's Find modules** do not: `ZLIB::ZLIB` has no `ZLIB_DLL`. Functions link all the same. A library that exports variables needs the define from the user.
-- **A `sources` recipe** would have to say it, separately for the build of the library and for its users. That is the part that needs new words in the index, and a reason why recipes are not in the first step.
+- **A `sources` recipe** would have to say it, separately for the build of the library and for its users. That is the part that needs new words in the index.
 - **A library with no export marks** makes a DLL that exports nothing, and then no import library. CMake's answer is `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS`, which `options` can set. `mud` does not set it by itself: it exports functions only, and hides from the user that the library's authors never meant a DLL.
 
 ## One kind per library in a build
@@ -108,14 +108,31 @@ Built and tested on Linux, macOS and Windows:
 - a shared library built against another shared one;
 - the move that stopped: a project that insists on a shared file gets it.
 
-Refused, each with an error that says so: a library built by a recipe (`sources`, `autotools`, `meson`, `commands`), one that is a `mud` project, the static MSVC runtime, and a library that installs no shared library though asked to.
+Refused, each with an error that says so: a library built by commands of its own, one that is a `mud` project, the static MSVC runtime, and a library that installs no shared library though asked to.
+
+## `autotools` and `meson`
+
+By the same word, on Linux and macOS: `--enable-shared --disable-static`, and `--default-library=shared`. The real libusb is one.
+
+- **Run paths.** The hook is not in such a build, so `LDFLAGS` has the folders. libtool and Meson give a library the install name of its final place in the store, so a program on macOS finds it with or without a run path.
+- **The key** has `BUILD_SHARED_LIBS` in `options`, which is empty for any other recipe.
+- **A version in the name.** `libusb-1.0.dylib` is the library, and `libusb-1.0.0.dylib` the file behind it; `libfoo.1.dylib` is the one behind `libfoo.dylib`. Which is which is read from the files beside it, not from the name.
+- **Install steps of a recipe's own** may install the static library alone (readline, jemalloc, libpq). The error is then the one for a library that installs none.
+- **Windows** is left out: the index builds nearly all of these another way there.
+
+## `sources` recipes
+
+On every system. The CMakeLists.txt that `mud` writes says `SHARED`, and everything after that is a CMake build's. What a library's own build would add is what it exports on Windows. libusb lists its functions in a `.def` file, which CMake takes among the sources; its header needs no define of the user's. Others mark functions with a define of the shared build, which has no word in a recipe: for those there is `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` in `options`, which does for functions and not for variables.
+
+## The advice of an error
+
+The help of a build that needs a shared library names the option only where it is not refused; for the rest it says that `mud` can build only the static one.
 
 ## Next, in this order
 
-1. **`autotools` and `meson`.** `--enable-shared --disable-static` and `--default-library=shared` for the same word. This is what the real libusb needs on Linux and macOS, and FFmpeg nearly (its `commands` recipe has its own flags).
-2. **`sources` recipes**, with words for the defines of the library's build and of its users. libusb on Windows is one.
-3. **`mud` libraries**: `[lib] type = "shared"` kept when a user asks for it. Needs a word on exports on Windows.
-4. **Targets named by the index.** An entry whose `targets` name the static target (`GLEW::glew_s`) needs `targets` in `mud.toml` today. The entry could give both.
-5. **Qt.** Shared Qt is the case most people mean. Its plug-ins are found by place, which the run path keeps working; it is several entries, all of which must be shared; it can only be built on GitHub.
-6. **The same reading on macOS and Windows** of what an installed library asks for.
-7. **Collecting a program for another machine.**
+1. **Words for the defines of a `sources` recipe** when it is shared: those of the library's build (`FOO_BUILD_DLL`) and those of its users (`FOO_DLL`).
+2. **`mud` libraries**: `[lib] type = "shared"` kept when a user asks for it. Needs a word on exports on Windows.
+3. **Targets named by the index.** An entry whose `targets` name the static target (`GLEW::glew_s`) needs `targets` in `mud.toml` today. The entry could give both.
+4. **Qt.** Shared Qt is the case most people mean. Its plug-ins are found by place, which the run path keeps working; it is several entries, all of which must be shared; it can only be built on GitHub.
+5. **The same reading on macOS and Windows** of what an installed library asks for.
+6. **Collecting a program for another machine.**

@@ -1676,7 +1676,7 @@ std::vector<StorePackage> store_packages(const Graph& graph) {
     if (dep.in_tree) {
       continue;
     }
-    StorePackage package{dep.name, dep.prefix, {}};
+    StorePackage package{dep.name, dep.prefix, {}, dep.meta.static_only};
     for (const auto& [name, key] : dep.meta.deps) {
       package.deps.push_back(name);
     }
@@ -3114,7 +3114,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       failure.output = built->out + built->err;
       if (failure.packages.empty()) { // configured by an earlier run
         for (const StoreLibrary& library : store_libraries(options.project_root, build_dir)) {
-          StorePackage used{library.meta.name, library.prefix, {}};
+          StorePackage used{library.meta.name, library.prefix, {}, library.meta.static_only};
           for (const auto& [name, key] : library.meta.deps) {
             used.deps.push_back(name);
           }

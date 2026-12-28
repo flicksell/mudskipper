@@ -147,6 +147,7 @@ A project that built must not be left unable to build with no word of why. The s
 | Known | Said |
 |---|---|
 | The output wants a shared library where the store has a static one (`"libusb-1.0.a" is not a .so shared library`: SDL3 loads libusb at run time) | `` this project needs `libusb` as a shared library: set `options = { BUILD_SHARED_LIBS = true }` on it in mud.toml, or `mud remove libusb` undoes the add `` |
+| The same, of a library that `mud` builds only as a static one (`static_only` in its metadata, [store.md](store.md)): the option would be refused | `` this project needs `libbar` as a shared library, and mud can build it only as a static one: `mud remove libbar` undoes the add `` |
 | The last build of this profile that worked did not have the library | `` the last build that worked was without `libusb`: `mud remove libusb` undoes the add `` |
 | No such build is known, and the failure points at one library | `` `libusb` from mud is the likely cause: `mud remove libusb` undoes the add `` |
 | No such build is known, and it points at none | `` `libusb` comes from mud, not from this machine; if that is the cause, `mud remove libusb` undoes the add ``, or the same with every library that may be meant and `mud remove <name>` |

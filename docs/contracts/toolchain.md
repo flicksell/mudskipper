@@ -250,7 +250,9 @@ An open project is configured with its own file alone, as always.
 
 | | Message |
 |---|---|
-| A `commands` recipe, or `autotools` or `meson`, unless its only tools are `cmake` and `ninja`, which read the toolchain file from the environment | `` `<name>` is built by its own build system, which mud cannot aim at <target> yet `` |
+| A `commands` recipe that runs neither a configure script of autoconf's nor Meson ([backends.md](backends.md), "For another system"), unless its only tools are `cmake` and `ninja`, which read the toolchain file from the environment | `` `<name>` is built by its own build system, which mud cannot aim at <target> yet `` |
+| An `autotools` or `meson` recipe with several processors in `CMAKE_OSX_ARCHITECTURES` | `` `<name>` is built by its own build system, which mud can aim at one processor only, and `<file>` names 2 `` |
+| Such a recipe whose configure has to run a program, without an emulator that starts it | The configure's error, whose help begins `its configure runs a program that it has just built, for <target>, which this machine cannot start` |
 | vcpkg's file with a target (`VCPKG_CHAINLOAD_TOOLCHAIN_FILE`) | ``the toolchain file `<file>` is vcpkg's and also names a target, and what it gives the project cannot be kept from the libraries mud builds`` |
 | On Windows, a processor Visual Studio has no compiler for | ``the toolchain file `<file>` does not work: Visual Studio has no compiler for the processor <name>`` |
 | On Windows, no install with the tools for the processor | ``the toolchain file `<file>` does not work: no C++ compiler found: no Visual Studio install has the C++ tools for arm64`` |

@@ -157,6 +157,10 @@ std::string way_back(const std::set<std::string>& dependencies,
   const auto package = std::ranges::find(failure.packages, name, &StorePackage::name);
   if (package != failure.packages.end() &&
       !wanted_shared(*package, complaints(failure.output)).empty()) {
+    if (package->static_only) {
+      return "this project needs `" + name + "` as a shared library, and " +
+             std::string(names::tool) + " can build it only as a static one: " + undo(name);
+    }
     return "this project needs `" + name + "` as a shared library: set `options = { " +
            std::string(shared_option) + " = true }` on it in " + std::string(names::manifest) +
            ", or " + undo(name);

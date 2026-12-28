@@ -5,6 +5,7 @@ what each needs and names it in MUD_TEST_CROSS; elsewhere every test here is ski
 import os
 import shutil
 import struct
+import subprocess
 import unittest
 
 from mudtest import REPO, MudTestCase
@@ -147,8 +148,111 @@ class Cross(MudTestCase):
         return found
 
 
+RECIPES_MAIN = """#include <cstdio>
+#include <cstdlib>
+#include <ffi.h>
+#include <libusb.h>
+#include <pixman.h>
+#ifdef WITH_MORE
+#include <curses.h>
+#include <gmp.h>
+#include <libexif/exif-data.h>
+#include <sodium.h>
+#endif
+
+static int add(int a, int b) { return a + b; }
+
+int main() {
+  // libffi: assembly of the processor's own.
+  ffi_cif cif;
+  ffi_type* types[] = {&ffi_type_sint, &ffi_type_sint};
+  int a = 40, b = 2;
+  void* values[] = {&a, &b};
+  ffi_arg sum = 0;
+  if (ffi_prep_cif(&cif, FFI_DEFAULT_ABI, 2, &ffi_type_sint, types) != FFI_OK) return 1;
+  ffi_call(&cif, FFI_FN(add), &sum, values);
+  // pixman: its fast paths too.
+  pixman_image_t* image = pixman_image_create_bits(PIXMAN_a8r8g8b8, 64, 64, nullptr, 0);
+  pixman_color_t red = {0xffff, 0, 0, 0xffff};
+  pixman_rectangle16_t all = {0, 0, 64, 64};
+  pixman_image_fill_rectangles(PIXMAN_OP_SRC, image, &red, 1, &all);
+  std::printf("%d %08x %d", static_cast<int>(sum), pixman_image_get_data(image)[65], libusb_get_version()->major);
+#ifdef WITH_MORE
+  mpz_t number;
+  mpz_init(number);
+  mpz_ui_pow_ui(number, 7, 77);
+  char* text = mpz_get_str(nullptr, 10, number);
+  ExifData* exif = exif_data_new();
+  std::printf(" %.6s %s %d %d", text, curses_version(), exif != nullptr, sodium_init());
+#endif
+  std::puts("");
+}
+"""
+
+
+def recipes_manifest(toolchain, *more, shared=()):
+    lines = [f'{name} = {{ version = "*", options = {{ BUILD_SHARED_LIBS = true }} }}' if name in shared
+             else f'{name} = "*"' for name in ("libffi", "libusb", "pixman", *more)]
+    return ('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n' + "\n".join(lines)
+            + ("\n\n[build]\ndefines = [\"WITH_MORE\"]" if more else "")
+            + f'\n\n[cmake]\ntoolchain = "{toolchain}"\n')
+
+
 @unittest.skipUnless("arm64" in CASES, "needs Linux on x86-64 with the arm64 cross compiler")
 class LinuxArm64(Cross):
+    MORE = ("gmp", "libexif", "libsodium", "ncurses")
+
+    def test_recipes(self):
+        """Libraries of the index whose own configure script or Meson build a recipe runs."""
+        proj = self.make_project("recipes", {
+            "mud.toml": recipes_manifest("arm64.cmake", *self.MORE), "arm64.cmake": ARM64 + EMULATOR,
+            "src/main.cpp": RECIPES_MAIN})
+        run = self.mud("run", cwd=proj, timeout=1500)
+        print(run.err, run.out)
+        self.assertOk(run)
+        self.assertRegex(run.out, r"^42 ffff0000 1 118181 ncurses \S+ 1 0$")  # 7 to the 77th
+        for name in ("libffi", "libusb", "pixman", *self.MORE):
+            for library in self.libraries(name):
+                self.members_are(library, "ELF arm64")
+
+        # As shared ones, and beside the static ones.
+        (proj / "mud.toml").write_text(recipes_manifest("arm64.cmake", *self.MORE, shared=("libusb", "pixman")),
+                                       encoding="utf-8")
+        run = self.mud("run", cwd=proj, timeout=1500)
+        print(run.err, run.out)
+        self.assertOk(run)
+        for name in ("libusb", "pixman"):
+            self.assertEqual(len(self.entries(name)), 2)
+            shared = [path for entry in self.entries(name) for path in entry.path.glob("lib/*.so")]
+            self.assertEqual([machine_of(path.read_bytes()) for path in shared], ["ELF arm64"])
+
+        # And for this machine.
+        text = recipes_manifest("arm64.cmake", *self.MORE)
+        (proj / "mud.toml").write_text(text[: text.index("[cmake]")], encoding="utf-8")
+        run = self.mud("run", cwd=proj, timeout=1500)
+        self.assertOk(run)
+        self.assertRegex(run.out, r"^42 ffff0000 1 118181 ")
+
+    def test_a_configure_that_runs_a_program(self):
+        url, rev = self.lib_repo("sh-newt")
+        self.registry({"newt": {"version": "1.0.5", "git": url, "rev": rev, "build": "autotools",
+                                "commands": {"args": ["--with-measure"]}}})
+        proj = self.make_project("measures", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nnewt = "1"\n\n'
+                        '[cmake]\ntoolchain = "arm64.cmake"\n',
+            "arm64.cmake": ARM64,
+            "src/main.cpp": '#include <cstdio>\n#include <newt.h>\n'
+                            'int main() { std::printf("%d %s\\n", newt_measured(), newt_processor()); }\n'})
+        failed = self.mud("build", cwd=proj)
+        print(failed.err)
+        self.assertExit(failed, 1)
+        self.assertIn("set CMAKE_CROSSCOMPILING_EMULATOR in ", failed.err)
+        (proj / "arm64.cmake").write_text(ARM64 + EMULATOR, encoding="utf-8")
+        run = self.mud("run", cwd=proj)
+        print(run.err)
+        self.assertOk(run)
+        self.assertEqual(run.out, "7 arm64\n")
+
     def test_a_cmake_project(self):
         proj = self.app("app", "arm64.cmake", arm64_cmake=ARM64 + EMULATOR)
         run = self.mud("run", cwd=proj)
@@ -288,6 +392,18 @@ extern "C" __attribute__((visibility("default"))) int engine_size() {
         self.assertExit(run, 1)
         self.assertIn("is for Android arm64, and this machine cannot start it", run.err)
 
+    @unittest.skipIf(os.name == "nt", "a configure script needs a Unix shell")
+    def test_recipes(self):
+        proj = self.make_project("recipes", {
+            "mud.toml": recipes_manifest(self.TOOLCHAIN) + self.OPTIONS, "src/main.cpp": RECIPES_MAIN})
+        built = self.mud("build", cwd=proj, timeout=1500)
+        print(built.err)
+        self.assertOk(built)
+        self.assertEqual(machine_of((proj / ".mud/build/dev/bin/app").read_bytes()), "ELF arm64")
+        for name in ("libffi", "libusb", "pixman"):
+            for library in self.libraries(name):
+                self.members_are(library, "ELF arm64")
+
     def test_what_runs_here_is_built_for_this_machine(self):
         proj, _ = self.runs_programs_here(self.TOOLCHAIN, self.OPTIONS)
         self.assertEqual(machine_of((proj / ".mud/build/dev/app").read_bytes()), "ELF arm64")
@@ -362,6 +478,96 @@ class WindowsArm64(Cross):
                 "main.cpp": "#include <cstdio>\nint main() { std::puts(\"hello\"); }\n",
                 "arm64.cmake": self.TOOLCHAIN})
             self.is_arm64(proj, "targets", "--toolchain", "arm64.cmake")
+
+
+@unittest.skipUnless("shared" in CASES, "builds libusb and pixman of the index as shared libraries")
+class SharedRecipes(Cross):
+    """For this machine: the real libusb, as a project needs it that loads it while it runs."""
+
+    LISTS = """cmake_minimum_required(VERSION 3.20)
+project(app LANGUAGES C CXX)
+find_package(libusb REQUIRED)
+find_package(pixman REQUIRED)
+get_target_property(file libusb::libusb-1.0 LOCATION)
+if(NOT file MATCHES "[.](so|dylib)([.0-9]*)$")
+  message(FATAL_ERROR "\\"${file}\\" is not a ${CMAKE_SHARED_LIBRARY_SUFFIX} shared library")
+endif()
+get_filename_component(name "${file}" NAME)
+add_executable(app src/main.cpp)
+target_compile_definitions(app PRIVATE "LIBUSB_FILE=\\"${name}\\"")
+target_link_libraries(app PRIVATE pixman::pixman-1 ${CMAKE_DL_LIBS})
+enable_testing()
+add_test(NAME runs COMMAND app)
+"""
+    MAIN = """#include <cstdio>
+#include <dlfcn.h>
+#include <pixman.h>
+int main() {
+  void* library = dlopen(LIBUSB_FILE, RTLD_NOW);
+  if (library == nullptr) { std::puts(dlerror()); return 1; }
+  auto start = reinterpret_cast<int (*)(void*)>(dlsym(library, "libusb_init"));
+  auto stop = reinterpret_cast<void (*)(void*)>(dlsym(library, "libusb_exit"));
+  if (start(nullptr) == 0) stop(nullptr);
+  std::puts(pixman_version_string());
+}
+"""
+
+    @unittest.skipUnless(os.name == "nt", "for Windows")
+    def test_libusb_on_windows(self):
+        """Its `sources` recipe, and the `.def` file that lists what the library exports."""
+        manifest = """[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies.libusb]
+version = "*"
+options = { BUILD_SHARED_LIBS = true }
+
+[dependencies.libusb.windows.sources]
+files = ["libusb/*.c", "libusb/os/*_windows.c", "libusb/os/windows_common.c", "libusb/os/windows_usbdk.c",
+         "libusb/os/windows_winusb.c", "libusb/libusb-1.0.def"]
+include = ["libusb", "msvc"]
+headers = ["libusb/libusb.h"]
+"""
+        main = """#include <cstdio>
+#include <libusb.h>
+int main() {
+  if (libusb_init(nullptr) == 0) libusb_exit(nullptr);
+  std::printf("%d\\n", libusb_get_version()->major);
+}
+"""
+        everything = "BUILD_SHARED_LIBS = true, CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true"
+        plain = manifest[: manifest.index("[dependencies.libusb.windows")].replace("BUILD_SHARED_LIBS = true", everything)
+        for name, text in (("def", manifest), ("everything", plain)):
+            with self.subTest(name):
+                proj = self.make_project(name, {"mud.toml": text, "src/main.cpp": main})
+                run = self.mud("run", cwd=proj, timeout=900)
+                print(run.err, run.out)
+                self.assertOk(run)
+                self.assertEqual(run.out, "1\n")
+                self.assertTrue(list((proj / ".mud/build/dev/bin").glob("*usb*.dll")))
+
+    @unittest.skipIf(os.name == "nt", "for Linux and macOS")
+    def test_libusb_and_pixman(self):
+        manifest = ('[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nlibusb = "*"\n'
+                    'pixman = { version = "*", options = { BUILD_SHARED_LIBS = true } }\n\n'
+                    '[cmake]\nroot = "CMakeLists.txt"\n')
+        proj = self.make_project("app", {"mud.toml": manifest, "CMakeLists.txt": self.LISTS,
+                                         "src/main.cpp": self.MAIN})
+        failed = self.mud("build", cwd=proj, timeout=900)
+        print(failed.err)
+        self.assertExit(failed, 1)
+        self.assertIn("this project needs `libusb` as a shared library: set `options = { BUILD_SHARED_LIBS = "
+                      "true }` on it in mud.toml", failed.err)
+        (proj / "mud.toml").write_text(manifest.replace(
+            'libusb = "*"', 'libusb = { version = "*", options = { BUILD_SHARED_LIBS = true } }'), encoding="utf-8")
+        run = self.mud("run", cwd=proj, timeout=900)
+        print(run.err, run.out)
+        self.assertOk(run)
+        self.assertRegex(run.out, r"^0\.\d+\.\d+$")
+        self.assertOk(self.mud("test", cwd=proj))
+        by_hand = subprocess.run([str(proj / ".mud/build/dev/app")], cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual(by_hand.stdout, run.out, msg=repr(by_hand))
 
 
 if __name__ == "__main__":
