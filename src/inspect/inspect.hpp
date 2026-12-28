@@ -205,7 +205,7 @@ struct BuiltAgainst {
   EntryMeta meta;
 };
 
-// Whether the entry at `prefix` holds anything of a library: a header under `include/`, a static
+// Whether the entry at `prefix` holds anything of a library: a header under `include/`, a
 // library or a `.pc` file. One that holds a CMake package and none of these is a package of CMake
 // modules (extra-cmake-modules), not a library whose install went wrong.
 bool installs_library(const std::filesystem::path& prefix);
@@ -370,6 +370,20 @@ std::vector<Leak> check_variables(const std::vector<LinkItem>& variables, const 
 // Shared libraries under `prefix`, as paths relative to it, sorted: files named `*.dylib`,
 // `*.so`, `*.so.*` or `*.dll`, and folders named `*.framework`. Symbolic links are not listed.
 Result<std::vector<std::string>> find_shared_libraries(const std::filesystem::path& prefix);
+
+// Whether a DLL under `prefix` can be linked: a `.lib` file is installed with it.
+bool installs_import_library(const std::filesystem::path& prefix);
+
+// The names an ELF file asks the loader for (DT_NEEDED), in its order; none for any other file.
+std::vector<std::string> needed_libraries(std::string_view elf);
+
+// What the shared libraries `files`, relative to `prefix`, load that is neither in the lib folders
+// of `library_prefixes` (install prefixes), nor beside one of them, nor the platform's. It is in the
+// file alone, where no package says it. Nothing is refused while `roots.platform_contents` is
+// unset. `where` is the library, `path` the name it asks for.
+Result<std::vector<Leak>> check_shared_libraries(
+    const std::filesystem::path& prefix, const std::vector<std::string>& files, const Roots& roots,
+    const std::vector<std::filesystem::path>& library_prefixes);
 
 // Folders under `prefix` that hold at least one `.pc` file, relative to it, sorted.
 Result<std::vector<std::string>> find_pkgconfig_dirs(const std::filesystem::path& prefix);

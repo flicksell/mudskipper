@@ -36,7 +36,14 @@ ToolArchive ninja_archive(Os os, Arch arch);
 
 // ensure_tools() with the archives passed in. ensure_tools() itself passes the pinned ones for
 // the host; tests pass file:// archives they built.
-Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja);
+// Without `downloads_run` the tools come from the user's PATH, unless the variables name them.
+Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja,
+                                bool downloads_run = true);
+
+// Whether the pinned archives' programs can start on a machine whose files are below `root`. Those
+// for Linux are linked with glibc, and name its loader by its path: a system without that file
+// (Alpine, NixOS) cannot run them.
+bool downloads_run(Os os, Arch arch, const std::filesystem::path& root = "/");
 
 // The interpreter in the folders of `path_list`, a PATH value, or empty. On Linux and macOS the
 // first executable `python3`. On Windows the first `python.exe` or `python3.exe` outside the
@@ -177,8 +184,33 @@ std::filesystem::path windows_kits();
 // Names the environment vcvarsall.bat leaves behind for `studio`, its `toolset` (empty: its
 // default) and the Windows SDKs `sdks`. An update of Visual Studio changes it, and so does an SDK
 // that is installed or removed: a build folder configured before keeps the environment it has.
+// `target` is what it builds for (msvc_target); empty for this machine.
 std::string msvc_environment_id(const VisualStudio& studio, const std::string& toolset,
-                                const std::vector<std::string>& sdks);
+                                const std::vector<std::string>& sdks,
+                                const std::string& target = {});
+
+// What Visual Studio calls `processor`, a CMAKE_SYSTEM_PROCESSOR: "x64", "x86" or "arm64". Empty
+// for any other.
+std::string msvc_target(std::string_view processor);
+
+// What a toolchain file names, as it wrote it: CMAKE_SYSTEM_NAME, CMAKE_SYSTEM_PROCESSOR and the
+// compilers. Empty where it sets none.
+struct NamedTarget {
+  std::string system;
+  std::string processor;
+  std::string cc;
+  std::string cxx;
+};
+
+// Windows. The environment the compilers of `named` run in: Visual Studio's, set up for the
+// processor, for `cl`, `clang-cl`, another compiler that uses its libraries, and Windows itself
+// with no compiler named; target_environment for any other. With Visual Studio's, `cc` and `cxx`
+// are its cl.exe, for a file that names none: those of `host`, mud's own, for this processor.
+Result<Compiler> windows_target_compiler(const NamedTarget& named, const Compiler* host);
+
+// Windows. macros_hash of what an MSVC-style compiler says it is, as its identification has it.
+Result<std::string> msvc_macros(const std::filesystem::path& compiler, bool cxx,
+                                const std::map<std::string, std::string>& environment);
 
 // UTF-16LE bytes, as `cmd /u` writes them, as UTF-8.
 std::string utf16le_to_utf8(std::string_view bytes);

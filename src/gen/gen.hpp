@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "model/package.hpp"
+#include "util/names.hpp"
 
 namespace mud {
 
@@ -46,7 +47,10 @@ inline constexpr std::string_view wrapped_toolchain_help =
 
 // Pure: same input, same bytes. Reads no files, starts no processes, cannot fail
 // (everything that can be wrong with a package is rejected by resolve_package).
-Generated generate(const Package& package, const DependencyLinks& links = {});
+// `work_dir`: the folder relative to the project whose `gen` holds the files (generated-cmake.md,
+// "Files in the project").
+Generated generate(const Package& package, const DependencyLinks& links = {},
+                   std::string_view work_dir = names::project_dir);
 
 // One member of a workspace (docs/contracts/workspace.md, "The generated build").
 struct GeneratedMember {
@@ -63,7 +67,8 @@ std::string member_part(std::string_view name);
 // the members share, "mud-deps.cmake" with the lookups in `finds` when there are any, and
 // "<member_part>/CMakeLists.txt" for each member. In the order given.
 Generated generate_workspace(const std::vector<GeneratedMember>& members,
-                             const std::vector<DependencyLinks::Find>& finds);
+                             const std::vector<DependencyLinks::Find>& finds,
+                             std::string_view work_dir = names::project_dir);
 
 // A native package built as another project's dependency (generated-cmake.md, "A package built
 // as a dependency"): its library alone, static unless header-only, with install rules and an

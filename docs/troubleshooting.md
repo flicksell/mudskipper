@@ -87,6 +87,15 @@ error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses 
 
 **Fix:** take what you need from `.mud.old/` and delete it.
 
+### A merge conflict in `mud.lock`
+
+```text
+error: mud.lock:4: git left a merge conflict here, which is not resolved
+  help: take one side whole with `git checkout --ours mud.lock` (or `--theirs`), then build: mud adds the pins it lacks
+```
+
+**Fix:** do that, and commit the `mud.lock` that the build writes. Do not delete the file: every library would move to the version of today.
+
 ### A file is in use on Windows
 
 ```text
@@ -221,6 +230,32 @@ error: mud.toml:7: `dependencies.fmt.git` holds a user name or a password
 
 **Fix:** if you trust the archive, build once with `MUD_UNPACK_LIMITS=off`.
 
+### A download breaks off
+
+```text
+error: `zlib`: cannot download https://example.com/zlib.tar.gz: curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 60 seconds
+  help: the connection broke off: check the network connection and try again
+```
+
+**Cause:** the connection was lost, or the server sent nothing for a minute. Nothing of the half download is kept.
+
+**Fix:** run the command again. Behind a proxy, set `HTTPS_PROXY`.
+
+### `checksum mismatch`
+
+**Cause:** the archive is not the one that was pinned: the download was damaged, or the publisher replaced the file.
+
+**Fix:** run the command again. If it stays so, find out why the file changed before you change `sha256`.
+
+### The disk is full, or mud's folder cannot be written
+
+```text
+error: cannot create folder /home/ada/.mud/projects: Permission denied
+  help: mud keeps its files in /home/ada/.mud: make that folder and what is in it writable for you, or set MUD_HOME to another folder
+```
+
+**Fix:** as `help` says. After a full disk, free some space and run the command again; there is nothing to clean up.
+
 ## Building a library
 
 When a library fails to build, `mud` prints the output of the failing step, and `help` names the log file with all of it, `~/.mud/build/<name>-<key>.log` (on Windows below `%LOCALAPPDATA%\mud`).
@@ -229,10 +264,10 @@ When a library fails to build, `mud` prints the output of the failing step, and 
 
 ```text
 error: `shlib` installs a shared library: lib/libshlib.dylib
-  help: set the library's own option that switches its shared build off, in `options`; dependencies are static
+  help: set the library's own option that switches its shared build off, in `options`; for the shared library itself, set `BUILD_SHARED_LIBS = true` there
 ```
 
-**Fix:** find the option in the library's `CMakeLists.txt` and set it in `options`. `mud` turns off options whose names end in `SHARED` by itself, so this one is called something else, or the library has none.
+**Fix:** find the option in the library's `CMakeLists.txt` and set it in `options`. `mud` turns off options whose names end in `SHARED` by itself, so this one is called something else, or the library has none. If the shared library is what you want, [ask for it](dependencies.md#use-a-shared-library).
 
 ### No default target to link
 
@@ -390,6 +425,8 @@ A warning does not stop the build.
 
 | Message contains | Meaning |
 |---|---|
+| `is damaged and is built again`, `is damaged and is fetched again` | Files were missing from `mud`'s folder, and `mud` has replaced them. If it comes back, look for a cleaning program that deletes there, or a failing disk |
+| `the clock was set back since the last build` | `mud` built the project from the start, since the times of the files could not be trusted |
 | `is in [overrides], but nothing in the dependency graph uses it` | The override has no effect. Check the name, or delete it |
 | `outside this project's repository` | A `path` dependency that another machine will not have |
 | `the project still takes it from this machine` | The project names the machine's copy in a way `mud` cannot redirect |
@@ -398,4 +435,4 @@ A warning does not stop the build.
 | `looked for libraries this machine does not have` | On Linux, a library was built without what needs those system packages. Install them and build again |
 | `before project(), where mud cannot answer it` | An optional lookup before `project()` was answered "not found" |
 
-`Waiting for another mud process` is not an error: commands in one project take turns.
+`Waiting for another mud process` is not an error: commands in one project take turns. After a `mud` that was killed, it lasts until what that one was running has ended.

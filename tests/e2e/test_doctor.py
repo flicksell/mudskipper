@@ -38,6 +38,22 @@ class DoctorTest(MudTestCase):
         self.assertIn("fail  ninja     MUD_NINJA is set to", res.out)
         self.assertErrorFormat(res)
 
+    def test_a_home_that_cannot_be_made_fails(self):
+        # As in a container that runs as a user without a home of its own. Below a file, since
+        # permissions do not stop root.
+        (self.tmp / "file").write_text("")
+        env = self.env()
+        env["MUD_HOME"] = str(self.tmp / "file" / "home")
+        res = self.mud("doctor", env=env)
+        self.assertExit(res, 1)
+        self.assertRegex(res.out, r"(?m)^fail  home .*cannot be made; fix: .*MUD_HOME to a folder that is$")
+
+        project = self.make_project("app", {"mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
+                                            "src/main.cpp": "int main() { return 0; }\n"})
+        res = self.mud("build", cwd=project, env=env)
+        self.assertExit(res, 1)
+        self.assertIn("MUD_HOME", self.assertErrorFormat(res, require_help=True)[1])
+
     def test_an_override_that_is_another_program_fails(self):
         env = self.env()
         env["MUD_CMAKE"] = env["MUD_NINJA"] = sys.executable

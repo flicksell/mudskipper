@@ -73,7 +73,7 @@ There is no other way to name a dependency for one system only.
 
 ## Build for another system
 
-`mud` builds for the machine it runs on. To build for another, name a CMake toolchain file: the one your SDK comes with, or your own. This one is for arm64 Linux, with the cross compiler of Debian and Ubuntu (`sudo apt install g++-aarch64-linux-gnu`):
+`mud` builds for the machine it runs on. To build for another, name a CMake toolchain file: the one your SDK comes with, or your own. This works on Linux, macOS and Windows. This file is for arm64 Linux, with the cross compiler of Debian and Ubuntu (`sudo apt install g++-aarch64-linux-gnu`):
 
 ```cmake
 # cmake/arm64.cmake
@@ -84,27 +84,62 @@ set(CMAKE_CXX_COMPILER aarch64-linux-gnu-g++)
 set(CMAKE_FIND_ROOT_PATH /usr/aarch64-linux-gnu)
 ```
 
-```toml
-[cmake]
-toolchain = "cmake/arm64.cmake"
-```
-
-Your code and every library are then built with that file. The libraries are kept beside those for other systems, so going back costs nothing.
-
 ```mud
-$ mud build
+$ mud build --toolchain cmake/arm64.cmake
+...
        Using the toolchain file `cmake/arm64.cmake`, for Linux arm64
 ...
     Finished dev for Linux arm64 in 4.82s, isolated
 ```
 
-- **An SDK outside the project** is named through the environment: `toolchain = "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"`.
-- **What the file reads** reaches the libraries too: variables of your environment that it mentions as `$ENV{NAME}`, and `[cmake] options` that it mentions by name, such as `ANDROID_ABI`.
+Your code and every library are built with that file. `mud run` and `mud test` take the flag too.
+
+Each toolchain file has a build folder of its own, `.mud/targets/arm64/build/dev/` for this one, and the libraries for each system are kept side by side. So you can go from one system to another and nothing is built again. `mud clean` removes all of them.
+
+A project that is always built for one system names the file in `mud.toml`, and then needs no flag:
+
+```toml
+[cmake]
+toolchain = "cmake/arm64.cmake"
+```
+
+### Android
+
+The NDK brings its own toolchain file, which is told what to build for. Put that in a file of yours:
+
+```cmake
+# cmake/android.cmake
+set(ANDROID_ABI arm64-v8a)
+set(ANDROID_PLATFORM android-24)
+include("$ENV{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake")
+```
+
+### WebAssembly
+
+Emscripten's file needs nothing more. `mud run` starts the program with Node:
+
+```sh
+mud run --toolchain "$EMSDK/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"
+```
+
+### Windows on ARM
+
+From Windows on x64, two lines are enough. `mud` finds the compiler of Visual Studio for that processor, once "MSVC build tools for ARM64" is ticked in the Visual Studio Installer:
+
+```cmake
+# cmake/windows-arm64.cmake
+set(CMAKE_SYSTEM_NAME Windows)
+set(CMAKE_SYSTEM_PROCESSOR ARM64)
+```
+
+### Good to know
+
+- **An SDK outside the project** is named through the environment in `mud.toml`: `toolchain = "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"`.
+- **What the file reads** reaches the libraries too: variables of your environment that it mentions as `$ENV{NAME}`, and `[cmake] options` that it mentions by name, such as `ANDROID_ABI`. When only the SDK's compiler reads a variable, mention it in your file, in a comment if need be.
 - **A project without a `mud.toml`** uses the file that the environment variable `CMAKE_TOOLCHAIN_FILE` names, and `mud init` writes it down.
 - **`mud run` and `mud test`** start programs through `CMAKE_CROSSCOMPILING_EMULATOR`, when the file sets it: `set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-aarch64;-L;/usr/aarch64-linux-gnu")`.
-- **A library that runs a program it has just built**, as many that generate code do, needs that emulator as well.
+- **Libraries that run a program while they are built**, as those that generate code do, get one that runs here: `mud` builds it for this machine first, with this machine's compiler. The same goes for a program of a library that your own CMake runs, such as `protoc`. A program that your project builds and runs itself is yours to build for this machine.
 - **Libraries with a build system of their own**, such as `openssl` and `ffmpeg`, are refused.
-- **`mud` on Windows** builds for Windows only.
 
 A file that sets a compiler for this system, and no other system, works in the same way.
 
@@ -141,4 +176,4 @@ It applies to your code and to every library, because MSVC cannot link the two k
 sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
 ```
 
-[Supported systems](platforms.md) lists what comes from each system.
+[Supported systems](platforms.md#packages-for-programs-with-windows) has the command for other distributions, and lists what comes from each system.

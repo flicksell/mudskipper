@@ -40,6 +40,9 @@ struct ToolchainTarget {
   // build's fixed PATH may not have it.
   std::vector<std::string> emulator;
   std::string suffix; // of a program's file: ".js" for Emscripten
+  // Windows: the compilers are none of Visual Studio's. Such a one may be a script that starts an
+  // interpreter (`emcc.bat`), so its builds have the user's PATH after their own.
+  bool user_path = false;
   // The variables of the user's environment, and the names of [cmake] options, that the file or
   // one it includes mentions, with their values.
   std::map<std::string, std::string> environment;
@@ -152,7 +155,8 @@ MacosTarget macos_target_used(std::string_view json);
 bool follows_macos_target(const Compiler& compiler);
 
 // Returns CMake and Ninja, downloading the pinned versions on first use unless
-// MUD_CMAKE / MUD_NINJA point at existing executables.
+// MUD_CMAKE / MUD_NINJA point at existing executables. On a system where the downloads cannot run
+// (toolchain.md, "Managed tools") they are the system's.
 Result<Tools> ensure_tools();
 
 // Where ensure_tools() would take one tool from, found without downloading or running anything.
@@ -161,6 +165,8 @@ struct ToolChoice {
   std::string variable;        // "MUD_CMAKE" | "MUD_NINJA"
   std::string managed_version; // the version mud pins and downloads
   bool overridden = false;     // the variable is set (not empty)
+  bool from_system = false;    // the downloads cannot run here: the system's own, if any
+  Error missing = {};          // of from_system: why there is none to use
   std::string value;           // the variable's value, when overridden
   std::filesystem::path path;  // the executable: the variable's, or where the managed one goes
   bool present = false;        // `path` is an executable file
@@ -202,6 +208,11 @@ std::string system_of(const ToolchainTarget& target);
 // Studio's cl.exe) are set. Nothing when mud has no such copy, or its toolset is gone.
 std::optional<Compiler> compiler_in_environment(const std::string& environment_id);
 
+// Windows: what `compilers` of a target that are none of Visual Studio's run in: the environment
+// vcvarsall.bat is run in, with their folders last on PATH.
+std::map<std::string, std::string>
+target_environment(const std::vector<std::filesystem::path>& compilers);
+
 // `for_dependency` selects the dependency column of the build-type table. `runtime` is the
 // MSVC runtime library, read only when the compiler uses that runtime. `debug_dependencies` is
 // `[build] debug-dependencies`, and `macos` what the project is built for: both read only for a
@@ -232,7 +243,8 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard = true,
 std::map<std::string, std::string> build_environment();
 
 // The same for a CMake process that builds with `compiler`: on Windows the environment
-// captured from vcvarsall.bat, which cl.exe needs; elsewhere build_environment().
+// captured from vcvarsall.bat, which cl.exe needs, or that of a target's own compilers; elsewhere
+// build_environment().
 std::map<std::string, std::string> build_environment(const Compiler& compiler);
 
 // Windows: the folders of the PATH of `env`, a build environment, then those of the user's, as

@@ -144,7 +144,7 @@ def load_libraries() -> list[dict[str, Any]]:
         measured = status["libraries"].get(name, {}).get(str(entry["version"]), {})
         systems = {s: support(entry, program, status, s) for s in SYSTEMS}
         settings = library.example_settings(newest.example)
-        # mud builds everything static, so an upstream's shared targets are not there.
+        # mud builds everything static unless asked otherwise, so an upstream's shared targets are not there.
         upstream = [t for t in corpus.get(name, {}).get("main_targets", []) if "shared" not in t.lower()]
         own = f"{name}::{name}" if entry.get("build") == "sources" else ""
         named = [t for t in entry.get("aliases", {}) if "::" in t]

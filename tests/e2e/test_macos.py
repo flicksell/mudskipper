@@ -7,9 +7,11 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from mudtest import MudTestCase
 from test_deps_backends import commands
+from test_shared_libraries import OTTER_MAIN, SHARED
 
 MAIN_C = '#include <stdio.h>\n#include "alpha/alpha.h"\nint main(void) { printf("%d\\n", alpha_value()); return 0; }\n'
 
@@ -128,6 +130,52 @@ class MacosTarget(MudTestCase):
         self.assertEqual(program, {"13.0"})
         self.assertIn("Using macOS 13.0 for the dependencies of `app`, as for itself", built.err)
         self.assertIn({"13.0"}, self.libraries())
+
+    def test_a_build_with_the_toolchain_flag_has_a_target_of_its_own(self):
+        proj = self.app('if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)\n'
+                        '  set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "" FORCE)\nendif()\n')
+        # One file leaves the choice to the project, the other makes it.
+        (proj / "mac.cmake").write_text("set(CMAKE_SYSTEM_NAME Darwin)\n", encoding="utf-8")
+        (proj / "old.cmake").write_text(
+            "set(CMAKE_SYSTEM_NAME Darwin)\nset(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING \"\")\n",
+            encoding="utf-8")
+        said = "Using macOS 13.0 for the dependencies of `app`"
+        for name, version, follows in (("mac", "13.0", True), ("old", "12.0", False)):
+            with self.subTest(name):
+                built = self.mud("build", "--toolchain", f"{name}.cmake", cwd=proj)
+                self.assertOk(built)
+                self.assertEqual(self.built_for(proj / f".mud/targets/{name}/build/dev/app"), {version})
+                self.assertIn({version}, self.libraries())
+                (self.assertIn if follows else self.assertNotIn)(said, built.err)
+        # The project's own build is beside them, and going between them builds nothing again.
+        self.assertOk(self.mud("build", cwd=proj))
+        self.assertEqual(self.built_for(proj / ".mud/build/dev/app"), {"13.0"})
+        for args in ((), ("--toolchain", "mac.cmake"), ("--toolchain", "old.cmake")):
+            again = self.mud("build", *args, cwd=proj)
+            self.assertOk(again)
+            self.assertNotIn("Configuring", again.err)
+            self.assertNotIn("for the dependencies of", again.err)
+
+    def test_a_shared_library_follows_the_project_too(self):
+        url, rev = self.lib_repo("sh-otter")
+        self.registry({"otter": {"version": "1.4.2", "git": url, "rev": rev}})
+        proj = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        'otter = { version = "*", options = { BUILD_SHARED_LIBS = true } }\n\n[cmake]\n'
+                        'options = { CMAKE_OSX_DEPLOYMENT_TARGET = "13.0", '
+                        'CMAKE_OSX_ARCHITECTURES = "arm64;x86_64" }\n',
+            "src/main.cpp": OTTER_MAIN})
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, SHARED)
+        self.assertIn("Using macOS 13.0 on arm64 and x86_64 for the dependencies of `app`", ran.err)
+        # The library that the program loads, not only one in the store.
+        program = proj / ".mud/build/dev/bin/app"
+        folders = [line.split()[1] for line in self.tool("otool", "-l", str(program)).splitlines()
+                   if line.split()[:1] == ["path"]]
+        (library,) = {file.resolve() for folder in folders for file in Path(folder).glob("*otter*.dylib")}
+        self.assertEqual(self.built_for(library), {"13.0"})
+        self.assertEqual(set(self.tool("lipo", "-archs", str(library)).split()), {"arm64", "x86_64"})
 
     def test_a_universal_project_gets_universal_libraries(self):
         proj = self.app('set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "")\n')

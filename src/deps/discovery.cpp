@@ -14,6 +14,7 @@
 
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
+#include "util/distribution.hpp"
 
 namespace mud::deps {
 namespace {
@@ -445,60 +446,33 @@ bool resolution_valid(const Resolution& resolution, const NameMap& map,
 
 namespace {
 
-// Linux distribution families, as /etc/os-release names them in ID or ID_LIKE.
-enum class Family { other, debian, fedora, arch };
-
-Family linux_family(std::string_view os_release) {
-  while (!os_release.empty()) {
-    std::string_view line = os_release.substr(0, os_release.find('\n'));
-    os_release.remove_prefix(std::min(line.size() + 1, os_release.size()));
-    if (!line.starts_with("ID=") && !line.starts_with("ID_LIKE=")) {
-      continue;
-    }
-    line.remove_prefix(line.find('=') + 1);
-    while (!line.empty()) {
-      const std::size_t begin = line.find_first_not_of(" \"'\r");
-      if (begin == std::string_view::npos) {
-        break;
-      }
-      line.remove_prefix(begin);
-      const std::string_view word = line.substr(0, line.find_first_of(" \"'\r"));
-      line.remove_prefix(word.size());
-      if (word == "debian" || word == "ubuntu") {
-        return Family::debian;
-      }
-      if (word == "fedora" || word == "rhel") {
-        return Family::fedora;
-      }
-      if (word == "arch") {
-        return Family::arch;
-      }
-    }
-  }
-  return Family::other;
-}
-
-struct SystemPackage {
+struct SystemPackageNames {
   std::string_view cmake_name;
-  std::string_view debian; // apt
-  std::string_view fedora; // dnf
-  std::string_view arch;   // pacman
+  PackageNames packages;
 };
 
 // The development package that provides each Linux system-allowlist name.
-constexpr SystemPackage system_packages[] = {
-    {"X11", "libx11-dev", "libX11-devel", "libx11"},
-    {"Wayland", "libwayland-dev", "wayland-devel", "wayland"},
-    {"ALSA", "libasound2-dev", "alsa-lib-devel", "alsa-lib"},
-    {"PulseAudio", "libpulse-dev", "pulseaudio-libs-devel", "libpulse"},
-    {"PipeWire", "libpipewire-0.3-dev", "pipewire-devel", "libpipewire"},
-    {"EGL", "libegl-dev", "libglvnd-devel", "libglvnd"},
-    {"GLX", "libglx-dev", "libglvnd-devel", "libglvnd"},
-    {"udev", "libudev-dev", "systemd-devel", "systemd-libs"},
-    {"DBus1", "libdbus-1-dev", "dbus-devel", "dbus"},
-    {"xkbcommon", "libxkbcommon-dev", "libxkbcommon-devel", "libxkbcommon"},
-    {"OpenGL", "libgl-dev", "mesa-libGL-devel", "mesa"},
-    {"Vulkan", "libvulkan-dev", "vulkan-loader-devel", "vulkan-icd-loader"},
+constexpr SystemPackageNames system_package_names[] = {
+    {"X11", {"libx11-dev", "libX11-devel", "libX11-devel", "libx11", "libx11-dev"}},
+    {"Wayland", {"libwayland-dev", "wayland-devel", "wayland-devel", "wayland", "wayland-dev"}},
+    {"ALSA", {"libasound2-dev", "alsa-lib-devel", "alsa-devel", "alsa-lib", "alsa-lib-dev"}},
+    {"PulseAudio",
+     {"libpulse-dev", "pulseaudio-libs-devel", "libpulse-devel", "libpulse", "pulseaudio-dev"}},
+    {"PipeWire",
+     {"libpipewire-0.3-dev", "pipewire-devel", "pipewire-devel", "libpipewire", "pipewire-dev"}},
+    {"EGL", {"libegl-dev", "libglvnd-devel", "libglvnd-devel", "libglvnd", "mesa-dev"}},
+    {"GLX", {"libglx-dev", "libglvnd-devel", "libglvnd-devel", "libglvnd", "mesa-dev"}},
+    {"udev", {"libudev-dev", "systemd-devel", "systemd-devel", "systemd-libs", "eudev-dev"}},
+    {"DBus1", {"libdbus-1-dev", "dbus-devel", "dbus-1-devel", "dbus", "dbus-dev"}},
+    {"xkbcommon",
+     {"libxkbcommon-dev", "libxkbcommon-devel", "libxkbcommon-devel", "libxkbcommon",
+      "libxkbcommon-dev"}},
+    {"OpenGL", {"libgl-dev", "mesa-libGL-devel", "Mesa-libGL-devel", "mesa", "mesa-dev"}},
+    {"Vulkan",
+     {"libvulkan-dev", "vulkan-loader-devel", "vulkan-devel", "vulkan-icd-loader",
+      "vulkan-loader-dev"}},
+    {"UUID",
+     {"uuid-dev", "libuuid-devel", "libuuid-devel", "util-linux-libs", "util-linux-dev"}},
 };
 
 } // namespace
@@ -511,22 +485,20 @@ std::string system_install_help(std::string_view cmake_name, std::string_view os
            "headers alone, `mud add vulkan-headers`";
   }
 #endif
-  const Family family = linux_family(os_release);
-  for (const SystemPackage& package : system_packages) {
+  const Distribution distribution = distribution_of(os_release);
+  for (const SystemPackageNames& package : system_package_names) {
     if (!std::ranges::equal(package.cmake_name, cmake_name, [](char a, char b) {
           return std::tolower(static_cast<unsigned char>(a)) ==
                  std::tolower(static_cast<unsigned char>(b));
         })) {
       continue;
     }
-    switch (family) {
-    case Family::debian: return "sudo apt install " + std::string(package.debian);
-    case Family::fedora: return "sudo dnf install " + std::string(package.fedora);
-    case Family::arch: return "sudo pacman -S " + std::string(package.arch);
-    case Family::other: break;
+    const PackageNames& names = package.packages;
+    if (distribution != Distribution::other) {
+      return install_command(distribution, name_in(names, distribution));
     }
-    return "install " + std::string(package.debian) + " (Debian, Ubuntu), " +
-           std::string(package.fedora) + " (Fedora) or " + std::string(package.arch) +
+    return "install " + std::string(names.debian) + " (Debian, Ubuntu), " +
+           std::string(names.fedora) + " (Fedora) or " + std::string(names.arch) +
            " (Arch) with your distribution's package manager";
   }
   return "install the development package that provides " + ticked(cmake_name) +
@@ -578,11 +550,13 @@ std::string platform_lacks_help(const std::vector<std::string>& libraries,
     return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   });
   std::string example;
-  switch (linux_family(os_release)) {
-  case Family::debian: example = " (named like `lib" + name + "-dev`)"; break;
-  case Family::fedora: example = " (`sudo dnf install 'pkgconfig(" + name + ")'`)"; break;
-  case Family::arch:
-  case Family::other: break;
+  switch (distribution_of(os_release)) {
+  case Distribution::debian: example = " (named like `lib" + name + "-dev`)"; break;
+  case Distribution::fedora: example = " (`sudo dnf install 'pkgconfig(" + name + ")'`)"; break;
+  case Distribution::suse: example = " (`sudo zypper install 'pkgconfig(" + name + ")'`)"; break;
+  case Distribution::alpine: example = " (named like `lib" + name + "-dev`)"; break;
+  case Distribution::arch:
+  case Distribution::other: break;
   }
   return "install the development packages of those it needs" + example +
          ", and mud builds it again with them";
@@ -621,6 +595,9 @@ std::string resolutions_json(const std::vector<Resolution>& resolutions) {
                    {"populated", std::move(populated)},
                    {"trimmed", resolution.trimmed},
                    {"machine", resolution.machine}});
+    if (!resolution.host_programs.empty()) {
+      out.back()["host_programs"] = resolution.host_programs;
+    }
   }
   return out.dump(1) + "\n";
 }
@@ -639,6 +616,7 @@ std::vector<Resolution> parse_resolutions(std::string_view json_text) {
         resolution.trimmed = item.at("trimmed").get<std::map<std::string, std::string>>();
       }
       resolution.machine = item.at("machine").get<std::vector<std::string>>();
+      resolution.host_programs = item.value("host_programs", std::vector<std::string>{});
       // Absent from a record of an older mud, whose populated packages are then unknown.
       for (const nlohmann::json& content : item.value("populated", nlohmann::json::array())) {
         resolution.populated.push_back(
