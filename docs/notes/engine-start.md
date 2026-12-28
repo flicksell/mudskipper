@@ -29,7 +29,7 @@ The validation layers are not in the index. They come with the Vulkan SDK, or as
 
 ### macOS
 
-macOS has no Vulkan of its own; MoltenVK puts it on top of Metal. `mud` cannot build MoltenVK: its CMake build makes a shared library only, with its own copies of SPIRV-Cross and others. Until then:
+macOS has no Vulkan of its own; MoltenVK puts it on top of Metal. MoltenVK is not in the index: its CMake build fetches its own copies of SPIRV-Cross and others and installs no CMake package. Until then:
 
 - **To develop,** install the [Vulkan SDK](https://vulkan.lunarg.com), whose loader volk finds in `/usr/local/lib`, or `brew install molten-vk vulkan-loader`. Homebrew's folder is not searched by itself: the example's `build.cmake` adds it to the program.
 
@@ -78,26 +78,25 @@ In continuous integration, [keep the store between runs](../continuous-integrati
 
 ## Consoles
 
-A console's SDK comes with a CMake toolchain file, and `mud` needs no more than that file. It knows no console by name. In `mud.toml`:
+A console's SDK comes with a CMake toolchain file, and `mud` needs no more than that file. It knows no console by name:
 
-```toml
-[cmake]
-toolchain = "$env{CONSOLE_SDK}/console.cmake"
+```sh
+mud build --toolchain "$CONSOLE_SDK/console.cmake"
 ```
+
+The build for the console has a folder of its own, `.mud/targets/console/`, so it stands beside the one for your machine. A project that is only for a console names the file in `mud.toml` instead ([Build for another system](../cross-platform.md#build-for-another-system)).
 
 This was tried on macOS with a file for a made-up system called `Console`, with its own `Platform/Console.cmake`, compiler flags, sysroot and file ending:
 
 - The project and `fmt` were built with that file and its flags, and the library is kept apart from the one for this machine.
-- The program got the file ending of the console (`console.elf`), and the build ends `Finished dev for Console arm64`.
+- The program got the file ending of the console (`console.elf`), and the build ends with `Finished dev for Console arm64`.
 - `mud run` starts the program through `CMAKE_CROSSCOMPILING_EMULATOR`, which can be the vendor's program that sends it to a development kit.
-- When the environment variable is not set, `mud` says which one it is.
+- When `mud.toml` names the file through an environment variable that is not set, `mud` says which one.
 - A library with a build system of its own is refused: `` `openssl` is built by its own build system, which mud cannot aim at Console arm64 yet ``. None of the example's libraries is one.
-- The settings an index entry has for `linux`, `macos` or `windows` do not apply to a console.
-- The toolchain file has to name the SDK's folder, as `CMAKE_SYSROOT` or `CMAKE_FIND_ROOT_PATH`. Without one, `mud` takes the SDK's files for files of this machine and refuses the library.
+- The toolchain file has to name the SDK's folder, as `CMAKE_SYSROOT` or `CMAKE_FIND_ROOT_PATH`. Without one, `mud` can take the SDK's files for files of this machine and refuse the library.
 
-Two things stand in the way today:
+By its rules, `mud` also builds `glslang`'s compiler for your own machine when you build for a console, so that the shaders still compile. A generator that is part of your own project is not: build that one separately.
 
-- **Version 0.1.0 does not have it.** There, `toolchain` needs a project with its own `CMakeLists.txt`. The next version has it for every project.
-- **On Windows, where console SDKs run, `mud` refuses a file for a system other than Windows.** That is being worked on.
+Version 0.1.0 has neither `--toolchain` nor building for another system on Windows. The next version has both.
 
 No console SDK was tried. Which libraries of the example build for one is not known: SDL, for example, has its console ports in private repositories.
