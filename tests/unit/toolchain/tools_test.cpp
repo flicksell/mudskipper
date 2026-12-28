@@ -403,31 +403,29 @@ TEST_CASE("ensure_tools rejects a managed tool that is not executable") {
   CHECK(contains(tools.error().message, "does not contain ninja"));
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7"});
 
-  // An installed copy that has lost it is a damaged install, not a tool to use.
+  // An installed copy that has lost it is a damaged install, not a tool to use: it is replaced.
   test::put(fixture.tools / "ninja-1.2.3/ninja", "#!/bin/sh\necho '1.2.3'\n");
-  const auto damaged = ensure_tools_from(fixture.cmake, good_ninja);
-  REQUIRE_FALSE(damaged.has_value());
-  CHECK(contains(damaged.error().message, "cannot install ninja-1.2.3"));
-  CHECK(contains(damaged.error().help, "delete " + (fixture.tools / "ninja-1.2.3").string()));
+  const auto replaced = ensure_tools_from(fixture.cmake, good_ninja);
+  REQUIRE(replaced.has_value());
+  CHECK(mud::find_program(replaced->ninja.string()).has_value());
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
 }
 
 #endif
 
-TEST_CASE("ensure_tools does not build on a damaged tool folder") {
+TEST_CASE("ensure_tools replaces a damaged tool folder") {
   Fixture fixture;
   test::put(fixture.tools / "cmake-9.8.7/leftover", "half of something");
 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-  REQUIRE_FALSE(tools.has_value());
-  CHECK(contains(tools.error().message, "cannot install cmake-9.8.7"));
-  CHECK(contains(tools.error().help, "delete " + (fixture.tools / "cmake-9.8.7").string()));
+  REQUIRE(tools.has_value());
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
-  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"leftover"});
+  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
 }
 
-TEST_CASE("ensure_tools replaces what an interrupted run with the same process id left") {
+TEST_CASE("ensure_tools replaces what interrupted runs left") {
   Fixture fixture;
+  test::put(fixture.tools / "cmake-9.8.7.tmp-99999999" / "cmake.tar.gz.part1", "half of a download");
   test::put(fixture.tools / ("cmake-9.8.7.tmp-" + std::to_string(test::process_id())) / "unpacked/junk",
             "from a process that died");
 

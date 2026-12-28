@@ -1,5 +1,6 @@
 #include "util/filelock.hpp"
 
+#include <atomic>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -20,6 +21,8 @@
 
 namespace mud {
 namespace {
+
+std::atomic<int> locks_held = 0;
 
 // What taking a lock came to.
 enum class Taken { yes, busy, failed };
@@ -146,6 +149,8 @@ FileLock& FileLock::operator=(FileLock&& other) noexcept {
 
 FileLock::~FileLock() { release(); }
 
+bool holds_lock() { return locks_held > 0; }
+
 bool FileLock::held() const { return handle_ != -1; }
 
 void FileLock::release() {
@@ -155,6 +160,7 @@ void FileLock::release() {
   unlock_handle(handle_);
   close_handle(handle_);
   handle_ = -1;
+  --locks_held;
 }
 
 Result<std::optional<FileLock>> try_lock_file(const std::filesystem::path& path) {
@@ -175,6 +181,7 @@ Result<std::optional<FileLock>> try_lock_file(const std::filesystem::path& path)
   }
   FileLock lock;
   lock.handle_ = *handle;
+  ++locks_held;
   return lock;
 }
 

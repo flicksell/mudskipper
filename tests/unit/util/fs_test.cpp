@@ -638,3 +638,36 @@ TEST_CASE("case_on_disk gives each part of a path the case it has on disk, on Wi
   CHECK(mud::case_on_disk("/A/b").native() == "/A/b");
 #endif
 }
+
+TEST_CASE("damaged_file finds the first file of a list that is gone or has another size") {
+  test::TempDir temp;
+  const fs::path root = temp.path / "tree";
+  test::put(root / "a.h", "one");
+  test::put(root / "lib" / "b c.a", "archive");
+  test::put(root / "empty", "");
+  const auto list = mud::file_list(root);
+  REQUIRE(list.has_value());
+  CHECK(*list == "3\ta.h\n0\tempty\n7\tlib/b c.a\n");
+  CHECK(mud::damaged_file(root, *list) == "");
+  CHECK(mud::damaged_file(root, "") == ""); // no list says nothing
+
+  test::put(root / "added", "x");
+  CHECK(mud::damaged_file(root, *list) == "");
+  test::put(root / "lib" / "b c.a", "");
+  CHECK(mud::damaged_file(root, *list) == "lib/b c.a");
+  fs::remove(root / "a.h");
+  CHECK(mud::damaged_file(root, *list) == "a.h");
+  fs::remove_all(root);
+  CHECK(mud::damaged_file(root, *list) == "a.h");
+}
+
+TEST_CASE("disk_help says what to do about a full disk and a per-user folder that is not writable") {
+  test::TempDir temp;
+  const test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
+  CHECK(mud::disk_help("cannot write /x/y: No space left on device").starts_with("the disk is full"));
+  const std::string inside = mud::home_dir()->string();
+  CHECK(mud::disk_help("cannot create folder " + inside + "/projects: Permission denied")
+            .find("MUD_HOME") != std::string::npos);
+  CHECK(mud::disk_help("cannot write /elsewhere/x: Permission denied") == "");
+  CHECK(mud::disk_help("cannot read " + inside + "/x: it is a folder") == "");
+}

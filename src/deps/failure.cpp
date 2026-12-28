@@ -97,13 +97,6 @@ std::string lower(std::string_view text) {
 
 } // namespace
 
-bool disk_full(std::string_view output) {
-  constexpr std::string_view signs[] = {"No space left on device",
-                                        "not enough space on the disk", // ERROR_DISK_FULL
-                                        "insufficient disk space"};     // link.exe's LNK1180
-  return std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); });
-}
-
 bool foreign_program(std::string_view output, std::string_view build_ninja) {
   constexpr std::string_view signs[] = {"Exec format error", "cannot execute binary file",
                                         "Bad CPU type in executable", // macOS
