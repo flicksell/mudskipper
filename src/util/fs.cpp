@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -56,6 +57,18 @@ constexpr std::size_t longest_folder = 247;
 
 } // namespace
 
+namespace {
+std::atomic<std::size_t> files_read = 0;
+std::atomic<std::size_t> trees_walked = 0;
+std::atomic<std::size_t> indexes_read = 0;
+} // namespace
+
+internal::Work internal::work_done() { return {files_read, trees_walked, indexes_read}; }
+
+void internal::count_tree_walk() { ++trees_walked; }
+
+void internal::count_index_read() { ++indexes_read; }
+
 std::string long_path_help(const std::filesystem::path& path, std::size_t most) {
 #ifdef _WIN32
   if (const std::size_t length = path.native().size(); length > most) {
@@ -73,6 +86,7 @@ std::string long_path_help(const std::filesystem::path& path, std::size_t most) 
 }
 
 Result<std::string> read_file(const std::filesystem::path& path) {
+  ++files_read;
   std::error_code ignored;
   if (std::filesystem::is_directory(path, ignored)) {
     return fail("cannot read " + path.string() + ": it is a folder");
