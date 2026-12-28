@@ -168,6 +168,33 @@ Set-Content -Path src\main.cpp -Value $main
 Prints 'Hello from fmt 110200!' 'run'
 BuildsNothing
 
+Step 'a project and the libraries of the newest release'
+$env:MUD_INSTALL_DIR = "$work\before"
+& $repo\install.ps1
+Remove-Item env:MUD_INSTALL_DIR
+$before = "$work\before\mud.exe"
+$emptyHome = $env:MUD_HOME
+New-Item -ItemType Directory -Path "$work\used" | Out-Null
+Copy-Item -Recurse "$emptyHome\tools" "$work\used\tools"
+$env:MUD_HOME = "$work\used"
+Set-Location $work
+& $before new upgraded; Check 'mud new of the newest release'
+Set-Location upgraded
+& $before add fmt; Check 'mud add of the newest release'
+Set-Content -Path src\main.cpp -Value $main
+& $before build; Check 'mud build of the newest release'
+$lock = Get-Content -Raw mud.lock
+$said = (& mud build 2>&1 | ForEach-Object { "$_" }) -join "`n"
+Write-Host $said
+Check 'the first build after the upgrade'
+if ($said.Contains('Building fmt') -and -not $said.Contains('each is built once more')) {
+  Fail 'the library is built again, and nothing says why'
+}
+if ((Get-Content -Raw mud.lock) -cne $lock) { Fail 'the upgrade changed mud.lock' }
+Prints 'Hello from fmt ' 'run'
+BuildsNothing
+$env:MUD_HOME = $emptyHome
+
 Step 'mud doctor'
 mud doctor; Check 'mud doctor'
 Step 'passed'

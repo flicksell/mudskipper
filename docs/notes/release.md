@@ -50,7 +50,8 @@ Every archive is tested from the archive alone, on a machine that has none of th
 - `mud new hello`, `mud build`, `mud run`; `mud add fmt` and a program that prints with it;
 - `mud add fmt nlohmann-json` in one command; `mud add fmt@11.2.0`;
 - a [small CMake project](https://github.com/flicksell/mudskipper/blob/main/.github/release/packer/CMakeLists.txt) built with nothing changed or added, then with zlib from `mud` (`mud add zlib`), then back (`mud remove zlib`);
-- a second build of each, which has to do nothing; `mud doctor`.
+- a second build of each, which has to do nothing; `mud doctor`;
+- an upgrade: a project that the newest release made and built, whose `mud.lock` has to stay as it is and whose libraries have to be used, or built again with a line that says why (not on Alpine, where 0.1.0 needs settings).
 
 The same run then does what [Continuous integration](../continuous-integration.md) tells a user to do, on the three systems, with the archives it has built ([`ci-example.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/ci-example.yml)): twice, where the second has to find every library in the cache. Started by hand it does the same with the newest release. It does not hold up the draft.
 

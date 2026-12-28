@@ -160,6 +160,32 @@ cp ../hello/src/main.cpp src/main.cpp
 prints "Hello from fmt 110200!" mud run
 builds_nothing
 
+# The newest release, which this one is to follow, needs to be told of Alpine's CMake and Ninja.
+if [ -z "$musl" ]; then
+  step "a project and the libraries of the newest release"
+  MUD_INSTALL_DIR="$work/before" sh "$repo/install.sh"
+  mkdir "$work/used"
+  cp -R "$HOME/.mud/tools" "$work/used/tools"
+  export MUD_HOME="$work/used"
+  cd "$work"
+  "$work/before/mud" new upgraded
+  cd upgraded
+  "$work/before/mud" add fmt
+  cp ../hello/src/main.cpp src/main.cpp
+  "$work/before/mud" build
+  cp mud.lock ../before.lock
+  said=$(mud build 2>&1) || fail "the first build after the upgrade: $said"
+  echo "$said"
+  case $said in
+    *"each is built once more"*) ;;
+    *"Building fmt"*) fail "the library is built again, and nothing says why" ;;
+  esac
+  cmp mud.lock ../before.lock || fail "the upgrade changed mud.lock"
+  prints "Hello from fmt " mud run
+  builds_nothing
+  unset MUD_HOME
+fi
+
 step "mud doctor"
 mud doctor
 step "passed"

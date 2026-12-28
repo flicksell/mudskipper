@@ -277,6 +277,7 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Sizes
+        shell: bash # which fails when a part of a pipe does
         run: |
           {
             echo "| archive | archive bytes | binary bytes |"
