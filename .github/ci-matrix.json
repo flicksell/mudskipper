@@ -5,7 +5,6 @@
     "cc": "clang",
     "cxx": "clang++",
     "shard": "1/2",
-    "scope": "main",
     "release": "yes"
   },
   {
@@ -14,8 +13,7 @@
     "cc": "clang",
     "cxx": "clang++",
     "shard": "2/2",
-    "units": "no",
-    "scope": "main"
+    "units": "no"
   },
   {
     "name": "macOS Intel (Apple Clang) 1/3",
