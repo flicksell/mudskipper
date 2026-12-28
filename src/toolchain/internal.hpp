@@ -36,7 +36,14 @@ ToolArchive ninja_archive(Os os, Arch arch);
 
 // ensure_tools() with the archives passed in. ensure_tools() itself passes the pinned ones for
 // the host; tests pass file:// archives they built.
-Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja);
+// Without `downloads_run` the tools come from the user's PATH, unless the variables name them.
+Result<Tools> ensure_tools_from(const ToolArchive& cmake, const ToolArchive& ninja,
+                                bool downloads_run = true);
+
+// Whether the pinned archives' programs can start on a machine whose files are below `root`. Those
+// for Linux are linked with glibc, and name its loader by its path: a system without that file
+// (Alpine, NixOS) cannot run them.
+bool downloads_run(Os os, Arch arch, const std::filesystem::path& root = "/");
 
 // The interpreter in the folders of `path_list`, a PATH value, or empty. On Linux and macOS the
 // first executable `python3`. On Windows the first `python.exe` or `python3.exe` outside the

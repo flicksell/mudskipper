@@ -21,6 +21,7 @@
 #include <unistd.h>
 #endif
 
+#include "util/distribution.hpp"
 #include "util/fetch.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
@@ -81,35 +82,7 @@ std::string git_install_help() {
 #elif defined(_WIN32)
   return "winget install Git.Git";
 #else
-  std::string os_release = read_file("/etc/os-release").value_or("");
-  std::string_view rest = os_release;
-  while (!rest.empty()) {
-    std::string_view line = rest.substr(0, rest.find('\n'));
-    rest.remove_prefix(std::min(line.size() + 1, rest.size()));
-    if (!line.starts_with("ID=") && !line.starts_with("ID_LIKE=")) {
-      continue;
-    }
-    line.remove_prefix(line.find('=') + 1);
-    while (!line.empty()) {
-      const std::size_t begin = line.find_first_not_of(" \"'\r");
-      if (begin == std::string_view::npos) {
-        break;
-      }
-      line.remove_prefix(begin);
-      const std::string_view word = line.substr(0, line.find_first_of(" \"'\r"));
-      line.remove_prefix(word.size());
-      if (word == "debian" || word == "ubuntu") {
-        return "sudo apt install git";
-      }
-      if (word == "fedora") {
-        return "sudo dnf install git";
-      }
-      if (word == "arch") {
-        return "sudo pacman -S git";
-      }
-    }
-  }
-  return "install git with your distribution's package manager";
+  return install_help_for("git", host_os_release());
 #endif
 }
 

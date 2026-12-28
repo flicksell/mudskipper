@@ -125,6 +125,10 @@ class Reconfigure(ReconfigureCase):
         again = self.mud("build", cwd=proj, env=machine)
         self.assertOk(again)
         self.assertNotIn("Configuring", again.err, msg=repr(again))
+        machine["TEMPDIR"] = str(self.tmp / "nix-shell-1")  # which every nix-shell sets anew
+        again = self.mud("build", cwd=proj, env=machine)
+        self.assertOk(again)
+        self.assertNotIn("Configuring", again.err, msg=repr(again))
         machine["CFLAGS"] = "-DFROM_CFLAGS"
         built = self.mud("build", cwd=proj, env=machine)
         self.assertOk(built)

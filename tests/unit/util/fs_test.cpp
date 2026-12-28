@@ -668,6 +668,8 @@ TEST_CASE("disk_help says what to do about a full disk and a per-user folder tha
   const std::string inside = mud::home_dir()->string();
   CHECK(mud::disk_help("cannot create folder " + inside + "/projects: Permission denied")
             .find("MUD_HOME") != std::string::npos);
+  CHECK(mud::disk_help("cannot open lock file " + inside + "/locks/x: Read-only file system") != "");
   CHECK(mud::disk_help("cannot write /elsewhere/x: Permission denied") == "");
+  CHECK(mud::disk_help("configuring failed, see " + inside + "/build/x.log") == "");
   CHECK(mud::disk_help("cannot read " + inside + "/x: it is a folder") == "");
 }

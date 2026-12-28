@@ -40,6 +40,7 @@
 #include "source/source.hpp"
 #include "store/store.hpp"
 #include "util/build_output.hpp"
+#include "util/distribution.hpp"
 #include "util/fetch.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
@@ -390,11 +391,6 @@ constexpr char path_separator = ';'; // of PATH
 constexpr char path_separator = ':'; // of PATH
 #endif
 
-// The text of /etc/os-release on Linux, for install hints; empty elsewhere.
-std::string os_release() {
-  return current_os() == Os::linux_os ? read_file("/etc/os-release").value_or("") : std::string();
-}
-
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
 // environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's;
 // `own` holds mud's CMake and Ninja, for a machine without them, and the Python it chose. A Meson
@@ -460,10 +456,10 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     if (!found.contains(tool) && !needed.empty()) {
       return fail(ticked(name) + " needs " + ticked(tool) + " " + needed + " or newer" +
                       (old.empty() ? ", which is not installed" : ", and " + old),
-                  deps::new_meson_help(needed, current_os()));
+                  deps::new_meson_help(needed, current_os(), host_os_release(), !old.empty()));
     }
     if (!found.contains(tool)) {
-      std::string help = deps::tool_install_help(tool, current_os(), os_release(), "");
+      std::string help = deps::tool_install_help(tool, current_os(), host_os_release(), "");
       if (!passed_over.empty()) {
         help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
       }
@@ -830,6 +826,26 @@ private:
   Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
                                    const Pin& library_pin, const fs::path& library_dir);
   Result<LockedPackage> pin(const PackageSpec& spec);
+  // For the help of a failed configure on Linux: what the index says that the machine needs first
+  // for `name`, which the lockfile's copy of the entry leaves out; empty when it says nothing for
+  // this distribution, or the build is for another system, whose packages are not this machine's.
+  std::string needed_first(std::string_view name) const {
+    if (compiler_.target) {
+      return {};
+    }
+    const Distribution distribution = distribution_of(host_os_release());
+    constexpr PackageNames managers = {"apt", "dnf", "", "pacman", ""};
+    const IndexEntry* indexed = index_entry(name) != nullptr ? available_.find(name) : nullptr;
+    if (indexed == nullptr) {
+      return {};
+    }
+    const auto packages =
+        indexed->about.install_first.find(std::string(name_in(managers, distribution)));
+    return packages == indexed->about.install_first.end()
+               ? std::string()
+               : "; it needs packages of the system, so if they are not installed: " +
+                     install_command(distribution, packages->second);
+  }
   void warn_once(const std::string& message) {
     if (said_.insert(message).second) {
       warning(message);
@@ -2137,12 +2153,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (decision->missing_system) {
       return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
                       ", a system package that is not installed",
-                  deps::system_install_help(*decision->missing_system, os_release()));
+                  deps::system_install_help(*decision->missing_system, host_os_release()));
     }
     if (decision->missing_tool) {
       const std::string program = tool_program(*decision->missing_tool, current_os());
       return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
-                  deps::dependency_tool_help(program, current_os(), os_release()));
+                  deps::dependency_tool_help(program, current_os(), host_os_release()));
     }
     // A configure that failed for no lookup it had to have, and that writes into its source, runs
     // again in a copy of it before anything is guessed from the failure. This pass's lookups
@@ -2289,7 +2305,8 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       if (decision->configure_error) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
-                                 build.pin, compiler_));
+                                 build.pin, compiler_) +
+                        needed_first(name));
       }
       return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
                                  "found no source for",
@@ -3285,7 +3302,7 @@ Result<EntryMeta> Engine::inspect_entry(const Build& build,
   if (!lacked.empty()) {
     warning(ticked(name) + " looked for libraries this machine does not have, and is built without "
             "what needs them: " + deps::platform_lacks_text(lacked) + "; " +
-            deps::platform_lacks_help(lacked, os_release()));
+            deps::platform_lacks_help(lacked, host_os_release()));
   }
   auto shared = find_shared_libraries(prefix);
   if (!shared) {

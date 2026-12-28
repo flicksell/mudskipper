@@ -470,6 +470,10 @@ TEST_CASE("system: the install command follows the distribution in /etc/os-relea
         "sudo pacman -S libxkbcommon");
   CHECK(mud::deps::system_install_help("udev", "ID=endeavouros\nID_LIKE=arch\n") ==
         "sudo pacman -S systemd-libs");
+  CHECK(mud::deps::system_install_help("ALSA", "ID=\"opensuse-tumbleweed\"\nID_LIKE=\"opensuse suse\"\n") ==
+        "sudo zypper install alsa-devel");
+  CHECK(mud::deps::system_install_help("X11", "ID=alpine\n") == "apk add libx11-dev");
+  CHECK(mud::deps::system_install_help("UUID", "ID=fedora\n") == "sudo dnf install libuuid-devel");
   // The name as the library spelt it: SFML's FindUDev.
   CHECK(mud::deps::system_install_help("UDev", "ID=ubuntu\n") == "sudo apt install libudev-dev");
   const std::string unknown = mud::deps::system_install_help("DBus1", "ID=gentoo\n");

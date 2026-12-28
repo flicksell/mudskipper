@@ -11,6 +11,8 @@ Milestone 1 added: the SDK root, the search restrictions, the build environment,
 - Pinned versions and the SHA-256 of each platform's archive are compiled into `mud`.
 - On first use they are downloaded from the projects' official GitHub releases into `<home>/tools/<tool>-<version>/`, verified, and unpacked. A failed verification deletes the download and is an error. A folder that has lost its program is deleted and downloaded again. Both are fetched at the same time. The version of a managed CMake is its archive's; one named by `MUD_CMAKE` is asked, with `--version`, on every run.
 - Downloads use `curl`, which gives up on a server that it cannot connect to within 30 seconds, or that has sent nothing for 60 seconds; how long a download takes in all is not limited. The same holds for what `git` fetches over HTTP, but for the time to connect. `mud` unpacks archives in its own process ([store.md](store.md), "Sources").
+- A downloaded tool is started once (`--version`) before it is put in its place. One that does not start is not installed, and the error says to name the system's with the variables below.
+- **Systems without glibc.** The official Linux builds are linked with glibc and name its loader by its path (`/lib64/ld-linux-x86-64.so.2`, on arm64 `/lib/ld-linux-aarch64.so.1`). Where that file does not exist (Alpine, NixOS) nothing is downloaded: `mud` takes `cmake` and `ninja` from the user's `PATH`, and asks this CMake its version on every run. When one is missing the error says that the download needs glibc and gives the command that installs it (on Alpine `apk add cmake ninja-build`). Samurai under the name `ninja` is passed over, because it has no `-t deps`, which the header check reads: Alpine's `ninja-build` puts Ninja itself at `/usr/lib/ninja-build/bin/ninja`, and `mud` looks there next. (Its `ninja-is-really-ninja` puts it on `PATH`, and cannot be installed together with `meson`, which needs samurai.)
 - Platforms: macOS (universal), Linux x86-64, Linux arm64, Windows x86-64, Windows arm64.
 
 Overrides, for tests, offline use and unusual machines:
@@ -47,10 +49,14 @@ When no compiler is found the error's `help` gives the one install command for t
 |---|---|
 | macOS | ``install one with `xcode-select --install` `` |
 | Debian, Ubuntu | ``install one with `sudo apt install build-essential` `` |
-| Fedora | ``install one with `sudo dnf install gcc-c++` `` |
+| Fedora, RHEL | ``install one with `sudo dnf install gcc-c++` `` |
+| openSUSE, SLES | ``install one with `sudo zypper install gcc-c++` `` |
 | Arch | ``install one with `sudo pacman -S base-devel` `` |
+| Alpine | ``install one with `apk add build-base` `` |
 | Windows | ``install one with `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` ``: without the part after `--override`, the Build Tools have no compiler |
 | Windows, with a Visual Studio that lacks the C++ tools | ``open the Visual Studio Installer, choose Modify, and add the workload `Desktop development with C++` ``: `winget` changes nothing about a package that is there |
+
+A Linux distribution is recognised by `ID` in `/etc/os-release`, else by the first known word of `ID_LIKE`, so a derivative (Linux Mint, Rocky Linux, Manjaro) gets the command of what it derives from. Every help line that installs something on Linux (a compiler, git, curl, a tool, a system package) goes by this one rule (`src/util/distribution.hpp`); another distribution gets a sentence without a command.
 
 ## Build profile
 

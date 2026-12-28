@@ -927,6 +927,18 @@ std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compil
       continue;
     }
     roots.push_back(folder);
+    // Nix keeps the kernel's headers in a package of their own, to which the folders of glibc's
+    // (include/linux, include/asm) are links.
+    std::error_code error;
+    for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+      std::error_code ignored;
+      if (it->is_symlink(ignored) && it->is_directory(ignored)) {
+        const fs::path linked = resolve_path(it->path());
+        if (!under_any(linked, roots) && !under_any(linked, platform)) {
+          roots.push_back(linked);
+        }
+      }
+    }
   }
   return roots;
 }
