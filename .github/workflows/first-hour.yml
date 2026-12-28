@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       only:
-        description: One part of sessions.py to play, on one machine; empty for all
+        description: One part of sessions.py to play, on one machine, or the list of the machines and their parts, as JSON; empty for all
         type: string
         default: ''
 
@@ -57,12 +57,12 @@ jobs:
     name: ${{ matrix.part }} on ${{ matrix.os }}
     needs: archive
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(inputs.only && format('[{{"os": "windows-2025", "part": {0}}}]', toJSON(inputs.only)) || '[
+          ${{ fromJSON(startsWith(inputs.only, '[') && inputs.only || inputs.only && format('[{{"os": "windows-2025", "part": {0}}}]', toJSON(inputs.only)) || '[
           {"os": "windows-2022", "part": "start documents existing"},
           {"os": "windows-2025", "part": "start documents existing"},
           {"os": "windows-2022", "part": "stranger faults paths"},
