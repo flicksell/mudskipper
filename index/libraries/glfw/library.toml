@@ -3,7 +3,7 @@ description = "Windows, input and OpenGL, OpenGL ES and Vulkan contexts"
 licence = "Zlib"
 categories = ["User interface", "Graphics"]
 documentation = "https://www.glfw.org/docs/latest/"
-install-first = { apt = "xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev" }
+install-first = { apt = "xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev", dnf = "libX11-devel libXext-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel wayland-devel libxkbcommon-devel mesa-libGL-devel libglvnd-devel", pacman = "libx11 libxext libxrandr libxinerama libxcursor libxi wayland libxkbcommon mesa" }
 git = "https://github.com/glfw/glfw"
 
 find = ["glfw3"]

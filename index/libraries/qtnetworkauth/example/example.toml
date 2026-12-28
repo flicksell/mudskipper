@@ -1,2 +1,1 @@
-target = "Qt6::NetworkAuth"
 timeout = 7200

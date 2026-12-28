@@ -13,3 +13,8 @@ repositories = [
 # A Debug build, which is what `dev` builds dependencies as with MSVC, names the library
 # freetyped.lib; Find modules that libraries ship (SFML's) look for freetype.lib only.
 options = { DISABLE_FORCE_DEBUG_POSTFIX = true }
+
+[macos]
+# Its freetype2.pc does not name the system's hvf library, so what links FreeType by pkg-config, as
+# cairo does, would not link. Without it Apple's own HVF outlines are not drawn; other fonts are.
+options = { FT_DISABLE_HVF = true }

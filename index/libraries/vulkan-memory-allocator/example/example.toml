@@ -1,2 +1,1 @@
-target = "GPUOpen::VulkanMemoryAllocator"
 deps = ["vulkan-headers"]
