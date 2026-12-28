@@ -59,6 +59,10 @@ private:
   bool open_line_ = false;  // the last thing written has not ended its line
 };
 
+// What to do about a program or a DLL that the linker could not write, because it still runs or is
+// open elsewhere; empty when `output` says no such thing.
+std::string in_use_help(std::string_view output);
+
 // `text` without the escape sequences that colour it or clear to its line's end. Any other stays.
 std::string without_colour(std::string_view text);
 

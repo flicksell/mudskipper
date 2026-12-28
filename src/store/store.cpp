@@ -60,13 +60,6 @@ std::string not_own(const fs::path& path) {
   return {};
 }
 
-Result<void> remove_folder(const fs::path& path) {
-  if (const std::error_code error = remove_tree(path)) {
-    return fail("cannot remove " + path.string() + ": " + os_message(error));
-  }
-  return {};
-}
-
 int process_id() {
 #ifdef _WIN32
   return _getpid();
