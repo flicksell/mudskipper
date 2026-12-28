@@ -193,6 +193,7 @@ A repository that renamed its tags between two versions in another way than this
 - The file is rewritten only when its bytes change. One that a checkout gave the line ends of Windows (`core.autocrlf`) keeps them.
 - A manifest that asks for a higher version than any the index has is an error (exit 2) that names both versions.
 - A pinned version that is withdrawn is kept, with a warning that gives the reason ([index.md](index.md), "Withdrawn versions").
+- A pin beyond a breaking release from what is asked for is kept like any other that is high enough ([index.md](index.md), "Which version a build uses"). So a project that `mud update <name>@<version>` moved stays there, and so does one that mud 0.1.0 moved.
 - A manifest whose version was lowered keeps the pin, which is not lower than what it asks for. `mud update <name>@<version>` moves it down.
 
 **`mud add`** adds the new dependency's entry. In a workspace, a pin that another member uses stays when the new line allows it. **`mud remove`** deletes the entry of each removed name and nothing else.
@@ -200,11 +201,11 @@ A repository that renamed its tags between two versions in another way than this
 **`mud update [<name>[@<version>]...]`**, for each named package, or for all when none is named:
 
 - a `git` dependency with a tag, a branch or no ref is resolved again;
-- a dependency from the index takes the newest version, with its source and entry, of the index, refreshed first ([index.md](index.md), "When it is refreshed"). With `@<version>` it takes that one, which the index must have, which may be withdrawn, and which may not be lower than what `mud.toml` asks for, nor another than its `[overrides]` settles (exit 2). When `mud.toml` asks for a withdrawn version that no other is as high as, naming the package is an error (exit 2) with the reason; without names its entry stays, with a warning;
+- a dependency from the index takes the newest version that fits together with the one that is pinned ([index.md](index.md), "Which versions fit together"), or with what `mud.toml` asks for when that is higher or nothing is pinned, with its source and entry, of the index, refreshed first ([index.md](index.md), "When it is refreshed"). With `@<version>` it takes that one, which the index must have, which may be withdrawn, and which may not be lower than what `mud.toml` asks for, nor another than its `[overrides]` settles (exit 2). When the pinned version, or the one `mud.toml` asks for, is withdrawn and no other that fits together with it is high enough, naming the package is an error (exit 2) with the reason; without names its entry stays, with a warning;
 - a `declared` entry the manifest does not name is resolved again (a tag, a branch or the default branch; a commit or an archive stays);
-- an entry for a package the manifest does not name as a dependency is deleted, including one that `[overrides]` names. The next build pins it again, from the index, which is refreshed for that now, or through the override, if it is still needed.
+- an entry for a package the manifest does not name as a dependency is deleted, including one that `[overrides]` names. The next build pins it again, from the index, which is refreshed for that now, or through the override, if it is still needed. The next build takes the newest version, so an entry from the index for which that lies beyond a breaking release is not deleted: it moves as a dependency does, and stays in the file also when nothing needs it any more.
 
-Without names it therefore leaves exactly the manifest's dependencies and the declared entries in the file.
+Without names it therefore leaves the manifest's dependencies, the declared entries and those last ones in the file.
 
 ## Errors
 

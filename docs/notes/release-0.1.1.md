@@ -31,6 +31,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 - **macOS: a program for an older macOS, or for both processors, got libraries for this Mac only.** They are now built for the deployment target and the architectures that the project sets.
 - **macOS: an isolated CMake project could get the header of the SDK's zlib** with the library of `mud`'s, of another version.
 - **An updated compiler or SDK was not noticed** by the next build. It is now, and the build says why it builds the libraries again.
+- **An existing CMake project could stop building after `mud add` moved a library**, or build with the header of the machine's copy. The store's headers now come first, and what has to move together moves in one `mud add`.
 - **Windows: Ctrl-C did not end a build** while a step paid no heed to it.
 - **A download from a server that sends nothing more** waited for ever. It now ends after a minute, with what to do.
 - **Windows: a file in use or a path that is too long** gave an error of CMake or the linker. `mud` now names the file, or says how long the path is and how long it may be.
@@ -43,11 +44,14 @@ The programs are not signed. An archive downloaded with a browser is held back b
 
 - **Building for another system** with a CMake toolchain file: Android, WebAssembly, Linux on arm64 and, from Windows on x64, Windows on ARM. `mud` builds the libraries for it too. Name the file as `toolchain` under `[cmake]`, or give it once with `mud build --toolchain <file>` ([how](https://github.com/flicksell/mudskipper/blob/main/docs/cross-platform.md#build-for-another-system)).
 - **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and your program finds it when it starts ([how](https://github.com/flicksell/mudskipper/blob/main/docs/dependencies.md#use-a-shared-library)).
+- **A library that a CMake project patches** when it fetches it (`PATCH_COMMAND`, or CPM's `PATCHES`) is built patched.
 - **A command that installs what is missing** for [each Linux distribution](https://github.com/flicksell/mudskipper/blob/main/docs/platforms.md#install-what-is-missing).
 
 ## What behaves differently
 
-- **Nothing has to be built again** because of the upgrade. The libraries that 0.1.0 built are used, and `mud.lock` stays as it is.
+- **Every library is built once more**, by the first build of each project after the upgrade, which says so in one line. `mud.lock` stays as it is. The old builds stay in the store until you [delete them](https://github.com/flicksell/mudskipper/blob/main/docs/how-it-works.md#free-space).
+- **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was.
+- **A version in `mud.toml` no longer means one beyond such a release**: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
 - **A version under `[overrides]` is used as it stands**, also when `mud.lock` has a higher one. If a project had such a line without effect, its next build changes the version of that library, and `mud.lock` with it.
 - **On macOS, the libraries of a project that sets a deployment target or architectures** are built once more, for those.
 - **A library of which only pre-releases are left** is an error until your `mud.toml` names one of them. The newest used to be taken unasked.
@@ -59,7 +63,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 - When you build for another system, libraries with a build system of their own, such as `openssl` and `ffmpeg`, are refused.
 - There is no `mud` for Windows on ARM, and no command to install or package your program.
 - On NixOS, libraries with a configure script or a Meson build do not work in isolated builds.
-- `mud update` takes the newest version of a library, also across a major release. It says so and how to go back.
+- `mud` knows a release that may break your code by its number alone.
 - `mud` never deletes old builds of libraries: `mud doctor` shows how much they take.
 - Libraries have no debug information unless you ask for it with `debug-dependencies = true` under `[build]`.
 

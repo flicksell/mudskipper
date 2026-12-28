@@ -515,7 +515,34 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
         "`app` requires `Qt6` with components Svg, LinguistTools, which the built `qt` does not "
         "satisfy: Failed to find Qt component \"Svg\"");
   CHECK(parts_err->help ==
-        "add what it lacks with: mud add qtsvg, then mud add qttools");
+        "add what it lacks with: mud add qtsvg qttools");
+
+  // Another version of it, when the index has one with the first number asked for.
+  mud::NameMap versions;
+  versions.by_find = {{"fmt", "fmt"}, {"sfml", "sfml"}};
+  versions.versions = {{"fmt", {"11.1.0", "11.2.0", "12.2.1"}}, {"sfml", {"3.1.0"}}};
+  versions.in_use = {{"fmt", "12.2.1"}, {"sfml", "3.1.0"}};
+  mud::Request asked = make_find("fmt", true, mud::Request::Answer::store_rejected);
+  const auto help_for = [&](std::string name, std::string version) {
+    asked.name = std::move(name);
+    asked.version = std::move(version);
+    const auto error = diagnose_configure_failure("app", {asked}, versions, mud::Os::linux_os);
+    REQUIRE(error);
+    return error->help;
+  };
+  CHECK(help_for("fmt", "11") == "the index also has `fmt` 11.2.0: `mud remove fmt`, then "
+                                 "`mud add fmt@11.2.0`");
+  CHECK(help_for("fmt", "11.1.0...11.9") == "the index also has `fmt` 11.1.0: `mud remove fmt`, "
+                                            "then `mud add fmt@11.1.0`");
+  CHECK(help_for("SFML", "2.5") == "the index has no version 2 of `sfml`: it can stay on this "
+                                   "machine, and other libraries still move to mud");
+  // The version is not what is wrong.
+  const std::string other = "mud builds one version of each package; check the version or "
+                            "components required";
+  CHECK(help_for("fmt", "12.1") == other);
+  CHECK(help_for("SFML", "") == other);
+  versions.in_use["fmt"] = "11.2.0";
+  CHECK(help_for("fmt", "11.2") == other);
 
   // Missing required system package uses distro install help.
   const auto sys_err = diagnose_configure_failure(

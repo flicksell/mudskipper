@@ -458,6 +458,17 @@ TEST_CASE("a lookup that ended the configure gets its reason from CMake's error"
         "Failed to find Qt component \"Svg\", which is a part that has a long explanation");
   CHECK(log[1].message.empty());
   mud::add_reasons(log, "CMake Error: anything else\n");
+
+  // What a Find module says of what it lacks.
+  std::vector<mud::Request> module(1);
+  module[0].name = "SDL2";
+  module[0].required = true;
+  mud::add_reasons(module,
+                   "CMake Error at /c/Modules/FindPackageHandleStandardArgs.cmake:290 (message):\n"
+                   "  Could NOT find SDL2 (missing: SDL2_LIBRARY) (Required is at least version\n"
+                   "  \"2.0\")\nCall Stack (most recent call first):\n  CMakeLists.txt:3 (find_package)\n");
+  CHECK(module[0].message ==
+        "Could NOT find SDL2 (missing: SDL2_LIBRARY) (Required is at least version \"2.0\")");
 }
 
 TEST_CASE("the reason of a failed lookup follows the packages it names") {

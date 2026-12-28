@@ -183,7 +183,7 @@ MUD_ERROR = re.compile(r"^error: (.*)$", re.M)
 # or a semicolon and another way out ("..., or leave it to this machine with ...", "...; `mud
 # init` writes ..."); not `mud add <name> --git <url>`. A Windows log ends its lines in \r.
 ADD_HELP = re.compile(
-    r"^[ \t]*help: (?:.*?: )?mud add ([A-Za-z0-9_.+-]+)[ \t]*(?:[,;].*)?\r?$", re.M)
+    r"^[ \t]*help: (?:.*?: )?mud add ([A-Za-z0-9_.+-]+)(?: [A-Za-z0-9_.+-]+)*[ \t]*(?:[,;].*)?\r?$", re.M)
 # A lookup mud answered "not found" that an index library could answer, listed before the error.
 MISSING_ADD = re.compile(r"^\s*Missing `[^`]+` \([^)]*\): mud add ([^\s,;]+)\s*$", re.M)
 

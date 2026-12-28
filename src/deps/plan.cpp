@@ -262,9 +262,14 @@ Result<const IndexEntry*> choose_version(const Index& index, std::string_view na
   const IndexEntry* withdrawn = newest->withdrawn.empty() ? nullptr : newest;
   if (is_library_version(minimum)) {
     withdrawn = nullptr;
+    const IndexEntry* beyond = nullptr;
     for (const IndexEntry* entry : versions) { // oldest first
       const int order = compare_versions(entry->version, minimum);
       if (order < 0 || (order > 0 && is_prerelease(entry->version))) {
+        continue;
+      }
+      if (!compatible_versions(entry->version, minimum, entry->breaks_at)) {
+        beyond = beyond == nullptr ? entry : beyond;
         continue;
       }
       if (!entry->withdrawn.empty()) {
@@ -276,6 +281,13 @@ Result<const IndexEntry*> choose_version(const Index& index, std::string_view na
         *passed_over = withdrawn_text(*withdrawn) + "; " + entry->version + " is used";
       }
       return entry;
+    }
+    if (withdrawn == nullptr && beyond != nullptr) {
+      return fail("the index has no version of " + ticked(name) + " from " + std::string(minimum) +
+                      " on that code written for it works with: the next one, " + beyond->version +
+                      ", may break it",
+                  "it has " + version_list(versions) + "; name the one to use in mud.toml",
+                  exit_usage);
     }
     if (withdrawn == nullptr) {
       return fail(too_high(name, minimum, newest->version), {}, exit_usage);
@@ -292,6 +304,65 @@ Result<const IndexEntry*> choose_version(const Index& index, std::string_view na
               newest->withdrawn.empty() ? "the newest version is " + newest->version
                                         : "no version of " + ticked(name) + " is left to use",
               exit_usage);
+}
+
+Result<const IndexEntry*> updated_version(const Index& index, std::string_view name,
+                                          std::string_view pinned, std::string_view minimum) {
+  const bool asked = is_library_version(minimum);
+  const bool pin_counts = is_library_version(pinned) &&
+                          (!asked || compare_versions(pinned, minimum) >= 0);
+  const std::string_view beside = pin_counts ? pinned : asked ? minimum : std::string_view();
+  const IndexEntry* best = index.newest(name, beside);
+  if (best != nullptr && (!asked || compare_versions(best->version, minimum) >= 0)) {
+    return best;
+  }
+  return choose_version(index, name, beside);
+}
+
+const IndexEntry* version_beyond(const Index& index, std::string_view name,
+                                 std::string_view version) {
+  const IndexEntry* newest = index.newest(name);
+  return newest != nullptr && is_library_version(version) &&
+                 compare_versions(newest->version, version) > 0 &&
+                 !compatible_versions(newest->version, version, newest->breaks_at)
+             ? newest
+             : nullptr;
+}
+
+Error versions_apart(const Index& index, std::string_view name,
+                     std::pair<std::string, std::string> one,
+                     std::pair<std::string, std::string> other, bool named) {
+  if (compare_versions(one.second, other.second) > 0) {
+    std::swap(one, other);
+  }
+  const auto chosen = choose_version(index, name, other.second);
+  std::string help = "a build has one version of a library: use versions of the two that go together";
+  if (chosen && *chosen != nullptr) {
+    const std::string& higher = (*chosen)->version;
+    help += ", or build both with " + higher + ": " +
+            (named ? "mud update " + std::string(name) + "@" + higher
+                   : std::string(name) + " = \"" + higher + "\" in [overrides] of mud.toml");
+  }
+  return Error{one.first + " asks for " + ticked(name) + " " + one.second + " and " + other.first +
+                   " for " + other.second + ", and code written for one may not work with the other",
+               std::move(help),
+               exit_usage};
+}
+
+std::optional<Error> members_apart(const Index& index, const ManifestDep& entry) {
+  const std::vector<const IndexEntry*> versions = index.versions(entry.name);
+  const auto highest = std::ranges::find(entry.asked, entry.version,
+                                         &std::pair<std::string, std::string>::second);
+  if (versions.empty() || highest == entry.asked.end()) {
+    return std::nullopt;
+  }
+  for (const auto& [member, version] : entry.asked) {
+    if (!compatible_versions(version, entry.version, versions.front()->breaks_at)) {
+      return versions_apart(index, entry.name, {ticked(member), version},
+                            {ticked(highest->first), highest->second}, true);
+    }
+  }
+  return std::nullopt;
 }
 
 std::pair<std::string, std::string> name_and_version(std::string_view text) {
@@ -395,14 +466,6 @@ std::string label(const LockedPackage& package) {
   return package.name;
 }
 
-bool new_first_number(std::string_view before, std::string_view now) {
-  const auto first = [](std::string_view version) {
-    return version.substr(0, version.find_first_of(".-+"));
-  };
-  return is_library_version(before) && is_library_version(now) &&
-         compare_versions(now, before) > 0 && compare_versions(first(now), first(before)) > 0;
-}
-
 std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after) {
   std::set<std::string> names;
   for (const LockedPackage& package : before.packages) {
@@ -428,7 +491,8 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::path& folder,
                              const std::vector<ManifestDep>& manifest,
-                             const Index& index, const std::optional<std::string>& url_owner) {
+                             const Index& index, const std::optional<std::string>& url_owner,
+                             std::string_view beside) {
   const auto [name, version] = name_and_version(request.name);
   if (!is_package_name(name)) {
     return fail(ticked(name) + " is not a valid dependency name",
@@ -496,8 +560,9 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
       return fail(ticked(name) + " is not in the index", not_in_index_help(name, index),
                   exit_usage);
     }
-    auto entry = request.name.find('@') == std::string::npos ? choose_version(index, name, {})
-                                                             : named_version(index, name, version);
+    auto entry = request.name.find('@') == std::string::npos
+                     ? updated_version(index, name, beside, {})
+                     : named_version(index, name, version);
     if (entry && !(*entry)->withdrawn.empty()) {
       entry = fail(withdrawn_text(**entry), "mud add " + name + " takes the newest version",
                    exit_usage);
@@ -673,8 +738,7 @@ std::unexpected<Error> machine_dependency_error(std::string_view name, std::stri
               "name both in [dependencies] to have them built by " + std::string(names::tool));
 }
 
-std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error,
-                                                 bool patched) {
+std::optional<std::string> store_cannot_stand_in(std::string_view name, const Error& error) {
   const std::string own = ticked(name);
   struct Refusal {
     std::string_view text;   // what follows the name in the error
@@ -700,9 +764,6 @@ std::optional<std::string> store_cannot_stand_in(std::string_view name, const Er
   if (message.starts_with(own + " requires ") &&
       message.ends_with(", which comes from this machine")) {
     return "it" + std::string(message.substr(own.size()));
-  }
-  if (patched) {
-    return std::nullopt;
   }
   const std::string alone = "mud cannot build it on its own: ";
   for (const std::string_view step : {"configuring", "building", "installing"}) {

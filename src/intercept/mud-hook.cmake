@@ -1342,13 +1342,13 @@ set_property(GLOBAL PROPERTY _MUD_ROOT_VARIABLES CMAKE_FIND_ROOT_PATH
 
 # The library file names a search confined to the store takes, in `out`. On Windows a library
 # often adds to the name of its static library, so that its DLL's import library can take
-# <name>.lib (zstd_static.lib), and to the name of its Debug build, which the dev profile builds
+# <name>.lib (zstd_static.lib, SDL2-static.lib), and to the name of its Debug build, which the dev profile builds
 # there (hiredisd.lib). The store holds one build of each library, so there a
 # find_library of <name>, as a Find module writes it for every system, also takes those names.
 function(_mud_store_suffixes out)
   set(suffixes "${CMAKE_FIND_LIBRARY_SUFFIXES}")
   if(WIN32 AND CMAKE_STATIC_LIBRARY_SUFFIX STREQUAL ".lib")
-    foreach(suffix IN ITEMS _static.lib d.lib _staticd.lib)
+    foreach(suffix IN ITEMS _static.lib -static.lib d.lib _staticd.lib -staticd.lib)
       if(NOT suffix IN_LIST suffixes)
         list(APPEND suffixes "${suffix}")
       endif()
@@ -1963,7 +1963,22 @@ function(_mud_find_begin name)
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_LOOKUP "${lookup}")
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE ${module})
     _mud_roots_save(_MUD_FRAME_SAVED_${depth})
+    # A module of the project's may look for more than the store's library, and that is this
+    # machine's. One that a library of the store brings for its own package (libzip's Findzstd)
+    # looks for what that library was built against.
+    set(free FALSE)
     if(MUD_OPEN AND own_module)
+      set(free TRUE)
+      list(LENGTH MUD_PACKAGES p)
+      while(p GREATER 0 AND free)
+        math(EXPR p "${p} - 1")
+        _mud_path_under(of_store "${from}" ${MUD_PKG_${p}_ROOTS})
+        if(of_store)
+          set(free FALSE)
+        endif()
+      endwhile()
+    endif()
+    if(free)
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_FREE TRUE)
       get_property(confined GLOBAL PROPERTY _MUD_CONFINED)
       if(confined GREATER 0)
@@ -2524,10 +2539,10 @@ function(_mud_fetch_details index git hash package)
     ",\"git\":${git},\"hash\":${hash},\"package\":${package}")
 endfunction()
 
-# Adds to record `index` of the log the PATCH_COMMAND a FetchContent request declared (CPM.cmake's
-# PATCHES become one), its words joined by spaces, when it declared one: mud builds the declared
-# source as it was released, and says so.
-function(_mud_fetch_patch index)
+# The words, encoded, of the PATCH_COMMAND a FetchContent request declared (CPM.cmake's PATCHES
+# become one), or nothing.
+function(_mud_patch_words out)
+  set(${out} "" PARENT_SCOPE)
   list(FIND ARGN "PATCH_COMMAND" i)
   if(i EQUAL -1)
     return()
@@ -2537,19 +2552,104 @@ function(_mud_fetch_patch index)
   set(words "")
   while(i LESS n)
     list(GET ARGN ${i} word)
-    _mud_decode(word "${word}")
-    if(word MATCHES "^[A-Z][A-Z0-9_]*$")
+    if(word MATCHES "^[A-Z][A-Z0-9_]*$" AND NOT word STREQUAL "COMMAND")
       break() # the next keyword of the declaration
     endif()
-    list(APPEND words "${word}")
+    if(NOT word STREQUAL "%")
+      list(APPEND words "${word}")
+    endif()
     math(EXPR i "${i} + 1")
   endwhile()
-  list(JOIN words " " patch)
-  if(patch STREQUAL "")
+  set(${out} "${words}" PARENT_SCOPE)
+endfunction()
+
+# Adds to record `index` of the log that command, its words joined by spaces, when there is one:
+# mud then builds the library with the project, where the command is run.
+function(_mud_fetch_patch index)
+  _mud_patch_words(words ${ARGN})
+  if(words STREQUAL "")
     return()
   endif()
+  _mud_decode_list(words ${words})
+  list(JOIN words " " patch)
   _mud_json(patch "${patch}")
   set_property(GLOBAL APPEND_STRING PROPERTY _MUD_REQUEST_${index}_HEAD ",\"patch\":${patch}")
+endfunction()
+
+# A copy of `source`, the source mud pinned for the FetchContent request `name`, on which its
+# PATCH_COMMAND (`words`, encoded) has run, for `out`. FetchContent itself makes it, with the
+# declared command, so that the command is read and run as without mud. It is made anew when the
+# source, the command or a file the command names has changed. `git`: declared with
+# GIT_REPOSITORY. mud keeps no history of a source, and the command may need a repository
+# (`git reset --hard`, `git am`): the copy is one, with the source as its only commit. The rest of
+# ARGN is the declaration.
+function(_mud_patched_source out name source git words)
+  string(TOLOWER "${name}" lower)
+  set(folder "${CMAKE_BINARY_DIR}/_deps/${lower}-patched")
+  set(made "${source}\n${words}\n")
+  _mud_decode_list(files ${words})
+  foreach(file IN LISTS files)
+    if(IS_ABSOLUTE "${file}" AND EXISTS "${file}" AND NOT IS_DIRECTORY "${file}")
+      file(SHA256 "${file}" hash)
+      string(APPEND made "${hash}\n")
+      set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
+    endif()
+  endforeach()
+  set(${out} "${folder}/src" PARENT_SCOPE)
+  set(before "")
+  if(EXISTS "${folder}/made.txt")
+    file(READ "${folder}/made.txt" before)
+  endif()
+  if(before STREQUAL made)
+    return()
+  endif()
+  file(REMOVE_RECURSE "${folder}")
+  # mud's own copy of the source is read-only, and so are the files of this one.
+  if(CMAKE_HOST_WIN32)
+    set(prepare attrib -R * /S /D COMMAND)
+  else()
+    set(prepare chmod -R u+w . COMMAND)
+  endif()
+  if(git)
+    list(APPEND prepare git init -q --template= COMMAND git config core.autocrlf false
+      COMMAND git add -A -f COMMAND git -c user.name=mud -c user.email=mud@localhost
+      -c commit.gpgsign=false commit -q --no-verify --allow-empty -m source COMMAND)
+  endif()
+  _mud_encode(from "${source}")
+  _mud_encode(to "${folder}")
+  _mud_call_code(code FetchContent_Populate "${lower}-patched" QUIET SUBBUILD_DIR "${to}/subbuild"
+    SOURCE_DIR "${to}/src" BINARY_DIR "${to}/build" URL "${from}"
+    PATCH_COMMAND ${prepare} ${words})
+  # As the declaration says (CMP0168): in this configure, or in a build of its own, whose shell
+  # knows `||`.
+  list(FIND ARGN "__DIRECT_POPULATION" i)
+  set(direct NO)
+  if(i GREATER -1)
+    math(EXPR i "${i} + 1")
+    list(GET ARGN ${i} direct)
+  endif()
+  # The project may be in a repository, whose `git apply` would pass over the copy's files.
+  set(ceiling "$ENV{GIT_CEILING_DIRECTORIES}")
+  set(ENV{GIT_CEILING_DIRECTORIES} "${folder}")
+  # On Windows an isolated build has only Visual Studio's folders on its PATH. The command runs git,
+  # and what the project names, where find_program looks for them.
+  set(path "$ENV{PATH}")
+  if(CMAKE_HOST_WIN32 AND NOT "$ENV{MUD_PROGRAM_PATH}" STREQUAL "")
+    set(ENV{PATH} "${path};$ENV{MUD_PROGRAM_PATH}")
+  endif()
+  cmake_policy(PUSH)
+  if(POLICY CMP0168)
+    if(direct)
+      cmake_policy(SET CMP0168 NEW)
+    else()
+      cmake_policy(SET CMP0168 OLD)
+    endif()
+  endif()
+  cmake_language(EVAL CODE "${code}")
+  cmake_policy(POP)
+  set(ENV{GIT_CEILING_DIRECTORIES} "${ceiling}")
+  set(ENV{PATH} "${path}")
+  file(WRITE "${folder}/made.txt" "${made}")
 endfunction()
 
 # Deferred to the end of the top-level directory by the first declaration that stood in as
@@ -3104,6 +3204,16 @@ function(_mud_fetchcontent name)
       set(redeclared TRUE)
     endif()
   endif()
+  # Nor does the store's copy, which nobody patched, answer a declaration with a patch.
+  set(patched_since FALSE)
+  if(MUD_PROJECT AND pkg GREATER -1 AND NOT redeclared AND MUD_PKG_${pkg}_DECLARED
+      AND NOT MUD_PKG_${pkg}_IN_TREE)
+    _mud_patch_words(words ${ARGN})
+    if(NOT words STREQUAL "")
+      set(redeclared TRUE)
+      set(patched_since TRUE)
+    endif()
+  endif()
 
   if(pkg EQUAL -1 OR redeclared)
     set(from "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
@@ -3137,6 +3247,8 @@ function(_mud_fetchcontent name)
     _mud_fetch_submodules(${index} ${ARGN})
     if(shared AND pkg EQUAL -1)
       set(reason "packages share ${url}; GIT_TAG ${ref} and the name ${name} mean none of this build's")
+    elseif(patched_since)
+      set(reason "its declaration patches the source")
     elseif(redeclared)
       string(CONCAT reason "the store's ${MUD_PKG_${pkg}_NAME} was built for "
         "${MUD_PKG_${pkg}_DECLARED_URL} ${MUD_PKG_${pkg}_DECLARED_REF}"
@@ -3192,15 +3304,20 @@ function(_mud_fetchcontent name)
     endif()
     file(MAKE_DIRECTORY "${binary}")
     string(TOUPPER "${name}" upper)
+    set(source "${MUD_PKG_${pkg}_SOURCE}")
+    _mud_patch_words(words ${ARGN})
+    if(NOT words STREQUAL "")
+      _mud_patched_source(source "${name}" "${source}" ${git} "${words}" ${ARGN})
+    endif()
     # FetchContent keeps the variable in the cache; the next configure forgets it when the hook
     # loads, and gives it again from the source mud pins then.
     set(forget "${_MUD_IN_TREE_SOURCE_VARS}")
     list(APPEND forget "FETCHCONTENT_SOURCE_DIR_${upper}")
     list(REMOVE_DUPLICATES forget)
     set(_MUD_IN_TREE_SOURCE_VARS "${forget}" CACHE INTERNAL "")
-    set(_MUD_IN_TREE_FETCHCONTENT_SOURCE_DIR_${upper} "${MUD_PKG_${pkg}_SOURCE}" CACHE INTERNAL "")
+    set(_MUD_IN_TREE_FETCHCONTENT_SOURCE_DIR_${upper} "${source}" CACHE INTERNAL "")
     set(_mud_in_tree_variable "FETCHCONTENT_SOURCE_DIR_${upper}" PARENT_SCOPE)
-    set(_mud_in_tree_source "${MUD_PKG_${pkg}_SOURCE}" PARENT_SCOPE)
+    set(_mud_in_tree_source "${source}" PARENT_SCOPE)
     return()
   endif()
 

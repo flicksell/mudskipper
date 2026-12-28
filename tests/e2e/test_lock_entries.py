@@ -248,19 +248,19 @@ class IndexPackages(LockEntryTestCase):
                 f'source = "git+{self.url}?tag={ref}#{commit}"\n')
 
     def test_another_version_is_the_commit_its_tag_names(self):
-        self.leaf["tag"] = "v2"
-        self.leaf["version"] = "2"
+        self.leaf["tag"] = "v1.2"
+        self.leaf["version"] = "1.2"
         forked = self.lib_commit("basic-leaf", {"src/basic_leaf.cpp": EVIL_LEAF})
         repo = self.tmp / "libs" / "basic-leaf"
         self._git(repo, "reset", "--quiet", "--hard", self.rev)
-        self._git(repo, "tag", "v2")
+        self._git(repo, "tag", "v1.2")
         self._git(repo, "update-ref", "refs/pull/1/head", forked)
         self.registry({"basic-leaf": self.leaf})
         # A release the repository never made, and one it made from another commit.
-        for ref, version in (("v3", "3"), ("v1", "1")):
+        for ref, version in (("v1.3", "1.3"), ("v1.1", "1.1")):
             with self.subTest(ref=ref):
                 proj = self.app('basic-leaf = "1"', LEAF_MAIN,
-                                self.lock_of(version, ref, forked), f"forked-{ref}")
+                                self.lock_of(version, ref, forked), f"forked-{ref[-1]}")
                 res = self.mud("run", cwd=proj)
                 self.assertExit(res, 2)
                 err, hint = self.assertErrorFormat(res, require_help=True)
@@ -274,14 +274,14 @@ class IndexPackages(LockEntryTestCase):
                 res = self.mud("run", cwd=proj)
                 self.assertOk(res)
                 self.assertEqual(res.out, "leaf=42\n")
-                self.assertIn(f"?tag=v2#{self.rev}", self.lock_text(proj))
+                self.assertIn(f"?tag=v1.2#{self.rev}", self.lock_text(proj))
 
     def test_an_older_version_the_repository_released_is_kept(self):
         older = self.rev
         self.leaf["rev"] = self.lib_commit("basic-leaf", {"src/basic_leaf.cpp": EVIL_LEAF})
-        self.leaf["tag"] = "v2.0.0"
-        self.leaf["version"] = "2.0.0"
-        self._git(self.tmp / "libs" / "basic-leaf", "tag", "v2.0.0")
+        self.leaf["tag"] = "v1.2.0"
+        self.leaf["version"] = "1.2.0"
+        self._git(self.tmp / "libs" / "basic-leaf", "tag", "v1.2.0")
         self.registry({"basic-leaf": self.leaf})
         proj = self.app('basic-leaf = "1"', LEAF_MAIN, self.lock_of("1.0.0", "v1", older))
         before = self.lock_text(proj)
@@ -297,7 +297,7 @@ class IndexPackages(LockEntryTestCase):
         self.assertOk(self.mud("build", cwd=proj))
         # An old release under a new number is another entry.
         (proj / "mud.lock").write_text(
-            before.replace('version = "1.0.0"', 'version = "3.0.0"'), encoding="utf-8")
+            before.replace('version = "1.0.0"', 'version = "1.3.0"'), encoding="utf-8")
         shutil.move(self.tmp / "libs-away", self.tmp / "libs")
         res = self.mud("run", cwd=proj)
         self.assertOk(res)

@@ -14,6 +14,7 @@ Fixed:
 - **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
 - An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
 - An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
+- **Moving a library with `mud add`** in an existing CMake project left some projects that did not build, or that built with the header of the machine's copy. The store's headers now come first, what has to move together moves in one `mud add` and goes back in one `mud remove`, and a library that is given with only a plain name is linked by it.
 - **Windows: Ctrl-C ends a build** also while a step pays no heed to it.
 - **A download from a server that sends nothing more** ends after a minute, with what to do. It waited for ever.
 - **Windows: a file in use, or a path that is too long**, is named in the error, with what to do.
@@ -32,10 +33,15 @@ New:
 - `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
 - A library that runs a program while it is built for another system gets one that is built for this machine.
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too.
+- A library with a `PATCH_COMMAND`, or CPM's `PATCHES`, is built from a patched copy of its pinned source. It was left to CMake, or in an isolated build not patched.
+- `mud init -D <name>=<value>` keeps an option of the project's CMake in `mud.toml`.
 - **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
 
 Changed:
 
+- **Every library is built once more** after the upgrade, by the first build of each project, which says so. The old builds stay in the store until you delete them.
+- **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was. `mud add` does the same for a library that the project has already ([Breaking releases](docs/dependencies.md#breaking-releases)).
+- A version in `mud.toml` no longer means one beyond such a release: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
 - `BUILD_SHARED_LIBS = true` among a library's `options` gives a shared library. It used to build a static one, or end in an error.
 - A version under `[overrides]` that had no effect has one now: the next build may take another version of that library, and change `mud.lock`.
 - On macOS, the libraries of a project that sets a deployment target or architectures are built once more, for those.

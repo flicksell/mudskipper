@@ -4,6 +4,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -519,6 +520,59 @@ TEST_CASE("compare_versions treats a missing number and leading zeros as nothing
     CAPTURE(b);
     CHECK(mud::compare_versions(a, b) == 0);
     CHECK(mud::compare_versions(b, a) == 0);
+  }
+}
+
+// The same rows as tests/test_tools.py of the index's repository.
+TEST_CASE("compatible_versions: versions of the index, and where they break") {
+  struct Row {
+    const char* a;
+    const char* b;
+    std::optional<int> breaks_at;
+    bool compatible;
+  };
+  const Row rows[] = {
+      // The first number that is not 0.
+      {"11.2.0", "12.2.1", {}, false},      // fmt
+      {"12.0.0", "12.2.1", {}, true},
+      {"3.50.4", "3.55.0", {}, true},       // sqlite3
+      {"37.0", "38.0", {}, false},          // protobuf
+      {"0.71.0", "0.72.0", {}, false},      // cpp-httplib
+      {"0.8.3", "0.8.4", {}, true},         // xxhash
+      {"0.9.1", "1.0", {}, false},
+      {"0.0.4", "0.0.5", {}, false},        // replxx
+      {"1.1.1", "1.1.1w", {}, true},
+      {"2.0.0-rc1", "2.0.0", {}, true},
+      {"1.4.370.0", "1.4.372", {}, true},   // the Vulkan libraries
+      // A date breaks nothing by itself, and is on no side of a number that counts.
+      {"20190702", "20210625", {}, true},   // argon2
+      {"2025.12.30", "2026.1.2", {}, true}, // pl_mpeg
+      {"26.12.11", "27.1.1", {}, false},
+      {"20190702", "1.0", {}, false},
+      {"1989.1", "1990.1", {}, false},
+      // `breaks-at`.
+      {"20250814.1", "20260817.0", 1, false},          // abseil
+      {"20260817.0", "20260817.1", 1, true},
+      {"1.92.0", "1.93.1", 2, false},                  // imgui
+      {"1.93.0", "1.93.1", 2, true},
+      {"5.4.9", "5.5.0", 2, false},                    // lua
+      {"26.12.11", "26.12.12", 3, false},              // flatbuffers
+      {"2026.12.14.0", "2026.12.21.0", 4, false},      // folly
+      {"14.2.1", "15.2.0", 0, true},                   // harfbuzz
+      {"49", "50", 0, true},                           // trompeloeil
+      {"0.5.1", "1.0", 0, true},
+      // A number that is left out is open.
+      {"12", "12.2.1", {}, true},
+      {"0", "0.72.0", {}, true},
+      {"0", "1.0", {}, false},
+      {"1", "1.93.1", 2, true},
+  };
+  for (const Row& row : rows) {
+    CAPTURE(row.a);
+    CAPTURE(row.b);
+    CHECK(mud::compatible_versions(row.a, row.b, row.breaks_at) == row.compatible);
+    CHECK(mud::compatible_versions(row.b, row.a, row.breaks_at) == row.compatible);
+    CHECK(mud::compatible_versions(row.a, row.a, row.breaks_at));
   }
 }
 

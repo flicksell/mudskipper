@@ -82,15 +82,6 @@ std::string move_hint(const std::optional<NameMap>& map, const std::string& name
   return "not in the index: " + tool + " add <name> --git <url>";
 }
 
-std::string toml_string(std::string_view text) {
-  std::string out = "\"";
-  for (const char c : text) {
-    if (c == '"' || c == '\\') out += '\\';
-    out += c;
-  }
-  return out + "\"";
-}
-
 std::string toml_list(const std::vector<std::string>& names) {
   std::string out = "[";
   for (std::size_t i = 0; i < names.size(); ++i) {
@@ -115,15 +106,25 @@ std::string answer_source(const Request& request) {
 
 } // namespace
 
+std::string toml_string(std::string_view text) {
+  std::string out = "\"";
+  for (const char c : text) {
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  return out + "\"";
+}
+
 Result<Adoption> observe_project(const fs::path& folder, const std::string& name,
-                                 std::string manifest) {
+                                 std::string manifest,
+                                 const std::map<std::string, OptionValue>& options) {
   const std::optional<ProjectToolchain> toolchain = find_project_toolchain(folder);
   if (toolchain) {
     mud::status("Using", "the toolchain file " + ticked(toolchain->entry) + " (from " +
                         toolchain->from + ")");
   }
   mud::status("Observing", "the configure of " + ticked(name) + " on this machine");
-  auto observed = observe(folder, toolchain ? std::optional(toolchain->entry) : std::nullopt);
+  auto observed = observe(folder, toolchain ? std::optional(toolchain->entry) : std::nullopt, options);
   if (!observed) return std::unexpected(observed.error());
   // What an isolated build with a list cannot do for this project, as far as mud knows.
   std::string obstacle = isolation_obstacle(folder);

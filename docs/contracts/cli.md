@@ -7,7 +7,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | Command | Does |
 |---|---|
 | `mud new <name> [--lib] [--no-agents]` | Creates folder `<name>` with `mud.toml`, a starter source file, `.gitignore` and `AGENTS.md`. |
-| `mud init [--lib \| --isolated] [--name <name>] [--no-agents]` | The same, in the current folder. |
+| `mud init [--lib \| --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]` | The same, in the current folder. |
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
@@ -38,6 +38,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `-C <dir>` | all | Act as if started in `<dir>`. |
 | `--no-agents` | `new`, `init` | Do not write `AGENTS.md`. |
 | `--isolated` | `init` | In a folder with a `CMakeLists.txt`: write a manifest that takes nothing from the machine, without observing a configure ([wrapped.md](wrapped.md), "Open and isolated builds"). Not with `--lib`. |
+| `-D <name>=<value>` | `init` | In a folder with a `CMakeLists.txt`: a cache variable for the project's own configure, as `cmake` takes it (`-DNAME=value`, `-DNAME:TYPE=value`, whose type is dropped). May be repeated; the last one of a name counts. |
 | `--all` | `help` | Print every help topic's page. |
 | `--why <name>` | `tree` | Show the paths from the project to that package. |
 | `--dev` | `add` | Add to `[dev-dependencies]`. |
@@ -58,6 +59,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 - `mud init` takes the package name from `--name`, else from the current folder's name. An invalid name is an error whose help suggests `--name`.
 - `mud init` never overwrites or edits an existing file. Files that already exist are left alone, `.gitignore` included. When `mud.toml` is one, the line is `Keeping mud.toml, which is there already`; with `--isolated` that is a usage error, whose help says which line of it to take out.
 - In a folder that has a `CMakeLists.txt`, `mud init` writes a wrapped manifest ([wrapped.md](wrapped.md)) with `[cmake] root = "CMakeLists.txt"` (taking the package name from `--name`, else the first `project()` call when it is a valid package name, else the folder name when it is one, else the first of the two that can be made into one: lower-cased, each run of characters a package name may not contain (and of `-`) made one `-`, and none left at either end. The name is only a label, and the `Creating` line says what it was made from (``Creating mud.toml for `llama-cpp` (named after `llama.cpp`)``). When neither makes a valid name, and when `--name` is invalid, it is an error whose help suggests `--name`), `.gitignore` and the wrapped form of `AGENTS.md`, and no starter source files. Without a `mud.toml` there, it first observes the project's configure and writes what reproduces today's build: the packages and pkg-config modules found on the machine, the project's own toolchain file, and a table of where each package came from ([wrapped.md](wrapped.md), "What `mud init` writes"). When that configure fails, nothing is written (exit 1), unless plain CMake's passes: then the manifest leaves everything to the machine. With `--isolated` it observes nothing and lists nothing.
+- `-D` options are what the observing configure is given, and are written as `options` under `[cmake]`, sorted by name: `ON` and `OFF` as `true` and `false`, any other value as a string. Without a `=`, or with no name before it, with a `mud.toml` that is there already, or without a `CMakeLists.txt`, `-D` is a usage error, and so is a name that `[cmake] options` refuses.
 - With `--lib`, the name with every `-` replaced by `_` becomes a C++ namespace, so it must not be a C++ keyword or alternative operator token (`class`, `new`, `and`, `static-cast`). That is a usage error whose help says to choose another name. Without `--lib` such names are fine.
 
 They write:
@@ -126,7 +128,7 @@ Each form takes `--dev`.
 
   | Form | Line written |
   |---|---|
-  | index | `<name> = "<version>"`: the newest, or the one named ([index.md](index.md), "Versions") |
+  | index | `<name> = "<version>"`: the newest, or the one named; where the project has the library already, the newest that fits together with that ([index.md](index.md), "Which version a build uses") |
   | git | `<name> = { git = "<url>", tag = "<t>" }`, or with `branch` or `rev`, or with `git` alone |
   | url | `<name> = { url = "<url>", sha256 = "<hash>" }` |
   | path | `<name> = { path = "<folder>" }`, the folder relative to the project's, with `/` |
@@ -134,7 +136,8 @@ Each form takes `--dev`.
 - Pins the dependency in `mud.lock`. An index package needs no network for that; a tag or branch is resolved with `git ls-remote`; `--url` without `--sha256` downloads the archive to hash it; a folder is pinned by its path alone, with the warning below when it is outside the project's repository.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
-- Prints `Adding <label> to dependencies` (or `to dev-dependencies`) for each.
+- In a CMake project, adds what has to move together with an index package it is given ([wrapped.md](wrapped.md), "Packages that move together").
+- Prints `Adding <label> to dependencies` (or `to dev-dependencies`) for each, and why, after a colon, for one that came along; then the `Available` line of `mud update` when a newer version lies beyond a breaking release.
 - Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or a `find` name of the index entry of its name, which a dependency with a source of its own takes its settings from too, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
 Usage errors (exit 2), with nothing changed:
@@ -170,14 +173,16 @@ mud status
 - Removes exactly the lines that define the entry: its `name = ...` line, or its `[dependencies.<name>]` table with the tables below it, from the header to the last key, and the empty lines after it. Every other byte of `mud.toml` is left as it was: a comment between the entry and the next table stays, since it belongs to that table or to the user. Any other form is an error whose help says to edit the file by hand.
 - No name given, or a name that is not a dependency, is a usage error (exit 2); nothing is changed, even when other names given were valid. A name in `[overrides]` is not a dependency; the help says to delete its entry there by hand.
 - Puts back into `[cmake] from-machine` and `pkg-config-from-machine` what `mud add` of that name took out (`.mud/moved.json` has it, until `mud clean`), each where it was, so that the project builds as before the add; not one the list covers meanwhile (`"*"`). Prints `Adding <entry> to [cmake] <key>: this machine answers it again` for each. One that cannot be put back is a warning that names it.
-- Prints `Removing <name> from dependencies` (or `from dev-dependencies`) for each.
+- Removes with a name what its add had brought along ([wrapped.md](wrapped.md), "Packages that move together") and is still a dependency.
+- Prints `Removing <name> from dependencies` (or `from dev-dependencies`) for each, with `: it was added with <name>` for one that came along.
 - Deletes nothing from the store, and leaves the lockfile entries of packages that only the removed one needed. `mud update` clears those.
 
 ### `mud update`
 
 - Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2). A package named in `[overrides]` is updated as any package only the graph needs: its entry is dropped and the next build pins it again.
-- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md). A library of the index gets its newest version, or the one named after `@`, which may be older than the pinned one, but not lower than what `mud.toml` asks for, nor another than the one its `[overrides]` names. One that only the graph needs is pinned to the version named; without one its entry is dropped.
-- Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When a library of the index went to a version with a higher first number, and no version was named, the line goes on: ``, a new major version: `mud update <name>@<old>` goes back``, or `only the old mud.lock goes back` when the index has no `<old>` any more or `mud.toml` asks for more by now. When nothing changed: `Updating nothing: mud.lock is up to date`.
+- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md). A library of the index gets the newest version that fits together with the one it has, or the one named after `@`, which may be older than the pinned one, but not lower than what `mud.toml` asks for, nor another than the one its `[overrides]` names. One that only the graph needs is pinned to the version named; without one its entry is dropped, unless the newest version lies beyond a breaking release.
+- Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
+- After them, one line for each library of the index that was updated without a version named and has a newer one beyond a breaking release ([index.md](index.md), "Which versions fit together"), whether its entry changed or not: ``Available <name> <newest>, which may break code written for <version>: `mud update <name>@<newest>` takes it``. Not for one whose version `[overrides]` settles.
 - Fetches and builds nothing.
 
 ### `mud index update`
