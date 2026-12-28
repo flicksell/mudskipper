@@ -364,6 +364,63 @@ TEST_CASE("a program the holder started does not keep the lock when the holder i
   CHECK(waits == 0);
 }
 
+TEST_CASE("a program that was run under a lock ends with the holder, and before the lock is free") {
+  Watchdog watchdog;
+  test::TempDir temp;
+  const std::filesystem::path file = temp.path / "a.lock";
+  const std::filesystem::path ended = temp.path / "ended";
+
+  for (const int signal : {SIGTERM, SIGKILL}) {
+    CAPTURE(signal);
+    std::filesystem::remove(ended);
+    Pipe to_test;
+    // The program takes its time to end, as Ninja does to take away what is half-written.
+    Child holder([&] {
+      std::signal(SIGTERM, SIG_DFL); // the test framework reports it as a crash
+      const auto lock = mud::lock_file(file);
+      mud::Command program;
+      program.program = "/bin/sh";
+      program.args = {"-c", "trap 'sleep 0.3; echo > \"$1\"; exit 1' TERM; echo $$ >&3; "
+                            "while :; do sleep 0.05; done",
+                      "sh", ended.string()};
+      dup2(to_test.write_end, 3);
+      (void)mud::run(program);
+      pause_for_ever();
+    });
+    KillAtExit program{static_cast<pid_t>(std::atol(to_test.receive_line().c_str()))};
+    REQUIRE(program.pid > 0);
+
+    kill(holder.pid(), signal);
+    holder.wait();
+    const auto lock = mud::lock_file(file);
+    REQUIRE(lock.has_value());
+    CHECK(std::filesystem::exists(ended));
+    CHECK(kill(program.pid, 0) != 0);
+  }
+}
+
+TEST_CASE("a program that has ended under a lock leaves nothing that keeps it") {
+  Watchdog watchdog;
+  test::TempDir temp;
+  const std::filesystem::path file = temp.path / "a.lock";
+  mud::Command program;
+  program.program = "/bin/sh";
+  program.args = {"-c", "exit 3"};
+  {
+    const auto lock = mud::lock_file(file);
+    REQUIRE(lock.has_value());
+    CHECK(mud::holds_lock());
+    CHECK(mud::run(program).value_or(-1) == 3);
+    const auto captured = mud::capture(program);
+    REQUIRE(captured.has_value());
+    CHECK(captured->exit_code == 3);
+    CHECK_FALSE(is_free(file));
+  }
+  CHECK_FALSE(mud::holds_lock());
+  CHECK(is_free(file));
+  CHECK(waitpid(-1, nullptr, WNOHANG) == -1); // no child is left
+}
+
 #else
 
 // The same three tests with the test binary started again in place of fork.
@@ -393,8 +450,8 @@ TEST_CHILD(pid_then_sleep) {
   return 0;
 }
 
-// Takes the lock and runs a program that outlives it, as mud runs a build tool: the program
-// prints its process id on the stdout it shares with this process.
+// Takes the lock and runs a program under it, as mud runs a build tool: the program prints its
+// process id on the stdout it shares with this process.
 TEST_CHILD(lock_holder_with_program) {
   const auto lock = mud::lock_file(args.at(0));
   if (!lock.has_value()) {
@@ -454,7 +511,7 @@ TEST_CASE("a holder that is killed releases the lock") {
   CHECK(waits == 1);
 }
 
-TEST_CASE("a program the holder started does not keep the lock when the holder is killed") {
+TEST_CASE("a program that was run under a lock ends with the holder") {
   test::Watchdog watchdog;
   test::TempDir temp;
   const std::filesystem::path file = temp.path / "a.lock";
@@ -471,18 +528,13 @@ TEST_CASE("a program the holder started does not keep the lock when the holder i
 
   holder.kill();
   holder.wait();
-  REQUIRE(test::process_running(program));
-
-  // Had the program inherited the lock, this would wait for it; then the wait ends the
-  // program, so that a broken lock fails the test instead of stalling it.
-  int waits = 0;
-  auto lock = mud::lock_file(file, [&] {
-    ++waits;
-    test::kill_process(program);
-  });
+  const auto lock = mud::lock_file(file);
   REQUIRE(lock.has_value());
   CHECK(lock->held());
-  CHECK(waits == 0);
+  for (int i = 0; i < 100 && test::process_running(program); ++i) {
+    Sleep(50); // Windows ends it in its own time
+  }
+  CHECK_FALSE(test::process_running(program));
 }
 
 #endif

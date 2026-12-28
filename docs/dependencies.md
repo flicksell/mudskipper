@@ -1,6 +1,6 @@
 # Dependencies
 
-This guide shows how to find a library, add it, change how it is built, update it and remove it. `mud` builds every library from source as a static library, once for each compiler and set of options, and keeps it in a store that all projects share.
+This guide shows how to find a library, add it, change how it is built, update it and remove it. `mud` builds every library from source, as a static library unless you ask for a shared one, once for each compiler and set of options, and keeps it in a store that all projects share.
 
 ## Find a library
 
@@ -118,6 +118,33 @@ A library also finds the optional libraries that your project names. Drogon look
 `mud` turns off a library's shared build and its own tests, examples, benchmarks, documentation and command-line tools. `mud build -v` shows what it turned off. To keep one of them, set its option to `true`; to keep them all, set `trim = false`.
 
 Other settings pick the CMake targets to link (`targets`), another C++ standard for one library (`cpp`), or settings for one system ([Cross-platform settings](cross-platform.md)). The [manifest reference](manifest.md#settings) lists all of them.
+
+## Use a shared library
+
+`mud` builds static libraries. For a shared one (`.so`, `.dylib` or `.dll`), set CMake's own option for it on the library:
+
+```toml
+[dependencies]
+fmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }
+```
+
+You need one when a program loads the library while it runs, or when its licence asks for it (LGPL). `mud` also switches the library's own options for its shared and static builds, whatever they are called. The two builds are kept side by side in the store.
+
+The program starts as before: with `mud run`, in tests, and by hand from the build folder.
+
+- **Linux and macOS:** the program knows the library's folder in the store.
+- **Windows:** `mud` copies the DLLs beside your programs.
+
+To take such a program to another machine, take the library along. On Windows, copy the program's folder. On Linux and macOS, put the library beside the program and change where it looks, with `patchelf --set-rpath '$ORIGIN'` or `install_name_tool`.
+
+Not every library can be a shared one:
+
+- A library that is built by a recipe, such as `openssl` or `libusb`, or that is a `mud` project, is static only.
+- Some libraries have no shared build. `mud` stops and says so.
+- On Windows, some libraries export nothing from their DLL. Add `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true` to the `options`.
+- A project with `msvc-runtime = "static"` cannot use one.
+
+When a shared library was built against a static one, that one is inside it. If your program uses the inner library too, it has two copies: ask for the inner one as shared as well.
 
 ## Change a library that another one brings
 

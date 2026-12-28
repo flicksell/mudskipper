@@ -1,0 +1,95 @@
+name: Distributions
+
+# The first steps of a user on Linux distributions other than Ubuntu, in containers:
+# tests/distributions/run.py, which reads from docs/platforms.md what to install on each. A check
+# before a release, started by hand; docs/notes/release.md says when and what it costs.
+on:
+  workflow_dispatch:
+    inputs:
+      released:
+        description: "Install the newest release, not an archive of this commit"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distributions-${{ github.ref }}
+
+jobs:
+  # As release.yml builds and packs the Linux archives.
+  build:
+    name: Build ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    env:
+      ARCHIVE: mud-${{ matrix.arch }}-unknown-linux-musl.tar.gz
+      RELEASED: ${{ inputs.released }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Build and pack
+        run: |
+          mkdir -p out dist
+          if [ "$RELEASED" = true ]; then echo "nothing to build" > dist/released; exit 0; fi
+          docker run --rm -v "$PWD:/src" -w /src -e MUD_COMMIT="$GITHUB_SHA" alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -euxc '
+            apk add --no-cache build-base cmake samurai linux-headers > /dev/null
+            cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_MAKE_PROGRAM="$(command -v samu)" -DMUD_COMMIT="$MUD_COMMIT" \
+              -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,-z,stack-size=8388608"
+            cmake --build /tmp/build --target mud
+            strip /tmp/build/mud
+            cp /tmp/build/mud out/mud'
+          tar -czf "dist/$ARCHIVE" -C out .
+          (cd dist && sha256sum "$ARCHIVE" > "$ARCHIVE.sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mud-${{ matrix.arch }}
+          path: dist/*
+          retention-days: 3
+
+  first-steps:
+    name: ${{ matrix.systems }} (${{ matrix.arch }})
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: ubuntu-24.04, systems: fedora debian rocky }
+          - { arch: x86_64, os: ubuntu-24.04, systems: arch opensuse debian-old }
+          - { arch: x86_64, os: ubuntu-24.04, systems: alpine nix gcc-image clang-image }
+          - { arch: aarch64, os: ubuntu-24.04-arm, systems: fedora debian alpine }
+    env:
+      SYSTEMS: ${{ matrix.systems }}
+      RELEASED: ${{ inputs.released }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mud-${{ matrix.arch }}
+          path: dist
+      - name: First steps
+        run: |
+          given=()
+          if [ "$RELEASED" != true ]; then
+            mkdir dist/bin && tar -xzf dist/mud-*.tar.gz -C dist/bin && given=(--dist dist)
+          fi
+          # shellcheck disable=SC2086
+          python3 tests/distributions/run.py "${given[@]}" --out transcripts $SYSTEMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: transcripts-${{ matrix.arch }}-${{ strategy.job-index }}
+          path: transcripts/
+          retention-days: 30

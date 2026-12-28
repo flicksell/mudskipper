@@ -456,6 +456,8 @@ struct Resolution {
   // What its configure populates, whose packages are in `deps`: the record is where a later build
   // learns of them, never the lockfile.
   std::vector<Populated> populated = {};
+  // The packages of KeyInput::host_programs with that set, sorted.
+  std::vector<std::string> host_programs = {};
 
   bool operator==(const Resolution&) const = default;
 };

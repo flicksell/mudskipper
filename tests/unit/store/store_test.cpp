@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef _WIN32
@@ -286,7 +287,7 @@ TEST_CASE("an entry appears only when committed, then is read back") {
   REQUIRE(after.has_value());
   REQUIRE(after->has_value());
   CHECK(**after == meta);
-  CHECK(test::names_in(entry) == std::vector<std::string>{".mud-meta.json", "include", "lib"});
+  CHECK(test::names_in(entry) == std::vector<std::string>{".mud-files", ".mud-meta.json", "include", "lib"});
 
   // Written once: a second commit is refused, and reset and discard leave it alone.
   CHECK_FALSE(mud::commit_entry(layout, meta).has_value());
@@ -294,6 +295,53 @@ TEST_CASE("an entry appears only when committed, then is read back") {
   REQUIRE(mud::discard_entry(layout, "libpng", key).has_value());
   CHECK(fs::exists(entry / "lib/libpng.a"));
   CHECK(mud::read_entry(layout, "libpng", key)->has_value());
+}
+
+TEST_CASE("an entry that was damaged is none, and is removed before it is built again") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const EntryMeta meta = libpng_meta(std::string(64, 'a'));
+  const fs::path entry = layout.entry_dir(meta.name, meta.key);
+  const auto whole = [&] {
+    const auto found = mud::read_entry(layout, meta.name, meta.key);
+    REQUIRE(found.has_value());
+    CHECK(found->has_value() == mud::entry_whole(entry));
+    return found->has_value();
+  };
+  const std::vector<std::pair<std::string, std::function<void()>>> damages = {
+      {"no metadata", [&] { test::put(entry / ".mud-meta.json", ""); }},
+      {"half its metadata",
+       [&] {
+         const std::string text = test::get(entry / ".mud-meta.json");
+         test::put(entry / ".mud-meta.json", text.substr(0, text.size() / 2));
+       }},
+      {"a file gone", [&] { fs::remove(entry / "lib/libpng.a"); }},
+      {"a file emptied", [&] { test::put(entry / "include/png.h", ""); }},
+      {"everything gone",
+       [&] {
+         fs::remove_all(entry);
+         fs::create_directory(entry);
+       }},
+  };
+  for (const auto& [name, damage] : damages) {
+    CAPTURE(name);
+    install(layout, meta.name, meta.key, "include/png.h", "header");
+    install(layout, meta.name, meta.key, "lib/libpng.a", "code");
+    REQUIRE(mud::adopt_stage(layout, meta.name, meta.key).has_value());
+    REQUIRE(mud::commit_entry(layout, meta).has_value());
+    CHECK(whole());
+    damage();
+    CHECK_FALSE(whole());
+    REQUIRE(mud::reset_entry(layout, meta.name, meta.key).has_value());
+    CHECK_FALSE(fs::exists(entry));
+  }
+
+  // One that an older mud built has no list, and is taken as it is.
+  install(layout, meta.name, meta.key, "lib/libpng.a", "code");
+  REQUIRE(mud::adopt_stage(layout, meta.name, meta.key).has_value());
+  REQUIRE(mud::commit_entry(layout, meta).has_value());
+  fs::remove(entry / ".mud-files");
+  CHECK(whole());
 }
 
 TEST_CASE("the files of an entry are no older than what was linked before it was built") {
@@ -322,8 +370,8 @@ TEST_CASE("an entry that is not there, and errors reading one") {
   const fs::path meta_file = layout.entry_dir("zlib", key) / ".mud-meta.json";
   test::put(meta_file, "{");
   auto corrupt = mud::read_entry(layout, "zlib", key);
-  REQUIRE_FALSE(corrupt.has_value());
-  CHECK(corrupt.error().message.find(meta_file.string()) != std::string::npos);
+  REQUIRE(corrupt.has_value());
+  CHECK_FALSE(corrupt->has_value()); // no entry: it is built again
 
   // Same 16 characters, different key.
   EntryMeta other;

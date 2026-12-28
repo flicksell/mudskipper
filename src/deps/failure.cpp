@@ -97,16 +97,10 @@ std::string lower(std::string_view text) {
 
 } // namespace
 
-bool disk_full(std::string_view output) {
-  constexpr std::string_view signs[] = {"No space left on device",
-                                        "not enough space on the disk", // ERROR_DISK_FULL
-                                        "insufficient disk space"};     // link.exe's LNK1180
-  return std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); });
-}
-
 bool foreign_program(std::string_view output, std::string_view build_ninja) {
   constexpr std::string_view signs[] = {"Exec format error", "cannot execute binary file",
-                                        "Bad CPU type in executable"}; // macOS
+                                        "Bad CPU type in executable", // macOS
+                                        "is not compatible with the version of Windows"};
   if (std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); })) {
     return true;
   }
@@ -115,6 +109,12 @@ bool foreign_program(std::string_view output, std::string_view build_ninja) {
     const std::size_t end = std::min(output.find('\n'), output.size());
     std::string_view line = output.substr(0, end);
     output.remove_prefix(std::min(end + 1, output.size()));
+    // "'moc' is not recognized as an internal or external command,"
+    if (const std::size_t at = line.find("' is not recognized as an internal or external command");
+        at != npos && line.starts_with('\'')) {
+      return contains(build_ninja, " for EXECUTABLE target " +
+                                       std::string(line.substr(1, at - 1)) + "\n");
+    }
     for (const std::string_view ending : {": command not found", ": not found"}) {
       if (!line.ends_with(ending)) {
         continue;

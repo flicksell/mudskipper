@@ -49,7 +49,7 @@ constexpr std::array<std::string_view, 4> kIgnoredPrefixes = {
 // compiler packages require), the dynamic loader, and the runtime libraries of GCC and Clang
 // that the compiler links by itself or through Threads, OpenMP and the sanitizer flags.
 constexpr std::string_view kRuntimeLibraries[] = {
-    "c",       "c_nonshared", "m",       "mvec",      "dl",      "pthread", "rt",
+    "c",       "c.musl-*",    "c_nonshared", "m",       "mvec",      "dl",      "pthread", "rt",
     "resolv",  "util",        "anl",     "crypt",     "BrokenLocale",     "thread_db",
     "ld-linux*", "gcc",       "gcc_s",   "gcc_eh",    "stdc++",  "stdc++fs", "stdc++exp",
     "supc++",  "atomic",      "quadmath", "gomp",     "itm",     "ssp",     "ssp_nonshared",
@@ -1797,6 +1797,120 @@ Result<std::vector<std::string>> find_shared_libraries(const std::filesystem::pa
 
   std::sort(found.begin(), found.end());
   return found;
+}
+
+bool installs_import_library(const fs::path& prefix) {
+  std::error_code error;
+  for (fs::recursive_directory_iterator it(prefix, error), end; !error && it != end;
+       it.increment(error)) {
+    if (ascii_lower(it->path().extension().string()) == ".lib") {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<std::string> needed_libraries(std::string_view elf) {
+  if (elf.size() < 0x40 || !elf.starts_with("\x7f" "ELF")) {
+    return {};
+  }
+  const bool wide = elf[4] == 2;
+  const bool big = elf[5] == 2;
+  bool whole = true; // no read went past the end
+  const auto number = [&](std::uint64_t at, std::size_t size) {
+    std::uint64_t value = 0;
+    if (at > elf.size() || elf.size() - at < size) {
+      whole = false;
+      return value;
+    }
+    for (std::size_t i = 0; i < size; ++i) {
+      const std::size_t byte = big ? i : size - 1 - i;
+      value = value << 8 | static_cast<unsigned char>(elf[static_cast<std::size_t>(at) + byte]);
+    }
+    return value;
+  };
+  const std::size_t word = wide ? 8 : 4;
+  const std::uint64_t segments = number(wide ? 0x20 : 0x1c, word);
+  const std::uint64_t segment_size = number(wide ? 0x36 : 0x2a, 2);
+  const std::uint64_t segment_count = number(wide ? 0x38 : 0x2c, 2);
+  struct Segment {
+    std::uint64_t type, offset, address, size;
+  };
+  std::vector<Segment> all;
+  for (std::uint64_t i = 0; whole && i < segment_count; ++i) {
+    const std::uint64_t at = segments + i * segment_size;
+    all.push_back({number(at, 4), number(at + (wide ? 8 : 4), word),
+                   number(at + (wide ? 16 : 8), word), number(at + (wide ? 32 : 16), word)});
+  }
+  constexpr std::uint64_t load = 1, dynamic = 2, needed = 1, strings = 5;
+  std::vector<std::uint64_t> names;
+  std::uint64_t table = 0; // where the names are, as an address
+  for (const Segment& segment : all) {
+    if (segment.type != dynamic) {
+      continue;
+    }
+    for (std::uint64_t at = 0; whole && at + 2 * word <= segment.size; at += 2 * word) {
+      const std::uint64_t tag = number(segment.offset + at, word);
+      const std::uint64_t value = number(segment.offset + at + word, word);
+      if (tag == 0) {
+        break;
+      }
+      if (tag == needed) {
+        names.push_back(value);
+      } else if (tag == strings) {
+        table = value;
+      }
+    }
+  }
+  const auto home = std::ranges::find_if(all, [&](const Segment& segment) {
+    return segment.type == load && table >= segment.address &&
+           table - segment.address < segment.size;
+  });
+  std::vector<std::string> out;
+  if (!whole || home == all.end()) {
+    return out;
+  }
+  for (const std::uint64_t name : names) {
+    const std::uint64_t at = home->offset + (table - home->address) + name;
+    if (at >= elf.size()) {
+      continue;
+    }
+    const std::string_view rest = elf.substr(static_cast<std::size_t>(at));
+    out.emplace_back(rest.substr(0, rest.find('\0')));
+  }
+  return out;
+}
+
+Result<std::vector<Leak>> check_shared_libraries(const fs::path& prefix,
+                                                 const std::vector<std::string>& files,
+                                                 const Roots& roots,
+                                                 const std::vector<fs::path>& library_prefixes) {
+  std::vector<Leak> leaks;
+  const RootMatcher matcher(roots);
+  const PlatformJudge judge(roots, matcher);
+  if (!judge.restricted()) {
+    return leaks;
+  }
+  std::vector<fs::path> beside;
+  for (const std::string& file : files) {
+    beside.push_back((prefix / file).parent_path());
+  }
+  for (const std::string& file : files) {
+    std::error_code error;
+    if (!fs::is_regular_file(prefix / file, error)) {
+      continue;
+    }
+    const auto bytes = read_file(prefix / file);
+    if (!bytes) {
+      return std::unexpected(bytes.error());
+    }
+    for (const std::string& name : needed_libraries(*bytes)) {
+      if (!linkable(library_name(name), beside, library_prefixes, judge)) {
+        leaks.push_back(Leak{file, name});
+      }
+    }
+  }
+  return leaks;
 }
 
 Result<std::vector<std::string>> find_pkgconfig_dirs(const std::filesystem::path& prefix) {
