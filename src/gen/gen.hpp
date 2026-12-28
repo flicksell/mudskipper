@@ -29,7 +29,7 @@ struct DependencyLinks {
   std::vector<std::string> dev_targets;
 };
 
-// For an open build, before the text of the file below: the `include` and `lib` folders of the
+// Before the text of the file below: the `include` and `lib` folders of the
 // store entries `prefixes` before the compiler's and the linker's own, so that a header or a
 // library the project names without a folder is a dependency's and not the machine's. Folders that
 // do not exist are left out; empty when none is left.

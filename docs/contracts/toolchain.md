@@ -41,7 +41,7 @@ Both the C++ and C compilers' identities and versions are read by running them i
 - With `CXX` naming a GCC-style compiler and `CC` unset, the C compiler is the driver beside it (`gcc.exe` beside `g++.exe`, `clang.exe` beside `clang++.exe`).
 - A `cl.exe` that `CXX` or `CC` names inside a Visual Studio install (`<install>\VC\Tools\MSVC\<version>\bin\...`) runs in the environment of that install and toolset (`vcvarsall.bat x64 -vcvars_ver=<version>`, cached separately), so that an older toolset gets its own headers and libraries.
 
-**The SDK on macOS.** Detection also records the SDK: its path from `xcrun --show-sdk-path`, with symbolic links resolved, and its version from `xcrun --show-sdk-version`. A compiler without an SDK is "no compiler found". The compiler that `xcrun --find clang` returns has no SDK of its own; unless it is given one it searches `/usr/local/include`, `/usr/local/lib` and `/Library/Frameworks` by itself.
+**The SDK on macOS.** Detection also records the SDK: its path from `xcrun --show-sdk-path`, with symbolic links resolved, and its version from `xcrun --show-sdk-version`. A compiler without an SDK is "no compiler found". When `xcrun` answers neither, what it says is part of the error, and the help is not always to install the tools, which may be there: `DEVELOPER_DIR` names a folder without them (unset it), Xcode was deleted while `xcode-select` still selects it (`sudo xcode-select --reset`), or its license was not accepted (`sudo xcodebuild -license`). The compiler that `xcrun --find clang` returns has no SDK of its own; unless it is given one it searches `/usr/local/include`, `/usr/local/lib` and `/Library/Frameworks` by itself.
 
 When no compiler is found the error's `help` gives the one install command for the platform:
 
@@ -78,6 +78,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
   "msvc_runtime": "MD | MDd | MT | MTd",
   "macos_deployment_target": "15.0",
   "macos_sdk": "27.3",
+  "macos_architectures": ["arm64", "x86_64"],
   "windows_sdk": "10.0.26100.0",
   "cmake": "4.5.1",
   "target": { "facts": {}, "files": [], "environment": {}, "options": {} }
@@ -88,6 +89,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
 - `target` is there only when the project's toolchain file names one ("A toolchain file that names a target" below). `os` and `arch` stay those of the machine that builds; the compilers are the target's.
 - The **profile key** is the SHA-256 of this object serialised as JSON with sorted keys and no whitespace.
 - `debug_info` is in a dependency's profile only ("User-facing profiles").
+- `macos_architectures` is in a dependency's profile only, and only when the project is built for something else than this machine's architecture alone ("macOS target").
 - `cpp` is the root project's `package.cpp`. Dependencies are built with the same standard by default, because some libraries change their ABI with the standard. A dependency can override it with its `cpp` setting.
 - `macros` and `file` tell apart two compilers that report the same id and version; see "What identifies a compiler" below.
 - `macos_sdk` is the SDK's version, not its path: the SDK ships zlib, curl, sqlite and more, and a library may pick those up ([interception.md](interception.md), "Leak checks"), so two SDK versions are two profiles.
@@ -108,7 +110,8 @@ The key holds what changes the binaries a compiler makes, and nothing that only 
 
 - The macros are read when the compiler is identified, which already runs it, so they cost no extra process. On macOS the compiler is run with `MACOSX_DEPLOYMENT_TARGET` set to the profile's deployment target, because libc++ and clang predefine macros that follow it, and the same compiler must give the same macros whatever the shell has set.
 - Hashing the compiler file reads it (Apple's clang is over 100 MB). The hash is cached in `<home>/toolchain/compilers.json` by the file's resolved path, size and modification time, and read again only when one of them changes.
-- Neither runs on a build whose inputs have not changed: that build does not detect the compiler ([generated-cmake.md](generated-cmake.md), "Regeneration"). A no-op `mud build` therefore costs what it did. An updated compiler at the same path is noticed at the next build that detects the compiler.
+- Neither runs on a build whose inputs have not changed: that build does not detect the compiler ([generated-cmake.md](generated-cmake.md), "Regeneration"). A no-op `mud build` therefore costs a few stats more.
+- **An updated compiler or SDK** is noticed by the next build, on macOS and Linux. `.mud/state.json` holds (`toolchain`) where the links of each compiler lead, with that file's size and time, and on macOS the same for the SDK as `xcrun` names it (`MacOSX.sdk`, a link that an update of the command line tools moves), its `SDKSettings.json`, and the folder that `xcode-select` selects. When one differs, the compiler is detected again, and what follows is that of another compiler: other keys, so libraries built again, and a build folder started afresh when the toolchain file changed. When a version differs, `mud` says so first: `Using AppleClang 21.0.0 with the macOS SDK 27.4 in place of AppleClang 21.0.0 with the macOS SDK 27.3`. A new value of `DEVELOPER_DIR` is a changed input, as one of `CC` and `CXX` is. On Windows the environment of Visual Studio stands for all this.
 - **Cost of the change:** entries built before the key held `macros` and `file` are not found under the new key, so each dependency is built once more, at the next `mud build` of each project that detects the compiler. The old entries stay in `<home>/store` until the user deletes them.
 - **Known gap:** a wrapper that reads an environment variable at each run (for example `ccache` with `CCACHE_*` settings) is identified by its file and macros at detection, not by that variable.
 
@@ -140,6 +143,17 @@ With `cl` and `clang-cl` every object is compiled for one of four C and C++ runt
 - **When the project changes its runtime** and `mud build` finds nothing else changed, the build Ninja starts configures the project again and its link fails; `mud` then reads `compile_commands.json` again, builds the dependencies for the new runtime and builds once more.
 - **Limits.** Compile commands are the evidence: a runtime given only in a target's link options, or a target with no C or C++ source, is not seen. A static library that is built with `/Zl` (OpenSSL's) names no runtime and links with any, which is why OpenSSL's Windows build works whichever is chosen.
 
+### macOS target
+
+A program for macOS names the oldest release it runs on, its deployment target, and holds code for one or more architectures. A library built for a newer macOS than the program links with no more than a warning of the linker, and the program then may not start on the older one; a library without one of the program's architectures does not link.
+
+- **The default** is the macOS release that `mud` runs on, without its minor number (`27.0` on 27.2), and this machine's architecture. A project that names neither has both.
+- **The project may choose for itself**: `CMAKE_OSX_DEPLOYMENT_TARGET` and `CMAKE_OSX_ARCHITECTURES` in its CMake or in `[cmake] options` (which a `mud.toml` project has too), `MACOSX_DEPLOYMENT_TARGET` in the environment of an open build, or the flags themselves. `mud` reads the choice from what CMake made, as it does the MSVC runtime library above: from the build folder's `compile_commands.json`, after each configure, `mud`'s own or one that Ninja ran. The target is the lowest `-mmacosx-version-min` of all compile commands (the last of each command) when that is below the default, and every `-arch` they name together. So it serves each target of the project.
+- When that is not what the dependencies were built for, `mud` says so (``Using macOS 13.0 for the dependencies of `app`, as for itself``; `Using arm64 and x86_64 ...`; `Using macOS 13.0 on arm64 and x86_64 ...`; `Using this machine's macOS and processor ...` when the project goes back to the default), builds them for it, and configures the project again, at most once per run. It is recorded per profile in `.mud/state.json` (`macos_target`), and the next build starts from it.
+- **With a toolchain file that names a target** (below), the libraries are built with that file, so none of this applies when it is for another system, or itself names other architectures than this machine's or another deployment target than the default: nothing is read from the compile commands and nothing recorded is used. A file that only says that the system is `Darwin`, or names a compiler for it, leaves the choice to the project, which is followed as without a file. A build with `--toolchain` has its own folder and so its own record. What runs on this machine in a build for another system ("Programs that run on this machine") is built for this machine's release and architecture, whatever the project asks for.
+- A target above the default changes nothing: a library for an older macOS runs on a newer one.
+- A library with a `commands` recipe is refused when the architectures are not this machine's alone: its script asks the machine what to build for.
+
 ## Toolchain file
 
 The project and every dependency are configured with a toolchain file generated by the same function from the same compiler, which is how ABI mismatches are avoided.
@@ -161,7 +175,8 @@ It sets only:
 - On macOS and Linux, `CMAKE_AR` and `CMAKE_RANLIB`: the archiver and ranlib the real compiler would use. CMake looks for them only beside the compiler it is given, and finds none beside a wrapper script, Homebrew's LLVM and GCC, or GCC in `/usr/local`. `mud` takes CMake's names for them (`llvm-ar` and `llvm-ranlib` for Clang, with its major version first, `llvm-ar` not on macOS; `ar` and `ranlib` otherwise) and looks in the folder Clang reports as `InstalledDir` when identified with `-v` (the real compiler's, which a wrapper script does not change), then beside the compiler file links lead to, then beside the compiler named, then on the build environment's `PATH`. Neither is set when none is found.
 - `CMAKE_MSVC_RUNTIME_LIBRARY` on Windows: the profile's runtime ("MSVC runtime library" above), with `CMAKE_POLICY_DEFAULT_CMP0091 NEW` so that a library that asks for a CMake older than 3.15 honours it ("User-facing profiles"). A dependency may set the variable again to a choice of its own (abseil: the DLL runtime, unless `ABSL_MSVC_STATIC_RUNTIME` is on), so the hook gives every target of a dependency's build this runtime (`MSVC_RUNTIME_LIBRARY`) at the end of its configure. A runtime a library writes into its compile options (`target_compile_options(... /MT)`) is not changed.
 - A dependency's flags without debug information, or how MSVC writes it ("User-facing profiles").
-- `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS.
+- `CMAKE_OSX_DEPLOYMENT_TARGET` on macOS: for a dependency always the profile's, for the project a default (`if(NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)`), so that its own choice stands ("macOS target" above).
+- `CMAKE_OSX_ARCHITECTURES` on macOS, for a dependency, when the profile has `macos_architectures`.
 - `CMAKE_OSX_SYSROOT` on macOS: the SDK path, as a cache entry. CMake 4 leaves it empty otherwise.
 - Sanitizer flags, when requested.
 - The search restrictions below.

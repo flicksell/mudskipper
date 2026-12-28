@@ -141,6 +141,25 @@ class HostPrograms(Vendor):
         (proj / "CMakeLists.txt").write_text(LISTS + "# edited\n", encoding="utf-8")
         self.runs(proj, "7 42 42 42", "--toolchain", "vendor.cmake")
 
+    @unittest.skipUnless(SYSTEM == "Darwin", "only macOS has a deployment target")
+    def test_what_runs_here_is_not_built_for_the_projects_deployment_target(self):
+        lists = LISTS.replace("project(app", 'set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "")\nproject(app')
+        proj = self.app("older", "tc-tool", "<tc_tool.hpp>", "tc_answer(), project(), found()", lists)
+        (proj / "main.cpp").write_text("int found();\n" + (proj / "main.cpp").read_text(), encoding="utf-8")
+        run = self.runs(proj, "7 42 42 42", "--toolchain", "vendor.cmake")
+        self.assertIn("Building tc-tool 1.0.0 for this machine", run.err)
+        self.assertNotIn("for the dependencies of", run.err)
+        built_for = set()
+        for entry in self.entries("tc-tool"):
+            shown = subprocess.run(["otool", "-l", str(entry.path / "bin" / "tc-writer")],
+                                   capture_output=True, text=True, check=True).stdout.splitlines()
+            built_for |= {line.split()[1] for line in shown if line.split()[:1] == ["minos"]}
+        self.assertIn(platform.mac_ver()[0].split(".")[0] + ".0", built_for)
+        self.assertNotIn("13.0", built_for)
+        # The same entry as a build for this machine starts with.
+        self.assertNotIn("Building tc-tool 1.0.0 for this machine",
+                         self.runs(proj, "7 42 42 42", "--toolchain", "vendor.cmake").err)
+
     def test_without_a_compiler_for_this_machine(self):
         proj = self.app("alone", "tc-tool", "<tc_tool.hpp>", "tc_answer(), tc_second()")
         env = self.env()
