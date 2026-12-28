@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -54,7 +54,6 @@ jobs:
           - { cases: emscripten, os: windows-2025 }
           - { cases: android windows-arm64, os: windows-2025 }
           - { cases: shared, os: ubuntu-24.04 }
-          - { cases: shared, os: macos-15 }
           - { cases: shared, os: windows-2025 }
     env:
       MUD_TEST_CROSS: ${{ matrix.cases }}
@@ -117,3 +116,26 @@ jobs:
             "$python" tests/e2e/run.py --mud "$mud" --file test_shared_libraries.py
             "$python" tests/e2e/run.py --mud "$mud" --file test_toolchain_target.py
           fi
+
+  # A job of its own, so that the others do not wait for a Mac.
+  macos:
+    name: shared from macos-15
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MUD_TEST_CROSS: shared
+      MUD_TEST_NETWORK: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-mud
+      - name: Meson
+        run: |
+          pipx install meson==1.9.1
+          meson --version
+      - name: Build shared libraries
+        run: |
+          for file in test_cross.py test_shared_libraries.py test_toolchain_target.py; do
+            python3 tests/e2e/run.py --mud build/mud --file "$file"
+          done
