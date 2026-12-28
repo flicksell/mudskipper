@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <system_error>
@@ -14,6 +15,18 @@
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
+
+namespace mud {
+namespace {
+
+std::mutex start_mutex; // NoStarts
+
+} // namespace
+
+NoStarts::NoStarts() { start_mutex.lock(); }
+NoStarts::~NoStarts() { start_mutex.unlock(); }
+
+} // namespace mud
 
 #ifdef _WIN32
 
@@ -1105,16 +1118,21 @@ void end_if_interrupted() {
 
 Result<int> run(const Command& command) {
   const InterruptGuard guard;
+  std::unique_lock starting(start_mutex);
   auto pid = spawn(command);
   if (!pid) {
     return std::unexpected(pid.error());
   }
   const Keeper keeper(*pid);
+  starting.unlock();
   return wait_for(*pid, command);
 }
 
 Result<Captured> capture(const Command& command) {
   const InterruptGuard guard;
+  // Until the ends the child writes to are closed here: a copy of them in what another thread
+  // starts would keep this one waiting for the end of that program too.
+  std::unique_lock starting(start_mutex);
   int out_pipe[2];
   int err_pipe[2] = {-1, -1};
   const bool terminal = command.terminal && open_terminal(out_pipe);
@@ -1142,6 +1160,7 @@ Result<Captured> capture(const Command& command) {
   }
 
   Keeper keeper(*pid, {out_pipe[0], err_pipe[0]});
+  starting.unlock();
 
   // Both pipes are drained together: a child that fills one while we wait on the other would
   // otherwise block for ever.
