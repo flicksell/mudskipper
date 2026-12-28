@@ -50,7 +50,8 @@ configuring/building/installing `<lib>` failed
   missing submodules, unwanted features (options), or Makefile DESTDIR issues.
 
 `<lib>` installs a shared library: <file>
-  Dependencies are static. Turn off the library's own shared flag in options.
+  Turn off the library's own shared flag in options, or ask for the shared
+  library: options = { BUILD_SHARED_LIBS = true }.
 
 `<lib>` has no default target to link; it exports a::x, a::y
   Set targets = ["a::x"] in mud.toml (or in the library's mud-package.toml).

@@ -12,6 +12,7 @@ Status: Implemented (M1; the Windows parts in M2), on macOS, Linux and Windows.
 <home>/
   tools/<tool>-<version>/       managed CMake and Ninja (M0)
   src/<name>-<source id>/       unpacked dependency sources. Read-only: never changed after unpacking
+  src/<name>-<source id>.files  the files of that source, with their sizes ("After an interruption")
   src/<name>-<source id>.writes says that a build of that source writes into it ("Builds that write into their source")
   build/<name>-<key16>/         scratch build folder of one entry
   build/<name>-<key16>.hook/    what the hook reads and writes for that build
@@ -78,8 +79,8 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
    These are far above any library's: source code packs to between a third and a tenth of its size. `MUD_UNPACK_LIMITS=off` takes the first three away for an archive that is trusted; the error's help says so. The archives of the CMake and Ninja that `mud` downloads are under the same limits. How large a download may be is not limited.
 3. **Patches and files** that the index has for this version of the library ([index.md](index.md), "Patches and files") are applied: each patch with `git apply`, in the order of their names, then the files.
-4. The work is done in `src/<name>-<source id>.tmp-<pid>/`, which is renamed into place last. A source folder therefore exists complete or not at all.
-5. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again.
+4. The work is done in `src/<name>-<source id>.tmp-<pid>/`. The list of its files goes to `src/<name>-<source id>.files`, and the folder is renamed into place last. A source folder therefore exists complete or not at all.
+5. Still under the lock, write permission is taken from every file and folder of the source folder, and from the folder itself (on Windows the read-only attribute is set on each). A source folder that exists but is not read-only was unpacked by an older `mud`, or was changed since: it is deleted and fetched again. So is one that lacks a file of its list, or has it with another size, with a warning ("After an interruption").
 
 Rules that follow:
 
@@ -180,7 +181,8 @@ All locks are exclusive file locks held by the process (`util/filelock.hpp`): th
 | `<home>/locks/<name>-<key16>.lock` | For one pass of the discovery loop under that key and, when that pass is the last, until the entry exists or its build has failed |
 
 - A process that has to wait prints one status line saying what it waits for ([cli.md](cli.md)), then waits without a time limit.
-- A process holds at most one entry lock at a time: it releases `D`'s lock before it builds a dependency of `D`. Two processes therefore cannot wait for each other.
+- **What a process runs under a lock ends with it.** A `mud` that is killed (`SIGTERM`, `SIGKILL`, the Task Manager) would leave its Ninja, CMake, git or curl running, and the lock free: a step of the old build could then write its output over that of the next one, which nothing would notice. So the lock is free only once the program is gone (`util/process.cpp`, `Keeper`). On Linux and macOS a copy of `mud`, which has the locks too, waits beside each program that is run while a lock is held; when `mud` is gone it sends the program `SIGTERM`, on which Ninja ends its steps and deletes what they had half made, waits for its end, and ends. On Windows the program is in a job that ends with `mud`. The program itself never gets the lock, since what it leaves running (the server of a compiler cache) would keep it. The program of `mud run` runs under no lock and is left alone. Not covered: a `mud` and the copy killed together (`killall -9 mud`), and what a program other than Ninja had started itself.
+- A process holds at most one entry lock at a time: it releases `D`'s lock before it builds a dependency of `D`. Two processes therefore cannot wait for each other. The one exception: a build for another system keeps its lock while programs of the same library are made for this machine ([toolchain.md](toolchain.md), "Programs that run on this machine"), which takes locks of builds for this machine only, and those never wait for one for another system.
 - Two processes that need the same entry build it once. The second waits, finds the entry and uses it.
 
 ## Build key
@@ -208,6 +210,8 @@ The key identifies one build of one package. It is the SHA-256 of this object, s
 
 An entry is used again when its key is the same, so whatever a build depends on is in the key, or is checked when the entry is used, or is named below with the reason why it is neither. Two projects that need the same build share one entry. A different option, compiler, SDK, CMake version or dependency build gives a different entry.
 
+A build for another system that runs programs of its dependencies on this machine has one member more, `"host_programs": { "protobuf": "<its build key for this machine>" }` ([toolchain.md](toolchain.md), "Programs that run on this machine"). No other build has it. The programs of its own that it runs are not in the key: they come from the same source and settings, and what they write is taken to be the same whichever compiler of this machine made them.
+
 **How the key is computed.** `KeyInput` (`store/store.hpp`) holds the values a dependency is built from, and the engine builds from those same values. `store/key.cpp` turns it into the object above. It takes `KeyInput`, the settings and each recipe apart by all of their fields, so a field added to one of them does not compile until it is put into the key, or left out on purpose with the reason beside it. `tests/unit/store/key_test.cpp` lists every field with a change to it, and fails when the key does not change with one that is not listed as left out.
 
 **`mud_abi`** is bumped whenever a change to `mud` alters how dependencies are built or what the key holds. That invalidates every entry: each dependency is built once more, at the next build of each project that uses it, and the old entries stay in `<home>/store` until the user deletes them. `2` came with the members `settings`, `given`, `generated`, `tools` and `machine`; `3` with git sources checked out as they were committed, with files beside a path source in `machine`, and with what `$VULKAN_SDK` holds; `4` with git sources that have the line ends their own `.gitattributes` asks for; `5` with the folders of the dependencies first for the linker and alone for pkg-config, since an entry built before may hold what a program linked with the machine's copy wrote, and with find commands that give their result to a variable that was set before them, since an entry built before may lack what such a lookup switches on; `6` with what `mud`'s own pkg-config answers (flags in the order of the files, versions of `Requires` and `Conflicts` checked), with linker options kept at their libraries in a package made from `.pc` files, and with what target discovery makes of a package (components of one that loads without a target, lists inside generator expressions), which an entry keeps; `7` with a library whose configure went on without content that a `FetchContent_Populate` could not get no longer built, since an entry built before may lack it, and with the folders of the dependencies first for the linker in `commands` recipes and in builds that a library's build starts, too, and with what target discovery makes of a package that is not found without a reason or that replaces `add_library`; `8` with stricter leak checks of what a library installs and links, since an entry built before may name a library of the machine; `9` with `MUD_PROFILE` and both languages for the script of a `mud` library, with definitions that hold a `#`, with what a link among the headers leads to installed in its place, and with C++ named as the language of a static library in a package `mud` writes, since an entry built before lacks each of them; `10` with `mud`'s own pkg-config for every build on Linux, too, since an entry built before may have been built without what it asked for, or with the machine's, and with leak checks of what a package gives in its variables, and a package that links what only another one in its folder loads recorded as broken; `11` with the MSVC runtime library set on every target of a dependency, since a library that chooses one itself (abseil) was built for that one under the key of another, and with the module folders of the packages a library was built against found by its lookups; `12` with trimming that switches a library's shared build and its `-Werror` off, a default target found by its spelling, Linux's `m`, `pthread` and `dl` linked by every `sources` recipe, and the SDK and the headers of `deps` in the environment of `commands`; `13` with no debug information in a dependency unless the project asks for it, and with the MSVC runtime library of the project for a library that asks for a CMake older than 3.15, which was built for the DLL one.
@@ -220,7 +224,7 @@ The settings are the combined ones, whichever layer wrote them: the library's ow
 |---|---|---|
 | The source | `source` | The source identity: commit or archive hash, the submodules fetched with it, a `path` source's fingerprint |
 | `subdir` | `settings` | |
-| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. An option the settings unset is not there. Empty for `commands`, which configures nothing with them |
+| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. `BUILD_SHARED_LIBS` among them: a shared library and a static one are two entries. An option the settings unset is not there. Empty for `commands`, which configures nothing with them |
 | `find`, `module-only`, `components`, `aliases`, `find-variables` | `settings` | Target discovery, which fills the entry's metadata, reads them; the first three sorted |
 | `build` | `settings` | `cmake` when not set |
 | `deps` of a CMake build | `settings`, sorted | And each package in `deps` |
@@ -284,8 +288,8 @@ For package `D` with key `K`, the key of its current dependency set. Steps 1 to 
    - On Linux and macOS into a staging folder: `DESTDIR=<home>/store/<name>-<key16>.tmp-<pid>`. The files land in `<staging folder>/<absolute final path>`.
    - On Windows straight into the final path, with `DESTDIR` unset. A `commands` recipe installs the same way there ([backends.md](backends.md), "Running").
 8. On Linux and macOS, move `<staging folder>/<absolute final path>` to the final path and remove the staging folder. On Windows, read the build folder's `install_manifest.txt`. It is an error when nothing was installed (`` `<name>` installs nothing ``; the library has no install rules, or they are behind an option), or when a file was installed outside the prefix (`` `<name>` installs <file>, outside its prefix <prefix> ``): a file in the staging folder but not under `<absolute final path>`, or on Windows a file the manifest names outside the final path.
-9. Installed-files check, shared-library check, target discovery ([interception.md](interception.md)).
-10. Give every file of the entry the time of now: CMake installs files with their time cut to the second, and a program linked in that second with an entry that was deleted since would look newer than the one built again. Then write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
+9. Installed-files check, shared-library checks, target discovery ([interception.md](interception.md)).
+10. Write the list of the entry's files, with their sizes, to `.mud-files` in it. Give every file of the entry the time of now: CMake installs files with their time cut to the second, and a program linked in that second with an entry that was deleted since would look newer than the one built again. Then write `.mud-meta.json` into the entry, atomically. **The entry exists from this moment, and only if this file is there.**
 11. Release the lock. Delete the build folder, the hook folder and the log.
 
 When any step fails: the entry folder, if step 7 or 8 created it, is removed; the build folder, hook folder and log are kept for inspection; the lock is released. Configure, build and install failures name the log file in their help; check failures (leaks, shared libraries, install and target errors) give their specific fix in `help` instead ([cli.md](cli.md), "Dependency errors").
@@ -300,20 +304,38 @@ Why it is done this way:
 
 ### Using an existing entry
 
+An entry that was damaged since it was built is none: its metadata does not parse, or a file of `.mud-files` is gone or has another size ("After an interruption"). The build that needs it removes it, says so in a warning, and builds it again.
+
 An entry is used, rather than built, only when all of these hold; otherwise it is an error whose `help` says to delete the entry folder:
 
 - the entry folder and its `.mud-meta.json` are not symbolic links, and on Linux and macOS both belong to the user running `mud`;
-- the metadata parses, and names the package and the full key asked for (the folder name holds only 16 characters of it);
+- the metadata names the package and the full key asked for (the folder name holds only 16 characters of it);
 - the metadata's `source` is the source identity of the pin being built;
 - each file in the metadata's `nested_machine` is what it was.
 
-These checks guard against a mistake, such as a folder copied from another home, an entry made by `sudo mud`, or a link left in the store, not against someone who can write as the user, who could change the files of a valid entry. A stronger check, a hash of every installed file recorded in the metadata and compared at each use, would read every file of every dependency on each build that resolves dependencies (a second or more for a large library such as Boost or LLVM), and is not done.
+These checks guard against a mistake, such as a folder copied from another home, an entry made by `sudo mud`, or a link left in the store, not against someone who can write as the user, who could change the files of a valid entry. A stronger check than that of the sizes, a hash of every installed file recorded in the metadata and compared at each use, would read every file of every dependency on each build that resolves dependencies (a second or more for a large library such as Boost or LLVM), and is not done.
 
 Proven on the library corpus of [recipe-size.md](../notes/recipe-size.md) on all three systems; on Windows, the install into the final path by Catch2 and Qt (see [m2-windows.md](../notes/m2-windows.md)).
 
 ### Output
 
 CMake's and the build tool's output for a dependency goes to `build/<name>-<key16>.log`. With `-v`, it is also streamed to stderr as it arrives; otherwise it is shown on the terminal only for the step that failed ([cli.md](cli.md)).
+
+### After an interruption
+
+`mud` may be stopped at any moment, the disk may fill up, and files may be lost afterwards: a computer that loses power can leave a file that was just written empty, and cleaning programs delete files they do not know. The next command goes on by itself, without a folder deleted by hand:
+
+| What was left | What the next command does |
+|---|---|
+| A staging folder in `src/`, `store/` or `tools/`, a build folder, an entry folder without metadata | Deletes it with its lock held, and starts that step again |
+| A download that is not whole | It is only ever in a staging folder, or under a temporary name |
+| An entry or a source that lacks a file, or has one of another size | Warns, and makes it again. Looked at when dependencies are resolved, and when a project's build failed; not at a build with nothing to resolve, which only looks whether the metadata is there and not empty |
+| The hook, a toolchain file, a recorded resolution, the notes in `projects/` | Writes them again when they are not what they should be |
+| A copy of the index that is not what was fetched | The next refresh replaces it, also when the index has not moved |
+| The folder of a managed tool without its program | Downloads it again |
+| `.mud/state.json` that is empty or does not parse | Configures the project again |
+
+An entry or a source of an older `mud` has no list of files and is taken as it is.
 
 ## Entry metadata: `.mud-meta.json`
 

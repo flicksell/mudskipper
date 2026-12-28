@@ -290,6 +290,14 @@ TEST_CASE("lockfile: parse errors name file, line, and give delete help") {
     CHECK(has(err.help, "delete"));
   }
 
+  SUBCASE("a merge conflict that is not resolved") {
+    const mud::Error err = parse_err("version = 1\n<<<<<<< HEAD\n[[package]]\n=======\n"
+                                     ">>>>>>> other\n", 2);
+    CHECK(has(err.message, "merge conflict"));
+    CHECK(has(err.help, "git checkout --ours mud.lock"));
+    CHECK_FALSE(has(err.help, "delete")); // that would lose every pin
+  }
+
   SUBCASE("unknown top-level key") {
     const mud::Error err = parse_err("version = 1\nextra = true\n", 2);
     CHECK(has(err.message, "unknown key"));

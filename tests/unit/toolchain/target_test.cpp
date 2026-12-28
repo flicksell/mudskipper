@@ -108,6 +108,54 @@ TEST_CASE("target: whether it is this machine's system") {
   CHECK_FALSE(wasm.shared_libraries);
 }
 
+TEST_CASE("target: Windows for another processor") {
+  // cl is not asked for its macros by CMake, and says what it compiles for in its own words.
+  const auto parse = [](const std::string& architecture, Arch arch) {
+    return mud::internal::parse_target("named-system=Windows\nnamed-processor=ARM64\n"
+                                       "system=Windows\nprocessor=ARM64\nshared=TRUE\n"
+                                       "roots=;C:/;C:/an sdk/root\narchitecture=" + architecture + "\n",
+                                       "", Os::windows, arch);
+  };
+  const ToolchainTarget arm = parse("ARM64", Arch::x86_64);
+  CHECK(arm.name == "Windows arm64");
+  CHECK(mud::system_of(arm) == "windows");
+  CHECK(arm.foreign);
+  CHECK(arm.own_compiler); // the file names none
+#ifdef _WIN32
+  CHECK(arm.platform == std::vector<fs::path>{"C:/an sdk/root"}); // and not the drive
+#endif
+  CHECK_FALSE(parse("ARM64", Arch::arm64).foreign);
+  CHECK(parse("x64", Arch::x86_64).name == "Windows x86_64");
+  CHECK_FALSE(parse("X86", Arch::x86_64).foreign); // which x86-64 runs
+
+  Profile profile = profile_for(arm);
+  profile.os = Os::windows;
+  profile.compiler.cc = profile.compiler.cxx = "C:/vs/bin/Hostx64/arm64/cl.exe";
+  profile.compiler.id = "MSVC";
+  profile.compiler.environment = {{"WindowsSdkVerBinPath", "C:\\kits\\bin\\10.0\\"}};
+  const std::string text = mud::toolchain_file(profile);
+  CHECK(has(text, "set(CMAKE_CXX_COMPILER \"C:/vs/bin/Hostx64/arm64/cl.exe\")"));
+  CHECK(has(text, "set(CMAKE_RC_COMPILER \"C:/kits/bin/10.0/x64/rc.exe\")")); // it runs here
+  profile.compiler.environment.clear();
+  CHECK_FALSE(has(mud::toolchain_file(profile), "CMAKE_RC_COMPILER"));
+}
+
+TEST_CASE("target: the processors of Windows by any of their names") {
+  using mud::internal::msvc_target;
+  for (const char* name : {"ARM64", "aarch64"}) CHECK(msvc_target(name) == "arm64");
+  for (const char* name : {"AMD64", "x86_64", "x64"}) CHECK(msvc_target(name) == "x64");
+  for (const char* name : {"x86", "i686", "Win32"}) CHECK(msvc_target(name) == "x86");
+  for (const char* name : {"", "mips", "arm"}) CHECK(msvc_target(name).empty());
+  // Each has an environment of its own, and this machine's keeps the name it had.
+  const mud::internal::VisualStudio studio{"C:/vs", "17.1"};
+  const auto id = [&](const std::string& target) {
+    return mud::internal::msvc_environment_id(studio, "", {"10.0"}, target);
+  };
+  const std::string own = mud::internal::host_arch() == Arch::arm64 ? "arm64" : "x64";
+  CHECK(id("") == id(own));
+  CHECK(id("x86") != id(""));
+}
+
 TEST_CASE("target: every fact of it is in the build key, and no path of a file is") {
   const std::vector<std::function<void(ToolchainTarget&)>> changes = {
       [](ToolchainTarget& t) { t.facts["system"] = "Generic"; },
@@ -160,6 +208,7 @@ TEST_CASE("target: the toolchain file of a dependency includes the project's") {
   Profile project = profile_for(cross());
   project.debug_info.reset();
   CHECK_FALSE(has(mud::toolchain_file(project), "unset(CMAKE_PREFIX_PATH)"));
+  CHECK(has(text, "set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)"));
 
   // A changed file is another text, so that a build folder made with the old one is not used.
   ToolchainTarget edited = cross();

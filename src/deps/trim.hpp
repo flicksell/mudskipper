@@ -13,8 +13,12 @@ namespace mud::deps {
 
 // The value that switches the option `name` off, or nothing when the rule leaves it alone:
 // "OFF" for `FOO_BUILD_TESTS`, "ON" for `FOO_DISABLE_TESTS` and for `FOO_BUILD_STATIC`, which the
-// functions below switch only beside a `FOO_BUILD_SHARED`. `help` is its helpstring.
-std::optional<std::string> trim_value(std::string_view name, std::string_view help);
+// functions below switch only beside a `FOO_BUILD_SHARED`. `help` is its helpstring. With `shared`,
+// for a library that is asked for as a shared one, the two linkages change places: "ON" for
+// `FOO_BUILD_SHARED`, "OFF" for `FOO_BUILD_STATIC`. The functions below take that from
+// BUILD_SHARED_LIBS in `given`.
+std::optional<std::string> trim_value(std::string_view name, std::string_view help,
+                                      bool shared = false);
 
 // What the rule switches in the text of a CMakeCache.txt: name -> value, for each BOOL entry
 // that has a helpstring, is not advanced, is not in `given` (the options on the command line),

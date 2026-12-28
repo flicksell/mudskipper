@@ -646,6 +646,22 @@ Settings merge_settings(const Settings& base, const Settings& over) {
   return merged;
 }
 
+bool is_cmake_true(std::string_view value) {
+  std::string upper(value);
+  std::transform(upper.begin(), upper.end(), upper.begin(),
+                 [](char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; });
+  if (upper == "ON" || upper == "YES" || upper == "TRUE" || upper == "Y") {
+    return true;
+  }
+  return !upper.empty() && std::all_of(upper.begin(), upper.end(), is_digit) &&
+         upper.find_first_not_of('0') != std::string::npos;
+}
+
+bool asks_for_shared(const Settings& settings) {
+  const auto option = settings.options.find(std::string(shared_option));
+  return option != settings.options.end() && is_cmake_true(option->second);
+}
+
 std::string_view host_system() {
 #if defined(_WIN32)
   return "windows";

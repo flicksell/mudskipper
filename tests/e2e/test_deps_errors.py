@@ -2,8 +2,13 @@
 
 from pathlib import Path
 import sys
+import unittest
 
 from mudtest import MudTestCase, write_index
+
+
+OS_RELEASE = Path("/etc/os-release")
+DEBIAN = OS_RELEASE.is_file() and "debian" in OS_RELEASE.read_text(encoding="utf-8")
 
 
 def manifest(name="demo", rest="", cpp=20):
@@ -217,6 +222,24 @@ class FetchAndBuildDependencyErrorsTest(MudTestCase):
         self.assertEqual(len(self.entries("basic-leaf")), 0)
         self.assertFalse(has_store_prefix(mud_home, "basic-leaf"))
         self.assertFalse(has_src_prefix(mud_home, "basic-leaf"))
+
+    @unittest.skipUnless(DEBIAN, "asks for a package of apt")
+    def test_a_failed_configure_names_what_the_index_says_is_needed_first(self):
+        url, rev = self.lib_repo("basic-fail-configure", tag="v1", branch="main")
+        entry = index_entry("basic-fail-configure", "1.0.0", git=url, tag="v1", rev=rev)
+        self.registry({"basic-fail-configure": {**entry, "install-first": {"apt": "libfoo-dev libbar-dev"}}})
+        proj = self.make_project(
+            "needs-first",
+            {
+                "mud.toml": manifest("app", '\n[dependencies]\nbasic-fail-configure = "1.0"\n'),
+                "src/main.cpp": "int main() { return 0; }\n",
+            },
+        )
+        for _ in range(2):  # the second time from the lockfile, whose copy of the entry has no such key
+            res = self.mud("build", cwd=proj)
+            self.assertExit(res, 1)
+            _, help_line = self.assertErrorFormat(res, require_help=True)
+            self.assertIn("if they are not installed: sudo apt install libfoo-dev libbar-dev", help_line)
 
     def test_configure_build_and_install_failures_report_stage_output_and_log(self):
         mud_home = Path(self.env()["MUD_HOME"])

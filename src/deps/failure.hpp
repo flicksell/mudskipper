@@ -8,9 +8,6 @@
 
 namespace mud::deps {
 
-// Whether `output` says that a disk is full, as the C library, Windows or its linker put it.
-bool disk_full(std::string_view output);
-
 // Whether `output` says that a program of the build in `build_ninja`, the text of its build.ninja,
 // could not be started because it is for another system. CMake gives a command that names such a
 // program its bare name when the toolchain file names no emulator, and the shell then finds none.

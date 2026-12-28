@@ -47,3 +47,18 @@ class RealLibraryTest(MudTestCase):
             'spdlog::info("hello {}", 42); std::puts("ok"); return 0;',
         )
         self.assertIn("ok", ran.out)
+
+    @mudtest.network
+    def test_fmt_and_zlib_as_shared_libraries(self):
+        asked = "options = { BUILD_SHARED_LIBS = true }"
+        proj = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        f'fmt = {{ version = "*", {asked} }}\nzlib = {{ version = "*", {asked} }}\n',
+            "src/main.cpp": "#include <fmt/format.h>\n#include <zlib.h>\n"
+                            'int main() { fmt::print("{} {}\\n", 42, zlibVersion() != nullptr); }\n'})
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "42 true\n")
+        for name in ("fmt", "zlib"):
+            (entry,) = self.entries(name)
+            self.assertTrue([p for p in entry.path.rglob("*") if p.suffix in (".so", ".dylib", ".dll")])

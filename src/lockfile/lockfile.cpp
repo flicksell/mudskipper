@@ -58,6 +58,17 @@ std::string_view describe(const toml::node& node) {
   }
 }
 
+// The line, from 1, of the first conflict marker of git in `text`; 0 for none.
+std::size_t conflict_line(std::string_view text) {
+  for (std::size_t line = 1; !text.empty(); ++line) {
+    if (text.starts_with("<<<<<<< ")) {
+      return line;
+    }
+    text.remove_prefix(std::min(text.find('\n'), text.size() - 1) + 1);
+  }
+  return 0;
+}
+
 std::string delete_help(std::string_view file_name) {
   const std::string_view target = file_name.empty() ? names::lockfile : file_name;
   return "delete " + std::string(target) + " so " + std::string(names::tool) +
@@ -378,6 +389,15 @@ Result<Lockfile> parse_lockfile(std::string_view toml_text, std::string_view fil
 
     return lockfile;
   } catch (const toml::parse_error& error) {
+    if (const std::size_t line = conflict_line(toml_text); line > 0) {
+      const std::string name(file_name.empty() ? names::lockfile : file_name);
+      return fail(name + ":" + std::to_string(line) +
+                      ": git left a merge conflict here, which is not resolved",
+                  "take one side whole with `git checkout --ours " + std::string(names::lockfile) +
+                      "` (or `--theirs`), then build: " + std::string(names::tool) +
+                      " adds the pins it lacks",
+                  exit_usage);
+    }
     std::string what(error.description());
     std::replace(what.begin(), what.end(), '\n', ' ');
     if (!what.empty() && what[0] == 'E') {

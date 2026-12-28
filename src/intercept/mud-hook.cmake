@@ -175,6 +175,33 @@ if(_mud_count GREATER_EQUAL 0 AND NOT MUD_OPEN AND NOT CMAKE_HOST_WIN32)
   endforeach()
 endif()
 
+# --- Shared libraries ---------------------------------------------------------------------------
+
+# A program finds a shared library of the store by its run path. CMake writes one for a library it
+# knows a target links; not for one linked by its name, or loaded while the program runs. So each
+# target gets the folders of all of them, once every target is made, whatever the project set
+# before. What a dependency installs keeps them: on Linux the run path of a program does not reach
+# what its libraries load. (Windows has no run path: mud puts the DLLs beside the programs.)
+if(NOT "${MUD_RUN_PATHS}" STREQUAL "" AND NOT WIN32)
+  function(_mud_set_run_paths)
+    get_property(paths GLOBAL PROPERTY _MUD_STATE_MUD_RUN_PATHS)
+    get_property(project GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+    _mud_directories(directories)
+    foreach(dir IN LISTS directories)
+      get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+      foreach(target IN LISTS targets)
+        set_property(TARGET "${target}" APPEND PROPERTY BUILD_RPATH ${paths})
+        set_property(TARGET "${target}" PROPERTY SKIP_BUILD_RPATH FALSE)
+        get_property(as_installed TARGET "${target}" PROPERTY BUILD_WITH_INSTALL_RPATH)
+        if(as_installed OR NOT project)
+          set_property(TARGET "${target}" APPEND PROPERTY INSTALL_RPATH ${paths})
+        endif()
+      endforeach()
+    endforeach()
+  endfunction()
+  _mud_at_end(_mud_set_run_paths)
+endif()
+
 # --- The MSVC runtime library -------------------------------------------------------------------
 
 # A dependency is built for the runtime library the project links, which mud's toolchain file sets
@@ -302,6 +329,19 @@ if(_mud_count GREATER_EQUAL 0 AND (CMAKE_FIND_ROOT_PATH OR CMAKE_SYSROOT))
   foreach(_mud_p RANGE ${_mud_count})
     if(NOT "${MUD_PKG_${_mud_p}_PREFIX}" STREQUAL "")
       list(APPEND CMAKE_FIND_ROOT_PATH "${MUD_PKG_${_mud_p}_PREFIX}")
+    endif()
+  endforeach()
+endif()
+
+# A package whose programs this build runs: those of its entry for this machine are found, and not
+# those of its entry for the target (toolchain.md, "Programs that run on this machine").
+if(_mud_count GREATER_EQUAL 0)
+  foreach(_mud_p RANGE ${_mud_count})
+    if(NOT "${MUD_PKG_${_mud_p}_HOST_PREFIX}" STREQUAL "")
+      foreach(_mud_i bin sbin)
+        list(APPEND CMAKE_IGNORE_PATH "${MUD_PKG_${_mud_p}_PREFIX}/${_mud_i}")
+        list(APPEND CMAKE_PROGRAM_PATH "${MUD_PKG_${_mud_p}_HOST_PREFIX}/${_mud_i}")
+      endforeach()
     endif()
   endforeach()
 endif()
@@ -1275,7 +1315,7 @@ set_property(GLOBAL PROPERTY _MUD_ROOT_VARIABLES CMAKE_FIND_ROOT_PATH
 # The library file names a search confined to the store takes, in `out`. On Windows a library
 # often adds to the name of its static library, so that its DLL's import library can take
 # <name>.lib (zstd_static.lib), and to the name of its Debug build, which the dev profile builds
-# there (hiredisd.lib). The store holds one static build of each library, so there a
+# there (hiredisd.lib). The store holds one build of each library, so there a
 # find_library of <name>, as a Find module writes it for every system, also takes those names.
 function(_mud_store_suffixes out)
   set(suffixes "${CMAKE_FIND_LIBRARY_SUFFIXES}")
@@ -2283,6 +2323,7 @@ function(_mud_find_end name)
     _mud_name_target_files(${entry} ${targets})
   endif()
   if(answer STREQUAL "store")
+    _mud_host_programs(${pkg} ${targets})
     _mud_note_module_folders(${pkg})
     set_property(DIRECTORY APPEND PROPERTY _MUD_STORE_TARGETS ${targets})
     set_property(GLOBAL APPEND PROPERTY _MUD_PKG_${pkg}_TARGETS ${targets})
@@ -2312,6 +2353,59 @@ function(_mud_find_end name)
       _mud_result_variables("${name}" ${pkg})
     endif()
   endif()
+endfunction()
+
+# The imported programs in ARGN of store entry `pkg`, as those of its entry for this machine: they
+# are for commands of the build. One that entry does not have stays.
+function(_mud_host_programs pkg)
+  if("${MUD_PKG_${pkg}_HOST_PREFIX}" STREQUAL "")
+    return()
+  endif()
+  set(prefix "${MUD_PKG_${pkg}_PREFIX}")
+  set(ending "")
+  if(CMAKE_HOST_WIN32)
+    set(ending ".exe")
+  endif()
+  foreach(target IN LISTS ARGN)
+    get_target_property(type "${target}" TYPE)
+    get_target_property(aliased "${target}" ALIASED_TARGET)
+    if(aliased OR NOT type STREQUAL "EXECUTABLE")
+      continue()
+    endif()
+    set(properties IMPORTED_LOCATION)
+    get_target_property(configs "${target}" IMPORTED_CONFIGURATIONS)
+    foreach(config IN LISTS configs)
+      if(config)
+        string(TOUPPER "${config}" config)
+        list(APPEND properties "IMPORTED_LOCATION_${config}")
+      endif()
+    endforeach()
+    foreach(property IN LISTS properties)
+      get_target_property(file "${target}" ${property})
+      if(NOT file)
+        continue()
+      endif()
+      cmake_path(IS_PREFIX prefix "${file}" NORMALIZE inside)
+      if(inside)
+        cmake_path(RELATIVE_PATH file BASE_DIRECTORY "${prefix}")
+        if(NOT "${CMAKE_EXECUTABLE_SUFFIX}" STREQUAL "")
+          string(LENGTH "${file}" length)
+          string(LENGTH "${CMAKE_EXECUTABLE_SUFFIX}" suffix)
+          math(EXPR length "${length} - ${suffix}")
+          if(length GREATER 0)
+            string(SUBSTRING "${file}" ${length} -1 last)
+            if(last STREQUAL CMAKE_EXECUTABLE_SUFFIX)
+              string(SUBSTRING "${file}" 0 ${length} file)
+            endif()
+          endif()
+        endif()
+        set(file "${MUD_PKG_${pkg}_HOST_PREFIX}/${file}${ending}")
+        if(EXISTS "${file}")
+          set_property(TARGET "${target}" PROPERTY ${property} "${file}")
+        endif()
+      endif()
+    endforeach()
+  endforeach()
 endfunction()
 
 # --- FetchContent -----------------------------------------------------------------------------
@@ -2782,7 +2876,8 @@ endfunction()
 # prefixes ARGN has, or empty.
 function(_mud_store_library out name)
   set(${out} "" PARENT_SCOPE)
-  set(files "lib${name}.a")
+  # The shared one where there is one: the store has it only when it was asked for.
+  set(files "lib${name}${CMAKE_SHARED_LIBRARY_SUFFIX}" "lib${name}.a")
   if(CMAKE_HOST_WIN32)
     string(REGEX REPLACE "[.][Ll][Ii][Bb]$" "" name "${name}")
     set(files "${name}.lib" "${name}_static.lib" "${name}d.lib" "${name}_staticd.lib" ${files})

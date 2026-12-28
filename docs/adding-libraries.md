@@ -73,7 +73,7 @@ targets = ["greeter::core"]
 
 ```text
 error: `shlib` installs a shared library: lib/libshlib.dylib
-  help: set the library's own option that switches its shared build off, in `options`; dependencies are static
+  help: set the library's own option that switches its shared build off, in `options`; for the shared library itself, set `BUILD_SHARED_LIBS = true` there
 ```
 
 `mud` sets `BUILD_SHARED_LIBS=OFF` and turns off options whose names end in `SHARED`. When you see this error all the same, the option has another name. Find it in the library's `CMakeLists.txt` and set it in `options`.

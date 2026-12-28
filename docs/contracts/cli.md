@@ -32,6 +32,7 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 | `--release` | `build`, `run`, `test` | Use the release profile. |
 | `-p <member>`, `--package <member>` | `build`, `run`, `test`, `add`, `remove` | In a workspace: the member it is about ([workspace.md](workspace.md), "Commands"). May be repeated for `build` and `test`. |
 | `-j <n>`, `--jobs <n>` | `build`, `run`, `test` | Parallel build jobs, 1 or more. Default: Ninja's default. |
+| `--toolchain <file>` | `build`, `run`, `test` | Build with this CMake toolchain file, in place of `[cmake] toolchain` and with `mud.toml` unchanged ([toolchain.md](toolchain.md), "A toolchain file that names a target"). A path from the current folder; one that is no file is a usage error. The build has a folder of its own for each file ([generated-cmake.md](generated-cmake.md), "Files in the project"), so going from one to another builds nothing again. In a workspace it is for all of it. |
 | `-v`, `--verbose` | all | Show the commands `mud` runs and full compiler command lines. |
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
 | `-C <dir>` | all | Act as if started in `<dir>`. |
@@ -161,6 +162,7 @@ mud status
 - A dependency the index builds on other systems only ([index.md](index.md), "Systems") says so: `not built here: the index builds it on windows only`.
 - Before any configure, lists what `mud.toml` says and prints `Note` ``mud build` shows what the project's CMake looks up as well``. With nothing to list, prints `Nothing ...`.
 - Builds, fetches and changes nothing. Works in a wrapped project without `mud.toml`.
+- It is about the last build: after one with `--toolchain`, that one's, and the first line names the file and the target. So is `mud tree`.
 
 ### `mud remove`
 
@@ -227,14 +229,14 @@ ok    network   github.com answers
 | `compiler` | The compiler detection of [toolchain.md](toolchain.md) (`CC` and `CXX` included): its identity, version and path, against the oldest version with C++20, `mud`'s default standard (Apple Clang 12, Clang 10, GCC 10, MSVC 19.29; older is `warn`) | No compiler is found; the fix is the detection error's help. A `CC` or `CXX` that holds a command (`ccache cc`, `gcc -m32`), which an open build takes and an isolated one refuses, is `warn` and says so |
 | `xcode` (macOS) | `xcode-select -p`, and the SDK version | The command line tools are not installed; fix `xcode-select --install` |
 | `msvc` (Windows) | The Visual Studio install of the detected compiler (`VSINSTALLDIR`) and the Windows SDK | No Windows SDK. Without a compiler the row is left out: `compiler` says why |
-| `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it. Nothing is downloaded | The variable names no executable file, or a program whose `--version` does not answer like the tool; a `MUD_CMAKE` older than 3.28 |
+| `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it; on a system without glibc the system's own ([toolchain.md](toolchain.md), "Managed tools"). Nothing is downloaded | The system has none, where the download cannot run. The variable names no executable file, or a program whose `--version` does not answer like the tool; a `MUD_CMAKE` older than 3.28 |
 | `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md) |
 | `perl` (Windows) | `perl` on `PATH`, which OpenSSL's build and other `commands` recipes run there ([backends.md](backends.md)) | Never: missing is `warn`, with `winget install StrawberryPerl.StrawberryPerl` |
-| `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | It exists and a file cannot be written in it |
+| `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | A file cannot be written in it, or, before it exists, in the folder it would be made in |
 | `index` | The index, loaded as every command loads it: where it comes from (the copy fetched from `MUD_INDEX`'s source with its commit, built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (when it was fetched, the `mud` binary's, or the newest file's in that folder). Nothing is fetched | It does not load. A fetched copy that does not load, in whose place the built-in index answers, is `warn` |
 | `network` | Whether `https://github.com` answers `curl` within 5 seconds | Never: no answer is `warn` |
 
-- Nothing is written but a probe file in the per-user folder, which is deleted at once, and what compiler detection caches there under `toolchain/` ([toolchain.md](toolchain.md)); the `home` check looks at the folder before that. Nothing is downloaded or built. No project is needed.
+- Nothing is written but a probe file in the per-user folder, or in the nearest folder above it that exists, which is deleted at once, and what compiler detection caches there under `toolchain/` ([toolchain.md](toolchain.md)); the `home` check looks at the folder before that. Nothing is downloaded or built. No project is needed.
 - When a check fails, the last line is the error ``building is not possible until the checks marked `fail` are fixed`` on stderr, and the exit code is 1. Otherwise it is 0, `warn` included.
 - The wording after the check's name is not part of this contract.
 
@@ -291,8 +293,8 @@ Status lines are a verb right-aligned to 12 columns, a space, then text:
      Running .mud/build/dev/bin/game
 ```
 
-- **Progress.** On a terminal, and with neither `-q` nor `-v`, one more line is written over and gone before the next: how much of a download has arrived (`cmake-4.5.1-linux-x86_64.tar.gz: 21 of 64 MB`), that an archive is unpacked, which step a dependency's build is at, and that a pin is checked with its repository ([lockfile.md](lockfile.md), "What the repository is asked"). Elsewhere nothing of it is written.
-- **Interrupts.** On Ctrl-C the running program ends first (Ninja deletes what it had half made), then `mud` ends by the same signal, with no error of its own. The next run goes on from there. On Windows, `mud` itself ends what still runs of a tool after two seconds, and at a second Ctrl-C at once: a Ninja of the machine's own (`MUD_NINJA`) may not pass the interrupt on.
+- **Progress.** On a terminal, and with neither `-q` nor `-v`, one more line is written over and gone before the next: how much of a download has arrived (`cmake-4.5.1-linux-x86_64.tar.gz: 21 of 64 MB`, and before the first byte `cmake-4.5.1-linux-x86_64.tar.gz: waiting for github.com`), that an archive is unpacked, which step a dependency's build is at, and that a pin is checked with its repository ([lockfile.md](lockfile.md), "What the repository is asked"). Elsewhere nothing of it is written.
+- **Interrupts.** On Ctrl-C the running program ends first (Ninja deletes what it had half made), then `mud` ends by the same signal, with no error of its own. The next run goes on from there. On Windows, `mud` itself ends what still runs of a tool after two seconds, and at a second Ctrl-C at once: a Ninja of the machine's own (`MUD_NINJA`) may not pass the interrupt on. When `mud` is stopped in another way, what it runs is ended too ([store.md](store.md), "Locks").
 - Verbs in use: `Creating`, `Keeping`, `Downloading`, `Using`, `Fetching`, `Resolving`, `Trimming`, `Waiting`, `Copying`, `Configuring`, `Building`, `Finished`, `Running`, `Testing`, `Adding`, `Updating`, `Removing`, `Observing`, `Note`, `Nothing`, `Missing`, `Skipping`, `Moving`.
 - A dependency's **label** is its name followed by: the version, when `mud.lock` has one; else the tag it was asked for by; else the first 10 characters of its commit; else, for a `path` dependency, its path in parentheses (`greet (../greet)`); else nothing (an archive).
 - `Finished` ends with which kind of build it was: `, isolated` for every project without its own CMake, whose builds always are, and for one with it `, isolated`, `, isolated but for <N>`, `, no library from this machine` or `, not isolated`, with a `Using ...` line before it about what comes from this machine when the project was configured since that was last said ([wrapped.md](wrapped.md), "What is said"). An open build's `Configuring` line ends in `as CMake does on this machine`.
@@ -380,7 +382,9 @@ Every one of these names the dependency in back-ticks. Tests match on the parts 
 | Configure, build or install failed | `configuring`, `building` or `installing` | The log file. That the disk is full, when the output of the step says so. Which submodule was not fetched and how to fetch it, when the output points at one ([store.md](store.md), "Submodules") | 1 |
 | A leak | The path picked up | Declare the package, or switch the feature off | 1 |
 | A source or header of a library that is a link out of the library's folder | The path, and what it leads to | Move what the link leads to into the library's folder | 1 |
-| It installs a shared library | The file | Set the library's option that switches its shared build off | 1 |
+| It installs a shared library | The file | Set the library's option that switches its shared build off, or ask for the shared one with `BUILD_SHARED_LIBS` | 1 |
+| It is asked for as a shared library and cannot be one ([interception.md](interception.md), "Shared libraries") | `is asked for as a shared library`, and why | What to set instead, or to remove `BUILD_SHARED_LIBS` | 1 |
+| Its DLL exports nothing | The file, and `exports nothing that a program could link` | `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` | 1 |
 | It installs nothing | `installs nothing` | No install rules, or behind an option | 1 |
 | It installs a file outside its prefix | `installs <file>, outside its prefix` | Absolute destination in an install rule | 1 |
 | A required allowlisted system package is missing | `a system package that is not installed` | The distribution's install command, or switch the feature off | 1 |
