@@ -1,5 +1,6 @@
 // Compiler detection. See docs/contracts/toolchain.md, "Compiler detection".
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -50,25 +51,32 @@ std::string error_line(std::string_view text) {
   return first_line(text);
 }
 
-// What `xcrun <args>` prints on its first line. Nothing when xcrun is missing or fails, as it
-// does on a Mac without the developer tools. Clears SDKROOT so a variable in the user's
-// environment cannot redirect SDK lookups.
-std::optional<std::string> xcrun(std::vector<std::string> args) {
+// What `xcrun <args>` prints on its first line. The error's message is xcrun's own, empty when it
+// gave none or is missing, as on a Mac without the developer tools. Clears SDKROOT so a variable
+// in the user's environment cannot redirect SDK lookups.
+Result<std::string> xcrun(std::vector<std::string> args) {
   Command command;
   command.program = "xcrun";
   command.args = std::move(args);
   command.env["SDKROOT"] = "";
   auto printed = capture(command);
-  if (!printed || printed->exit_code != 0) {
-    return std::nullopt;
+  if (!printed) {
+    return fail("");
   }
   std::string line = first_line(printed->out);
-  return line.empty() ? std::nullopt : std::optional<std::string>(std::move(line));
+  if (printed->exit_code == 0 && !line.empty()) {
+    return line;
+  }
+  std::string why = first_line(printed->err);
+  if (constexpr std::string_view prefix = "xcrun: error: "; why.starts_with(prefix)) {
+    why.erase(0, prefix.size());
+  }
+  return fail(std::move(why));
 }
 
-std::optional<fs::path> xcrun_path(std::vector<std::string> args) {
-  auto line = xcrun(std::move(args));
-  return line ? std::optional<fs::path>(std::move(*line)) : std::nullopt;
+// `message`, with what xcrun said about it and what to do about that.
+std::unexpected<Error> no_developer_tools(const std::string& message, const std::string& why) {
+  return fail(message + (why.empty() ? "" : ": " + why), developer_tools_help(why));
 }
 
 std::string host_install_help() {
@@ -132,7 +140,7 @@ Result<fs::path> locate(const Language& language, bool arguments) {
       // On macOS the programs in /usr/bin are small launchers for the selected toolchain. The
       // real compiler is what builds, and its folder is what the leak checks have to allow.
       if (internal::host_os() == Os::macos && found->parent_path() == "/usr/bin") {
-        if (auto real = xcrun_path({"--find", found->filename().string()})) {
+        if (auto real = xcrun({"--find", found->filename().string()})) {
           return *real;
         }
       }
@@ -143,16 +151,23 @@ Result<fs::path> locate(const Language& language, bool arguments) {
                 "set " + std::string(language.variable) + " to a " + std::string(language.name) +
                     " compiler, or unset it to use the system's");
   }
-  const auto found = internal::host_os() == Os::macos
-                         ? xcrun_path({"--find", std::string(language.xcode_tool)})
-                         : find_program(language.program);
+  const std::string missing = "no " + std::string(language.name) + " compiler found";
+  if (internal::host_os() == Os::macos) {
+    auto found = xcrun({"--find", std::string(language.xcode_tool)});
+    if (!found) {
+      return no_developer_tools(missing, found.error().message);
+    }
+    return fs::path(std::move(*found));
+  }
+  const auto found = find_program(language.program);
   if (!found) {
-    return fail("no " + std::string(language.name) + " compiler found", host_install_help());
+    return fail(missing, host_install_help());
   }
   return *found;
 }
 
 struct MacosSdk {
+  fs::path path; // as xcrun gives it
   fs::path sysroot;
   std::string version;
 };
@@ -163,14 +178,15 @@ Result<MacosSdk> detect_macos_sdk() {
   auto raw_path = xcrun({"--show-sdk-path"});
   auto version = xcrun({"--show-sdk-version"});
   if (!raw_path || !version) {
-    return fail("no compiler found: macOS SDK not found", host_install_help());
+    return no_developer_tools("no compiler found: macOS SDK not found",
+                              (raw_path ? version : raw_path).error().message);
   }
   std::error_code error;
   fs::path resolved = fs::canonical(*raw_path, error);
   if (error || !fs::is_directory(resolved, error) || error) {
     return fail("no compiler found: macOS SDK not found", host_install_help());
   }
-  return MacosSdk{std::move(resolved), std::move(*version)};
+  return MacosSdk{fs::path(*raw_path), std::move(resolved), std::move(*version)};
 }
 
 // Runs the C++ compiler in `environment` (the clean build environment) to learn what it is.
@@ -1145,6 +1161,21 @@ Result<Compiler> internal::parse_compiler_macros(std::string_view macros) {
   return compiler;
 }
 
+std::string developer_tools_help(std::string_view why) {
+  if (const std::string folder = get_env("DEVELOPER_DIR").value_or(""); !folder.empty()) {
+    return "DEVELOPER_DIR is set to " + folder + ": unset it, or set it to an installed Xcode";
+  }
+  if (why.find("license") != std::string_view::npos) {
+    return "accept Xcode's license with `sudo xcodebuild -license`";
+  }
+  std::error_code error;
+  if (why.find("developer path") != std::string_view::npos &&
+      fs::exists("/Library/Developer/CommandLineTools/usr/bin/clang", error)) {
+    return "the selected Xcode is gone; select the installed tools with `sudo xcode-select --reset`";
+  }
+  return internal::install_help(Os::macos, "");
+}
+
 std::string internal::install_help(Os os, std::string_view os_release) {
   if (os == Os::macos) {
     return "install one with `xcode-select --install`";
@@ -1176,6 +1207,7 @@ Result<Compiler> detect_posix_compiler(bool arguments) {
   if (!cc) {
     return std::unexpected(cc.error());
   }
+  fs::path sdk_path;
   fs::path sysroot;
   std::string sdk_version;
   if (internal::host_os() == Os::macos) {
@@ -1183,6 +1215,7 @@ Result<Compiler> detect_posix_compiler(bool arguments) {
     if (!sdk) {
       return std::unexpected(sdk.error());
     }
+    sdk_path = std::move(sdk->path);
     sysroot = std::move(sdk->sysroot);
     sdk_version = std::move(sdk->version);
   }
@@ -1207,12 +1240,56 @@ Result<Compiler> detect_posix_compiler(bool arguments) {
       compiler->include_dirs.push_back(std::move(folder));
     }
   }
+  compiler->sdk_path = std::move(sdk_path);
   compiler->sysroot = std::move(sysroot);
   compiler->sdk_version = std::move(sdk_version);
   return compiler;
 }
 
 } // namespace
+
+namespace {
+
+// Where the links of `path` lead and, for a file, its size and time. Empty when it is not there.
+std::string file_stamp(const fs::path& path) {
+  std::error_code error;
+  const fs::path real = fs::canonical(path, error);
+  if (error) {
+    return {};
+  }
+  std::string stamp = real.string();
+  if (fs::is_regular_file(real, error)) {
+    const auto size = fs::file_size(real, error);
+    const auto time = fs::last_write_time(real, error).time_since_epoch();
+    stamp += '\n' + std::to_string(size) + '\n' +
+             std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(time).count());
+  }
+  return stamp;
+}
+
+} // namespace
+
+std::map<std::string, std::string> toolchain_files(const Compiler& compiler) {
+  std::map<std::string, std::string> files;
+  if (internal::host_os() == Os::windows) {
+    return files;
+  }
+  std::vector<fs::path> paths = {compiler.cc, compiler.cxx};
+  if (!compiler.sdk_path.empty()) {
+    // The link that xcode-select moves is there only after somebody chose.
+    paths.insert(paths.end(), {compiler.sdk_path, compiler.sysroot / "SDKSettings.json",
+                               "/var/db/xcode_select_link"});
+  }
+  for (const fs::path& path : paths) {
+    files[path.string()] = file_stamp(path);
+  }
+  return files;
+}
+
+bool toolchain_unchanged(const std::map<std::string, std::string>& recorded) {
+  return std::ranges::all_of(
+      recorded, [](const auto& file) { return file_stamp(file.first) == file.second; });
+}
 
 void internal::hash_compiler_files(Compiler& compiler) {
   auto home = home_dir();
