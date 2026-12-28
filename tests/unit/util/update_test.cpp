@@ -1,5 +1,7 @@
 #include "doctest/doctest.h"
 
+#include <string>
+
 #include "util/names.hpp"
 #include "util/update.hpp"
 
@@ -11,6 +13,6 @@ TEST_CASE("how_to_update: the command of the package manager whose folder the pr
   CHECK(how_to_update("C:/ProgramData/Scoop/apps/mud/current/mud.exe") == "scoop update mud");
   // The script's folder is anybody's, and another program's is not mud's.
   for (const char* other : {"/home/me/.local/bin/mud", "/opt/homebrew/Cellar/other/1/bin/mud", ""}) {
-    CHECK(how_to_update(other) == mud::names::releases);
+    CHECK(how_to_update(other) == std::string(mud::names::releases));
   }
 }
