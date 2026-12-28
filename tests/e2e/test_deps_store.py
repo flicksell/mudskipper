@@ -72,18 +72,25 @@ class StoreSharingAndKeysTest(MudTestCase):
         # As one that built them in another way left it. A new mud never takes the fast path.
         path = proj / ".mud" / "state.json"
         state = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps({**state, "mud_abi": 1, "hash": ""}), encoding="utf-8")
+        path.write_text(json.dumps({**state, "mud_abi": {"dev": 1}, "hash": ""}), encoding="utf-8")
         res = self.mud("build", cwd=proj)
         self.assertOk(res)
         self.assertRegex(res.err, r"(?m)^ +Using mud \S+, which builds libraries in another way than "
                                   r"the version before: each is built once more$")
         self.assertNotIn(said, self.mud("build", cwd=proj).err)
+        # Each profile has its own libraries.
+        self.assertOk(self.mud("build", "--release", cwd=proj))
+        state = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**state, "mud_abi": {"dev": 1, "release": 1}, "hash": ""}), encoding="utf-8")
+        for profile in ((), ("--release",)):
+            self.assertIn(said, self.mud("build", *profile, cwd=proj).err)
+            self.assertNotIn(said, self.mud("build", *profile, cwd=proj).err)
         # One without libraries has nothing to say.
         plain = self.make_project("plain", {"mud.toml": manifest(), "src/main.cpp": "int main() {}\n"})
         self.assertOk(self.mud("build", cwd=plain))
         path = plain / ".mud" / "state.json"
         state = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps({**state, "mud_abi": 1, "hash": ""}), encoding="utf-8")
+        path.write_text(json.dumps({**state, "mud_abi": {"dev": 1}, "hash": ""}), encoding="utf-8")
         self.assertNotIn(said, self.mud("build", cwd=plain).err)
 
     def test_one_entry_shared_by_two_projects(self):

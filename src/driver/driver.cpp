@@ -223,8 +223,9 @@ struct State {
   std::map<std::string, std::string> roots;             // profile -> project root configured for
   // profile -> the store prefixes of the dependency graph, and their folders of .pc files
   std::map<std::string, std::vector<std::string>> prefixes;
-  // The mud_abi those prefixes were built with: a mud with another one builds each once more.
-  int store_abi = mud_abi;
+  // profile -> the mud_abi those prefixes were built with: a mud with another builds each once more.
+  // None in the files of mud 0.1.0, whose number was 13.
+  std::map<std::string, int> store_abi;
   std::map<std::string, std::vector<std::string>> pkgconfig;
   // profile -> the DLLs of the graph, which its programs need beside them. Windows only.
   std::map<std::string, std::vector<std::string>> dlls;
@@ -310,9 +311,12 @@ State read_state(const fs::path& path) {
   if (const auto hash = json.find("hash"); hash != json.end() && hash->is_string()) {
     state.hash = hash->get<std::string>();
   }
-  state.store_abi = 13; // of mud 0.1.0, whose files do not say it
-  if (const auto abi = json.find("mud_abi"); abi != json.end() && abi->is_number_integer()) {
-    state.store_abi = abi->get<int>();
+  if (const auto all = json.find("mud_abi"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, abi] : all->items()) {
+      if (abi.is_number_integer()) {
+        state.store_abi[profile] = abi.get<int>();
+      }
+    }
   }
   if (const auto name = json.find("toolchain_name"); name != json.end() && name->is_string()) {
     state.toolchain_name = name->get<std::string>();
@@ -2972,14 +2976,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         written_declarations = written_declarations_of(options.project_root);
       }
       // Why libraries that nobody touched are built again.
-      if (state.store_abi != mud_abi) {
-        if (std::ranges::any_of(state.prefixes, [](const auto& of) { return !of.second.empty(); })) {
-          status("Using", std::string(names::tool) + " " MUD_VERSION
-                          ", which builds libraries in another way than the version before: "
-                          "each is built once more");
-        }
-        state.store_abi = mud_abi;
+      const int built_with = state.store_abi.try_emplace(profile_name, 13).first->second;
+      if (built_with != mud_abi && !state.prefixes[profile_name].empty()) {
+        status("Using", std::string(names::tool) + " " MUD_VERSION
+                        ", which builds libraries in another way than the version before: "
+                        "each is built once more");
       }
+      state.store_abi[profile_name] = mud_abi;
       if (const std::string name = toolchain_text(compiler);
           !toolchain_said && !state.toolchain_name.empty() && state.toolchain_name != name) {
         status("Using", name + " in place of " + state.toolchain_name);
