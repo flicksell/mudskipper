@@ -84,6 +84,31 @@ TEST_CASE("target: what CMake reported of a cross compiler") {
   CHECK(mud::platform_roots(compiler) == target.platform);
 }
 
+TEST_CASE("target: whether the project decides what a Mac's libraries are built for") {
+  const bool mac = mud::internal::host_os() == mud::Os::macos;
+  mud::Compiler compiler;
+  CHECK(mud::follows_macos_target(compiler) == mac); // no file that names a target
+  compiler.target = cross();
+  CHECK_FALSE(mud::follows_macos_target(compiler)); // another system
+  if (!mac) {
+    return;
+  }
+  // As CMake reports a file that only says `Darwin`: with mud's default deployment target.
+  ToolchainTarget darwin;
+  darwin.system = "Darwin";
+  darwin.facts["osx-deployment-target"] = mud::internal::deployment_target().value_or("");
+  compiler.target = darwin;
+  CHECK(mud::follows_macos_target(compiler));
+  compiler.target->facts["architectures"] =
+      std::string(mud::to_string(mud::internal::host_arch()));
+  CHECK(mud::follows_macos_target(compiler));
+  compiler.target->facts["architectures"] = "arm64;x86_64";
+  CHECK_FALSE(mud::follows_macos_target(compiler));
+  compiler.target = darwin;
+  compiler.target->facts["osx-deployment-target"] = "10.15";
+  CHECK_FALSE(mud::follows_macos_target(compiler));
+}
+
 TEST_CASE("target: whether it is this machine's system") {
   const auto foreign = [](const std::string& report, const std::string& macros, Os os, Arch arch) {
     return mud::internal::parse_target(report, macros, os, arch).foreign;

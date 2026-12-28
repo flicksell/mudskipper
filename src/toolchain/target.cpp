@@ -869,6 +869,7 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
     compiler.sysroot = sdk.is_absolute() ? fs::weakly_canonical(sdk, error) : host->sysroot;
     if (compiler.sysroot == host->sysroot) {
       compiler.sdk_version = host->sdk_version;
+      compiler.sdk_path = host->sdk_path;
       target.facts.erase("osx-sysroot"); // the SDK's version says it
     }
   }

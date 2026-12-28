@@ -52,7 +52,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("dependencies", "Dependencies", "Find, add, configure, override, update and remove libraries", "Guides"),
     ("adding-libraries", "Libraries outside the index", "Libraries from git, an archive or a folder; settings, recipes and mud-package.toml", "Guides"),
     ("workspaces", "Workspaces", "Several packages of one repository as one build: members, path dependencies between them, and -p", "Guides"),
-    ("cross-platform", "Cross-platform settings", "One project for macOS, Linux and Windows: settings and recipes by system", "Guides"),
+    ("cross-platform", "Cross-platform settings", "One project for macOS, Linux and Windows: settings and recipes by system, and building for another system with a CMake toolchain file", "Guides"),
     ("continuous-integration", "Continuous integration", "A GitHub Actions workflow for a mud project, and what to cache", "Guides"),
     ("troubleshooting", "Troubleshooting", "Error messages and warnings, their causes and fixes", "Guides"),
     ("examples", "Examples", "Small complete projects to read and run: tools, servers, windows, tests, code generation, existing CMake", "Guides"),

@@ -1659,6 +1659,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     if (auto refused = unreached_by_target(name, settings, compiler_, build.work_dir)) {
       return std::unexpected(std::move(*refused));
     }
+    if (!request_.macos_target.architectures.empty()) {
+      std::string list;
+      for (const std::string& architecture : request_.macos_target.architectures) {
+        list += (list.empty() ? "" : " and ") + architecture;
+      }
+      return fail(ticked(name) + " is built by its own script, for this machine's processor alone, "
+                                 "and the project is built for " + list,
+                  "take CMAKE_OSX_ARCHITECTURES out of the project's settings");
+    }
     auto tools =
         find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir);
     if (!tools) {
@@ -1680,7 +1689,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                           : project_cpp_;
   const Profile profile =
       make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
-                   request_.msvc_runtime, request_.debug_dependencies);
+                   request_.msvc_runtime, request_.debug_dependencies, request_.macos_target);
   if (auto refused = shared_refused(name, settings, build.work_dir, project && project->package,
                                     profile)) {
     if (asks_for_shared(settings)) {
@@ -2490,6 +2499,7 @@ Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
       host_request_ = request_;
       host_request_.host = nullptr;
       host_request_.host_manifest = nullptr;
+      host_request_.macos_target = {}; // the project's, and these run here
       host_ = std::make_unique<Engine>(manifest_deps(*request_.host_manifest), std::move(*index),
                                        *request_.host, tools_, host_request_, project_cpp_,
                                        project_name_, host_minimums_, said_);

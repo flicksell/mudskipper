@@ -129,6 +129,10 @@ nlohmann::json target_json(const ToolchainTarget& target);
 // Nothing elsewhere.
 std::optional<std::string> deployment_target();
 
+// macos_target_used() where the default is `deployment_target` and `architecture`.
+MacosTarget macos_target_used(std::string_view json, std::string_view deployment_target,
+                              std::string_view architecture);
+
 // Reads `id`, `version`, `frontend` and `stdlib` out of what
 // `<compiler> -x c++ -dM -E -include cstddef -` prints. The paths and C fields are left empty.
 Result<Compiler> parse_compiler_macros(std::string_view macros);

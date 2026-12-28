@@ -87,9 +87,10 @@ jobs:
           targets: all
 
       # What the corpus, the sweeps and the other workflows build on any branch starts from the
-      # compiler cache this leaves.
+      # compiler cache this leaves. On integration too: a compiler warns about other things when
+      # it optimises, and main must not be the first to hear of them.
       - name: Build in Release, for the other workflows' cache
-        if: matrix.release == 'yes' && github.ref == 'refs/heads/main'
+        if: matrix.release == 'yes' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')
         uses: ./.github/actions/build-mud
         with:
           folder: build-release
@@ -139,7 +140,7 @@ jobs:
           retention-days: 3
 
       - name: Build in Release, for the other workflows' cache
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration'
         uses: ./.github/actions/build-mud
         with:
           folder: build-release

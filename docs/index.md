@@ -36,7 +36,7 @@ Each guide does one job from start to end.
 - [Dependencies](dependencies.md): find, add, configure, update and remove libraries.
 - [Libraries outside the index](adding-libraries.md): from git, an archive or a folder; recipes; `mud-package.toml`.
 - [Workspaces](workspaces.md): several packages of one repository in one build.
-- [Cross-platform settings](cross-platform.md): one project for macOS, Linux and Windows.
+- [Cross-platform settings](cross-platform.md): one project for macOS, Linux and Windows, and building for another system, such as Android or WebAssembly.
 - [Continuous integration](continuous-integration.md): a GitHub Actions workflow.
 - [Troubleshooting](troubleshooting.md): error messages, their causes and fixes.
 
