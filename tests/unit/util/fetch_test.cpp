@@ -1,13 +1,16 @@
 #include "doctest/doctest.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "test_support.hpp"
 #include "util/fetch.hpp"
+#include "util/filelock.hpp"
 #include "util/process.hpp"
 
 namespace fs = std::filesystem;
@@ -185,6 +188,60 @@ TEST_CASE("extract unpacks what the system tar packed") {
     CHECK(lacks_executable_bit(out / "tool-1.0" / "README.txt"));
   }
 }
+
+#ifndef _WIN32
+// Linux runs no file that a process has open for writing, and what is started while the file is
+// written begins as a copy of this process. As when CMake and Ninja are installed at once.
+TEST_CASE("a program runs as soon as it is unpacked, whatever was started meanwhile") {
+  test::TempDir temp;
+  // Large enough for others to be started while it is written.
+  const std::string script = "#!/bin/sh\nexit 0\n" + std::string(8 << 20, '#');
+  fs::path archive;
+  SUBCASE("from a zip archive") {
+    archive = temp.path / "tool.zip";
+    test::put(archive, make_zip({{"tool", script, 0100755}}));
+  }
+  SUBCASE("from a tarball") {
+    archive = temp.path / "tool.tar.gz";
+    test::put(temp.path / "content/tool", script);
+    fs::permissions(temp.path / "content/tool", fs::perms::owner_all);
+    mud::Command tar;
+    tar.program = test::tar_program();
+    tar.args = {"-czf", archive.string(), "-C", (temp.path / "content").string(), "tool"};
+    REQUIRE(mud::capture(tar).has_value());
+  }
+
+  // Under a lock, as an install is: a copy of this process waits beside each program.
+  const auto lock = mud::lock_file(temp.path / "a.lock");
+  REQUIRE(lock.has_value());
+  std::atomic<bool> done = false;
+  std::thread others([&] {
+    mud::Command other;
+    other.program = "/bin/sh";
+    other.args = {"-c", "sleep 0.02"};
+    while (!done) {
+      (void)mud::capture(other);
+    }
+  });
+  std::string failure;
+  for (int i = 0; i < 40 && failure.empty(); ++i) {
+    const fs::path folder = temp.path / ("unpacked" + std::to_string(i));
+    if (const auto unpacked = extract(archive, folder); !unpacked) {
+      failure = unpacked.error().message;
+      break;
+    }
+    mud::Command tool;
+    tool.program = folder / "tool";
+    if (const auto ran = mud::capture(tool); !ran) {
+      failure = ran.error().message;
+    }
+    fs::remove_all(folder);
+  }
+  done = true;
+  others.join();
+  CHECK(failure == "");
+}
+#endif
 
 TEST_CASE("extract rejects tar entries that would escape the destination") {
   test::TempDir temp;

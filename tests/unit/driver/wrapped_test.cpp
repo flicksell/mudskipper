@@ -408,6 +408,24 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   const auto dot = diagnose_configure_failure("app", {with_dot}, map, mud::Os::macos);
   REQUIRE(dot);
   CHECK(dot->message == "`app` needs `doxygen` with `dot`, which this machine does not have");
+  // Python's development files may be installed where an isolated build does not look.
+  mud::Request python = make_find("Python", true, mud::Request::Answer::tool);
+  python.components = {"Interpreter", "Development"};
+  const auto embeds = diagnose_configure_failure("app", {python}, map, mud::Os::linux_os, "ID=ubuntu\n");
+  REQUIRE(embeds);
+  CHECK(embeds->message == "`app` needs Python's development files, which an isolated build did not find");
+  CHECK(embeds->help == "add `from-machine = [\"Python\"]` under [cmake], which lets it search this machine "
+                        "for Python; if they are not installed: sudo apt install python3-dev");
+  python.name = "Python3";
+  python.components = {"Development.Module"};
+  const auto extends = diagnose_configure_failure("app", {python}, map, mud::Os::macos);
+  REQUIRE(extends);
+  CHECK(extends->help == "add `from-machine = [\"Python3\"]` under [cmake], which lets it search this machine "
+                         "for Python");
+  python.components = {"Interpreter"};
+  const auto runs = diagnose_configure_failure("app", {python}, map, mud::Os::linux_os, "ID=ubuntu\n");
+  REQUIRE(runs);
+  CHECK(runs->help.starts_with("sudo apt install python3;"));
   const auto gettext = diagnose_configure_failure(
       "app", {make_find("Gettext", true, mud::Request::Answer::tool)}, map, mud::Os::linux_os,
       "ID=ubuntu\n");

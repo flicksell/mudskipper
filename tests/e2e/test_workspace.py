@@ -328,6 +328,9 @@ class Dependencies(WorkspaceTestCase):
             'greet = { path = "../../greet" }', (tool / "mud.toml").read_text(encoding="utf-8")
         )
         self.assertEqual((root / "mud.lock").read_bytes(), lock)
+        again = self.mud("add", "greet", "basic-leaf", "-p", "tool", cwd=root)
+        self.assertOk(again)
+        self.assertIn("Keeping greet (../../greet) in dependencies, basic-leaf 1.0.0 in dependencies", again.err)
         self.assertOk(self.mud("build", cwd=root))
 
         # Still pinned while another member has it.

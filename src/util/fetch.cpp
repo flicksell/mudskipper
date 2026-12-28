@@ -154,6 +154,10 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
     if (entry.is_folder) {
       continue;
     }
+    std::optional<NoStarts> no_starts;
+    if ((entry.mode & 0111) != 0) {
+      no_starts.emplace(); // a program: it may be run as soon as it is unpacked
+    }
     if (!mz_zip_reader_extract_to_file(&zip, entry.index, target.string().c_str(), 0)) {
       return std::unexpected(
           unpack_error(archive, "cannot write " + target.string() + ": " +

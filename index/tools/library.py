@@ -20,6 +20,10 @@ VERSION = re.compile(r"(\d+(?:\.\d+){0,3})([a-z]?)(?:-([0-9A-Za-z]+(?:[.-][0-9A-
 ABOUT = ("title", "description", "licence", "categories", "homepage", "documentation", "install-first")
 # What is true of one version, and so an error in library.toml.
 OF_VERSION = ("version", "tag", "rev", "url", "sha256", "withdrawn")
+# Which number of a library's versions breaks code: how versions are chosen, not how one is built.
+BREAKS_AT = "breaks-at"
+# A version whose first number is this or higher is a date: 2026.12.8, 20190702.
+FIRST_YEAR = 1990
 SYSTEMS = ("linux", "macos", "windows")
 UNSET = {"unset": True}
 
@@ -51,6 +55,11 @@ class Library:
     title: str
     about: dict[str, Any]
     versions: list[Version] = field(default_factory=list)  # oldest first
+    breaks_at: int | None = None  # its `breaks-at`
+
+    def fits(self, one: str, other: str) -> bool:
+        """Whether two of its versions fit together: neither is a breaking release beside the other."""
+        return compatible(one, other, self.breaks_at)
 
     @property
     def newest(self) -> Version:
@@ -76,10 +85,33 @@ def version_key(text: str) -> tuple:
     return (*numbers, *[0] * (4 - len(numbers))), match[2], (match[3] is None, runs)
 
 
+def breaking_number(version: str) -> int:
+    """Which number of a version breaks code when it changes, for a library that does not say it: the
+    first that is not 0, and none, 0, of a date."""
+    numbers = [int(part) for part in VERSION.fullmatch(version)[1].split(".")]
+    if numbers[0] >= FIRST_YEAR:
+        return 0
+    return next((at for at, number in enumerate(numbers, 1) if number), len(numbers))
+
+
+def compatible(one: str, other: str, breaks_at: int | None = None) -> bool:
+    """Whether code written for one version is expected to work with the other, as mud decides it
+    (docs/contracts/index.md, "Which versions fit together"): the numbers are the same up to the one
+    whose change breaks. That is number `breaks_at`, the library's `breaks-at`, else the first that is
+    not 0; a date breaks nothing by itself. A number that one of the two leaves out is open."""
+    left, right = ([int(part) for part in VERSION.fullmatch(text)[1].split(".")] for text in (one, other))
+    if breaks_at is None:
+        if (left[0] >= FIRST_YEAR) != (right[0] >= FIRST_YEAR):
+            return False
+        breaks_at = breaking_number(one)
+    return all(a == b for a, b in list(zip(left, right))[:breaks_at])
+
+
 def merge(common: dict[str, Any], own: dict[str, Any], path: tuple[str, ...] = ()) -> dict[str, Any]:
     """`own` laid over `common`: tables key by key, anything else in place of what is there."""
     merged = dict(common)
-    if not path or (len(path) == 2 and path[0] == "vendor"):  # a source is one thing
+    request = path[1:] if path and path[0] in SYSTEMS else path  # a system's table has a `vendor` too
+    if not path or (len(request) == 2 and request[0] == "vendor"):  # a source is one thing
         for given, others in (("url", ("git", "tag", "rev")), ("git", ("url", "sha256"))):
             if given in own:
                 for key in others:
@@ -117,6 +149,8 @@ def text_of(path: Path) -> str:
 def load_version(library: Path, common: dict[str, Any], folder: Path) -> Version:
     file = folder / "source.toml"
     own = read_toml(file)
+    if BREAKS_AT in own:
+        raise BadIndex(f"{file}: `{BREAKS_AT}` is the same for every version: set it in library.toml")
     try:
         version_key(str(own.get("version", "")))
         merged = merge(common, own)
@@ -137,7 +171,11 @@ def load_library(folder: Path) -> Library:
     name = common.get("name")
     if not isinstance(name, str) or not name:
         raise BadIndex(f"{folder / 'library.toml'}: has no `name`")
-    library = Library(folder, name, str(common.get("title", name)), {k: common[k] for k in ABOUT if k in common})
+    breaks_at = common.pop(BREAKS_AT, None)
+    if breaks_at is not None and (type(breaks_at) is not int or not 0 <= breaks_at <= 4):
+        raise BadIndex(f"{folder / 'library.toml'}: `{BREAKS_AT}` must be a number from 0 to 4")
+    library = Library(folder, name, str(common.get("title", name)), {k: common[k] for k in ABOUT if k in common},
+                      breaks_at=breaks_at)
     library.versions = [load_version(folder, common, file.parent) for file in folder.glob("versions/*/source.toml")]
     library.versions.sort(key=lambda version: version_key(version.version))
     if not library.versions:
