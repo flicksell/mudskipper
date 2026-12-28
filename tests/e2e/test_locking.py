@@ -213,7 +213,7 @@ class ProjectLockingTest(MudTestCase):
         # A second clean finds nothing to delete and leaves the lock file untouched.
         again = self.mud("clean", cwd=proj)
         self.assertOk(again)
-        self.assertEqual(again.err, "", msg=repr(again))
+        self.assertEqual(again.err.strip(), "Removing nothing: there are no build files here", msg=repr(again))
         self.assertEqual((lock_path.stat().st_dev, lock_path.stat().st_ino), (before_stat.st_dev, before_stat.st_ino))
 
         # Building again works cleanly.

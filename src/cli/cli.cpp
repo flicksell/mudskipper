@@ -384,7 +384,7 @@ std::string usage(std::string_view command) {
            "       " + tool + " add <name> --path <folder> [--dev]\n\n"
            "Adds dependencies to " + manifest_name + " and pins them in " + lockfile_name + ".\n"
            "A name alone is a library of the index, at its newest version. Of several names\n"
-           "all are added, or none when one cannot be.\n"
+           "all are added, or none when one cannot be; those that are there already stay as they are.\n"
            "Fetches and builds nothing. In a CMake project with no " + manifest_name + ", writes one that\n"
            "leaves everything else to this machine.\n\n"
            "Options:\n"
@@ -1258,6 +1258,19 @@ Result<int> execute(const Args& args) {
       }
       if (one.held) {
         say_held(*one.held);
+      }
+    }
+    std::string kept;
+    for (const Kept& one : added->kept) {
+      kept += (kept.empty() ? "" : ", ") + one.label + " in " + one.table;
+    }
+    if (!kept.empty()) {
+      status("Keeping", kept + ": already in " + manifest_name);
+    }
+    for (const Kept& one : added->kept) {
+      if (one.table == "dev-dependencies" && !args.dev) {
+        warning(ticked(one.name) + " is for tests only: to use it elsewhere, move its entry in " +
+                manifest_name + " from [dev-dependencies] to [dependencies]");
       }
     }
     return 0;

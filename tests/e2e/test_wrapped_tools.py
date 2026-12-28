@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import unittest
+from pathlib import Path
 
 from mudtest import MudTestCase
 
@@ -285,6 +286,35 @@ class WrappedTools(MudTestCase):
                         missing[1].startswith("Missing `Icotool` (find_package, optional): "),
                         msg=repr(res))
                     self.assertNotIn("if this machine has it, add", missing[1], msg=repr(res))
+
+    @unittest.skipUnless(sys.platform == "linux" and list(Path("/usr/include").glob("python3*/Python.h")),
+                         "Linux with python3-dev: installed, and not found")
+    def test_pythons_development_files_are_found_as_the_help_says(self):
+        proj = self.make_project(
+            "embeds",
+            {
+                "CMakeLists.txt": _cmake(
+                    "cmake_minimum_required(VERSION 3.20)",
+                    "project(embeds C)",
+                    "find_package(Python REQUIRED COMPONENTS Interpreter Development)",
+                    "add_executable(embeds main.c)",
+                    "target_link_libraries(embeds PRIVATE Python::Python)",
+                ),
+                "main.c": "#include <Python.h>\nint main(void) { return Py_IsInitialized(); }\n",
+            },
+        )
+        self.isolate(proj)
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        err, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("needs Python's development files, which an isolated build did not find", err)
+        line = 'from-machine = ["Python"]'
+        self.assertIn(f"add `{line}` under [cmake]", help_line)
+        toml = proj / "mud.toml"
+        text = toml.read_text(encoding="utf-8")
+        self.assertEqual(text.count("[cmake]\n"), 1, msg=text)
+        toml.write_text(text.replace("[cmake]\n", f"[cmake]\n{line}\n"), encoding="utf-8")
+        self.assertOk(self.mud("run", cwd=proj))
 
     def test_a_program_the_configure_does_not_find_is_named_with_its_install(self):
         # TDLib: find_program(GPERF_EXECUTABLE gperf), then its own error naming it.

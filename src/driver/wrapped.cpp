@@ -921,6 +921,20 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
     for (const std::string& part : failed->components) {
       parts += (parts.empty() ? " with " : ", ") + ticked(part);
     }
+    // An isolated configure is given the interpreter. What a program is built with is searched for
+    // where the restrictions leave FindPython to look, which on Linux is not where it is installed.
+    if (failed->name.starts_with("Python") &&
+        std::ranges::any_of(failed->components, [](const std::string& part) {
+          return part.starts_with("Development");
+        })) {
+      return Error{self + " needs Python's development files, which an isolated build did not find",
+                   "add `from-machine = [\"" + failed->name +
+                       "\"]` under [cmake], which lets it search this machine for Python" +
+                       (os == Os::linux_os ? "; if they are not installed: " +
+                                                 deps::tool_install_help("python3-dev", os, os_release, "")
+                                           : ""),
+                   exit_failure};
+    }
     return Error{self + " needs " + ticked(program) + parts +
                      (parts.empty() ? ", which is not installed"
                                     : ", which this machine does not have"),
