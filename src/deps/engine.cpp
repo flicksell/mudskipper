@@ -4689,12 +4689,6 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   if (!index) {
     return std::unexpected(index.error());
   }
-  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
-  const fs::path old_lockfile = lockfile_path(request.project_root);
-  auto lockfile = load_lockfile_at(old_lockfile);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
-  }
   std::vector<ManifestDep> of_members;
   if (!request.member.empty()) {
     if (const auto workspace = load_workspace(request.project_root); workspace) {
