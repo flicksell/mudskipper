@@ -113,6 +113,23 @@ std::optional<Taken> taken(const std::string& dependency, const std::vector<Stor
 // What to tell the user when that is not the store's copy alone, else empty.
 std::string taken_text(const std::string& dependency, const Taken& taken);
 
+// A package of the index that has to move to mud together with another one.
+struct MovesAlong {
+  std::string package;
+  std::string with; // the package whose move takes it along
+  std::string why;  // "the project asks `Qt6` for `Svg`"
+};
+// What moves along with the packages `added`, by the lookups of the last configure (wrapped.md,
+// "Packages that move together"): the parts of an added package that the project asks for and
+// other packages of the index provide, and the packages of this machine whose CMake files are
+// made for this machine's copy of it. None of `known`, the dependencies there are.
+std::vector<MovesAlong> moves_along(const std::vector<Request>& requests, const NameMap& map,
+                                    const std::set<std::string>& added,
+                                    const std::set<std::string>& known);
+// The same for `mud add <names>...` in the CMake project at `project_root`. Reads only.
+std::vector<MovesAlong> packages_along(const std::filesystem::path& project_root,
+                                       const std::vector<std::string>& names);
+
 // The help for a configure that stops because a package of this machine was made for this machine's
 // copy of a library that is now the store's ("The INTERFACE_SDL2_SHARED property of
 // "SDL2_mixer::SDL2_mixer" does not agree"), else empty.

@@ -753,16 +753,6 @@ std::vector<std::string> left_to_machine(const Manifest& manifest) {
   return lines;
 }
 
-std::string option_text(const OptionValue& value) {
-  if (const auto* text = std::get_if<std::string>(&value)) {
-    return *text;
-  }
-  if (const auto* flag = std::get_if<bool>(&value)) {
-    return *flag ? "ON" : "OFF";
-  }
-  return std::to_string(std::get<std::int64_t>(value));
-}
-
 std::vector<std::string> path_texts(const std::vector<fs::path>& paths) {
   std::vector<std::string> texts;
   for (const fs::path& path : paths) {
@@ -1218,7 +1208,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
   }
   std::vector<NameSource> sources;
   for (const ResolvedPackage& dep : graph.packages) {
-    NameSource source{dep.name, dep.settings.find, {}};
+    NameSource source{dep.name, dep.settings.find, {}, dep.meta.version};
     if (!dep.pin.url.empty()) {
       source.urls.push_back(dep.pin.url);
     }
@@ -3047,14 +3037,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
-      // mud applies no patch: even where the library builds without it, it is not the one CMake
-      // builds.
-      if (const auto patched = std::ranges::find_if(
-              unanswered.pending, [](const Request& request) { return !request.patch.empty(); });
-          open && !plain_fetch && patched != unanswered.pending.end()) {
-        unanswered.plain_fetch =
-            "the project patches " + ticked(patched->name) + ", and mud applies no patch";
-      }
       if (!unanswered.plain_fetch.empty()) {
         auto left = leave_declared(unanswered.plain_fetch);
         if (!left) {
@@ -3688,7 +3670,8 @@ Result<BuildResult> build_project(const BuildOptions& options, Project project,
     return built; // nothing says that it ever built without
   }
   Error error = std::move(built.error());
-  if (const std::string back = way_back(dependency_names(manifest), before, error, failure);
+  if (const std::string back = way_back(dependency_names(manifest), before, error, failure,
+                                        added_along(options.project_root));
       !back.empty()) {
     error.help += (error.help.empty() ? "" : "; ") + back;
   }

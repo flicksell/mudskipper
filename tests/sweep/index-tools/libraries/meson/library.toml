@@ -1,0 +1,16 @@
+name = "meson"
+description = "The Meson build system: a program that other libraries' builds run"
+licence = "Apache-2.0"
+categories = ["Utilities"]
+git = "https://github.com/mesonbuild/meson"
+homepage = "https://mesonbuild.com"
+
+systems = ["linux", "macos"]
+
+build = "commands"
+
+# One file, which the python3 of the machine runs.
+[commands]
+tools = ["python3", "sh"]
+build = [["python3", "{source}/packaging/create_zipapp.py", "--outfile", "meson", "{source}"]]
+install = [["sh", "-ec", "mkdir -p '{destdir}{prefix}/bin' && cp meson '{destdir}{prefix}/bin/meson' && chmod 755 '{destdir}{prefix}/bin/meson'"]]

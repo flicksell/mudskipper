@@ -1,0 +1,2 @@
+- **Compile shaders during the build** with the compiler that comes with the library: its CMake target is `glslang::glslang-standalone`. [Programs that come with a library](../new-project.md#programs-that-come-with-a-library) shows the lines for `build.cmake`, and the [engine-start](../../examples/engine-start/) example does it for a folder of shaders.
+- **The optimizer is off**, since it needs `spirv-tools`: the SPIR-V is as the compiler writes it.

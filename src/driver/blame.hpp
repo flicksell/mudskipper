@@ -2,6 +2,7 @@
 // was moved does not fit".
 #pragma once
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -33,15 +34,18 @@ std::set<std::string> pointed_at(const std::set<std::string>& names, const Error
                                  const Failure& failure);
 
 // The library file of `package` that the output wants as a shared one and mud's store has as a
-// static one, or empty: `"libusb-1.0.a" is not a .so shared library`.
+// static one, or empty: `"libusb-1.0.a" is not a .so shared library`, or with Visual C++ a
+// boost_x.lib that is not there where the entry has libboost_x.lib.
 std::string wanted_shared(const StorePackage& package, std::string_view output);
 
 // What to say after the error's own help: which of `dependencies`, those of mud.toml, is the
 // likely cause, and `mud remove <name>`. `built_with` are those of the last build that worked,
 // when one is known: only what was added since can have broken it. Empty when there is nothing to
-// go back to.
+// go back to. `along` are dependencies that an add brought along with another one: the way back is
+// to remove that one, which removes both.
 std::string way_back(const std::set<std::string>& dependencies,
                      const std::optional<std::set<std::string>>& built_with, const Error& error,
-                     const Failure& failure);
+                     const Failure& failure,
+                     const std::map<std::string, std::string>& along = {});
 
 } // namespace mud

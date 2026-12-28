@@ -115,6 +115,8 @@ Each kind of table replaces the automatic search for its own kind: with one `[[b
 
 MSVC cannot link debug and release code together, so there a library is always built for the same runtime as your own code.
 
+On every system the two are separate builds of each library, side by side in the store. So the first `mud build --release` builds the libraries once more, and after that you can go from one to the other without waiting.
+
 Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for it in `mud.toml`; every library is then built once more:
 
 ```toml
@@ -161,6 +163,26 @@ and these variables are set:
 | `MUD_AS_DEPENDENCY` | `TRUE` when another project builds this package as its dependency. There are no programs or tests then |
 
 A header-only library is an `INTERFACE` target, which takes no `PRIVATE` settings: use `MUD_BINS` and `MUD_TESTS` as above rather than `MUD_TARGETS`. The [generated-source](../examples/generated-source/) example runs a script during the build.
+
+### Programs that come with a library
+
+Some libraries bring a program that generates code: `protobuf` has `protoc`, `glslang` a compiler for shaders. `mud` builds it with the library, and its CMake target is a command you can run during the build:
+
+```cmake
+add_custom_command(
+  OUTPUT "${CMAKE_BINARY_DIR}/mesh.vert.h"
+  COMMAND glslang::glslang-standalone --quiet --target-env vulkan1.3 --vn mesh_vert
+          -o "${CMAKE_BINARY_DIR}/mesh.vert.h" "${MUD_PROJECT_DIR}/shaders/mesh.vert"
+  DEPENDS "${MUD_PROJECT_DIR}/shaders/mesh.vert"
+  VERBATIM
+)
+target_sources(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/mesh.vert.h")
+target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}")
+```
+
+The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
+
+### Settings for `build.cmake`
 
 To give `build.cmake` a setting from `mud.toml`, use `[cmake] options`:
 

@@ -272,5 +272,11 @@ bool is_prerelease(std::string_view version);
 // Negative, zero or positive, as `a` is lower than, equal to or higher than `b`.
 // Both must satisfy is_library_version.
 int compare_versions(std::string_view a, std::string_view b);
+// Whether code written for one of the versions is expected to work with the other (index.md, "Which
+// versions fit together"): their numbers are the same up to the one whose change breaks. That is
+// number `breaks_at` (0: none), else the first that is not 0; a date breaks nothing by itself. A
+// number that one of the two leaves out is open. Both must satisfy is_library_version.
+bool compatible_versions(std::string_view a, std::string_view b,
+                         std::optional<int> breaks_at = std::nullopt);
 
 } // namespace mud
