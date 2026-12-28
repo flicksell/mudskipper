@@ -757,8 +757,8 @@ std::vector<MovesAlong> packages_along(const fs::path& project_root,
                                        const std::vector<std::string>& names) {
   // Of a `.mud` that is not mud's own nothing is read.
   if (const auto own = own_project_dir(project_root); !own || !*own) return {};
-  const auto last = last_configure(project_root);
   const PackageNamer namer;
+  const auto last = last_configure(project_root, namer);
   if (!last || !namer.map) return {};
   std::set<std::string> added;
   for (const std::string& name : names) added.insert(name.substr(0, name.find('@')));
