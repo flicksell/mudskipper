@@ -67,6 +67,18 @@ Result<int> run(const Command& command);
 // to and then calls end_if_interrupted().
 Result<Captured> capture(const Command& command);
 
+// While one exists no other thread starts a program. A file that will be run is written under one:
+// a child begins as a copy of this process, open files included, and the copy that waits beside it
+// (process.cpp, "Keeper") keeps them, while Linux runs no file that any process has open for writing
+// ("Text file busy"). On Windows a child gets no handle but its own streams, and nothing waits.
+class NoStarts {
+public:
+  NoStarts();
+  ~NoStarts();
+  NoStarts(const NoStarts&) = delete;
+  NoStarts& operator=(const NoStarts&) = delete;
+};
+
 // Ends this process as the interrupt would have, when one came while a child ran.
 void end_if_interrupted();
 
