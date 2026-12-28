@@ -704,10 +704,13 @@ std::string disk_help(std::string_view reason) {
     return "the disk is full: free some space and try again";
   }
   const auto home = home_dir();
+  // The system's refusals, and what mud says when it cannot make or write a file at all: a home
+  // under something that is not a folder is refused in other words.
   const bool refused =
       std::ranges::any_of(std::initializer_list<std::string_view>{
                               "Permission denied", "Read-only file system", "Access is denied",
-                              "Operation not permitted"},
+                              "Operation not permitted", "cannot create", "cannot write",
+                              "cannot open lock file"},
                           [&](std::string_view sign) {
                             return reason.find(sign) != std::string_view::npos;
                           });
