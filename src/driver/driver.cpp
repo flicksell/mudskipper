@@ -3107,6 +3107,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         detail(display(configure));
         auto configured =
             verbosity() == Verbosity::verbose ? capture_and_print(configure) : capture(configure);
+        project_files_changed();
         if (!configured) {
           return std::unexpected(configured.error());
         }
