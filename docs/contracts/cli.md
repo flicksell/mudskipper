@@ -128,7 +128,7 @@ Each form takes `--dev`.
 
   | Form | Line written |
   |---|---|
-  | index | `<name> = "<version>"`: the newest, or the one named ([index.md](index.md), "Versions") |
+  | index | `<name> = "<version>"`: the newest, or the one named; where the project has the library already, the newest that fits together with that ([index.md](index.md), "Which version a build uses") |
   | git | `<name> = { git = "<url>", tag = "<t>" }`, or with `branch` or `rev`, or with `git` alone |
   | url | `<name> = { url = "<url>", sha256 = "<hash>" }` |
   | path | `<name> = { path = "<folder>" }`, the folder relative to the project's, with `/` |
@@ -137,7 +137,7 @@ Each form takes `--dev`.
 - Fetches and builds nothing. The next `build` does, and reads the library's own `mud-package.toml` when its source has one ([index.md](index.md), "The library's own file"): a `--git` or `--url` library whose author keeps its settings there needs nothing more in `mud.toml`.
 - In a folder with a `CMakeLists.txt` and no `mud.toml`, creates a wrapped manifest with `from-machine = ["*"]` ([wrapped.md](wrapped.md), "Open and isolated builds") before adding the dependency, so that the project builds as before but for that library, and prints a `Creating` line for `mud.toml` before `Adding`. Nothing is written when the command fails.
 - In a CMake project, adds what has to move together with an index package it is given ([wrapped.md](wrapped.md), "Packages that move together").
-- Prints `Adding <label> to dependencies` (or `to dev-dependencies`) for each, and why, after a colon, for one that came along.
+- Prints `Adding <label> to dependencies` (or `to dev-dependencies`) for each, and why, after a colon, for one that came along; then the `Available` line of `mud update` when a newer version lies beyond a breaking release.
 - Removes from `[cmake] from-machine` and `pkg-config-from-machine` each entry without `*` that is, ignoring case, the dependency's name, a `find` name it is given, or a `find` name of the index entry of its name, which a dependency with a source of its own takes its settings from too, in the same write and keeping every other byte; prints `Removing <entry> from [cmake] <key>: <name> answers it now` for each. A list written in a form `mud` cannot edit is an error whose help says to edit `mud.toml` by hand, and nothing is changed.
 
 Usage errors (exit 2), with nothing changed:
@@ -180,8 +180,9 @@ mud status
 ### `mud update`
 
 - Without names: every dependency. With names: those (duplicate names are ignored); a name that is neither a dependency nor in `mud.lock` is a usage error (exit 2). A package named in `[overrides]` is updated as any package only the graph needs: its entry is dropped and the next build pins it again.
-- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md). A library of the index gets its newest version, or the one named after `@`, which may be older than the pinned one, but not lower than what `mud.toml` asks for, nor another than the one its `[overrides]` names. One that only the graph needs is pinned to the version named; without one its entry is dropped.
-- Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When a library of the index went to a version with a higher first number, and no version was named, the line goes on: ``, a new major version: `mud update <name>@<old>` goes back``, or `only the old mud.lock goes back` when the index has no `<old>` any more or `mud.toml` asks for more by now. When nothing changed: `Updating nothing: mud.lock is up to date`.
+- What "resolve again" means for each kind of entry is in [lockfile.md](lockfile.md). A library of the index gets the newest version that fits together with the one it has, or the one named after `@`, which may be older than the pinned one, but not lower than what `mud.toml` asks for, nor another than the one its `[overrides]` names. One that only the graph needs is pinned to the version named; without one its entry is dropped, unless the newest version lies beyond a breaking release.
+- Prints one line per entry that changed: `Updating <name> <old> -> <new>`, `Updating <name> <new>` (or `Updating <name>` for an archive with no label detail) for an entry that was not pinned before, `Removing <name> from mud.lock` for a dropped entry. When a tag moved to a new commit while keeping its name (so old and new labels would match), `<old>` and `<new>` are the first ten characters of the old and new commits; for an archive whose hash changed, the first ten characters of the old and new SHA-256. When nothing changed: `Updating nothing: mud.lock is up to date`.
+- After them, one line for each library of the index that was updated without a version named and has a newer one beyond a breaking release ([index.md](index.md), "Which versions fit together"), whether its entry changed or not: ``Available <name> <newest>, which may break code written for <version>: `mud update <name>@<newest>` takes it``. Not for one whose version `[overrides]` settles.
 - Fetches and builds nothing.
 
 ### `mud index update`

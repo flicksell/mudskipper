@@ -225,6 +225,13 @@ struct AddRequest {
   std::string initial_manifest;
 };
 
+// A library that stays below a newer version, which may break code written for the one it is at.
+struct Held {
+  std::string name;
+  std::string version;
+  std::string beyond; // the newest version there is
+};
+
 struct Added {
   std::string name;
   std::string label; // "fmt 12.2.1"
@@ -233,6 +240,7 @@ struct Added {
   // removed from mud.toml in the same step.
   // Each as the key it was in and the name.
   std::vector<std::pair<std::string, std::string>> moved_from_machine = {};
+  std::optional<Held> held = {}; // when nobody named a version
 };
 
 struct AddResult {
@@ -268,15 +276,16 @@ struct Updated {
   std::string name;
   std::string before; // label before; empty when the lockfile had no such entry
   std::string after;  // label now; empty when the entry was dropped from the lockfile
-  // The version before, when the newest one was taken and has a higher first number: until the
-  // index says which versions fit together, that is what tells of a release that may break code.
-  std::string crossed = {};
-  bool can_go_back = false; // whether `mud update <name>@<crossed>` would be done
+};
+
+struct UpdateResult {
+  std::vector<Updated> changed; // only the entries that did
+  std::vector<Held> held;
 };
 
 // Resolves the named dependencies again (all of them when `names` is empty) and rewrites the
-// lockfile. Returns only the entries that changed. Fetches and builds nothing.
-Result<std::vector<Updated>> update_dependencies(const std::filesystem::path& project_root,
+// lockfile. Fetches and builds nothing.
+Result<UpdateResult> update_dependencies(const std::filesystem::path& project_root,
                                                  const std::vector<std::string>& names);
 
 } // namespace mud

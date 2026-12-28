@@ -4,6 +4,8 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
+- **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was. `mud add` does the same for a library that the project has already ([Breaking releases](docs/dependencies.md#breaking-releases)).
+- A version in `mud.toml` no longer means one beyond such a release: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
 - **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
 - **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
 - `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.

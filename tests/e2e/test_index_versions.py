@@ -35,6 +35,8 @@ GREET = {
 
 
 class VersionsTestCase(MudTestCase):
+    breaks_at = 0  # which number of num's versions breaks code: none, so that every version is one to move to
+
     def repo(self, name, files, tag=None):
         """Commits `files` to <tmp>/libs/<name>, made when it is not there. Returns its URL and the commit."""
         folder = self.tmp / "libs" / name
@@ -56,7 +58,8 @@ class VersionsTestCase(MudTestCase):
         value = 10 * int(version.split(".")[0])
         url, rev = self.repo("num", {"num.h": HEADER, "num.c": f'#include "num.h"\nint num(void) {{ return {value}; }}\n',
                                      "version": version}, f"v{version}")
-        return {"version": version, "git": url, "tag": f"v{version}", "rev": rev, **NUM, **keys}
+        breaks = {} if self.breaks_at is None else {"breaks-at": self.breaks_at}
+        return {"version": version, "git": url, "tag": f"v{version}", "rev": rev, **NUM, **breaks, **keys}
 
     def app(self, deps, more="", main=MAIN, name="app"):
         return self.make_project(name, {"mud.toml": manifest(deps, more), "src/main.cpp": main})
@@ -277,13 +280,12 @@ class Pinned(VersionsTestCase):
         self.registry({"num": versions})
         proj = self.app('num = "1.0"')
         self.runs(proj, 10)
-        # Across a major release, which it says, with a way back that works.
-        self.assertIn("Updating num 1.0 -> 3.0, a new major version: `mud update num@1.0` goes back\n",
+        self.assertIn("Updating num 1.0 -> 3.0\n",
                       self.mud("update", cwd=proj).err)
         self.runs(proj, 30)
         self.assertIn("Updating num 3.0 -> 1.0\n", self.mud("update", "num@1.0", cwd=proj).err)
         self.registry({"num": versions[1:]})
-        self.assertIn("Updating num 1.0 -> 3.0, a new major version: only the old mud.lock goes back\n",
+        self.assertIn("Updating num 1.0 -> 3.0\n",
                       self.mud("update", "num", cwd=proj).err)
         self.registry({"num": versions})
         self.assertIn("Updating num 3.0 -> 2.0\n", self.mud("update", "num@2.0", cwd=proj).err)
@@ -406,6 +408,182 @@ class Pinned(VersionsTestCase):
         res = self.runs(proj, 20, env=other)
         self.assertIn("which is not where the index's `num` comes from", res.err)
         self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), lock)
+
+
+class Breaking(VersionsTestCase):
+    """num as most libraries are: a new first number may break code (index.md, "Which versions fit together")."""
+    breaks_at = None
+    GREET_MAIN = '#include <cstdio>\n#include "greet/greet.hpp"\nint main() { std::printf("%d\\n", greet()); }\n'
+    HINT = "   Available num 2.1, which may break code written for {}: `mud update num@2.1` takes it\n"
+
+    def setUp(self):
+        super().setUp()
+        self.versions = [self.num("1.0"), self.num("1.1"), self.num("2.0"), self.num("2.1")]
+        self.registry({"num": self.versions})
+
+    def library(self, name, wanted):
+        """The entry for a mud project that asks for num `wanted`."""
+        self.made = getattr(self, "made", 0) + 1  # so that each is a commit of its own
+        url, rev = self.repo(name, {"made": str(self.made), **{
+            k.replace("greet", name): v.replace("@WANTED@", wanted).replace("greet", name) for k, v in GREET.items()}})
+        return f'{name} = {{ git = "{url}", rev = "{rev}" }}\n'
+
+    def test_update_stops_before_a_breaking_release_and_says_what_takes_it(self):
+        proj = self.app('num = "1.0"')
+        self.runs(proj, 10)
+        res = self.mud("update", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("    Updating num 1.0 -> 1.1\n" + self.HINT.format("1.1"), res.err)
+        self.assertEqual(self.pinned(proj), "1.1")
+        # With nothing to do, it says so again; the version named takes it.
+        for args in ((), ("num",)):
+            res = self.mud("update", *args, cwd=proj)
+            self.assertIn("    Updating nothing: mud.lock is up to date\n" + self.HINT.format("1.1"), res.err)
+        res = self.mud("update", "num@2.0", cwd=proj)
+        self.assertIn("Updating num 1.1 -> 2.0\n", res.err)
+        self.assertNotIn("Available", res.err)
+        # mud.toml still names 1.0, and the pin says where the project is.
+        self.assertNotIn("warning", self.runs(proj, 20).err)
+        res = self.mud("update", cwd=proj)
+        self.assertIn("Updating num 2.0 -> 2.1\n", res.err)
+        self.assertNotIn("Available", res.err)
+        # So does a mud.toml that was raised.
+        self.assertOk(self.mud("update", "num@1.0", cwd=proj))
+        (proj / "mud.toml").write_text(manifest('num = "2.0"'), encoding="utf-8")
+        self.assertIn("Updating num 1.0 -> 2.1\n", self.mud("update", cwd=proj).err)
+
+    def test_the_line_of_the_index_says_where_a_library_breaks(self):
+        self.breaks_at = 2
+        versions = [self.num("3.0"), self.num("3.0.1"), self.num("3.1")]
+        self.registry({"num": versions})
+        proj = self.app('num = "3.0"')
+        self.runs(proj, 30)
+        res = self.mud("update", cwd=proj)
+        self.assertIn("Updating num 3.0 -> 3.0.1\n   Available num 3.1, which may break code written for 3.0.1: "
+                      "`mud update num@3.1` takes it\n", res.err)
+        # A lockfile records nothing of it, so that every mud reads the file.
+        self.assertNotIn("breaks-at", (proj / "mud.lock").read_text(encoding="utf-8"))
+
+    def test_add_takes_the_newest_unless_the_project_has_the_library(self):
+        proj = self.app("")
+        res = self.mud("add", "num", cwd=proj)
+        self.assertIn("Adding num 2.1 to dependencies", res.err)
+        self.assertNotIn("Available", res.err)
+        # Pinned for `greet` alone, and then a dependency of the project too.
+        proj = self.app(self.library("greet", "1.0"), main=self.GREET_MAIN, name="has")
+        self.runs(proj, 110)
+        self.assertEqual(self.pinned(proj), "1.0")
+        res = self.mud("add", "num", cwd=proj)
+        self.assertIn("      Adding num 1.1 to dependencies\n" + self.HINT.format("1.1"), res.err)
+        self.runs(proj, 110)
+        self.assertOk(self.mud("remove", "num", cwd=proj))
+        self.assertIn("Adding num 2.0 to dependencies", self.mud("add", "num@2.0", cwd=proj).err)
+
+    def test_a_library_that_only_the_graph_needs_stays_before_a_breaking_release(self):
+        proj = self.app(self.library("greet", "1.0"), main=self.GREET_MAIN)
+        self.runs(proj, 110)
+        res = self.mud("update", cwd=proj)
+        self.assertIn("    Updating num 1.0 -> 1.1\n" + self.HINT.format("1.1"), res.err)
+        self.assertNotIn("Removing", res.err)
+        self.assertNotIn("Choosing", self.runs(proj, 110).err)
+        self.assertEqual(self.pinned(proj), "1.1")
+        self.assertIn(self.HINT.format("1.1"), self.mud("update", "num", cwd=proj).err)
+
+    def test_a_lowest_version_does_not_mean_one_beyond_a_breaking_release(self):
+        proj = self.app('num = "1.2"')
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 2)
+        error, help_line = self.assertErrorFormat(res, require_help=True)
+        self.assertIn("the index has no version of `num` from 1.2 on that code written for it works with: the next "
+                      "one, 2.0, may break it", error)
+        self.assertIn("it has 2.1, 2.0, 1.1, 1.0; name the one to use in mud.toml", help_line)
+        (proj / "mud.toml").write_text(manifest('num = "1"'), encoding="utf-8")
+        self.runs(proj, 10)
+
+    def test_two_parts_of_a_build_that_ask_for_what_does_not_fit_together(self):
+        together = ("a build has one version of a library: use versions of the two that go together, or build both "
+                    "with 2.0: ")
+        # The project and a library, whichever of them asks for more.
+        for own, wanted, message in (
+            ("1.0", "2.0", "mud.toml asks for `num` 1.0 and `greet` for 2.0"),
+            ("2.0", "1.0", "`greet` asks for `num` 1.0 and mud.toml for 2.0"),
+        ):
+            with self.subTest(own):
+                proj = self.app(self.library("greet", wanted) + f'num = "{own}"', main=self.GREET_MAIN, name=f"own{own[0]}")
+                for _ in range(2):  # the second build finds nothing that the first one pinned
+                    res = self.mud("build", cwd=proj)
+                    self.assertExit(res, 2)
+                    error, help_line = self.assertErrorFormat(res, require_help=True)
+                    self.assertIn(message + ", and code written for one may not work with the other", error)
+                    self.assertIn(together + "mud update num@2.0", help_line)
+                self.assertOk(self.mud("update", "num@2.0", cwd=proj))
+                res = self.runs(proj, 120)
+                warned = "warning: `greet` asks for `num` 1.0, and 2.0, which mud.lock pins, may not work with it\n"
+                self.assertEqual(res.err.count(warned), int(wanted == "1.0"), msg=res.err)
+        # Two libraries, and nothing in the project.
+        both = self.library("greet", "1.0") + self.library("hello", "2.0")
+        main = ('#include <cstdio>\n#include "greet/greet.hpp"\n#include "hello/hello.hpp"\n'
+                'int main() { std::printf("%d %d\\n", greet(), hello()); }\n')
+        proj = self.app(both, main=main, name="two")
+        for _ in range(2):
+            res = self.mud("build", cwd=proj)
+            self.assertExit(res, 2)
+            self.assertIn("`greet` asks for `num` 1.0 and `hello` for 2.0, and code written for one may not work "
+                          "with the other\n  help: " + together + 'num = "2.0" in [overrides] of mud.toml\n', res.err)
+        (proj / "mud.toml").write_text(manifest(both, '\n[overrides]\nnum = "2.0"\n'), encoding="utf-8")
+        self.assertNotIn("warning", self.runs(proj, "120 120").err)
+
+    def test_members_of_a_workspace_that_ask_for_what_does_not_fit_together(self):
+        proj = self.make_project("ws", {
+            "mud.toml": '[workspace]\nmembers = ["one", "two"]\n',
+            "one/mud.toml": manifest('num = "1.0"').replace('"app"', '"one"'), "one/src/main.cpp": MAIN,
+            "two/mud.toml": manifest("").replace('"app"', '"two"'), "two/src/main.cpp": MAIN})
+        # An add beside another member goes with it, and one that does not is refused.
+        res = self.mud("add", "num@2.0", cwd=proj / "two")
+        self.assertExit(res, 2)
+        self.assertIn("`one` asks for `num` 1.0 and `two` for 2.0", res.err)
+        self.assertNotIn("num", (proj / "two" / "mud.toml").read_text(encoding="utf-8"))
+        self.assertIn("Adding num 1.1 to dependencies", self.mud("add", "num", cwd=proj / "two").err)
+        (proj / "two" / "mud.toml").write_text(manifest('num = "2.0"').replace('"app"', '"two"'), encoding="utf-8")
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn("`one` asks for `num` 1.0 and `two` for 2.0", res.err)
+        self.assertOk(self.mud("update", "num@2.0", cwd=proj))
+        self.assertOk(self.mud("build", cwd=proj))
+
+    def test_a_lockfile_that_an_older_mud_wrote(self):
+        # mud 0.1.0 moved the pin across a major release, and let one version serve whoever asked for another.
+        two = self.versions[2]
+        greet = self.library("greet", "1.0")
+        url, rev = re.search(r'git = "([^"]+)", rev = "([^"]+)"', greet).groups()
+        lock = (f'# Generated by mud. Do not edit.\nversion = 2\n\n[[package]]\nname = "greet"\n'
+                f'source = "git+{url}?rev={rev}#{rev}"\n\n[[package]]\nname = "num"\nversion = "2.0"\n'
+                f'source = "git+{two["git"]}?tag=v2.0#{two["rev"]}"\nentry = \'\'\'\nname = "num"\nversion = "2.0"\n'
+                f'git = "{two["git"]}"\ntag = "v2.0"\nrev = "{two["rev"]}"\nbuild = "sources"\n\n[sources]\n'
+                f'files = ["num.c"]\nheaders = ["num.h"]\n\'\'\'\n')
+        proj = self.app(greet + 'num = "1.0"', main=self.GREET_MAIN)
+        (proj / "mud.lock").write_text(lock, encoding="utf-8", newline="\n")
+        res = self.runs(proj, 120)
+        self.assertIn("warning: `greet` asks for `num` 1.0, and 2.0, which mud.lock pins, may not work with it\n", res.err)
+        self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), lock)
+        self.assertIn("Updating num 2.0 -> 2.1\n", self.mud("update", "num", cwd=proj).err)
+
+    def test_a_withdrawn_pin_with_nothing_left_before_the_next_breaking_release(self):
+        proj = self.app('num = "1.1"')
+        self.runs(proj, 10)
+        self.registry({"num": [self.versions[0], {**self.versions[1], "withdrawn": "it forgets"}, *self.versions[2:]]})
+        shutil.rmtree(proj / ".mud")
+        self.assertIn("warning: `num` 1.1 is withdrawn: it forgets (`mud update num@2.1` takes another version)\n",
+                      self.runs(proj, 10).err)
+        res = self.mud("update", "num", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn("error: `num` 1.1 is withdrawn: it forgets\n  help: mud update num@2.1 takes the newest version, "
+                      "which may break code written for 1.1\n", res.err)
+        res = self.mud("update", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("it stays pinned, since the newest version is 2.1\n", res.err)
+        self.assertIn(self.HINT.format("1.1"), res.err)
+        self.assertEqual(self.pinned(proj), "1.1")
 
 
 PATCH = ("Returns what it should.\nUpstream: https://example.org/1\n\n"

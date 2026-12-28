@@ -152,10 +152,10 @@ Deletes the entries from `mud.toml` and `mud.lock`. What `mud add` brought along
 ### `mud update`
 
 ```text
-mud update [<name>...]
+mud update [<name>[@<version>]...]
 ```
 
-Fetches the newest index, looks tags and branches up again, and rewrites `mud.lock`, for all libraries or those named. It builds nothing. A library of the index gets its newest version, also across a major release, which the line about it then says. [Lockfile](lockfile.md#when-it-changes) has the details.
+Fetches the newest index, looks tags and branches up again, and rewrites `mud.lock`, for all libraries or those named. It builds nothing. A library of the index gets the newest version before a [breaking release](dependencies.md#breaking-releases). When there is a newer one beyond it, `mud` prints the command that takes it, `mud update <name>@<version>`. [Lockfile](lockfile.md#when-it-changes) has the details.
 
 ### `mud status`
 
