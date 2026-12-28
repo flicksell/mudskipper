@@ -3777,7 +3777,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
     // What says that a build folder is whole goes first: a program that has a file of it open
     // stops the removal half-way on Windows, and the next build then starts from nothing.
     std::ranges::sort(entries, {}, [&](const fs::path& entry) {
-      return std::pair(entry != state_path, entry);
+      return std::pair(entry.filename() != "state.json", entry);
     });
     for (const fs::path& entry : entries) {
       if (auto removed = remove_folder(entry); !removed) {
