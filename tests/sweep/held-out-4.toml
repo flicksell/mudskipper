@@ -106,13 +106,15 @@ setup = { linux = [
 from = "emulator"
 
 [[project]]
-# On Windows its build downloads Qt itself.
+# On Windows its build downloads Qt itself. Without FFmpeg, as its error offers: it takes version
+# 7 alone.
 name = "azahar"
 repo = "https://github.com/azahar-emu/azahar"
 tag = "2127.1.1"
 systems = ["linux", "windows"]
 size = "large"
 tests = false
+options = { ENABLE_FFMPEG = false }
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends build-essential clang clang-format cmake jackd libasound-dev libgl-dev libpipewire-0.3-dev libsndio-dev libssl-dev libsdl2-dev libx11-dev libxext-dev qt6-base-dev qt6-base-private-dev qt6-l10n-tools qt6-multimedia-dev qt6-tools-dev qt6-tools-dev-tools xorg-dev > /dev/null',
 ] }
@@ -231,15 +233,17 @@ from = "compiler"
 # ---------------------------------------------------------------------------------------------
 # Scientific
 [[project]]
-# The quick start of its installation guide, without the download of the regression tests. It
-# builds its own FFTW with make, which is not for Windows.
+# The quick start of its installation guide has GMX_BUILD_OWN_FFTW=ON, which it refuses with
+# Ninja: FFTW is the one of the machine, its next choice.
 name = "gromacs"
 repo = "https://github.com/gromacs/gromacs"
 tag = "v2026.4"
 systems = ["linux"]
 size = "large"
 tests = false
-options = { GMX_BUILD_OWN_FFTW = true }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libfftw3-dev > /dev/null',
+] }
 from = "scientific"
 
 [[project]]

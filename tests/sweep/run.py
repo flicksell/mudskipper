@@ -498,8 +498,8 @@ def developer_environment(env: dict) -> dict:
 def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
                   env: dict) -> dict:
     """Plain CMake with Ninja on a copy of the clone: does the project build on this machine at
-    all, and what do its tests say? The copy keeps whatever a configure writes into its sources
-    away from mud's build."""
+    all, how long does a second build take, and what do its tests say? The copy keeps whatever a
+    configure writes into its sources away from mud's build."""
     folder = home / "c"  # short: Windows paths must stay under 260 characters
     copy = folder / src.name
     result = {"result": "fail", "seconds": None, "first_error": ""}
@@ -527,6 +527,8 @@ def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
                 break
         else:
             result.update({"result": "built", "seconds": round(time.monotonic() - started, 1)})
+            again = run([program or command[0], *command[1:]], home, log, 30 * 60, env)
+            result["rebuild_s"] = again["seconds"] if again["exit"] == 0 else None
             if project.get("tests", True):
                 mark = log.stat().st_size
                 program = shutil.which("ctest", path=env.get("PATH") or env.get("Path")) or "ctest"
@@ -833,7 +835,9 @@ def table(results: list[dict]) -> str:
             " ".join(filter(None, (control.get("result"), seconds(control.get("seconds"))))),
             outcome(r), ", ".join(r["adds"]),
             seconds(r["build_s"] if r["status"] == "built" else r["total_s"]),
-            seconds(r["rebuild_s"]) or r.get("rebuild", ""), test_text if r["status"] == "built" else "",
+            (seconds(r["rebuild_s"]) or r.get("rebuild", ""))
+            + (f"; plain CMake {seconds(control['rebuild_s'])}" if control.get("rebuild_s") else ""),
+            test_text if r["status"] == "built" else "",
             run_text if r["status"] == "built" else "", cls,
             (r["first_error"] or "")[:300], control.get("first_error", "")[:300])) + " |")
     return "\n".join(rows)
