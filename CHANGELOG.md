@@ -2,7 +2,7 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
-## Unreleased
+## 0.1.1
 
 Fixed:
 

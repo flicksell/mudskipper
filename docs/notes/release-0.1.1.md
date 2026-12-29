@@ -25,15 +25,22 @@ The programs are not signed. An archive downloaded with a browser is held back b
 ## What is fixed
 
 - **Windows: `mud` ended without a word** when the name of the user or of a folder had a letter outside ASCII, such as `José`.
+- **Windows: a failed `assert`, or an exception that nothing catches, stopped `mud test` and `mud run`** at a window that waited for an answer. The test now fails, and both say what ended the program.
+- **Windows: a build went on for minutes when another program held one of its files**, such as a virus scanner. It now ends at once and names the file.
 - **Alpine and NixOS: nothing could be built** until `MUD_CMAKE` and `MUD_NINJA` were set. `mud` now uses the system's CMake and Ninja where those it downloads cannot run.
 - **A build that was interrupted could leave a wrong result.** After Ctrl-C, a killed `mud`, a full disk, a clock that was set back or files that were deleted from `mud`'s folder, the next run now goes on from there, and makes again what was damaged.
 - **A version under `[overrides]` was not always the one that was built**, among others in a workspace and when `mud.lock` had a higher one. A pinned version such as `1.1.1w` could be lost when the index no longer had it.
+- **Linux: another compiler put first on `PATH` was not used** by a project that had been built before, which still said that all was built. The next build now uses it.
 - **macOS: a program for an older macOS, or for both processors, got libraries for this Mac only.** They are now built for the deployment target and the architectures that the project sets.
 - **macOS: an isolated CMake project could get the header of the SDK's zlib** with the library of `mud`'s, of another version.
 - **An updated compiler or SDK was not noticed** by the next build. It is now, and the build says why it builds the libraries again.
 - **An existing CMake project could stop building after `mud add` moved a library**, or build with the header of the machine's copy. The store's headers now come first, and what has to move together moves in one `mud add`.
 - **Windows: Ctrl-C did not end a build** while a step paid no heed to it.
 - **A download from a server that sends nothing more** waited for ever. It now ends after a minute, with what to do.
+- **A program that crashed under `mud run` ended without a word.** `mud` now says what ended it.
+- **A zip archive with a symbolic link in it was refused**, and GitHub's archives of many repositories have one.
+- **Windows: a project in a folder with `&` or `^` in its name**, such as `R&D`, did not link.
+- **A home folder with a space in its path** could have libraries refused for a folder of the name up to the space (`ann lee` beside `ann`).
 - **Windows: a file in use or a path that is too long** gave an error of CMake or the linker. `mud` now names the file, or says how long the path is and how long it may be.
 - **A merge conflict in `mud.lock`** was reported as a mistake in the file, with the advice to delete it, which moves every library to its newest version. The error now says how to resolve it and keep the pins.
 - **macOS: when Apple's developer tools were installed and did not answer**, for example after a system update, errors and `mud doctor` did not say so.
