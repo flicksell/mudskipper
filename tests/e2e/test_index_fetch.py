@@ -228,6 +228,60 @@ class IndexFetchTest(MudTestCase):
         self.assertExit(res, 1)
         self.assertIn("FORMAT: the index has format 2, and this mud reads up to 1", res.err)
 
+    def test_what_the_index_lacks_may_be_in_the_one_that_needs_a_newer_mud(self):
+        source = self.index_repo({"basic-opts": self.opts_entry(10)})
+        env = self.env_with(source)
+        self.assertOk(self.mud("index", "update", env=env))
+        may = ("the newest index may have it, and needs a newer mud: "
+               "https://github.com/flicksell/mudskipper/releases\n")
+        # A library whose own CMake asks for one that no index here has.
+        asks, _ = self.lib_repo("basic-mid")
+        asks_rev = self.lib_commit("basic-mid", {"CMakeLists.txt": (
+            "cmake_minimum_required(VERSION 3.20)\nproject(asks C)\nfind_package(Nowhere REQUIRED)\n")})
+        main = {"src/main.cpp": "int main() { return 0; }\n"}
+        empty = self.make_project("empty", {"mud.toml": manifest(), **main})
+
+        def project(name, line):
+            return self.make_project(name, {"mud.toml": manifest(f"\n[dependencies]\n{line}\n"), **main})
+
+        cases = (
+            (("add", "newlib"), empty, "`newlib` is not in the index"),
+            (("add", "basic-opts@1.5"), empty, "the index has no version 1.5 of `basic-opts`"),
+            (("info", "newlib"), empty, "`newlib` is not in the index"),
+            (("info", "basic-opts@1.5"), empty, "the index has no version 1.5 of `basic-opts`"),
+            (("build",), project("name", 'newlib = "1"'), "`newlib` is not in the index"),
+            (("build",), project("high", 'basic-opts = "1.5"'), "`basic-opts` asks for version 1.5 or higher"),
+            (("build",), project("asks", f'asks = {{ git = "{asks}", rev = "{asks_rev}" }}'),
+             "which is neither a dependency nor in the index"),
+        )
+
+        def errors(quiet=()):
+            found = []
+            for command, folder, message in cases:
+                res = self.mud(*command, *quiet, cwd=folder, env=env)
+                self.assertNotEqual(res.code, 0, msg=repr(res))
+                self.assertIn(message, res.err)
+                found.append(res.err)
+            return found
+
+        # The index has nothing newer: nothing is said of one.
+        for text in errors():
+            self.assertNotIn("newer mud", text)
+        self.add_to_index({}, index_format=2)
+        self.assertExit(self.mud("index", "update", env=env), 1)
+        for (command, _, _), text in zip(cases, errors()):
+            with self.subTest(command):
+                self.assertEqual(text.count(may), 1, msg=text)
+                self.assertRegex(text.splitlines()[-1], "^  help: ")
+        # Also when the line that says it once was not shown.
+        [note] = (self.home / "index").glob("*/newer")
+        note.unlink()
+        self.assertIn(may, self.mud("add", "newlib", "--quiet", cwd=empty, env=env).err)
+        # Another error says nothing of it.
+        res = self.mud("remove", "newlib", cwd=empty, env=env)
+        self.assertExit(res, 2)
+        self.assertNotIn("newer mud", res.err)
+
     def test_a_name_the_copy_lacks_refreshes_and_a_failed_refresh_is_a_warning(self):
         source = self.index_repo({"basic-leaf": self.leaf_entry()})
         env = self.env_with(source)

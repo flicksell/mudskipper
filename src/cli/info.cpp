@@ -186,7 +186,7 @@ Result<int> info_command(std::string_view asked, const std::filesystem::path& cw
     const std::string_view version = asked.substr(name.size() + 1);
     entry = is_library_version(version) ? index->find(name, version) : nullptr;
     if (entry == nullptr) {
-      return fail("the index has no version " + std::string(version) + " of " + ticked(name),
+      return fail_index_lacks("the index has no version " + std::string(version) + " of " + ticked(name),
                   "`" + std::string(names::tool) + " info " + std::string(name) + "` lists those it has",
                   exit_usage);
     }
@@ -199,7 +199,7 @@ Result<int> info_command(std::string_view asked, const std::filesystem::path& cw
                                   std::string(names::tool) + " info " + guess->name
                             : "did you mean " + ticked(guess->name) + "?";
     }
-    return fail(ticked(name) + " is not in the index", help, exit_usage);
+    return fail_index_lacks(ticked(name) + " is not in the index", help);
   }
 
   std::string out;
