@@ -46,6 +46,13 @@ struct Command {
   bool terminal = false;
 };
 
+// How a program ended when a signal of its own fault, or SIGKILL, ended it: "SIGSEGV
+// (segmentation fault)"; on Windows, the fault: "an access violation (0xC0000005)". Empty for any
+// other end.
+struct Ended {
+  std::string by;
+};
+
 struct Captured {
   int exit_code = 0;
   std::string out;
@@ -61,13 +68,10 @@ struct Captured {
 // An interrupt (Ctrl-C) while a child runs is the child's to act on, which it gets as well: Ninja
 // takes away what its steps left half-written, and a program may end in its own way. run() then
 // returns as always.
-// `crash`, when given, is set to what ended a child that did not end by itself, such as
-// "segmentation fault", and is left alone otherwise.
-Result<int> run(const Command& command, std::string* crash = nullptr);
+Result<int> run(const Command& command, Ended* ended = nullptr);
 
-// What an exit code of Windows says of a program that the system ended, or could not start; empty for
-// one that a program ends with by itself, and for Ctrl-C.
-std::string windows_crash(std::uint32_t code);
+// Ended::by of a program on Windows with this exit code.
+std::string windows_ended_by(std::uint32_t code);
 
 // Runs with stdout and stderr captured and stdin closed. When this process was interrupted
 // meanwhile it ends here, once the child has; with `on_output` the caller first says what it has

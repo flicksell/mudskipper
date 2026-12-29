@@ -1,9 +1,12 @@
 #include "util/build_output.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <utility>
 
 #include "util/log.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {
@@ -105,6 +108,37 @@ std::string in_use_help(std::string_view output) {
     }
   }
   return {};
+}
+
+std::vector<std::string> ended_tests(std::string_view junit) {
+  std::vector<std::string> out;
+  // <testcase name="parse" ...> <failure message="Exit code 0xc0000409"/> ... </testcase>
+  constexpr std::string_view test = "<testcase name=\"";
+  constexpr std::string_view failure = "<failure message=\"";
+  constexpr std::string_view number = "Exit code 0x";
+  for (std::size_t at = junit.find(test); at != std::string_view::npos;) {
+    const std::size_t next = junit.find(test, at + 1);
+    const std::string_view one = junit.substr(at + test.size(), next - at - test.size());
+    at = next;
+    const std::size_t failed = one.find(failure);
+    if (failed == std::string_view::npos) {
+      continue;
+    }
+    std::string_view why = one.substr(failed + failure.size());
+    why = why.substr(0, why.find('"'));
+    std::string by;
+    if (why == "SEGFAULT") { // CTest has one word for both
+      by = "an access violation or a stack overflow";
+    } else if (why.starts_with(number)) {
+      std::uint32_t code = 0;
+      std::from_chars(why.data() + number.size(), why.data() + why.size(), code, 16);
+      by = windows_ended_by(code);
+    }
+    if (!by.empty()) {
+      out.push_back("test `" + std::string(one.substr(0, one.find('"'))) + "` was ended by " + by);
+    }
+  }
+  return out;
 }
 
 std::string without_colour(std::string_view text) {

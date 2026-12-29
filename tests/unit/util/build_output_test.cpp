@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <vector>
 #include <string_view>
 
 #include "test_support.hpp"
@@ -150,6 +151,19 @@ TEST_CASE("a library or an object file that a scanner holds is told from one tha
   CHECK(mud::in_use_help("C:\\app\\a.cpp : fatal error C1083: Cannot open compiler generated file: "
                          "'C:\\app\\.mud\\a.cpp.obj': Permission denied\r\n")
             .starts_with("`a.cpp.obj` is open in another program, "));
+}
+
+TEST_CASE("the tests that Windows ended are told in words") {
+  const std::vector<std::string> ended = mud::ended_tests(
+      "<testsuite>\n\t<testcase name=\"fine\" status=\"run\">\n\t</testcase>\n"
+      "\t<testcase name=\"wrong\" status=\"fail\">\n\t\t<failure message=\"Failed\"/>\n\t</testcase>\n"
+      "\t<testcase name=\"bad\" status=\"fail\">\n\t\t<failure message=\"SEGFAULT\"/>\n\t</testcase>\n"
+      "\t<testcase name=\"gone\" status=\"fail\">\n\t\t<failure message=\"Exit code 0xc0000409&#10;\"/>\n"
+      "\t</testcase>\n</testsuite>\n");
+  REQUIRE(ended.size() == 2);
+  CHECK(ended[0] == "test `bad` was ended by an access violation or a stack overflow");
+  CHECK(ended[1].starts_with("test `gone` was ended by abort(), "));
+  CHECK(mud::ended_tests("").empty());
 }
 
 TEST_CASE("Ninja's output: why the build stopped is shown when nothing else says it") {

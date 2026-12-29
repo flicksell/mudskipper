@@ -3913,17 +3913,6 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   return {};
 }
 
-// Runs a program of the user's, and says so when it crashed, of which nothing is on the screen else:
-// Windows is silent, and the shell elsewhere tells only of its own children.
-Result<int> run_and_say(const Command& program, const fs::path& file) {
-  std::string crash;
-  auto code = run(program, &crash);
-  if (!crash.empty()) {
-    warning(ticked(file.filename().string()) + " crashed: " + crash);
-  }
-  return code;
-}
-
 // Says what runs, and runs it: a program of the build, for a target through the emulator its toolchain file names, as
 // CTest does.
 Result<int> run_built(Command program, const BuildOptions& options) {
@@ -3936,10 +3925,20 @@ Result<int> run_built(Command program, const BuildOptions& options) {
     file += known->second.suffix;
     program.program = file;
   }
-  status("Running", generic_relative(file, options.project_root));
+  const std::string name = generic_relative(file, options.project_root);
+  status("Running", name);
+  // The shell says what ended a program that it starts itself, and nobody that of one mud starts.
+  const auto run_and_say = [&]() -> Result<int> {
+    Ended ended;
+    auto ran = run(program, &ended);
+    if (!ended.by.empty()) {
+      print_error(Error{ticked(name) + " was ended by " + ended.by, {}, exit_failure});
+    }
+    return ran;
+  };
   if (known == state.built_for.end()) {
     detail(display(program));
-    return run_and_say(program, file);
+    return run_and_say();
   }
   const std::vector<std::string>& emulator = known->second.emulator;
   if (!emulator.empty()) {
@@ -3948,7 +3947,7 @@ Result<int> run_built(Command program, const BuildOptions& options) {
     program.program = emulator.front();
   }
   detail(display(program));
-  auto ran = run_and_say(program, file);
+  auto ran = run_and_say();
   if (!ran && emulator.empty()) {
     return fail(ticked(generic_relative(file, options.project_root)) + " is for " +
                     known->second.name + ", and this machine cannot start it",
@@ -4218,6 +4217,13 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     // CTest is installed beside CMake.
     ctest.program = tools->cmake.parent_path() / "ctest";
     ctest.args = {"--test-dir", path_of(folder).generic_string(), "--output-on-failure"};
+    // Its results once more, for what mud says of them on Windows.
+    const fs::path results = path_of(folder) / "mud-tests.xml";
+    if (this_os() == Os::windows) {
+      std::error_code error;
+      fs::remove(results, error);
+      ctest.args.insert(ctest.args.end(), {"--output-junit", results.generic_string()});
+    }
     if (!chosen.empty()) {
       ctest.args.insert(ctest.args.end(), {"-R", exact_names(chosen)});
     }
@@ -4241,6 +4247,11 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
       return std::unexpected(code.error());
     }
     passed = passed && *code == 0;
+    if (*code != 0 && this_os() == Os::windows) {
+      for (const std::string& test : ended_tests(read_file(results).value_or(""))) {
+        print_error(Error{test, {}, exit_failure});
+      }
+    }
   }
   if (const State state = read_state(work_dir(options) / "state.json");
       !passed) {

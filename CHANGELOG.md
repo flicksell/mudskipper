@@ -30,10 +30,10 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
 - A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
 - On Nix, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
-- **A failed `assert` in a test no longer stops `mud test` on Windows** at a window that waits for an answer, which nobody sees on a build server. The test fails and shows its message. The same goes for an exception that nobody catches.
+- **A failed `assert` or an exception that nothing catches no longer stops `mud test` and `mud run` on Windows** at a window that waits for an answer, which nobody sees on a build server. The program ends and its message is shown.
 - **A build on Windows ends with the reason when another program holds one of its files**, such as a virus scanner. With `build.ninja` held it went on for minutes, and with others it said only that building had failed.
 - A project works in a folder whose name has a `&` or a `^` on Windows, such as `R&D`. A `;`, which CMake cannot have in a path, is an error that says so.
-- `mud run` says when the program crashed, and of what. It ended without a word.
+- `mud run` says so when your program crashes: `was ended by SIGSEGV (segmentation fault)`, or on Windows `was ended by an access violation (0xC0000005)`. It ended without a word. On Windows `mud test` says it of each test.
 - `mud doctor` no longer calls a working MinGW a fault. Without Visual Studio and with a `g++` on `PATH`, the error says how to use that one. With `clang++` and no Visual Studio, it says that this is missing.
 - A `cpp` that the compiler does not have is said to be the reason, also in a project with libraries.
 - A CMake project whose own `Find<Name>.cmake` declares the library with `FetchContent` gets it from `mud`'s store, and `mud add` moves it over. It failed with targets that exist already. `mud status` no longer says of such a module, or of one that only asks for other packages, that it comes from this machine.

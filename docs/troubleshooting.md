@@ -427,15 +427,21 @@ error: building `p1` failed
 
 **Fix:** set [`msvc-runtime`](manifest.md#build) for the whole project. In a CMake project, give all targets that link libraries the same runtime.
 
-### A program ends without a word
+### `was ended by`
 
 ```text
-warning: `app` crashed: segmentation fault
+error: `.mud/build/dev/bin/app` was ended by SIGSEGV (segmentation fault)
 ```
 
-On Windows the reason comes with its number, such as `access violation (0xC0000005)`.
+On Windows:
 
-**Fix:** start the program in a debugger, which stops at the line. On Windows, a debug build that fails an `assert` or does not catch an exception opens a window instead and waits for your answer. `mud test` prints what such a window would say, and goes on.
+```text
+error: `.mud/build/dev/bin/app` was ended by an access violation (0xC0000005)
+```
+
+**Cause:** the program did not end by itself: it used memory that is not its own, called itself without end, or stopped at a failed `assert` or an exception that nothing catches.
+
+**Fix:** start it in a debugger, which stops at the line. In a project with its own CMake files on Windows, a debug build that fails an `assert` opens a window and waits for your answer, as it does without `mud`.
 
 ### Tests that register themselves do not run
 

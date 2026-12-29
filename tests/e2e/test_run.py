@@ -1,5 +1,7 @@
 """End-to-end tests for `mud run`."""
 
+import sys
+import unittest
 from pathlib import Path
 
 from mudtest import MudTestCase
@@ -52,22 +54,6 @@ class RunTest(MudTestCase):
         self.assertEqual(res.out, "stdin:first line\nstdin:second line\n", msg=repr(res))
         self.assertIn("PROGRAM_STDERR_MARKER", res.err, msg=repr(res))
 
-    def test_a_program_that_crashes_is_said_to_and_one_that_ends_with_a_code_is_not(self):
-        proj = self.make_project("falls", {
-            "mud.toml": '[package]\nname = "falls"\nversion = "0.1.0"\n',
-            "src/main.cpp": "#include <cstdlib>\n"
-                            "int main(int argc, char** argv) {\n"
-                            "  if (argc > 1) return std::atoi(argv[1]);\n"
-                            "  int* volatile nowhere = nullptr;\n"
-                            "  *nowhere = 1;\n"
-                            "}\n"})
-        fallen = self.mud("run", cwd=proj)
-        self.assertNotEqual(fallen.code, 0, msg=repr(fallen))
-        self.assertRegex(fallen.err, r"warning: `falls(\.exe)?` crashed: \w+", msg=repr(fallen))
-        ended = self.mud("run", "--", "139", cwd=proj)
-        self.assertExit(ended, 139)
-        self.assertNotIn("crashed", ended.err, msg=repr(ended))
-
     def test_run_returns_program_exit_code(self):
         proj = self.project("run-behavior")
 
@@ -75,6 +61,15 @@ class RunTest(MudTestCase):
             with self.subTest(exit_code=code):
                 res = self.mud("run", "--", "--exit", str(code), cwd=proj)
                 self.assertExit(res, code)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows has no signals")
+    def test_run_says_what_ended_a_program_that_crashed(self):
+        proj = self.make_project("crash", {
+            "mud.toml": '[package]\nname = "crash"\nversion = "0.1.0"\n',
+            "src/main.cpp": "#include <csignal>\nint main() { std::raise(SIGSEGV); }\n"})
+        res = self.mud("run", cwd=proj)
+        self.assertExit(res, 139)
+        self.assertIn("error: `.mud/build/dev/bin/crash` was ended by SIGSEGV (segmentation fault)", res.err)
 
     def test_run_preserves_cwd_when_invoked_from_subdirectory(self):
         proj = self.project("run-behavior")

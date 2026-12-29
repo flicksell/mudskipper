@@ -168,15 +168,42 @@ class WindowsConsole(MudTestCase):
                 again = self.mud("build", cwd=proj)
                 self.assertNotIn("Building", again.err, msg=repr(again))
 
-    def test_a_failed_assert_ends_a_test_and_is_shown(self):
-        proj = self.app(**{
-            "tests/check.cpp": "#include <cassert>\nint main() { assert(1 + 1 == 3); }\n",
-            "tests/thrown.cpp": '#include <stdexcept>\nint main() { throw std::runtime_error("no"); }\n',
-            "tests/fine.cpp": "int main() {}\n"})
-        tested = self.mud("test", cwd=proj, timeout=120)
+    def test_what_ended_a_program_or_a_test_is_said_and_no_window_waits(self):
+        violation, overflow = "an access violation (0xC0000005)", "a stack overflow (0xC00000FD)"
+        aborted = "abort(), as after an exception that nothing catches or a failed assert (0xC0000409)"
+        ways = {
+            "violation": (violation, "int* volatile p = nullptr; *p = 1;"),
+            "overflow": (overflow, "std::printf(\"%d\", deeper(argc));"),
+            "aborts": (aborted, "std::abort();"),
+            "thrown": (aborted, 'throw std::runtime_error("no");'),
+            "asserts": (aborted, "assert(argc == 99);")}
+        head = ("#include <cassert>\n#include <cstdio>\n#include <cstdlib>\n#include <stdexcept>\n"
+                "int deeper(int n) { volatile char room[4096] = {}; room[0] = char(n); return deeper(n + 1) + room[0]; }\n")
+        files = {}
+        for name, (_, code) in ways.items():
+            for file in (f"src/bin/{name}.cpp", f"tests/{name}.cpp"):
+                files[file] = f"{head}int main(int argc, char**) {{ (void)argc; {code} return 0; }}\n"
+        proj = self.make_project("ends", {
+            "mud.toml": '[package]\nname = "ends"\nversion = "0.1.0"\n[build]\nwarnings = "none"\n',
+            "tests/fine.cpp": "int main() {}\n", "tests/one.cpp": "int main() { return 1; }\n", **files})
+        for profile in ([], ["--release"]):
+            for name, (by, _) in ways.items():
+                if profile and name in ("overflow", "asserts"):  # the optimiser and NDEBUG leave nothing of them
+                    continue
+                with self.subTest(name, profile=profile):
+                    ran = self.mud("run", *profile, "--bin", name, cwd=proj, timeout=300)
+                    self.assertNotEqual(ran.code, 0, msg=repr(ran))
+                    self.assertRegex(ran.err, rf"error: `\.mud/build/\w+/bin/{name}(\.exe)?` was ended by {re.escape(by)}\n",
+                                     msg=repr(ran))
+        tested = self.mud("test", cwd=proj, timeout=300)
         self.assertExit(tested, 1)
-        self.assertIn("1 + 1 == 3", tested.out + tested.err, msg=repr(tested))
-        self.assertIn("2 tests failed out of 3", tested.out + tested.err, msg=repr(tested))
+        self.assertIn("argc == 99", tested.out + tested.err, msg=repr(tested))
+        self.assertIn("6 tests failed out of 7", tested.out + tested.err, msg=repr(tested))
+        for name in ("violation", "overflow"):
+            self.assertIn(f"error: test `{name}` was ended by an access violation or a stack overflow\n", tested.err)
+        for name in ("aborts", "thrown", "asserts"):
+            self.assertIn(f"error: test `{name}` was ended by {aborted}\n", tested.err, msg=repr(tested))
+        self.assertNotIn("`one` was ended", tested.err)
 
     def test_a_path_that_is_too_long_is_the_reason_given(self):
         deep = self.tmp

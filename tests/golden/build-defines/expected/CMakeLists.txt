@@ -36,21 +36,28 @@ set(MUD_TESTS test_defines)
 set(MUD_TARGETS bin_flags test_defines)
 
 if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # What a failed test says is printed, not shown in a window that waits.
-  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-test-report.cpp" CONTENT [=[
+  # A program that aborts says so and ends, and opens no window that waits.
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
 #include <crtdbg.h>
-static int __cdecl mud_test_report(void) {
+#include <intrin.h>
+#include <signal.h>
+static void __cdecl mud_aborted(int signal_number) {
+  (void)signal_number;
+  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
+}
+static int __cdecl mud_no_window(void) {
   _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
   _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
   _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
   _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  signal(SIGABRT, mud_aborted);
   return 0;
 }
 #pragma section(".CRT$XIU", long, read)
-__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_test_report_first)(void) = mud_test_report;
+__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
 ]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-test-report.cpp")
+  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
+    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
   endforeach()
 endif()
 # [build] warnings = "all", warnings-as-errors = true

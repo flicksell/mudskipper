@@ -60,7 +60,7 @@ $ mud add doctest --dev
       Adding doctest 2.5.3 to dev-dependencies
 ```
 
-A failing test prints its output, and `mud test` exits with 1. On Windows too, a failed `assert` or an exception that nobody catches ends the test with its message, and opens no window.
+A failing test prints its output, and `mud test` exits with 1. On Windows too, a failed `assert` or an exception that nothing catches ends the test, or the program of `mud run`, with its message, and opens no window.
 
 ## Language standard and warnings
 

@@ -236,10 +236,10 @@ TEST_CASE("exit by signal is reported as 128 plus the signal number") {
 }
 
 TEST_CASE("an exit code of Windows says what ended a program, and one of its own says nothing") {
-  CHECK(mud::windows_crash(0xC0000005).starts_with("access violation (0xC0000005)"));
-  CHECK(mud::windows_crash(0xC0000142) == "exception 0xC0000142");
+  CHECK(mud::windows_ended_by(0xC0000005) == "an access violation (0xC0000005)");
+  CHECK(mud::windows_ended_by(0xC0000142) == "the exception 0xC0000142");
   for (const std::uint32_t own : {0u, 1u, 3u, 0xC000013Au, 0xFFFFFFFFu}) {
-    CHECK(mud::windows_crash(own).empty());
+    CHECK(mud::windows_ended_by(own).empty());
   }
 }
 

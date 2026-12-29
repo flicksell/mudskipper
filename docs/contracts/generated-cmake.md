@@ -82,7 +82,7 @@ In this order:
 5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies in either table.
 6. The library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`.
 7. `enable_testing()`, when there are tests or an escape-hatch script, which may add some, and one `add_test(NAME <name> COMMAND test_<name> WORKING_DIRECTORY "${MUD_PROJECT_DIR}")` per test.
-8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`. When there are tests, a block for MSVC and `clang-cl` in the `dev` profile follows. It adds a source of `mud`'s own, `mud-test-report.cpp` (`.c` in a package without C++), to each test. The debug runtime of Visual C++ tells of a failed `assert()` and of an uncaught exception in a window that waits for an answer; with that source it writes to the standard error output, and the test fails like any other. A program is left as Visual C++ makes it.
+8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`. When there are programs or tests, a block for MSVC and `clang-cl` in the `dev` profile follows. It adds a source of `mud`'s own, `mud-no-window.cpp` (`.c` in a package without C++), to each. The debug runtime of Visual C++ tells of a failed `assert()` and of an exception that nothing catches in a window that waits for an answer; with that source it writes to the standard error output, and the program ends with the status a release build has (0xC0000409), by which `mud run` and `mud test` say what ended it. A handler for `SIGABRT` or a report mode that the program sets itself comes after it and counts.
 9. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists.
 
 A package without dependencies gets no `mud-deps.cmake`, no `include` of it and none of those link lines: its generated text is what milestone 0 wrote.
@@ -212,21 +212,28 @@ set(MUD_TESTS test_world)
 set(MUD_TARGETS game bin_game test_world)
 
 if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # What a failed test says is printed, not shown in a window that waits.
-  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-test-report.cpp" CONTENT [=[
+  # A program that aborts says so and ends, and opens no window that waits.
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
 #include <crtdbg.h>
-static int __cdecl mud_test_report(void) {
+#include <intrin.h>
+#include <signal.h>
+static void __cdecl mud_aborted(int signal_number) {
+  (void)signal_number;
+  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
+}
+static int __cdecl mud_no_window(void) {
   _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
   _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
   _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
   _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  signal(SIGABRT, mud_aborted);
   return 0;
 }
 #pragma section(".CRT$XIU", long, read)
-__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_test_report_first)(void) = mud_test_report;
+__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
 ]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-test-report.cpp")
+  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
+    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
   endforeach()
 endif()
 # [build] warnings = "default"

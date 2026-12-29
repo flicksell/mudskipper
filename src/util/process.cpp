@@ -23,15 +23,16 @@ std::mutex start_mutex; // NoStarts
 
 } // namespace
 
-std::string windows_crash(std::uint32_t code) {
+std::string windows_ended_by(std::uint32_t code) {
   switch (code) {
-  case 0xC0000005: return "access violation (0xC0000005): it used memory that is not its own";
-  case 0xC00000FD: return "stack overflow (0xC00000FD)";
-  case 0xC0000094: return "division by zero (0xC0000094)";
-  case 0xC0000374: return "heap corruption (0xC0000374)";
-  case 0xC0000409: return "abort, or a failed check of the runtime (0xC0000409)";
-  case 0xC0000135: return "a DLL that it needs was not found (0xC0000135)";
-  case 0xC0000139: return "a DLL that it needs lacks a function (0xC0000139)";
+  case 0xC0000005: return "an access violation (0xC0000005)";
+  case 0xC00000FD: return "a stack overflow (0xC00000FD)";
+  case 0xC0000094: return "a division by zero (0xC0000094)";
+  case 0xC0000374: return "a damaged heap (0xC0000374)";
+  case 0xC0000409:
+    return "abort(), as after an exception that nothing catches or a failed assert (0xC0000409)";
+  case 0xC0000135: return "a DLL that was not found (0xC0000135)";
+  case 0xC0000139: return "a DLL that lacks a function it needs (0xC0000139)";
   case 0xC000013A: return {}; // Ctrl-C
   default: break;
   }
@@ -39,7 +40,7 @@ std::string windows_crash(std::uint32_t code) {
     return {};
   }
   char text[32];
-  std::snprintf(text, sizeof text, "exception 0x%08X", static_cast<unsigned>(code));
+  std::snprintf(text, sizeof text, "the exception 0x%08X", static_cast<unsigned>(code));
   return text;
 }
 
@@ -572,7 +573,7 @@ Utf8Console::~Utf8Console() {
   utf8_wanted = false;
 }
 
-Result<int> run(const Command& command, std::string* crash) {
+Result<int> run(const Command& command, Ended* ended) {
   // What this process has buffered comes before what the child writes.
   std::fflush(stdout);
   std::fflush(stderr);
@@ -587,8 +588,8 @@ Result<int> run(const Command& command, std::string* crash) {
   auto process =
       spawn(command, in.get(), out.get(), err.get(), holds_lock() ? job.get() : nullptr);
   auto code = process ? wait_for(*process, command) : std::unexpected(process.error());
-  if (code && crash != nullptr) {
-    *crash = windows_crash(static_cast<std::uint32_t>(*code));
+  if (code && ended != nullptr) {
+    ended->by = windows_ended_by(static_cast<std::uint32_t>(*code));
   }
   if (utf8_wanted) {
     console_in_utf8();
@@ -1148,20 +1149,20 @@ private:
   int told_[2] = {-1, -1};
 };
 
-// The words for a signal that ends a program for a fault of its own; empty for any other.
-std::string crash_of(int signal) {
+std::string fault_name(int signal) {
   switch (signal) {
-  case SIGSEGV: return "segmentation fault";
-  case SIGBUS: return "bus error";
-  case SIGABRT: return "abort";
-  case SIGFPE: return "arithmetic error, such as a division by zero";
-  case SIGILL: return "illegal instruction";
-  case SIGTRAP: return "trap";
+  case SIGSEGV: return "SIGSEGV (segmentation fault)";
+  case SIGBUS: return "SIGBUS (bus error)";
+  case SIGABRT: return "SIGABRT (abort)";
+  case SIGFPE: return "SIGFPE (arithmetic error)";
+  case SIGILL: return "SIGILL (illegal instruction)";
+  case SIGTRAP: return "SIGTRAP (trap)";
+  case SIGKILL: return "SIGKILL (killed)";
   default: return {};
   }
 }
 
-Result<int> wait_for(pid_t pid, const Command& command, std::string* crash = nullptr) {
+Result<int> wait_for(pid_t pid, const Command& command, Ended* ended = nullptr) {
   int status = 0;
   while (waitpid(pid, &status, 0) < 0) {
     if (errno != EINTR) {
@@ -1169,8 +1170,8 @@ Result<int> wait_for(pid_t pid, const Command& command, std::string* crash = nul
     }
   }
   if (WIFSIGNALED(status)) {
-    if (crash != nullptr) {
-      *crash = crash_of(WTERMSIG(status));
+    if (ended != nullptr) {
+      ended->by = fault_name(WTERMSIG(status));
     }
     return 128 + WTERMSIG(status);
   }
@@ -1189,7 +1190,7 @@ void end_if_interrupted() {
   raise(SIGINT);
 }
 
-Result<int> run(const Command& command, std::string* crash) {
+Result<int> run(const Command& command, Ended* ended) {
   const InterruptGuard guard;
   std::unique_lock starting(start_mutex);
   Keeper keeper;
@@ -1199,7 +1200,7 @@ Result<int> run(const Command& command, std::string* crash) {
   if (!pid) {
     return std::unexpected(pid.error());
   }
-  return wait_for(*pid, command, crash);
+  return wait_for(*pid, command, ended);
 }
 
 Result<Captured> capture(const Command& command) {

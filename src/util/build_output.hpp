@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "util/log.hpp"
 
@@ -62,6 +63,11 @@ private:
 // What to do about a program, a DLL, a library or an object file that a step could not write, because
 // it still runs or is open elsewhere; empty when `output` says no such thing.
 std::string in_use_help(std::string_view output);
+
+// "test `parse` was ended by an access violation (0xC0000005)", for each test of `junit`, CTest's
+// record of a run on Windows, that Windows ended. CTest names such an end by its number, or as
+// SEGFAULT; for the other systems it has the words itself.
+std::vector<std::string> ended_tests(std::string_view junit);
 
 // `text` without the escape sequences that colour it or clear to its line's end. Any other stays.
 std::string without_colour(std::string_view text);

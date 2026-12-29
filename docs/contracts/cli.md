@@ -83,7 +83,8 @@ They write:
 
 - With one executable, runs it. `--bin` picks one by name.
 - The program's stdin, stdout and stderr are passed through untouched.
-- `mud run` exits with the program's exit code. When the program did not end by itself, which nothing else on the screen says, a warning names it and the reason: ``warning: `app` crashed: segmentation fault``, on Windows ``warning: `app.exe` crashed: access violation (0xC0000005): it used memory that is not its own``. An interrupt is no crash.
+- `mud run` exits with the program's exit code. On Linux and macOS, one that a signal of its own fault or SIGKILL ended has 128 and the signal's number, and an error line says so: ``error: `.mud/build/dev/bin/app` was ended by SIGSEGV (segmentation fault)``. On Windows the line names the fault: `an access violation (0xC0000005)`, `a stack overflow (0xC00000FD)`, `abort(), as after an exception that nothing catches or a failed assert (0xC0000409)`, `a DLL that was not found (0xC0000135)`. In a `mud.toml` project no window opens at an `abort()` ([generated-cmake.md](generated-cmake.md)); one with its own CMake files keeps what the debug runtime does.
+- `mud test` on Windows says the same of each test that ended so, after CTest's list, which has only a number or `SEGFAULT` there: ``error: test `parse` was ended by an access violation or a stack overflow``. Elsewhere CTest's own words stand.
 
 ### `mud test`
 
