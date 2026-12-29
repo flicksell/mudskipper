@@ -9,27 +9,23 @@ permissions:
 
 jobs:
   arrayfire:
-    name: ArrayFire again
+    name: A library changed after its link
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: ./.github/actions/build-mud
       - shell: bash
         run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-          sudo apt-get update -q > /dev/null
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ninja-build libfreeimage-dev libboost-all-dev libopenblas-dev libfftw3-dev liblapacke-dev ocl-icd-opencl-dev opencl-headers libglfw3-dev libfontconfig-dev libglu1-mesa-dev libgl-dev > /dev/null
-          export MUD_HOME=/mnt/h MUD_INDEX=builtin; sudo mkdir -p /mnt/h /mnt/w; sudo chown -R "$USER" /mnt/h /mnt/w
-          mud="$PWD/build/mud"; cd /mnt/w
-          git clone -q --depth 1 --branch v3.10.1 --recursive https://github.com/arrayfire/arrayfire a
-          cp -r a b
-          cd a; "$mud" build > ../first.txt 2>&1 || { tail -40 ../first.txt; exit 1; }; tail -3 ../first.txt
-          ninja=$(ls "$MUD_HOME"/tools/ninja-*/ninja); cmake=$(ls "$MUD_HOME"/tools/cmake-*/*/bin/cmake)
-          echo "== after mud's first build"; "$ninja" -C .mud/build/dev -d explain -n 2>&1 | grep -v '^\[' | head -12
-          stat -c '%y %n' .mud/build/dev/src/api/unified/libaf.so* | head
-          for i in 2 3; do "$mud" build > ../again.txt 2>&1; echo "== build $i: $(tail -1 ../again.txt)"; "$ninja" -C .mud/build/dev -d explain -n 2>&1 | grep -v '^\[' | head -6; done
-          echo "== mud's CMake and Ninja alone"
-          cd ..; "$cmake" -G Ninja -S b -B o -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MAKE_PROGRAM="$ninja" > alone.txt 2>&1 || tail -30 alone.txt
-          "$ninja" -C o af > alone.txt 2>&1 || tail -30 alone.txt
-          "$ninja" -C o -d explain -n af 2>&1 | head -12
+          mkdir -p p t; cd t
+          curl -sfL https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz | tar xz
+          curl -sfLO https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip; unzip -q ninja-linux.zip -d n13
+          curl -sfLO https://github.com/ninja-build/ninja/releases/download/v1.11.1/ninja-linux.zip; unzip -qo ninja-linux.zip -d n11
+          curl -sfL https://github.com/Kitware/CMake/releases/download/v3.28.3/cmake-3.28.3-linux-x86_64.tar.gz | tar xz
+          t=$PWD; cd ../p
+          printf 'cmake_minimum_required(VERSION 3.20)\nproject(p C)\nadd_library(l SHARED l.c)\nadd_custom_command(TARGET l POST_BUILD COMMAND sleep 2 COMMAND ${CMAKE_OBJCOPY} --add-section .x=${CMAKE_SOURCE_DIR}/l.c $<TARGET_FILE:l>)\nadd_executable(e e.c)\ntarget_link_libraries(e l)\n' > CMakeLists.txt
+          echo 'int l(void) { return 0; }' > l.c; echo 'int l(void); int main(void) { return l(); }' > e.c
+          for c in 3.28.3 4.5.1; do for n in n11 n13; do for extra in "" "-DCMAKE_LINK_DEPENDS_USE_LINKER=OFF"; do
+            rm -rf b; $t/cmake-$c-linux-x86_64/bin/cmake -G Ninja -S . -B b -DCMAKE_MAKE_PROGRAM=$t/$n/ninja $extra > /dev/null
+            $t/$n/ninja -C b > /dev/null
+            echo "== CMake $c, $n $extra: $(grep -c 'dependency-file\|deps = gcc' b/build.ninja b/CMakeFiles/rules.ninja | tr '\n' ' ')"
+            $t/$n/ninja -C b -d explain -n > o.txt 2>&1 || true; grep -v '^\[' o.txt | head -3; tail -1 o.txt
+          done; done; done
