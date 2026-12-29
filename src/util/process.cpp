@@ -23,6 +23,26 @@ std::mutex start_mutex; // NoStarts
 
 } // namespace
 
+std::string windows_crash(std::uint32_t code) {
+  switch (code) {
+  case 0xC0000005: return "access violation (0xC0000005): it used memory that is not its own";
+  case 0xC00000FD: return "stack overflow (0xC00000FD)";
+  case 0xC0000094: return "division by zero (0xC0000094)";
+  case 0xC0000374: return "heap corruption (0xC0000374)";
+  case 0xC0000409: return "abort, or a failed check of the runtime (0xC0000409)";
+  case 0xC0000135: return "a DLL that it needs was not found (0xC0000135)";
+  case 0xC0000139: return "a DLL that it needs lacks a function (0xC0000139)";
+  case 0xC000013A: return {}; // Ctrl-C
+  default: break;
+  }
+  if (code < 0xC0000000 || code >= 0xD0000000) { // -1 and the like are the program's own
+    return {};
+  }
+  char text[32];
+  std::snprintf(text, sizeof text, "exception 0x%08X", static_cast<unsigned>(code));
+  return text;
+}
+
 NoStarts::NoStarts() { start_mutex.lock(); }
 NoStarts::~NoStarts() { start_mutex.unlock(); }
 
@@ -552,7 +572,7 @@ Utf8Console::~Utf8Console() {
   utf8_wanted = false;
 }
 
-Result<int> run(const Command& command) {
+Result<int> run(const Command& command, std::string* crash) {
   // What this process has buffered comes before what the child writes.
   std::fflush(stdout);
   std::fflush(stderr);
@@ -567,6 +587,9 @@ Result<int> run(const Command& command) {
   auto process =
       spawn(command, in.get(), out.get(), err.get(), holds_lock() ? job.get() : nullptr);
   auto code = process ? wait_for(*process, command) : std::unexpected(process.error());
+  if (code && crash != nullptr) {
+    *crash = windows_crash(static_cast<std::uint32_t>(*code));
+  }
   if (utf8_wanted) {
     console_in_utf8();
   }
@@ -1125,7 +1148,20 @@ private:
   int told_[2] = {-1, -1};
 };
 
-Result<int> wait_for(pid_t pid, const Command& command) {
+// The words for a signal that ends a program for a fault of its own; empty for any other.
+std::string crash_of(int signal) {
+  switch (signal) {
+  case SIGSEGV: return "segmentation fault";
+  case SIGBUS: return "bus error";
+  case SIGABRT: return "abort";
+  case SIGFPE: return "arithmetic error, such as a division by zero";
+  case SIGILL: return "illegal instruction";
+  case SIGTRAP: return "trap";
+  default: return {};
+  }
+}
+
+Result<int> wait_for(pid_t pid, const Command& command, std::string* crash = nullptr) {
   int status = 0;
   while (waitpid(pid, &status, 0) < 0) {
     if (errno != EINTR) {
@@ -1133,6 +1169,9 @@ Result<int> wait_for(pid_t pid, const Command& command) {
     }
   }
   if (WIFSIGNALED(status)) {
+    if (crash != nullptr) {
+      *crash = crash_of(WTERMSIG(status));
+    }
     return 128 + WTERMSIG(status);
   }
   return WEXITSTATUS(status);
@@ -1150,7 +1189,7 @@ void end_if_interrupted() {
   raise(SIGINT);
 }
 
-Result<int> run(const Command& command) {
+Result<int> run(const Command& command, std::string* crash) {
   const InterruptGuard guard;
   std::unique_lock starting(start_mutex);
   Keeper keeper;
@@ -1160,7 +1199,7 @@ Result<int> run(const Command& command) {
   if (!pid) {
     return std::unexpected(pid.error());
   }
-  return wait_for(*pid, command);
+  return wait_for(*pid, command, crash);
 }
 
 Result<Captured> capture(const Command& command) {
