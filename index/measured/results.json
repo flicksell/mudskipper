@@ -15,7 +15,11 @@
     "52159206976": {"date": "2026-12-27T22:30:17Z", "repository": "flicksell/mudskipper-index", "commit": "faf60ecee598644d88e3a4c017aedfeb1ee6d403", "mud": "v0.1.0", "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52179026083": {"date": "2026-12-27T22:58:01Z", "repository": "flicksell/mudskipper-index", "commit": "06ef800a525c7d64487ddae9e9b5cb126d052ca0", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52179074075": {"date": "2026-12-27T23:06:32Z", "repository": "flicksell/mudskipper-index", "commit": "2f5b53b818be709b1aa517e46ab26cdfbc1e7327", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "52347053406": {"date": "2026-12-28T17:46:57Z", "repository": "flicksell/mudskipper-index", "commit": "e253d72b9b611334e7bd55d545bd9524e80f26a0", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "52347053406": {"date": "2026-12-28T17:46:57Z", "repository": "flicksell/mudskipper-index", "commit": "e253d72b9b611334e7bd55d545bd9524e80f26a0", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52381759923": {"date": "2026-12-28T21:46:14Z", "repository": "flicksell/mudskipper-index", "commit": "b2f53aeb242a62a89d8828b023833ca342564ac8", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52387266424": {"date": "2026-12-28T21:59:58Z", "repository": "flicksell/mudskipper-index", "commit": "35237c8068e4b1a058ccbdd2d592bd3566ebb296", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52387311252": {"date": "2026-12-28T22:01:16Z", "repository": "flicksell/mudskipper-index", "commit": "b2e885a2e92f609078ba275daadea5e62b30982e", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52387293393": {"date": "2026-12-28T22:28:57Z", "repository": "flicksell/mudskipper-index", "commit": "01dd8c65f702a61f2477c2d79b6e4babec102a55", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -188,9 +192,9 @@
     },
     "cairo": {
       "1.18.6": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "5e945dbedcf6", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"], "seconds": 74.7, "targets": ["cairo::cairo"], "built": ["cairo", "expat", "fontconfig", "freetype", "libpng", "pixman", "zlib"], "disk_gib": [0.6, 0.5], "tools": ["meson", "ninja"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "5e945dbedcf6", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"], "seconds": 68.8, "targets": ["cairo::cairo"], "built": ["cairo", "expat", "fontconfig", "freetype", "libpng", "pixman", "zlib"], "disk_gib": [0.6, 0.5], "tools": ["meson", "ninja"]},
         "macos": {"result": "fail", "run": "52159301696", "of": "5e945dbedcf6", "reason": "building `cairo` failed: `meson compile -j 3` exited with 1", "seconds": 108.4, "built": ["expat", "fontconfig", "freetype", "libpng", "pixman"], "disk_gib": [0.3, 0.2]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "2a25b175813f", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"], "seconds": 187.1, "targets": ["cairo::cairo"], "built": ["cairo", "expat", "fontconfig", "freetype", "libpng", "pixman", "zlib"], "disk_gib": [0.5, 0.2], "tools": ["cmd", "meson", "ninja"]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "80c3f261182b", "deps": ["fontconfig", "freetype", "libpng", "pixman", "zlib"], "seconds": 150.6, "targets": ["cairo::cairo"], "built": ["cairo", "expat", "fontconfig", "freetype", "libpng", "pixman", "zlib"], "disk_gib": [0.5, 0.4], "tools": ["cmd", "meson", "ninja"]}
       }
     },
     "capnproto": {
@@ -278,10 +282,9 @@
       }
     },
     "clipper2": {
-      "2.2.0.1": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "faed1c0473b7", "seconds": 9.8, "targets": ["Clipper2::Clipper2"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "faed1c0473b7", "seconds": 10.5, "targets": ["Clipper2::Clipper2"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "faed1c0473b7", "seconds": 12.2, "targets": ["Clipper2::Clipper2"], "disk_gib": [0.0, 0.0]}
+      "2.0.1": {
+        "linux": {"result": "pass", "run": "52387311252", "of": "4c967b970dba", "seconds": 9.3, "targets": ["Clipper2::Clipper2"], "disk_gib": [0.3, 0.2]},
+        "windows": {"result": "pass", "run": "52387311252", "of": "4c967b970dba", "seconds": 33.9, "targets": ["Clipper2::Clipper2"], "disk_gib": [0.2, 0.2]}
       }
     },
     "concurrentqueue": {
@@ -373,6 +376,11 @@
         "linux": {"result": "pass", "run": "52150500888", "of": "bdc6b3f6e51e", "seconds": 5.3, "targets": ["cxxopts::cxxopts"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "bdc6b3f6e51e", "seconds": 4.0, "targets": ["cxxopts::cxxopts"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "52150518388", "of": "bdc6b3f6e51e", "seconds": 7.0, "targets": ["cxxopts::cxxopts"], "disk_gib": [0.0, 0.0]}
+      }
+    },
+    "d3d12-memory-allocator": {
+      "3.3.1": {
+        "windows": {"result": "pass", "run": "52381759923", "of": "ab3098e5d406", "seconds": 58.2, "targets": ["GPUOpen::D3D12MemoryAllocator"], "disk_gib": [0.2, 0.2], "not_found": ["Doxygen"]}
       }
     },
     "date": {
@@ -535,9 +543,9 @@
     },
     "fastgltf": {
       "1.0.2": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "acd66f78fc39", "deps": ["simdjson", "simdutf"], "seconds": 47.4, "targets": ["fastgltf::fastgltf"], "built": ["fastgltf", "simdjson", "simdutf"], "disk_gib": [0.1, 0.1]},
+        "linux": {"result": "pass", "run": "52381759923", "of": "870aab29cae8", "deps": ["simdjson", "simdutf"], "seconds": 42.7, "targets": ["fastgltf::fastgltf"], "built": ["fastgltf", "simdjson", "simdutf"], "disk_gib": [0.3, 0.3]},
         "macos": {"result": "pass", "run": "52159301696", "of": "acd66f78fc39", "deps": ["simdjson", "simdutf"], "seconds": 37.4, "targets": ["fastgltf::fastgltf"], "built": ["fastgltf", "simdjson", "simdutf"], "disk_gib": [0.1, 0.1]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "acd66f78fc39", "deps": ["simdjson", "simdutf"], "seconds": 43.2, "targets": ["fastgltf::fastgltf"], "built": ["fastgltf", "simdjson", "simdutf"], "disk_gib": [0.1, 0.1]}
+        "windows": {"result": "pass", "run": "52381759923", "of": "870aab29cae8", "deps": ["simdjson", "simdutf"], "seconds": 43.7, "targets": ["fastgltf::fastgltf"], "built": ["fastgltf", "simdjson", "simdutf"], "disk_gib": [0.1, 0.1]}
       }
     },
     "fastnoiselite": {
@@ -596,9 +604,9 @@
         "windows": {"result": "pass", "run": "52150518388", "of": "73962a0c75c2", "seconds": 7.1, "targets": ["fmt::fmt"], "disk_gib": [0.0, -0.0]}
       },
       "12.2.1": {
-        "linux": {"result": "pass", "run": "52179026083", "of": "c2de04849f8a", "seconds": 6.0, "targets": ["fmt::fmt"], "disk_gib": [0.3, 0.2]},
+        "linux": {"result": "pass", "run": "52387266424", "of": "c2de04849f8a", "seconds": 7.8, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]},
         "macos": {"result": "pass", "run": "52179026083", "of": "c2de04849f8a", "seconds": 13.7, "targets": ["fmt::fmt"], "disk_gib": [0.3, 0.3]},
-        "windows": {"result": "pass", "run": "52179026083", "of": "c2de04849f8a", "seconds": 29.5, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
+        "windows": {"result": "pass", "run": "52387266424", "of": "c2de04849f8a", "seconds": 38.2, "targets": ["fmt::fmt"], "disk_gib": [0.2, 0.2]}
       }
     },
     "folly": {
@@ -673,9 +681,9 @@
     },
     "glew": {
       "2.3.1": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "e8ad717e3b9a", "seconds": 4.9, "targets": ["GLEW::GLEW"], "disk_gib": [0.0, 0.0], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libxcb.so", "libxkbcommon.so"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "97a5e0d67c8e", "seconds": 4.9, "targets": ["GLEW::GLEW"], "disk_gib": [0.0, 0.0], "system": ["libEGL.so", "libGL.so", "libGLX.so", "libX11.so", "libXau.so", "libXcursor.so", "libXdmcp.so", "libXext.so", "libXfixes.so", "libXi.so", "libXinerama.so", "libXrandr.so", "libXrender.so", "libXss.so", "libXtst.so", "libxcb.so", "libxkbcommon.so"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "e8ad717e3b9a", "seconds": 43.6, "targets": ["GLEW::GLEW"], "disk_gib": [0.1, 0.1], "system": ["OpenGL.framework"]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "e8ad717e3b9a", "seconds": 7.6, "targets": ["GLEW::GLEW"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "97a5e0d67c8e", "seconds": 7.0, "targets": ["GLEW::GLEW"], "disk_gib": [0.0, 0.0]}
       }
     },
     "glfw": {
@@ -729,9 +737,9 @@
     },
     "grpc": {
       "1.86.1": {
-        "linux": {"result": "pass", "run": "52156089839", "of": "980efb934c93", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 2173.5, "targets": ["gRPC::grpc"], "built": ["c-ares", "grpc", "re2", "zlib"], "disk_gib": [1.4, 0.6], "not_found": ["systemd"], "system": ["librt.a"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "8b216471563f", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 1797.4, "targets": ["gRPC::grpc"], "built": ["abseil", "c-ares", "grpc", "protobuf", "re2"], "disk_gib": [1.6, 0.8], "not_found": ["systemd"], "system": ["librt.a"]},
         "macos": {"result": "pass", "run": "51833144355", "of": "980efb934c93", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 1842.2, "built": ["c-ares", "grpc", "re2", "zlib"], "disk_gib": [5.9, 1.3]},
-        "windows": {"result": "pass", "run": "52159206976", "of": "980efb934c93", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 3012.9, "targets": ["gRPC::grpc"], "built": ["abseil", "c-ares", "grpc", "protobuf", "re2", "zlib"], "disk_gib": [6.8, 3.6]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "8b216471563f", "deps": ["abseil", "c-ares", "protobuf", "re2", "zlib"], "seconds": 3527.4, "targets": ["gRPC::grpc"], "built": ["abseil", "c-ares", "grpc", "protobuf", "re2"], "disk_gib": [6.7, 3.5]}
       }
     },
     "handmade-math": {
@@ -911,9 +919,9 @@
     },
     "ktx": {
       "4.4.2": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "b0cb4d38b853", "seconds": 49.5, "targets": ["KTX::ktx"], "disk_gib": [0.3, 0.1], "tools": ["bash", "git"]},
+        "linux": {"result": "pass", "run": "52381759923", "of": "9ade222ed4bd", "seconds": 41.1, "targets": ["KTX::ktx"], "disk_gib": [0.3, 0.1], "tools": ["bash"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "b0cb4d38b853", "seconds": 37.5, "targets": ["KTX::ktx"], "disk_gib": [0.1, 0.1], "tools": ["bash", "git"]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "b0cb4d38b853", "seconds": 30.5, "targets": ["KTX::ktx"], "disk_gib": [0.1, 0.1], "tools": ["bash"]}
+        "windows": {"result": "pass", "run": "52381759923", "of": "9ade222ed4bd", "seconds": 40.0, "targets": ["KTX::ktx"], "disk_gib": [0.2, 0.1], "tools": ["bash"]}
       }
     },
     "lcms2": {
@@ -932,9 +940,9 @@
     },
     "leptonica": {
       "1.87.0": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "75cd6b16e16f", "seconds": 16.5, "targets": ["leptonica"], "disk_gib": [0.1, 0.0], "not_found": ["GIF", "JPEG", "OpenJPEG", "PNG", "TIFF", "WebP", "ZLIB"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "d0406ca805bb", "seconds": 15.4, "targets": ["leptonica"], "disk_gib": [0.1, 0.0], "not_found": ["GIF", "JPEG", "OpenJPEG", "PNG", "TIFF", "ZLIB"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "75cd6b16e16f", "seconds": 13.6, "targets": ["leptonica"], "disk_gib": [0.0, 0.0], "not_found": ["GIF", "JPEG", "OpenJPEG", "PNG", "TIFF", "WebP", "ZLIB"]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "75cd6b16e16f", "seconds": 18.9, "targets": ["leptonica"], "disk_gib": [0.1, 0.0], "not_found": ["GIF", "JPEG", "OpenJPEG", "PNG", "TIFF", "WebP", "ZLIB"]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "d0406ca805bb", "seconds": 18.0, "targets": ["leptonica"], "disk_gib": [0.0, 0.0], "not_found": ["GIF", "JPEG", "OpenJPEG", "PNG", "TIFF", "ZLIB"]}
       }
     },
     "leveldb": {
@@ -1096,9 +1104,9 @@
     },
     "libpng": {
       "1.6.59": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "a6195cc5b277", "deps": ["zlib"], "seconds": 3.9, "targets": ["PNG::PNG"], "disk_gib": [0.0, 0.0], "tools": ["nawk"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "46e94f5fbff9", "deps": ["zlib"], "seconds": 0.4, "targets": ["PNG::PNG"], "built": [], "disk_gib": [0.0, 0.0], "tools": ["nawk"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "a6195cc5b277", "deps": ["zlib"], "seconds": 1.0, "targets": ["PNG::PNG"], "built": [], "disk_gib": [0.0, 0.0], "tools": ["awk"]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "a6195cc5b277", "deps": ["zlib"], "seconds": 2.3, "targets": ["PNG::PNG"], "built": [], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "46e94f5fbff9", "deps": ["zlib"], "seconds": 2.2, "targets": ["PNG::PNG"], "built": [], "disk_gib": [0.0, 0.0]}
       }
     },
     "libpq": {
@@ -1464,9 +1472,9 @@
     },
     "msdfgen": {
       "1.13.1": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "425984f6e910", "deps": ["freetype", "libpng", "tinyxml2"], "seconds": 7.8, "targets": ["msdfgen::msdfgen"], "built": ["msdfgen", "tinyxml2"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "425984f6e910", "deps": ["freetype", "libpng", "tinyxml2"], "seconds": 7.0, "targets": ["msdfgen::msdfgen"], "built": ["msdfgen", "tinyxml2"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "425984f6e910", "deps": ["freetype", "libpng", "tinyxml2"], "seconds": 13.9, "targets": ["msdfgen::msdfgen"], "built": ["msdfgen", "tinyxml2"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "425984f6e910", "deps": ["freetype", "libpng", "tinyxml2"], "seconds": 22.6, "targets": ["msdfgen::msdfgen"], "built": ["msdfgen", "tinyxml2"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "425984f6e910", "deps": ["freetype", "libpng", "tinyxml2"], "seconds": 18.9, "targets": ["msdfgen::msdfgen"], "built": ["msdfgen", "tinyxml2"], "disk_gib": [0.0, 0.0]}
       }
     },
     "msgpack-c": {
@@ -1553,9 +1561,9 @@
     },
     "nng": {
       "1.12.5": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "4fd864ff1126", "seconds": 6.4, "targets": ["nng::nng"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "52387311252", "of": "05145684be40", "seconds": 6.2, "targets": ["nng::nng"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "4fd864ff1126", "seconds": 14.5, "targets": ["nng::nng"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "4fd864ff1126", "seconds": 16.6, "targets": ["nng::nng"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387311252", "of": "05145684be40", "seconds": 16.2, "targets": ["nng::nng"], "disk_gib": [0.0, 0.0]}
       }
     },
     "nuklear": {
@@ -1637,16 +1645,16 @@
     },
     "opus": {
       "1.6.1": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "3fe4eeb218d0", "seconds": 6.8, "targets": ["Opus::opus"], "disk_gib": [0.0, 0.0], "tools": ["git"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "eabf3adced96", "seconds": 6.7, "targets": ["Opus::opus"], "disk_gib": [0.0, 0.0], "tools": ["git"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "3fe4eeb218d0", "seconds": 14.7, "targets": ["Opus::opus"], "disk_gib": [0.0, 0.0], "tools": ["git"]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "3fe4eeb218d0", "seconds": 13.2, "targets": ["Opus::opus"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "eabf3adced96", "seconds": 14.4, "targets": ["Opus::opus"], "disk_gib": [0.0, 0.0]}
       }
     },
     "opusfile": {
       "0.12": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "003c1b1f5433", "deps": ["libogg", "opus"], "seconds": 11.5, "targets": ["opusfile::opusfile"], "built": ["opus", "opusfile"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "5943e814bed3", "deps": ["libogg", "opus"], "seconds": 3.7, "targets": ["opusfile::opusfile"], "built": ["libogg", "opusfile"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "003c1b1f5433", "deps": ["libogg", "opus"], "seconds": 4.7, "targets": ["opusfile::opusfile"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "003c1b1f5433", "deps": ["libogg", "opus"], "seconds": 19.5, "targets": ["opusfile::opusfile"], "built": ["opus", "opusfile"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "5943e814bed3", "deps": ["libogg", "opus"], "seconds": 14.3, "targets": ["opusfile::opusfile"], "built": ["libogg", "opusfile"], "disk_gib": [0.0, 0.0]}
       }
     },
     "outcome": {
@@ -1999,7 +2007,7 @@
     },
     "readline": {
       "8.3": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "906e3991152e", "deps": ["ncurses"], "seconds": 34.7, "targets": ["readline::readline"], "built": ["ncurses", "readline"], "disk_gib": [0.1, 0.0], "tools": ["make", "sh"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "343dcf5bb811", "deps": ["ncurses"], "seconds": 28.2, "targets": ["readline::readline"], "built": ["ncurses", "readline"], "disk_gib": [0.1, 0.0], "tools": ["make", "sh"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "906e3991152e", "deps": ["ncurses"], "seconds": 12.4, "targets": ["readline::readline"], "disk_gib": [0.0, 0.0], "tools": ["make", "sh"]}
       }
     },
@@ -2089,9 +2097,9 @@
     },
     "sdl2_image": {
       "2.8.12": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "465f07a9532b", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 42.7, "targets": ["SDL2_image::SDL2_image-static"], "built": ["sdl2", "sdl2_image"], "disk_gib": [0.2, 0.1]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "465f07a9532b", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 58.8, "targets": ["SDL2_image::SDL2_image-static"], "built": ["libjpeg-turbo", "sdl2", "sdl2_image"], "disk_gib": [0.2, 0.1]},
         "macos": {"result": "pass", "run": "52159301696", "of": "465f07a9532b", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 8.1, "targets": ["SDL2_image::SDL2_image-static"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "465f07a9532b", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 65.3, "targets": ["SDL2_image::SDL2_image-static"], "built": ["libjpeg-turbo", "sdl2", "sdl2_image"], "disk_gib": [0.2, 0.2]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "465f07a9532b", "deps": ["libjpeg-turbo", "libpng", "sdl2"], "seconds": 69.0, "targets": ["SDL2_image::SDL2_image-static"], "built": ["libjpeg-turbo", "sdl2", "sdl2_image"], "disk_gib": [0.2, 0.2]}
       }
     },
     "sdl2_mixer": {
@@ -2131,9 +2139,9 @@
     },
     "sdl3_mixer": {
       "3.2.6": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "92e383f7c94f", "deps": ["flac", "libvorbis", "libxmp", "opusfile", "sdl3", "wavpack"], "seconds": 27.1, "targets": ["SDL3_mixer::SDL3_mixer-static"], "built": ["flac", "libxmp", "opusfile", "sdl3_mixer", "wavpack"], "disk_gib": [0.2, 0.1]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "92e383f7c94f", "deps": ["flac", "libvorbis", "libxmp", "opusfile", "sdl3", "wavpack"], "seconds": 74.3, "targets": ["SDL3_mixer::SDL3_mixer-static"], "built": ["flac", "libvorbis", "libxmp", "sdl3", "sdl3_mixer", "wavpack"], "disk_gib": [0.2, 0.2]},
         "macos": {"result": "pass", "run": "52159301696", "of": "92e383f7c94f", "deps": ["flac", "libvorbis", "libxmp", "opusfile", "sdl3", "wavpack"], "seconds": 19.6, "targets": ["SDL3_mixer::SDL3_mixer-static"], "built": ["sdl3_mixer", "wavpack"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "92e383f7c94f", "deps": ["flac", "libvorbis", "libxmp", "opusfile", "sdl3", "wavpack"], "seconds": 59.5, "targets": ["SDL3_mixer::SDL3_mixer-static"], "built": ["flac", "libogg", "libvorbis", "opusfile", "sdl3_mixer", "wavpack"], "disk_gib": [0.1, 0.1]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "92e383f7c94f", "deps": ["flac", "libvorbis", "libxmp", "opusfile", "sdl3", "wavpack"], "seconds": 94.9, "targets": ["SDL3_mixer::SDL3_mixer-static"], "built": ["flac", "libvorbis", "libxmp", "sdl3", "sdl3_mixer", "wavpack"], "disk_gib": [0.2, 0.2]}
       }
     },
     "sdl3_net": {
@@ -2294,9 +2302,9 @@
     },
     "stb": {
       "2026.12.11": {
-        "linux": {"result": "pass", "run": "52179026083", "of": "9094756c3e6d", "seconds": 1.5, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "52387266424", "of": "9094756c3e6d", "seconds": 2.1, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52179026083", "of": "9094756c3e6d", "seconds": 3.6, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52179026083", "of": "9094756c3e6d", "seconds": 3.9, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]}
+        "windows": {"result": "pass", "run": "52387266424", "of": "9094756c3e6d", "seconds": 4.4, "targets": ["stb::stb"], "disk_gib": [0.0, 0.0]}
       }
     },
     "stduuid": {
@@ -2329,9 +2337,9 @@
     },
     "tesseract": {
       "5.5.5": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "be2a30876e7c", "deps": ["leptonica"], "seconds": 73.0, "targets": ["Tesseract::libtesseract"], "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LibArchive"], "tools": ["nproc", "sysctl"]},
+        "linux": {"result": "pass", "run": "52387293393", "of": "be2a30876e7c", "deps": ["leptonica"], "seconds": 63.1, "targets": ["Tesseract::libtesseract"], "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LibArchive"], "tools": ["nproc", "sysctl"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "be2a30876e7c", "deps": ["leptonica"], "seconds": 73.5, "targets": ["Tesseract::libtesseract"], "disk_gib": [0.1, 0.0], "not_found": ["CURL", "LibArchive"], "tools": ["sysctl"]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "be2a30876e7c", "deps": ["leptonica"], "seconds": 111.8, "targets": ["Tesseract::libtesseract"], "built": ["leptonica", "tesseract"], "disk_gib": [0.3, 0.2], "not_found": ["CURL", "LibArchive"]}
+        "windows": {"result": "pass", "run": "52387293393", "of": "be2a30876e7c", "deps": ["leptonica"], "seconds": 85.4, "targets": ["Tesseract::libtesseract"], "disk_gib": [0.3, 0.2], "not_found": ["CURL", "LibArchive"]}
       }
     },
     "tidy-html5": {
@@ -2558,9 +2566,9 @@
     },
     "volk": {
       "1.4.370.0": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "a5df23c54690", "seconds": 4.2, "targets": ["volk::volk"], "built": ["volk", "vulkan-headers"], "disk_gib": [0.1, 0.1]},
+        "linux": {"result": "pass", "run": "52381759923", "of": "96d547dea32a", "deps": ["vulkan-headers"], "seconds": 4.0, "targets": ["volk::volk"], "built": ["volk", "vulkan-headers"], "disk_gib": [0.1, 0.1]},
         "macos": {"result": "pass", "run": "52159301696", "of": "a5df23c54690", "seconds": 2.8, "targets": ["volk::volk"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "a5df23c54690", "seconds": 10.7, "targets": ["volk::volk"], "built": ["volk", "vulkan-headers"], "disk_gib": [0.1, 0.1]}
+        "windows": {"result": "pass", "run": "52381759923", "of": "96d547dea32a", "deps": ["vulkan-headers"], "seconds": 12.7, "targets": ["volk::volk"], "built": ["volk", "vulkan-headers"], "disk_gib": [0.1, 0.1]}
       }
     },
     "vulkan-headers": {

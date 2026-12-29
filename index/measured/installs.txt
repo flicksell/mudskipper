@@ -38,6 +38,7 @@ chipmunk2d 7.0.3 include=chipmunk
 cjson 1.7.19 pc=libcjson include=cjson
 clay 0.14 include=clay.h
 cli11 2.7.2 pc=CLI11 include=CLI
+clipper2 2.0.1 pc=Clipper2,Clipper2Z include=clipper2
 clipper2 2.2.0.1 pc=Clipper2,Clipper2Z include=clipper2
 concurrentqueue 1.0.5 include=concurrentqueue
 cpp-httplib 0.72.0 include=httplib.h
@@ -52,6 +53,7 @@ cunit 3.5.5 include=CUnit
 curl 8.24.0 pc=libcurl include=curl
 cute_headers 2026.11.3 include=cute_aseprite.h,cute_c2.h,cute_net.h,cute_png.h,cute_sound.h,cute_spritebatch.h,cute_sync.h,cute_tiled.h,cute_tls.h
 cxxopts 3.3.1 pc=cxxopts include=cxxopts.hpp
+d3d12-memory-allocator 3.3.1 include=D3D12MemAlloc.h
 date 3.0.6 pc=date include=date
 directx-headers 1.721.2 pc=DirectX-Headers include=composition,directx,dxguids,wsl
 directxmath 2026.5 pc=DirectXMath include=DirectXCollision.h,DirectXCollision.inl,DirectXColors.h,DirectXMath.h,DirectXMathConvert.inl,DirectXMathMatrix.inl,DirectXMathMisc.inl,DirectXMathVector.inl,DirectXPackedVector.h,DirectXPackedVector.inl
@@ -236,7 +238,7 @@ openssl 4.1.1 pc=libcrypto,libssl,openssl include=openssl
 opensubdiv 3.8.0 include=opensubdiv
 openxr 1.1.65 pc=openxr include=openxr
 opus 1.6.1 pc=opus include=opus
-opusfile 0.12 include=opusfile.h
+opusfile 0.12 pc=opusfile include=opusfile.h
 outcome 2.2.15 include=outcome-basic.hpp,outcome-experimental.hpp,outcome.hpp
 ozz-animation 0.17.0 include=ozz
 paho-mqtt-c 1.3.17 include=MQTTAsync.h,MQTTClient.h,MQTTClientPersistence.h,MQTTExportDeclarations.h,MQTTProperties.h,MQTTReasonCodes.h,MQTTSubscribeOpts.h
