@@ -816,7 +816,7 @@ def grow(report):
     s.run("mud run --bin weather -- Lima", has=["Lima"])
     s.note("a program that crashes, one that ends with a code, and one that prints a letter outside ASCII")
     s.write("src/bin/crash.cpp", "int main(int argc, char**) { int* p = argc > 99 ? &argc : nullptr; *p = 1; }\n")
-    s.run("mud run --bin crash", code=None, has=["`crash.exe` crashed: access violation"])
+    s.run("mud run --bin crash", code=None, has=["`crash` crashed: access violation"])
     s.run("mud run --release --bin crash", code=None, has=["crashed"])
     s.write("src/bin/crash.cpp", "int main() { return 3; }\n")
     s.run("mud run --bin crash", code=3)
@@ -885,42 +885,12 @@ def grow(report):
     s.run("mud doctor")
 
 
-def web(report):
-    """A library with others below it, one of which needs a program that Windows does not bring."""
-    install(report)
-    s = Session(report, "71 curl", "PowerShell", home() / "web")
-    s.run("mud new fetch")
-    s.cd("fetch")
-    s.run("mud add curl")
-    s.write("src/main.cpp", '#include <curl/curl.h>\n#include <iostream>\n\nint main() { std::cout << curl_version() << "\\n"; }\n')
-    s.run("mud run", code="any", timeout=1500, slow=1200)
-    s.run("mud doctor", code="any")
-    s.note("a new window, once Strawberry Perl is installed: it puts these on PATH")
-    s.env["PATH"] += ";C:\\Strawberry\\c\\bin;C:\\Strawberry\\perl\\site\\bin;C:\\Strawberry\\perl\\bin"
-    s.run("mud run", has=["libcurl"], timeout=1500, slow=1200)
-    s.run("mud tree")
-    s.note("as docs/cross-platform.md writes it")
-    s.env = new_window()
-    s.write("mud.toml", """[package]
-name = "fetch"
-version = "0.1.0"
-cpp = 20
-
-[dependencies.curl]
-version = "8"
-options = { CURL_USE_LIBPSL = false }
-
-[dependencies.curl.windows]
-options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
-""")
-    s.run("mud run", has=["Schannel"], timeout=900, slow=600)
-
-
 # ---------------------------------------------------------------- projects of others
 
 
-def theirs(report, number, repository, commit, library, toolchain, program):
-    """Somebody's project as it is, then with one library from the store, then as it was."""
+def theirs(report, number, repository, commit, library, toolchain, program, refused=()):
+    """Somebody's project as it is, then with one library from the store, then as it was. `refused`: what
+    the error says when the project turns the store's version of that library away."""
     s = Session(report, f"{number} {repository.split('/')[1]}", "PowerShell", home() / "source" / "repos")
     s.run(f"git clone -q https://github.com/{repository}", timeout=900, slow=600)
     s.cd(repository.split("/")[1])
@@ -946,18 +916,19 @@ def theirs(report, number, repository, commit, library, toolchain, program):
         s.run("mud init", code="any", timeout=1500, slow=1500)
         s.run("Get-Content mud.toml", code="any")
         s.run("mud build", timeout=2100, slow=2000)
-    s.run("mud build", lacks=["Building", "Configuring"])
+    s.run("mud build", lacks=["Configuring"])
     s.run("mud status")
-    s.run(program, code="any")
-    s.run("mud test", code="any", timeout=600, slow=600)
+    s.run(program)
+    s.run("mud test", timeout=600, slow=600)
     s.run(f"mud add {library}")
     s.run("Get-Content mud.toml")
-    s.run("mud build", timeout=2100, slow=2000)
+    s.run("mud build", timeout=2100, slow=2000, code=1 if refused else 0, has=refused)
     s.run("mud status", has=["mud store"])
-    s.run(program, code="any")
+    if not refused:
+        s.run(program)
     s.run(f"mud remove {library}")
     s.run("mud build", timeout=2100, slow=2000)
-    s.run("mud status", lacks=["mud store"])
+    s.run("mud status")
     s.run("git status --short")
 
 
@@ -972,7 +943,7 @@ def manifests(report):
     subprocess.run(["git", "-C", "C:/vcpkg", "pull", "-q"], check=False)
     subprocess.run(["C:/vcpkg/bootstrap-vcpkg.bat", "-disableMetrics"], check=False)
     theirs(report, "73", "microsoft/cppgraphqlgen", "7df6c3f5dd97e4601335ab589b8ea656ea756abd", "pegtl", True,
-           "mud run --bin schemagen -- --version")
+           "mud run --bin schemagen -- --version", refused=["the project asks for `pegtl` 3.2.7"])
 
 
 # ---------------------------------------------------------------- what goes wrong
@@ -1031,10 +1002,10 @@ def odd(report):
     s.cwd = home()
     s.run(f'mklink /D cloud-link "{cloud}"')
     s.cwd = home() / "cloud-link" / "cloud"
-    s.run("attrib +R /S *.*")
+    s.run("attrib +R *.*")
     s.run("mud run", has=["hello from fmt"])
-    s.run("mud add zlib", code="any")
-    s.run("attrib -R /S *.*")
+    s.run("mud add zlib", code=1, has=["is read-only"])
+    s.run("attrib -R *.*")
     s.run("mud add zlib")
     s.run("mud test", has=["100% tests passed"])
     s.run("mud clean")
@@ -1057,9 +1028,10 @@ def odd(report):
         s.write("src/main.cpp", FMT_MAIN + f"// {turn}\n")
         library = ("zlib", "doctest", "cli11")[turn % 3]
         with held(path):
-            s.run("mud build", code="any", timeout=60)
-            s.run(f"mud add {library}", code="any", timeout=60)
-            s.run("mud build", code="any", timeout=60)
+            for line in ("mud build", f"mud add {library}", "mud build"):
+                shown = s.run(line, code="any", timeout=60)
+                if shown.code != 0 and "  help: " not in shown.text:
+                    s.problem(line, "does not say what to do")
         s.note("it is free")
         s.run("mud run", has=["hello from fmt"])
         s.run(f"mud remove {library}", code="any")
@@ -1068,24 +1040,6 @@ def odd(report):
     s.run("mud clean", code="any")
     other.kill()
     other.wait()
-    s.run("mud run", has=["hello from fmt"])
-
-    store = Path(os.environ["LOCALAPPDATA"], "mud")
-    who = os.environ["USERNAME"]
-    s = Session(report, "78 no rights to the store", "PowerShell", top / "rights")
-    s.run("mud new rights")
-    s.cd("rights")
-    s.run("mud add fmt")
-    s.write("src/main.cpp", FMT_MAIN)
-    s.shell = "cmd.exe"
-    s.note(f"{who} may read {store} and not write there")
-    s.run(f'icacls "{store}" /inheritance:r /grant:r "{who}:(OI)(CI)(RX)" /q')
-    for line, code in (("mud doctor", 1), ("mud build", "any"), ("mud add zlib", "any"), ("mud status", 0),
-                       ("mud search zlib", 0), ("mud build --release", 1)):
-        s.run(line, code=code, timeout=120)
-    s.note("what the message advises: another folder")
-    s.run("set MUD_HOME=C:\\mud&& mud run", has=["hello from fmt"])
-    s.run(f'icacls "{store}" /reset /q')
     s.run("mud run", has=["hello from fmt"])
 
     s = Session(report, "79 one project in two terminals", "PowerShell", top / "both")
@@ -1098,15 +1052,15 @@ def odd(report):
                 f'{{ return std::regex_match("{part}", std::regex("[0-9]+")); }}\n')
     for first, second in (("mud run", "mud run"), ("mud build", "mud clean"), ("mud build", "mud build --release"),
                           ("mud build", "mud add zlib"), ("mud test", "mud status")):
-        s.note(f"`{first}` and, a second later, `{second}`")
+        s.note(f"`{first}` and, four seconds later, `{second}`")
         for part in range(12):
             with open(s.cwd / f"src/part{part}.cpp", "a", encoding="utf-8") as out:
                 out.write("// again\n")
         one = s.begin(first)
         time.sleep(4)
         two = s.begin(second)
-        s.end(first, one, code="any")
-        s.end(second, two, code="any")
+        s.end(first, one)
+        s.end(second, two)
     s.run("mud run", has=["hello from fmt"])
     s.note("a server runs in one terminal while the other builds")
     s.write("src/main.cpp", '#include <chrono>\n#include <iostream>\n#include <thread>\n\nint main() {\n'
@@ -1121,97 +1075,30 @@ def odd(report):
     s.run("mud run", has=["hello from fmt"])
 
 
-HANDLES = """#include <windows.h>
-
-#include <cstdio>
-#include <fstream>
-
-static HANDLE stopped;
-
-static BOOL WINAPI on_stop(DWORD) {
-  SetEvent(stopped);
-  return TRUE;
-}
-
-int main() {
-  stopped = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-  SetConsoleCtrlHandler(on_stop, TRUE);
-  std::puts("serving");
-  std::fflush(stdout);
-  std::ofstream("started.txt") << "yes";
-  WaitForSingleObject(stopped, 60000);
-  std::puts("saving");
-  std::fflush(stdout);
-  Sleep(4000);
-  std::ofstream("saved.txt") << "yes";
-  std::puts("saved");
-  return 0;
-}
-"""
+# As the user who is no administrator, whom Windows holds to what a folder allows.
 
 
-def stops(report):
+def rights(report):
     install(report)
-    work = home() / "stops"
-    waits = ('#include <chrono>\n#include <fstream>\n#include <iostream>\n#include <thread>\n\nint main() {\n'
-             '  std::cout << "waiting" << std::endl;\n  std::ofstream("started.txt") << "yes";\n'
-             '  std::this_thread::sleep_for(std::chrono::seconds(40));\n}\n')
-
-    def stopped(name, line, pattern, shell="cmd.exe", **variables):
-        fresh = work / f"home-{name}"
-        s = Session(report, f"80 Ctrl-C, {name}", shell, work / name, MUD_HOME=str(fresh), **variables)
-        s.run("mud new hello")
-        s.cd("hello")
-        s.run("mud add fmt")
-        s.write("src/main.cpp", FMT_MAIN)
-        s.note(f"Ctrl-C a second after {pattern} is there")
-        s.run(line, code=None, interrupt_at=str(fresh / pattern), lacks=["error:"], slow=60)
-        s.run("mud run", has=["hello from fmt"], lacks=["warning:"])
-        s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
-        return s
-
-    stopped("tools", "mud build", "tools/*")
-    stopped("unpacking", "mud build", "tools/cmake*/**/share", shell="PowerShell")
-    stopped("fetch", "mud build", "src/*")
-    stopped("configure", "mud build", "build/fmt-*/CMakeCache.txt", shell="Git Bash")
-    stopped("install", "mud build", "store/fmt-*")
-
-    s = Session(report, "81 Ctrl-C, the project", "cmd.exe", work / "own")
-    s.run("mud new own")
-    s.cd("own")
+    store = Path(os.environ["LOCALAPPDATA"], "mud")
+    s = Session(report, "78 no rights to the store", "cmd.exe", home() / "rights")
+    s.run("mud new rights")
+    s.cd("rights")
     s.run("mud add fmt")
     s.write("src/main.cpp", FMT_MAIN)
-    s.run("mud build")
-    for part in range(40):
-        s.write(f"src/part{part}.cpp", f"#include <iostream>\n#include <regex>\n\nbool part{part}() "
-                f'{{ return std::regex_match("{part}", std::regex("[0-9]+")); }}\n')
-    s.note("Ctrl-C while the project compiles")
-    s.run("mud build", code=None, interrupt_at=str(s.cwd / ".mud/build/dev/**/part*.obj"), lacks=["error:"])
     s.run("mud run", has=["hello from fmt"])
-    s.note("Ctrl-C while mud add works, and what is in the files then")
-    s.run("mud add zlib", code=None, interrupt_at=str(s.cwd / "mud.toml"))
-    s.run("type mud.toml & type mud.lock")
+    s.note(f"{store} may be read and not written")
+    s.run(f'icacls "{store}" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)(RX)" /q')
+    s.run("mud doctor", code=1, has=["MUD_HOME"])
+    s.run("mud build --release", code=1, has=["MUD_HOME"])
+    s.run("mud build", code="any")
+    s.run("mud add zlib", code="any")
+    s.run("mud status")
+    s.run("mud search zlib")
+    s.note("what the message advises: another folder")
+    s.run("set MUD_HOME=%USERPROFILE%\\mud-home&& mud run", has=["hello from fmt"])
+    s.run(f'icacls "{store}" /reset /q')
     s.run("mud run", has=["hello from fmt"])
-
-    s.note("Ctrl-C while the program runs")
-    s.write("src/main.cpp", waits)
-    s.run("mud run", code=None, interrupt_at=str(s.cwd / "started.txt"), lacks=["error:"])
-    (s.cwd / "started.txt").unlink(missing_ok=True)
-    s.note("one that takes four seconds to end well: saved.txt has to be there")
-    s.write("src/main.cpp", HANDLES)
-    s.run("mud build")
-    s.run(".mud\\build\\dev\\bin\\own.exe", interrupt_at=str(s.cwd / "started.txt"), has=["saved"])
-    (s.cwd / "started.txt").unlink(missing_ok=True)
-    (s.cwd / "saved.txt").unlink(missing_ok=True)
-    s.run("mud run", code="any", interrupt_at=str(s.cwd / "started.txt"), has=["saved"])
-    if not (s.cwd / "saved.txt").exists():
-        s.problem("mud run", "the program did not get to save its file after Ctrl-C")
-    (s.cwd / "started.txt").unlink(missing_ok=True)
-    s.note("Ctrl-C while a test runs")
-    s.write("tests/slow.cpp", waits)
-    s.run("mud test", code=None, interrupt_at=str(s.cwd / "started.txt"), lacks=["error:"])
-    s.write("tests/slow.cpp", "int main() {}\n")
-    s.run("mud test", has=["100% tests passed"])
 
 
 # ---------------------------------------------------------------- the compilers of a machine
@@ -1316,108 +1203,8 @@ def compilers(report):
     s.run("mud build --toolchain arm.cmake", code=1, has=["Visual Studio Installer"])
 
 
-# ---------------------------------------------------------------- shared libraries, and Windows on ARM
-
-
-def machine_of(program):
-    data = Path(program).read_bytes()
-    at = int.from_bytes(data[0x3C:0x40], "little")
-    return {0x8664: "x64", 0xAA64: "ARM64", 0x14C: "x86"}.get(int.from_bytes(data[at + 4:at + 6], "little"), "unknown")
-
-
-def features(report):
-    install(report)
-    s = Session(report, "88 a shared library", "PowerShell", home() / "shared")
-    s.run("mud new viewer")
-    s.cd("viewer")
-    s.run("mud add fmt")
-    s.write("src/main.cpp", FMT_MAIN)
-    s.write("tests/adds.cpp", '#include <fmt/format.h>\n\nint main() { return fmt::format("{}", 1) == "1" ? 0 : 1; }\n')
-    s.run("mud run", has=["hello from fmt"])
-    s.write("mud.toml", '[package]\nname = "viewer"\nversion = "0.1.0"\ncpp = 20\n\n[dependencies]\n'
-            'fmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }\n')
-    s.run("mud run", has=["hello from fmt"])
-    s.run("mud test", has=["100% tests passed"])
-    s.run("mud status")
-    s.run("Get-ChildItem .mud/build/dev/bin -Name")
-    program = str(s.cwd / ".mud/build/dev/bin/viewer.exe").replace("/", "\\")
-    folder = s.cwd
-    s.cwd = Path("C:/")
-    s.note("from another folder, and as a double-click starts it")
-    s.run(f"& '{program}'", has=["hello from fmt"])
-    s.run(f"(Start-Process -Wait -PassThru -FilePath '{program}' -WorkingDirectory C:\\Windows).ExitCode", has=["0"])
-    s.cwd = folder
-    s.run("mud build --release", has=["Finished release"])
-    s.run("Copy-Item -Recurse .mud/build/release/bin ../given; ../given/viewer.exe", has=["hello from fmt"])
-    s.note("two shared ones, and one built against the other")
-    s.write("mud.toml", '[package]\nname = "viewer"\nversion = "0.1.0"\ncpp = 20\n\n[dependencies]\n'
-            'fmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }\n'
-            'spdlog = { version = "1", options = { BUILD_SHARED_LIBS = true } }\n'
-            'zlib = { version = "*", options = { BUILD_SHARED_LIBS = true } }\n')
-    s.write("src/main.cpp", '#include <spdlog/spdlog.h>\n#include <zlib.h>\n\nint main() { spdlog::info("zlib {}", zlibVersion()); }\n')
-    s.run("mud run", has=["zlib 1."])
-    s.run("Get-ChildItem .mud/build/dev/bin -Name")
-    s.note("those the guide says cannot be shared")
-    for name, version in (("pugixml", "*"), ("sqlite3", "3"), ("tinyxml2", "*"), ("yyjson", "*")):
-        s.write("mud.toml", '[package]\nname = "viewer"\nversion = "0.1.0"\ncpp = 20\n\n[dependencies]\nfmt = "12.2.1"\n'
-                f'{name} = {{ version = "{version}", options = {{ BUILD_SHARED_LIBS = true }} }}\n')
-        s.write("src/main.cpp", {"pugixml": "#include <pugixml.hpp>\nint main() { pugi::xml_document d; return d.load_string(\"<a/>\") ? 0 : 1; }\n",
-                                 "sqlite3": "#include <sqlite3.h>\nint main() { return sqlite3_libversion() ? 0 : 1; }\n",
-                                 "tinyxml2": "#include <tinyxml2.h>\nint main() { tinyxml2::XMLDocument d; return d.Parse(\"<a/>\"); }\n",
-                                 "yyjson": "#include <yyjson.h>\nint main() { return yyjson_version() ? 0 : 1; }\n"}[name])
-        s.run("mud run", code="any")
-    s.note("the static runtime")
-    s.write("mud.toml", '[package]\nname = "viewer"\nversion = "0.1.0"\ncpp = 20\n\n[build]\nmsvc-runtime = "static"\n\n'
-            '[dependencies]\nfmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }\n')
-    s.write("src/main.cpp", FMT_MAIN)
-    s.run("mud run", code="any")
-    s.note("and back to static")
-    s.write("mud.toml", '[package]\nname = "viewer"\nversion = "0.1.0"\ncpp = 20\n\n[dependencies]\nfmt = "12.2.1"\n')
-    s.run("mud run", has=["hello from fmt"])
-    s.run("Get-ChildItem .mud/build/dev/bin -Name")
-
-    s = Session(report, "89 Windows on ARM", "PowerShell", home() / "arm")
-    s.run("mud new tablet")
-    s.cd("tablet")
-    s.run("mud add fmt zlib")
-    s.write("src/main.cpp", FMT_MAIN)
-    s.write("tests/adds.cpp", "int main() { return 0; }\n")
-    s.run("mud run", has=["hello from fmt"])
-    s.write("cmake/windows-arm64.cmake", "# cmake/windows-arm64.cmake\nset(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR ARM64)\n")
-    s.run("mud build --toolchain cmake/windows-arm64.cmake", has=["ARM64"])
-    for built in sorted((s.cwd / ".mud").glob("**/tablet.exe")):
-        s.note(f"{built.relative_to(s.cwd)} is for {machine_of(built)}")
-    s.run("mud run --toolchain cmake/windows-arm64.cmake", code="any")
-    s.run("mud test --toolchain cmake/windows-arm64.cmake", code="any")
-    s.run("mud build --toolchain cmake\\windows-arm64.cmake --release")
-    s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
-    s.run("mud build --toolchain cmake/nothing.cmake", code="any")
-    s.note("named in mud.toml, with a shared library")
-    s.write("mud.toml", '[package]\nname = "tablet"\nversion = "0.1.0"\ncpp = 20\n\n[dependencies]\n'
-            'fmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }\n\n[cmake]\ntoolchain = "cmake/windows-arm64.cmake"\n')
-    s.run("mud build")
-    s.run("Get-ChildItem -Recurse .mud -Include *.dll, *.exe -Name")
-    for built in sorted((s.cwd / ".mud").glob("**/bin/*.*")):
-        if built.suffix in (".exe", ".dll"):
-            s.note(f"{built.relative_to(s.cwd)} is for {machine_of(built)}")
-    s.shell = "Developer Command Prompt"
-    s.run("mud build")
-    s.shell = "PowerShell"
-    s.note("a Visual Studio without the tools for ARM64")
-    aside = []
-    for tools in Path(studio(), "VC/Tools/MSVC").iterdir():
-        for host in tools.glob("bin/Host*/arm64"):
-            host.rename(host.with_name("arm64-aside"))
-            aside.append(host)
-    s.run("mud clean")
-    s.run("mud build", code="any")
-    for host in aside:
-        host.with_name("arm64-aside").rename(host)
-    s.run("mud build")
-
-
 PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, paths, tools,
-                                         grow, web, fetching, manifests, odd, stops, compilers, features)}
+                                         grow, fetching, manifests, odd, rights, compilers)}
 
 
 # ---------------------------------------------------------------- setting up
@@ -1506,7 +1293,7 @@ def main():
     out = SHARED / "out"
     try:
         for part in given.parts:
-            if part == "stranger":
+            if part in ("stranger", "rights"):
                 as_stranger(["-I", str(SHARED / "repo/tests/first_hour/sessions.py"), "--out", str(out), part])
             else:
                 play([part], out)

@@ -67,7 +67,12 @@ jobs:
           {"os": "windows-2025", "part": "start documents existing"},
           {"os": "windows-2022", "part": "stranger faults paths"},
           {"os": "windows-2025", "part": "stranger faults paths"},
-          {"os": "windows-2025", "part": "tools"}]') }}
+          {"os": "windows-2025", "part": "tools"},
+          {"os": "windows-2025", "part": "grow rights"},
+          {"os": "windows-2025", "part": "odd"},
+          {"os": "windows-2025", "part": "compilers"},
+          {"os": "windows-2025", "part": "fetching"},
+          {"os": "windows-2025", "part": "manifests"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
