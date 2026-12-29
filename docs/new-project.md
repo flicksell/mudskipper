@@ -140,7 +140,7 @@ if(MUD_PROFILE STREQUAL "dev" AND NOT MSVC)
 endif()
 ```
 
-Fedora and Void Linux keep the libraries behind `-fsanitize` apart from the compiler. When the linker cannot find `libasan` or `libubsan`, run `sudo dnf install libasan libubsan`, or on Void `sudo xbps-install libsanitizer-devel`.
+Fedora keeps the libraries behind `-fsanitize` apart from the compiler: when the linker cannot find `libasan` or `libubsan`, run `sudo dnf install libasan libubsan`. GCC on a system with musl may have none, as on Void Linux.
 
 The targets have fixed names:
 

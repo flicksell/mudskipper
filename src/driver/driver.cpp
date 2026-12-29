@@ -2289,6 +2289,13 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           unanswered.plain_fetch = "the configure failed with them";
           return {};
         }
+        // Before the lookups: the checks that a library's own configuration runs fail for it too.
+        if (!wrapped) {
+          if (auto standard = missing_standard(result->out + result->err, package.manifest,
+                                               compiler, tools)) {
+            return std::unexpected(std::move(*standard));
+          }
+        }
         if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, plain_fetch,
                                                        result->err)) {
           show_missing(&*diagnosed);
@@ -2357,12 +2364,6 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
                   downloads->stopped + ": " + downloads->error->help);
         }
         break;
-      }
-      if (captured && !wrapped) {
-        if (auto standard =
-                missing_standard(captured->out + captured->err, package.manifest, compiler, tools)) {
-          return std::unexpected(std::move(*standard));
-        }
       }
       if (captured && !says_only(captured->err, shown)) {
         print_tool_output(*captured);

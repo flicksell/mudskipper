@@ -38,8 +38,7 @@ RELEASES = {
     "amazon-2": Release("amazonlinux:2", "", "", setup="yum -y -q install gcc-c++ git tar gzip", cpp20=False),
     "void-musl": Release("ghcr.io/void-linux/void-musl-full", "", "",
                          setup="xbps-install -Syu xbps > /dev/null; xbps-install -Syu > /dev/null; "
-                               "xbps-install -y base-devel git curl cmake ninja > /dev/null",
-                         asan="xbps-install -y libsanitizer-devel"),
+                               "xbps-install -y base-devel git curl cmake ninja > /dev/null"),
     "chimera": Release("chimeralinux/chimera", "", "", setup="apk --no-cache add base-devel clang git curl cmake ninja > /dev/null; "
                                                                        "apk --no-cache add gtar libarchive-progs > /dev/null; command -v tar || "
                                                                        "ln -s $(command -v bsdtar || command -v gtar) /usr/bin/tar"),
@@ -139,7 +138,10 @@ class Later(Machine):
         works = r"fmt 12"
         self.step("variables of other tools", "mud run", works, WORKS, env=PROFILE, **here)
         self.step("variables of other tools, a new library", "mud add yyjson && mud run && mud remove yyjson", works, env=PROFILE, **here)
-        self.step("cjson", "mud new json && cd json && mud add cjson && mud run", "Hello from json!")
+        # Its own warnings as errors stop on the <math.h> of musl with Clang.
+        self.step("cjson without its developers' flags", "mud new json && cd json && mud add cjson && sed -i.bak "
+                  "'s/^cjson.*/cjson = { version = \"1.7.19\", options = { ENABLE_CUSTOM_COMPILER_FLAGS = false } }/' mud.toml && mud run",
+                  "Hello from json!")
         self.step("env -i", "env -i PATH=/usr/bin:/bin HOME=$HOME $(command -v mud) run", works, **here)
         self.step("env -i without HOME", "env -i PATH=/usr/bin:/bin $(command -v mud) run", "MUD_HOME", code=1, **here)
         self.step("a login shell", "command -v bash > /dev/null || exec mud run; bash --noprofile --login -c '$HOME/.local/bin/mud run'", works, **here)
@@ -178,6 +180,8 @@ class Later(Machine):
 
     def compilers(self):
         system = self.system
+        if self.name == "void-musl":  # whose GCC has no sanitizers
+            return
         written = "mud new asan && cd asan && " + put("build.cmake", ASAN) + "mud run"
         self.step("AddressSanitizer", written, "cannot find.*asan" if system.asan else "Hello from asan!", code=1 if system.asan else 0)
         if system.asan:
@@ -188,12 +192,15 @@ class Later(Machine):
         self.step("cpp = 26", "mud new next && cd next && sed -i.bak 's/^cpp = .*/cpp = 26/' mud.toml && mud run; true", r"C\+\+26|Hello")
         if not system.clang:
             return
+        # What tells mud one compiler from another (toolchain.md, "What identifies a compiler").
+        ask = ("{ for l in c c++; do echo | cc -v -x $l -dM -E - 2>&1; done; echo | c++ -x c++ -dM -E -include cstddef -; "
+               "sha256sum $(readlink -f $(command -v cc)) $(readlink -f $(command -v c++)); ls /usr/lib*/pkgconfig /usr/lib/*/pkgconfig "
+               "/usr/share/pkgconfig; } 2>/dev/null | sort > ~/")
+        self.run(ask + "before")
         self.run(system.clang, root=True)
         here = {"cwd": "/home/user/plain"}
-        keys = "for f in ~/.mud/store/fmt-*/.mud-meta.json; do echo; echo $f; cat $f; done"
-        self.run(keys)
+        self.run(ask + "after; diff ~/before ~/after && echo the same")
         self.step("the default compiler, with Clang beside it", "mud run", "fmt 12", **here)
-        self.run(keys)
         self.step("Clang", "CC=clang CXX=clang++ mud run", "(?s)Using Clang .* in place of GNU.*fmt 12", **here)
         self.step("and the default again", "mud run", "(?s)Using GNU .* in place of Clang.*fmt 12", "Building fmt", **here)
         self.step("another compiler first on PATH", "mkdir -p ~/newer && ln -s $(command -v clang) ~/newer/cc && "
