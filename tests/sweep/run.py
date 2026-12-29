@@ -498,7 +498,8 @@ def developer_environment(env: dict) -> dict:
 def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
                   env: dict) -> dict:
     """Plain CMake with Ninja on a copy of the clone: does the project build on this machine at
-    all? The copy keeps whatever a configure writes into its sources away from mud's build."""
+    all, and what do its tests say? The copy keeps whatever a configure writes into its sources
+    away from mud's build."""
     folder = home / "c"  # short: Windows paths must stay under 260 characters
     copy = folder / src.name
     result = {"result": "fail", "seconds": None, "first_error": ""}
@@ -525,11 +526,23 @@ def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
                 result["first_error"] = first_error(read(log, mark))
                 break
         else:
-            result["result"] = "built"
+            result.update({"result": "built", "seconds": round(time.monotonic() - started, 1)})
+            if project.get("tests", True):
+                mark = log.stat().st_size
+                program = shutil.which("ctest", path=env.get("PATH") or env.get("Path")) or "ctest"
+                tested = run([program, "--test-dir", str(build)], home, log, TEST_CAP_S, env)
+                text = read(log, mark)
+                result["test"] = {"result": test_outcome(tested, "No tests were found" in text),
+                                  "seconds": tested["seconds"], **ctest_counts(text)}
     finally:
         remove_tree(folder)
-    result["seconds"] = round(time.monotonic() - started, 1)
+    result["seconds"] = result["seconds"] or round(time.monotonic() - started, 1)
     return result
+
+
+def test_outcome(tested: dict, none: bool) -> str:
+    return ("timeout" if tested["timed_out"] else "no tests" if none else
+            "pass" if tested["exit"] == 0 else "fail")
 
 
 def ctest_counts(text: str) -> dict:
@@ -677,10 +690,8 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
             mark = log.stat().st_size
             tested = run([mud, "test", *release], folder, log, TEST_CAP_S, env)
             text = read(log, mark)
-            outcome = ("timeout" if tested["timed_out"] else
-                       "no tests" if "Testing no tests" in text else
-                       "pass" if tested["exit"] == 0 else "fail")
-            result["test"] = {"result": outcome, "seconds": tested["seconds"], **ctest_counts(text)}
+            result["test"] = {"result": test_outcome(tested, "Testing no tests" in text),
+                              "seconds": tested["seconds"], **ctest_counts(text)}
         else:
             result["test"] = {"result": "skipped"}
 
@@ -795,6 +806,11 @@ def summary(results: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def test_cell(test: dict) -> str:
+    return test["result"] + (f" {test['passed']}/{test['total']}" if "passed" in test else
+                             f" ({test['total']})" if "total" in test else "")
+
+
 def table(results: list[dict]) -> str:
     rows = ["| Project | Ref | System | Plain CMake | Outcome | Adds | Build | Again | Test | Run "
             "| Class | First error | Plain CMake's error |",
@@ -803,9 +819,10 @@ def table(results: list[dict]) -> str:
     for r in sorted(results, key=lambda r: (r["name"].lower(), order[r["system"]])):
         if r["status"] == "unsupported":
             continue
-        test = r["test"]
-        test_text = test["result"] + (f" {test['passed']}/{test['total']}" if "passed" in test else
-                                      f" ({test['total']})" if "total" in test else "")
+        test_text = test_cell(r["test"])
+        with_cmake = (r.get("control") or {}).get("test")
+        if with_cmake:
+            test_text += f"; plain CMake {test_cell(with_cmake)}"
         run_ = r["run"]
         run_text = run_["result"] + (f" (exit {run_['exit']})" if run_.get("exit") not in (None, 0)
                                      else "")

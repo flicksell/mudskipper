@@ -166,6 +166,7 @@ class Reports(unittest.TestCase):
             text = run.write_reports(results, Path(tmp, "out"))
             self.assertIn("### linux: 2 / 2 build", text)
             self.assertIn("| builds with no manifest | 1 | a |", text)
+            self.assertIn("| pass 3/3 |", text)
             self.assertIn("| builds after adds (1 adds) | 1 | b (+1) |", text)
 
 
@@ -187,6 +188,12 @@ class Reports(unittest.TestCase):
         self.assertIn("| `mud build` after adds, not plain CMake | 1 | d |", text)
         self.assertIn("| neither | 1 | f |", text)
         self.assertIn("| built, and a second `mud build` does not | 1 | a |", text)
+
+    def test_the_tests_of_both_builds_are_beside_each_other(self):
+        control = {"result": "built", "seconds": 1, "first_error": "",
+                   "test": {"result": "fail", "passed": 2, "total": 3}}
+        self.assertIn("| pass 3/3; plain CMake fail 2/3 |",
+                      run.table([self.result(name="a", control=control)]))
 
     def test_no_comparison_without_a_control(self):
         self.assertNotIn("plain CMake builds", run.summary([self.result(name="a")]))
