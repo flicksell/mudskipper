@@ -822,13 +822,55 @@ TEST_CASE("archive_entry_problem reads a path as Windows does, on every platform
   refused(std::string_view("a\0b", 3), "zero byte");
 }
 
-TEST_CASE("extract rejects a symbolic link in a zip") {
+TEST_CASE("extract makes the symbolic links of a zip that stay inside it") {
   test::TempDir temp;
-  test::put(temp.path / "link.zip", make_zip({{"good.txt", "good"}, {"link", "/etc", 0120777}}));
-  auto result = extract(temp.path / "link.zip", temp.path / "out");
-  REQUIRE_FALSE(result.has_value());
-  CHECK(result.error().message.find("link") != std::string::npos);
-  CHECK_FALSE(fs::exists(temp.path / "out"));
+  // As GitHub's archive of QXlsx has it: the link comes before what it leads to.
+  test::put(temp.path / "links.zip",
+            make_zip({{"top/HelloWorld/QXlsx", "../QXlsx", 0120000},
+                      {"top/QXlsx/", "", 0040755},
+                      {"top/QXlsx/a.h", "// a\n", 0100644},
+                      {"top/b.h", "QXlsx/a.h", 0120777, false, 19}}));
+  const fs::path out = temp.path / "out";
+  REQUIRE(extract(temp.path / "links.zip", out).has_value());
+  CHECK(test::get(out / "top" / "QXlsx" / "a.h") == "// a\n");
+  if (fs::is_symlink(out / "top" / "b.h")) { // Windows: only where this user may make links
+    CHECK(fs::read_symlink(out / "top" / "HelloWorld" / "QXlsx").generic_string() == "../QXlsx");
+    CHECK(test::get(out / "top" / "HelloWorld" / "QXlsx" / "a.h") == "// a\n");
+    CHECK(test::get(out / "top" / "b.h") == "// a\n");
+  } else {
+    CHECK(test::on_windows);
+    CHECK_FALSE(fs::exists(out / "top" / "b.h"));
+  }
+}
+
+TEST_CASE("extract rejects a symbolic link of a zip that leads outside, or that is written through") {
+  test::TempDir temp;
+  const std::vector<std::vector<ZipEntry>> archives = {
+      {{"link", "/etc", 0120777}},
+      {{"link", "../victim", 0120777}},
+      {{"a/link", "../../victim", 0120777}},
+      {{"link", "", 0120777}},
+      {{"link", std::string(5000, 'x'), 0120777}},
+      {{"link", "a", 0120777}, {"link/escaped.txt", "x"}},
+      {{"link", "a", 0120777}, {"link", "x"}},
+      {{"link", "a", 0120777}, {"link/escaped.txt", "x", 0120777}},
+      {{"deep/a/b", "../..", 0120777}, {"link", "deep/a/b/../../..", 0120777}},
+  };
+  for (std::size_t i = 0; i < archives.size(); ++i) {
+    CAPTURE(i);
+    if (test::on_windows && i + 1 == archives.size()) {
+      continue; // Windows takes `..` off the text of a link before it follows any other
+    }
+    std::vector<ZipEntry> entries = archives[i];
+    entries.push_back({"good.txt", "good"});
+    test::put(temp.path / "link.zip", make_zip(entries));
+    auto result = extract(temp.path / "link.zip", temp.path / "out");
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().message.find("cannot unpack") == 0);
+    CHECK(result.error().message.find("link") != std::string::npos);
+    CHECK_FALSE(fs::exists(temp.path / "out"));
+    CHECK_FALSE(fs::exists(temp.path / "escaped.txt"));
+  }
 }
 
 TEST_CASE("extract reads Unix permissions from zips made on Darwin") {
