@@ -108,7 +108,12 @@ error: cannot remove C:\work\app\.mud\build\dev\bin\app.exe: access is denied
   help: a program has it open: end it if it is one that you built and that still runs, close the editor or the terminal that uses the folder, and try again
 ```
 
-**Cause:** Windows neither replaces nor deletes a program that runs, or a file that another program keeps open.
+```text
+error: cannot write C:\work\app\.mud\build\dev\build.ninja: the process cannot access the file because it is being used by another process
+  help: a program has it open: end it if it is one that you built and that still runs, close the editor or the terminal that uses the folder, and try again
+```
+
+**Cause:** Windows neither replaces nor deletes a program that runs, or a file that another program keeps open. A virus scanner, a backup or a program that syncs the folder can hold a file for a while; `mud` waits a second for it.
 
 **Fix:** end the program, then run the command again. After a `mud clean` that stopped half-way, `mud build` works too.
 
@@ -120,6 +125,15 @@ error: configuring `app` failed
 ```
 
 **Fix:** move the project to a folder with a shorter path: under 145 characters, CMake's check of the compiler has the room it needs (with `--toolchain`, whose build folder is deeper, keep it shorter still). The compiler keeps to this limit also where Windows itself is set to allow longer paths. When the path is below `%LOCALAPPDATA%\mud`, set `MUD_HOME` to a short folder, such as `C:\mud`.
+
+### The folder's name has a `;`
+
+```text
+error: the path of the project has a `;`, at which CMake cuts it in two: /home/ada/a;b/app
+  help: give the folder another name
+```
+
+**Fix:** as `help` says. Any other character works, among them spaces, `&`, `#` and letters of every script.
 
 ### The project builds from old files
 
@@ -412,6 +426,16 @@ error: building `p1` failed
 **Cause:** code for the DLL runtime (`/MD`) and for the static one (`/MT`) is linked together, or debug with release.
 
 **Fix:** set [`msvc-runtime`](manifest.md#build) for the whole project. In a CMake project, give all targets that link libraries the same runtime.
+
+### A program ends without a word
+
+```text
+warning: `app` crashed: segmentation fault
+```
+
+On Windows the reason comes with its number, such as `access violation (0xC0000005)`.
+
+**Fix:** start the program in a debugger, which stops at the line. On Windows, a debug build that fails an `assert` or does not catch an exception opens a window instead and waits for your answer. `mud test` prints what such a window would say, and goes on.
 
 ### Tests that register themselves do not run
 

@@ -30,6 +30,13 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
 - A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
 - On Nix, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
+- **A failed `assert` in a test no longer stops `mud test` on Windows** at a window that waits for an answer, which nobody sees on a build server. The test fails and shows its message. The same goes for an exception that nobody catches.
+- **A build on Windows ends with the reason when another program holds one of its files**, such as a virus scanner. With `build.ninja` held it went on for minutes, and with others it said only that building had failed.
+- A project works in a folder whose name has a `&` or a `^` on Windows, such as `R&D`. A `;`, which CMake cannot have in a path, is an error that says so.
+- `mud run` says when the program crashed, and of what. It ended without a word.
+- `mud doctor` no longer calls a working MinGW a fault. Without Visual Studio and with a `g++` on `PATH`, the error says how to use that one. With `clang++` and no Visual Studio, it says that this is missing.
+- A `cpp` that the compiler does not have is said to be the reason, also in a project with libraries.
+- `mud list` suggests `mud status`, and `mud add json` says how to see all libraries of that kind. `mud update` no longer says that it removes a library which the next build pins again.
 
 ## 0.1.0
 

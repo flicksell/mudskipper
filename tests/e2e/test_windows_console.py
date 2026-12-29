@@ -1,6 +1,7 @@
 """What mud shows in a console window of Windows, and folders whose names are not ASCII: a new
 console has a code page that is not UTF-8, in which the compiler writes the paths of headers."""
 
+import ctypes
 import re
 import subprocess
 import sys
@@ -132,6 +133,50 @@ class WindowsConsole(MudTestCase):
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
         self.assertNotIn("CMake Error", again.err, msg=repr(again))
+
+    def test_a_file_that_another_program_holds_ends_the_build_with_its_name(self):
+        import windows_screen
+
+        proj = self.app()
+        self.assertOk(self.mud("build", cwd=proj))
+        kernel = windows_screen._kernel()
+        for name in ("build.ninja", ".ninja_log", ".ninja_deps"):
+            with self.subTest(name):
+                (proj / f"src/{name.strip('.').replace('.', '_')}.cpp").write_text("int more();\n", encoding="utf-8")
+                held = kernel.CreateFileW(str(proj / ".mud/build/dev" / name), 0x80000000, 1, None, 3, 0, None)
+                try:
+                    built = self.mud("build", cwd=proj, timeout=60)
+                finally:
+                    kernel.CloseHandle(ctypes.c_void_p(held))
+                self.assertExit(built, 1)
+                self.assertRegex(built.err, rf"error: cannot write .*\\{re.escape(name)}: ", msg=repr(built))
+                self.assertIn("  help: a program has it open: ", built.err, msg=repr(built))
+                self.assertOk(self.mud("build", cwd=proj))
+
+    def test_a_folder_whose_name_has_the_characters_of_cmd(self):
+        for folder in ("R&D 100% done", "a ^caret"):
+            with self.subTest(folder):
+                proj = self.make_project(folder, {
+                    "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
+                    "src/main.cpp": "#include <cstdio>\nint value();\nint main() { std::printf(\"value=%d\\n\", value()); }\n",
+                    "src/value.cpp": "int value() { return 1; }\n",
+                    "tests/value.cpp": "int value();\nint main() { return value() - 1; }\n"})
+                run = self.mud("run", cwd=proj)
+                self.assertOk(run)
+                self.assertIn("value=1", run.out, msg=repr(run))
+                self.assertOk(self.mud("test", cwd=proj))
+                again = self.mud("build", cwd=proj)
+                self.assertNotIn("Building", again.err, msg=repr(again))
+
+    def test_a_failed_assert_ends_a_test_and_is_shown(self):
+        proj = self.app(**{
+            "tests/check.cpp": "#include <cassert>\nint main() { assert(1 + 1 == 3); }\n",
+            "tests/thrown.cpp": '#include <stdexcept>\nint main() { throw std::runtime_error("no"); }\n',
+            "tests/fine.cpp": "int main() {}\n"})
+        tested = self.mud("test", cwd=proj, timeout=120)
+        self.assertExit(tested, 1)
+        self.assertIn("1 + 1 == 3", tested.out + tested.err, msg=repr(tested))
+        self.assertIn("2 tests failed out of 3", tested.out + tested.err, msg=repr(tested))
 
     def test_a_path_that_is_too_long_is_the_reason_given(self):
         deep = self.tmp

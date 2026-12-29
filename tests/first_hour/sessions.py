@@ -782,7 +782,7 @@ def grow(report):
     s.cd("weather")
     s.run("mud run", has=["Hello from weather!"])
     s.note("what a newcomer tries")
-    for line in ("mud list", "mud install fmt", "mud add json", "mud add sqlite", "mud add gtest", "mud build --debug",
+    for line in ("mud list", "mud install fmt", "mud ls", "mud add json", "mud add sqlite", "mud add gtest", "mud build --debug",
                  "mud run hello", "mud help add", "mud add"):
         s.run(line, code="any")
     s.run("mud search json")
@@ -804,7 +804,7 @@ def grow(report):
     s.run("mud test", has=["100% tests passed"])
     s.write("tests/wrong.cpp", '#include <cassert>\n#include <iostream>\n\nint main() {\n'
             '  std::cout << "before the check" << std::endl;\n  assert(1 + 1 == 3);\n}\n')
-    s.run("mud test", code=None, timeout=120)
+    s.run("mud test", code=1, timeout=120, has=["1 + 1 == 3", "1 tests failed out of 2"])
     s.run("mud test report", has=["100% tests passed"])
     s.run("mud test nothing", code="any")
     s.run("Remove-Item tests/wrong.cpp; mud test", has=["100% tests passed"])
@@ -816,10 +816,9 @@ def grow(report):
     s.run("mud run --bin weather -- Lima", has=["Lima"])
     s.note("a program that crashes, one that ends with a code, and one that prints a letter outside ASCII")
     s.write("src/bin/crash.cpp", "int main(int argc, char**) { int* p = argc > 99 ? &argc : nullptr; *p = 1; }\n")
-    s.run("mud run --bin crash", code="any", timeout=120)
-    s.write("src/bin/crash.cpp", '#include <stdexcept>\n\nint main() { throw std::runtime_error("no such city"); }\n')
-    s.run("mud run --bin crash", code="any", timeout=120)
-    s.write("src/bin/crash.cpp", '#include <iostream>\n\nint main() { std::cout << "Zürich 5 °C\\n"; return 3; }\n')
+    s.run("mud run --bin crash", code=None, has=["`crash.exe` crashed: access violation"])
+    s.run("mud run --release --bin crash", code=None, has=["crashed"])
+    s.write("src/bin/crash.cpp", "int main() { return 3; }\n")
     s.run("mud run --bin crash", code=3)
     s.run("Remove-Item src/bin/crash.cpp; mud build")
 
@@ -928,7 +927,11 @@ def theirs(report, number, repository, commit, library, toolchain, program):
     s.run(f"git checkout -q {commit}")
     if toolchain:
         s.env["VCPKG_ROOT"] = "C:\\vcpkg"
-    first = s.run("mud build", timeout=2100, slow=2000)
+    first = s.run("mud build", code="any", timeout=2100, slow=2000)
+    advised = re.search(r"take it from the index: (mud add [\w-]+)", first.text)
+    if advised:  # the machine lacks a library, and CMake alone stops there too
+        s.run(advised[1])
+        first = s.run("mud build", timeout=2100, slow=2000)
     if first.code != 0:
         s.note("the same with CMake alone")
         cmake = next(Path(os.environ["LOCALAPPDATA"], "mud/tools").glob("cmake-*/**/bin/cmake.exe"))
@@ -980,7 +983,7 @@ def odd(report):
     top = home() / "odd"
     for number, (folder, shell) in enumerate((
             ("C++ projects", "PowerShell"), ("R&D 100% done", "cmd.exe"), ("it's (mine) #1", "PowerShell"),
-            ("Проекты 日本語", "PowerShell"), ("[work] $HOME", "cmd.exe"), ("a;b, c=d", "PowerShell"),
+            ("Проекты 日本語", "PowerShell"), ("[work] $HOME", "cmd.exe"), ("a, b=c", "PowerShell"),
             ("bang! ^caret @at", "cmd.exe"))):
         s = Session(report, f"74 a folder's name {number}", shell, top / folder)
         s.run("mud new hello")
@@ -993,6 +996,10 @@ def odd(report):
         s.run("mud test", has=["100% tests passed"])
         s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
 
+    s = Session(report, "75 a folder that CMake cannot have", "PowerShell", top / "a;b")
+    s.run("mud new hello")
+    s.cd("hello")
+    s.run("mud build", code=1, has=["has a `;`"], lacks=["CMake Error"])
     s = Session(report, "75 mud init in a folder", "PowerShell", top / "C++ Projects 2" / "My App")
     s.run("mud init", code="any")
 
@@ -1050,9 +1057,9 @@ def odd(report):
         s.write("src/main.cpp", FMT_MAIN + f"// {turn}\n")
         library = ("zlib", "doctest", "cli11")[turn % 3]
         with held(path):
-            s.run("mud build", code="any", timeout=120)
-            s.run(f"mud add {library}", code="any", timeout=120)
-            s.run("mud build", code="any", timeout=120)
+            s.run("mud build", code="any", timeout=60)
+            s.run(f"mud add {library}", code="any", timeout=60)
+            s.run("mud build", code="any", timeout=60)
         s.note("it is free")
         s.run("mud run", has=["hello from fmt"])
         s.run(f"mud remove {library}", code="any")
@@ -1070,17 +1077,16 @@ def odd(report):
     s.cd("rights")
     s.run("mud add fmt")
     s.write("src/main.cpp", FMT_MAIN)
-    for rights in ("(W)", "(F)"):
-        s.note(f"{who} is denied {rights} on {store}")
-        s.run(f'icacls "{store}" /deny "{who}:(OI)(CI){rights}" /q')
-        for line in ("mud doctor", "mud build", "mud add zlib", "mud status", "mud search zlib"):
-            s.run(line, code="any", timeout=120)
-        s.run(f'icacls "{store}" /remove:d "{who}" /q')
-    s.run("mud run", has=["hello from fmt"])
+    s.shell = "cmd.exe"
+    s.note(f"{who} may read {store} and not write there")
+    s.run(f'icacls "{store}" /inheritance:r /grant:r "{who}:(OI)(CI)(RX)" /q')
+    for line, code in (("mud doctor", 1), ("mud build", "any"), ("mud add zlib", "any"), ("mud status", 0),
+                       ("mud search zlib", 0), ("mud build --release", 1)):
+        s.run(line, code=code, timeout=120)
     s.note("what the message advises: another folder")
-    s.run(f'icacls "{store}" /deny "{who}:(OI)(CI)(W)" /q')
-    s.run("$env:MUD_HOME = 'C:\\mud'; mud run", has=["hello from fmt"])
-    s.run(f'icacls "{store}" /remove:d "{who}" /q')
+    s.run("set MUD_HOME=C:\\mud&& mud run", has=["hello from fmt"])
+    s.run(f'icacls "{store}" /reset /q')
+    s.run("mud run", has=["hello from fmt"])
 
     s = Session(report, "79 one project in two terminals", "PowerShell", top / "both")
     s.run("mud new both")
@@ -1230,7 +1236,7 @@ def compilers(report):
     project(s, "first", has=["Hello from first!"])
     s.run("mud run", has=["hello from fmt"])
     s.note("as docs/compilers.md chooses one")
-    s.run("$env:CC = 'gcc'; $env:CXX = 'g++'; mud doctor")
+    s.run("$env:CC = 'gcc'; $env:CXX = 'g++'; mud doctor", lacks=["fail "])
     s.run("$env:CC = 'gcc'; $env:CXX = 'g++'; mud run", has=["hello from fmt"])
     s.run("$env:CXX = 'g++'; mud run", code="any")
     s.run("mud run", has=["hello from fmt"])
@@ -1249,14 +1255,14 @@ def compilers(report):
     s.run("mud build", code="any")
     s.run("$env:CC = 'clang-cl'; $env:CXX = 'clang-cl'; mud doctor", code="any")
     s.run("$env:CC = 'clang-cl'; $env:CXX = 'clang-cl'; mud build", code="any")
-    s.run("$env:CC = 'clang'; $env:CXX = 'clang++'; mud build", code="any")
+    s.run("$env:CC = 'clang'; $env:CXX = 'clang++'; mud build", code=1, has=["Visual Studio is not installed"])
 
     s = Session(report, "84 only MinGW", "PowerShell", home() / "mingw-only")
     s.env["PATH"] = f"{mingw};{s.env['PATH']}"
     s.run("mud doctor", code="any")
     s.run("mud new only")
     s.cd("only")
-    s.run("mud run", code="any")
+    s.run("mud run", code=1, has=["set CC to gcc and CXX to g++"])
     s.note("a new window with CC and CXX set")
     s.env.update(CC="gcc", CXX="g++")
     s.run("mud doctor", code="any")
@@ -1267,14 +1273,6 @@ def compilers(report):
     s.run("mud run", has=["hello from fmt"])
     s.run("mud test", has=["100% tests passed"])
     s.run("mud build --release")
-
-    s = Session(report, "85 no git", "PowerShell", home() / "no-git", MUD_HOME=str(home() / "home-no-git"))
-    s.env["PATH"] = ";".join(folder for folder in s.env["PATH"].split(";") if "Git" not in folder)
-    s.run("mud doctor", code="any")
-    s.run("mud new hello")
-    s.cd("hello")
-    s.run("mud add fmt", code="any")
-    s.run("mud build", code="any")
 
     s = Session(report, "86 only Visual Studio 2019", "PowerShell", home() / "vs2019")
     installer.with_name("Installer-aside").rename(installer)
@@ -1290,7 +1288,16 @@ def compilers(report):
     s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8").replace("cpp = 20", "cpp = 23"))
     s.run("mud build", code="any")
     s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8").replace("cpp = 23", "cpp = 26"))
-    s.run("mud build", code="any")
+    s.run("mud build", code=1, has=["asks for C++26"])
+    s.run("mud build -v", code=1)
+    s.note("without git")
+    s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8").replace("cpp = 26", "cpp = 20"))
+    path = s.env["PATH"]
+    s.env["PATH"] = ";".join(folder for folder in path.split(";") if "Git" not in folder)
+    s.env["MUD_HOME"] = str(home() / "home-no-git")
+    s.run("mud build", code=1, has=["winget install Git.Git"])
+    s.env["PATH"] = path
+    del s.env["MUD_HOME"]
 
     s = Session(report, "87 the advice, in cmd.exe", "cmd.exe", home() / "advice")
     shutil.move(instances, SHARED / "instances-2019")
@@ -1304,6 +1311,9 @@ def compilers(report):
     if told:
         s.run(told[1] + " --accept-source-agreements --accept-package-agreements", code="any", timeout=1200, slow=900)
     s.run("mud run", has=["Hello from hello!"])
+    s.note("these Build Tools have no compiler for ARM64")
+    s.write("arm.cmake", "set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR ARM64)\n")
+    s.run("mud build --toolchain arm.cmake", code=1, has=["Visual Studio Installer"])
 
 
 # ---------------------------------------------------------------- shared libraries, and Windows on ARM

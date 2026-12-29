@@ -170,6 +170,11 @@ Result<Project> load_as_written(const BuildOptions& options) {
 }
 
 Result<Project> load(const BuildOptions& options) {
+  if (options.project_root.string().find(';') != std::string::npos) {
+    return fail("the path of the project has a `;`, at which CMake cuts it in two: " +
+                    options.project_root.string(),
+                "give the folder another name");
+  }
   auto project = load_as_written(options);
   if (project && options.toolchain) {
     project->package.manifest.toolchain = options.toolchain;
@@ -1269,6 +1274,26 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
                                              host_os_release());
 }
 
+// What to say of a configure that failed after an optional lookup asked for a version that the store's
+// copy does not satisfy: the project then went another way, and CMake's error is about that one.
+std::string refused_version_help(const std::vector<Request>& requests, const Graph& graph) {
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::find_package || request.found || request.version.empty() ||
+        request.answer != Request::Answer::store_rejected) {
+      continue;
+    }
+    for (const ResolvedPackage& dep : graph.packages) {
+      if (!dep.meta.version.empty() &&
+          (dep.name == request.name ||
+           std::ranges::find(dep.settings.find, request.name) != dep.settings.find.end())) {
+        return "the project asks for " + ticked(request.name) + " " + request.version +
+               ", which mud's " + dep.meta.version + " does not satisfy";
+      }
+    }
+  }
+  return {};
+}
+
 // The FetchContent declarations of the project that the last configure stopped at: requests
 // with a declared source that no store entry answered (wrapped.md, "FetchContent
 // declarations"). The hook let the configure go on past each of them, so all are here.
@@ -1442,6 +1467,18 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
   return {};
 }
 
+// Windows: an error when another program holds a file that Ninja or CMake has to replace. CMake says
+// nothing when it cannot replace build.ninja, and Ninja then has it configure again and again; of its
+// own files Ninja says only that permission was denied.
+Result<void> check_build_files(const fs::path& build_dir) {
+  for (const char* name : {"build.ninja", ".ninja_log", ".ninja_deps"}) {
+    if (auto free = check_not_held(build_dir / name); !free) {
+      return free;
+    }
+  }
+  return {};
+}
+
 // Runs Ninja in `build_dir`, as `cmake --build` would, on `targets` or on all there is to build, and
 // shows what the user is to see of it. `title` is announced once there is something to do. What it
 // printed is returned, for what a failure says it could not find.
@@ -1449,6 +1486,9 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
                            std::map<std::string, std::string> environment,
                            const BuildOptions& options,
                            const std::vector<std::string>& targets, const std::string& title) {
+  if (auto free = check_build_files(build_dir); !free) {
+    return std::unexpected(free.error());
+  }
   Command command;
   command.program = tools.ninja;
   command.cwd = build_dir; // with -C Ninja would say that it goes there
@@ -2016,6 +2056,12 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   if (wrapped) {
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
   }
+  const std::string root_path = normalized_path(options.project_root);
+  // CMake puts the path of a source into the name of its object file, and on Windows links through
+  // cmd.exe, which reads these two characters as its own: the names go into a file instead.
+  if (this_os() == Os::windows && root_path.find_first_of("&^") != std::string::npos) {
+    configure.args.push_back("-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON");
+  }
   configure.args.push_back("--no-warn-unused-cli");
 
   // A build directory is up to date when it was configured from these bytes by this command.
@@ -2044,7 +2090,6 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   const bool new_toolchain = read_file(toolchain_path).value_or(toolchain) != toolchain;
   std::error_code error;
   const bool build_exists = fs::exists(build_dir, error);
-  const std::string root_path = normalized_path(options.project_root);
   const auto previous_root = state.roots.find(profile_name);
   // CMake refuses a cache made for a different source or build folder; start afresh after a move.
   const bool moved =
@@ -2122,10 +2167,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   }
 
   if (stale_cache) {
-    fs::remove(build_dir / "CMakeCache.txt", error);
-    if (error) {
-      return fail("cannot remove " + (build_dir / "CMakeCache.txt").string() + ": " +
-                  os_message(error));
+    if (auto removed = remove_folder(build_dir / "CMakeCache.txt"); !removed) {
+      return std::unexpected(removed.error());
     }
   }
   if (reset_build) {
@@ -2152,6 +2195,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   }
 
   if (needs_configure) {
+    if (auto free = check_build_files(build_dir); !free) {
+      return free;
+    }
     // Unset removed entries before our own and the manifest's -D flags, so removing an entry
     // that shadowed a mud-controlled variable restores mud's value.
     std::vector<std::string> unsets;
@@ -2270,6 +2316,12 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
             return std::unexpected(std::move(*wrapped_error));
           }
         }
+        if (!wrapped) {
+          if (auto standard =
+                  missing_standard(result->out + result->err, package.manifest, compiler, tools)) {
+            return std::unexpected(std::move(*standard));
+          }
+        }
         // Before anything the failure is explained by: a library built in the project's tree, or
         // built at all, can make a missing lookup or a stopped download of this pass moot.
         if (!plain_fetch) { // else FetchContent itself was asked, and is what failed
@@ -2358,12 +2410,6 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
         }
         break;
       }
-      if (captured && !wrapped) {
-        if (auto standard =
-                missing_standard(captured->out + captured->err, package.manifest, compiler, tools)) {
-          return std::unexpected(std::move(*standard));
-        }
-      }
       if (captured && !says_only(captured->err, shown)) {
         print_tool_output(*captured);
       }
@@ -2379,6 +2425,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       std::string help = cause ? missing_help(missing.front()) : std::string();
       if (help.empty() && open && !graph.packages.empty()) {
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
+      }
+      if (help.empty()) {
+        help = refused_version_help(configured_requests(build_dir), graph);
       }
       if (help.empty()) {
         // CMake tries the compiler on files whose paths are about 95 characters longer.
@@ -3016,7 +3065,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
   // build, or whose copy the project does not configure or build with. All of them, because what
   // one fetched library links, another one brings. False when they were left already.
-  const auto leave_declared = [&](const std::string& why) -> Result<bool> {
+  const auto say_left = [](const std::string& why) {
+    status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
+                    "copies do not fit (" + why + ")");
+  };
+  const auto leave_declared = [&](const std::string& why, bool say = true) -> Result<bool> {
     if (!open || state.plain_fetch.contains(profile_name)) {
       return false;
     }
@@ -3031,10 +3084,13 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (auto kept = keep_declared(options.project_root, pinned_before, {}); !kept) {
       return std::unexpected(kept.error());
     }
-    status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
-                    "copies do not fit (" + why + ")");
+    if (say) {
+      say_left(why);
+    }
     return true;
   };
+  // Why the configure is tried without mud's copies, until it is known that they were to blame.
+  std::string suspected;
   // A library a toolchain file's package manager provides goes with that file's settings, which
   // mud's store knows nothing of. Its programs for this machine are built from the same.
   if (open && (package.manifest.toolchain || !options.host_programs.empty())) {
@@ -3131,15 +3187,26 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
           failure.output = read_file(printed).value_or("");
         }
+        if (!suspected.empty()) { // it fails without them too: they are tried again next time
+          state = read_state(dir / "state.json");
+          state.plain_fetch.erase(profile_name);
+          if (auto written = write_state(dir / "state.json", state); !written) {
+            return std::unexpected(written.error());
+          }
+        }
         return std::unexpected(done.error());
       }
       state = read_state(dir / "state.json");
       if (!unanswered.plain_fetch.empty()) {
-        auto left = leave_declared(unanswered.plain_fetch);
+        auto left = leave_declared(unanswered.plain_fetch, false);
         if (!left) {
           return std::unexpected(left.error());
         }
+        suspected = *left ? unanswered.plain_fetch : std::string();
         continue;
+      }
+      if (!suspected.empty() && !unanswered.any()) {
+        say_left(std::exchange(suspected, {}));
       }
       if (unanswered.any()) {
         if (auto taken = take(unanswered.pending, unanswered.populate); !taken) {
@@ -3216,6 +3283,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     // machine"). Where the target's own start here, they name those: CMake leaves them out for
     // every file that names a system. Ninja would go on with CMake's own commands after a configure that it runs, so it
     // is asked for that alone before.
+    if (auto free = check_build_files(build_dir); !free) {
+      return std::unexpected(free.error());
+    }
     std::string configured_first; // what that one printed
     if (const auto target = state.built_for.find(profile_name);
         target != state.built_for.end() && (target->second.host || !target->second.foreign)) {
@@ -3827,6 +3897,17 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   return {};
 }
 
+// Runs a program of the user's, and says so when it crashed, of which nothing is on the screen else:
+// Windows is silent, and the shell elsewhere tells only of its own children.
+Result<int> run_and_say(const Command& program, const fs::path& file) {
+  std::string crash;
+  auto code = run(program, &crash);
+  if (!crash.empty()) {
+    warning(ticked(file.filename().string()) + " crashed: " + crash);
+  }
+  return code;
+}
+
 // Says what runs, and runs it: a program of the build, for a target through the emulator its toolchain file names, as
 // CTest does.
 Result<int> run_built(Command program, const BuildOptions& options) {
@@ -3842,7 +3923,7 @@ Result<int> run_built(Command program, const BuildOptions& options) {
   status("Running", generic_relative(file, options.project_root));
   if (known == state.built_for.end()) {
     detail(display(program));
-    return run(program);
+    return run_and_say(program, file);
   }
   const std::vector<std::string>& emulator = known->second.emulator;
   if (!emulator.empty()) {
@@ -3851,7 +3932,7 @@ Result<int> run_built(Command program, const BuildOptions& options) {
     program.program = emulator.front();
   }
   detail(display(program));
-  auto ran = run(program);
+  auto ran = run_and_say(program, file);
   if (!ran && emulator.empty()) {
     return fail(ticked(generic_relative(file, options.project_root)) + " is for " +
                     known->second.name + ", and this machine cannot start it",
