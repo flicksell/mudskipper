@@ -4,7 +4,7 @@ Does `mud` build what plain CMake builds, on real projects? About fifteen branch
 
 ## Result
 
-**Plain CMake builds it and `mud build` does not: none**, in 361 projects on a system of the 195, and 65 of the forty.
+**Plain CMake builds it and `mud build` does not: none.** The 195 projects make 361 pairs of a project and a system, and the forty new ones 65.
 
 | | Linux, before | Linux, now | Windows, before | Windows, now | New, Linux | New, Windows |
 |---|---:|---:|---:|---:|---:|---:|
@@ -12,8 +12,8 @@ Does `mud` build what plain CMake builds, on real projects? About fifteen branch
 | **Both build** | 132 | **132** | 100 | **100** | **36** | **18** |
 | **CMake builds, `mud` does not** | 0 | **0** | 0 | **0** | **0** | **0** |
 | `mud` builds, CMake does not: with nothing added | 2 | 2 | 4 | 4 | 0 | 0 |
-| ... after the `mud add` its errors name | 15 | 17 | 5 | 5 | 0 | 0 |
-| Neither | 40 | 38 | 59 | 60 | 4 | 7 |
+| ... after the `mud add` its errors name | 14 | 17 | 5 | 5 | 0 | 0 |
+| Neither | 41 | 38 | 59 | 60 | 4 | 7 |
 | The setup failed | 1 | 1 | 3 | 2 | 0 | 0 |
 
 Every project that built with both before does so now. No second `mud build` fails. In the 286 pairs that build with both, a first full build takes `mud` 25.8 hours and CMake 28.4; the median project takes the same (1.007 times). CMake goes first, and what a setup's package manager fetches is then there for `mud`, so the sums flatter `mud`.
@@ -24,8 +24,8 @@ macOS was not run: its machines were taken.
 
 ## What "neither" and "`mud` alone" say
 
-- **`mud` alone, nothing added.** zopfli, Squirrel and glslViewer ask for a CMake older than 3.5, which CMake 4 refuses and `mud` allows for (Windows); ozz-animation asks for a newer CMake than Ubuntu has, and `mud` brings its own (Linux). Box2D (Linux) and protobuf (Windows) build because `mud` builds what they declare with the index's settings.
-- **`mud` after adds.** The machine lacks a library, CMake stops, and `mud` names the `mud add` that gets it. New since the last note: textadept and userver on Linux.
+- **`mud` alone, nothing added.** zopfli, Squirrel and glslViewer ask for a CMake older than 3.5, which CMake 4 refuses and `mud` allows for (Windows); ozz-animation asks for a newer CMake than Ubuntu has, and `mud` brings its own (Linux). Box2D (Linux) and protobuf (Windows) stop in a library they declare, which `mud` builds with the index's settings.
+- **`mud` after adds.** The machine lacks a library, CMake stops, and `mud` names the `mud add` that gets it. Three more than in the last note on Linux, textadept and userver among them.
 - **Neither.** The machine lacks something that the project's page does not name, or the project does not build there: the same places as before.
 - **The setup failed.** Olive on Linux; shadPS4 and warzone2100 on Windows. FreeRDP's goes through now, and it builds with neither.
 
@@ -102,7 +102,7 @@ So on Windows the archive fix makes Stellarium's **first** build slower than it 
 
 Other second builds over a second: kvrocks 11 s, DuckDB 43, Librum 43, azerothcore 7, tdlib 5, ITK 3, Datoviz 3, Stellarium, QuantLib, cppcheck and UZDoom 2 to 3. Where CMake's was timed (DuckDB, Librum, azerothcore, Stellarium, UZDoom) it takes the same.
 
-**Tests of the projects**, where both ran them: the same number pass, but for the two above, and ccache on Windows, whose tests skip themselves in the Visual Studio prompt that plain CMake was given.
+**Tests of the projects**, where both ran them: the same number pass, but for the two above, and ccache on Windows, whose tests skip themselves in the Visual Studio prompt that plain CMake was given. libarchive's and uncrustify's on Windows run past the fifteen minutes with both.
 
 ## The comparison itself
 
