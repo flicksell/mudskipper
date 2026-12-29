@@ -30,10 +30,14 @@ install = [["make", "install_dev", "DESTDIR={destdir}"]]
 # Without assembly, so that no NASM is needed.
 [windows.commands]
 tools = ["perl", "nmake"]
-configure = [[
-  "perl", "{source}/Configure", "VC-WIN64A", "--prefix={prefix}", "--openssldir={prefix}/ssl",
-  "--libdir=lib", "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "no-asm",
-  "no-makedepend", "--api=3.0",
-]]
+configure = [
+  [
+    "perl", "{source}/Configure", "VC-WIN64A", "--prefix={prefix}", "--openssldir={prefix}/ssl",
+    "--libdir=lib", "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "no-asm",
+    "no-makedepend", "--api=3.0",
+  ],
+  # It writes debug information in every build and has no option against that.
+  ["perl", "-i.bak", "-pe", "s,/Z7,,g", "makefile"],
+]
 build = [["nmake", "/nologo", "build_libs"]]
 install = [["nmake", "/nologo", "install_dev"]]

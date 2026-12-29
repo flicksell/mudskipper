@@ -1,0 +1,9 @@
+name = "d3d12-memory-allocator"
+description = "Manages the memory of Direct3D 12 buffers and textures"
+licence = "MIT"
+categories = ["Graphics"]
+documentation = "https://gpuopen-librariesandsdks.github.io/D3D12MemoryAllocator/html/"
+git = "https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator"
+
+find = ["D3D12MemoryAllocator"]
+systems = ["windows"]

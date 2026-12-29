@@ -4732,21 +4732,33 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   if (!files) {
     return std::unexpected(files.error());
   }
+  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
+  const fs::path old_lockfile = lockfile_path(request.project_root);
+  auto lockfile = load_lockfile_at(old_lockfile);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  std::vector<const AddEntry*> wanted;
+  for (const AddEntry& entry : request.entries) {
+    auto there = deps::already_there(entry, folder_edited, files->entries, *lockfile);
+    if (!there) {
+      wanted.push_back(&entry);
+    } else if (std::ranges::find(result.kept, *there) == result.kept.end()) {
+      result.kept.push_back(std::move(*there));
+    }
+  }
+  if (wanted.empty()) {
+    return result;
+  }
   // A package added from the index is pinned from the newest index there is.
-  if (std::ranges::any_of(request.entries, [](const AddEntry& entry) {
-        return entry.git.empty() && entry.url.empty();
+  if (std::ranges::any_of(wanted, [](const AddEntry* entry) {
+        return entry->git.empty() && entry->url.empty();
       })) {
     refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
   if (!index) {
     return std::unexpected(index.error());
-  }
-  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
-  const fs::path old_lockfile = lockfile_path(request.project_root);
-  auto lockfile = load_lockfile_at(old_lockfile);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
   }
   std::vector<ManifestDep> of_members;
   if (!request.member.empty()) {
@@ -4767,7 +4779,8 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   };
   // Every name is checked before the first is pinned, which may take the network.
   std::vector<std::pair<const AddEntry*, ManifestDep>> planned;
-  for (const AddEntry& entry : request.entries) {
+  for (const AddEntry* asked : wanted) {
+    const AddEntry& entry = *asked;
     std::optional<std::string> url_owner;
     if (!entry.git.empty() || !entry.url.empty()) {
       auto index_names = make_name_map(*index, {});

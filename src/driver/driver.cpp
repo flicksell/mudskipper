@@ -4204,6 +4204,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
   std::error_code cc_error;
   const bool has_cc = fs::exists(fs::symlink_status(cc_path, cc_error));
   std::string removed_dir;
+  bool removed_link = false; // .mud/lock, which was one
   const auto say_removed = [&] {
     if (!removed_dir.empty() || has_cc) {
       status("Removing", removed_dir + (removed_dir.empty() || !has_cc ? "" : " and ") +
@@ -4222,6 +4223,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
       if (remove_error) {
         return fail("cannot remove " + lock_path.string() + ": " + os_message(remove_error));
       }
+      removed_link = true;
     }
     auto locked = lock_file(lock_path, [] {
       status("Waiting", "for another mud process to finish with this project");
@@ -4317,6 +4319,8 @@ Result<void> clean(const std::filesystem::path& project_root) {
     if (cc_error) {
       return fail("cannot remove " + cc_path.string() + ": " + os_message(cc_error));
     }
+  } else if (removed_dir.empty() && !removed_link) {
+    status("Removing", "nothing: there are no build files here");
   }
   return {};
 }

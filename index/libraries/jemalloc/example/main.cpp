@@ -1,4 +1,5 @@
 #include <cstddef>
+#define JEMALLOC_MANGLE // its names have a prefix on macOS
 #include <jemalloc/jemalloc.h>
 
 int main() {

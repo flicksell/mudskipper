@@ -13,6 +13,13 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - A library that runs its own program while it is built works with a toolchain file for this machine's own system too, such as one that names another compiler. It failed with `command not found`.
 - A project that runs its own programs while it is built, such as a code generator or a shader compiler: `mud` builds those for this machine too, and the project needs no change ([Programs your build runs](docs/cross-platform.md#programs-your-build-runs)).
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+- `mud add fmt nlohmann-json` adds `nlohmann-json` when `fmt` is in `mud.toml` already, and says that `fmt` stays and at which version. It used to stop and add neither. When all are there already, it says so, changes nothing and succeeds.
+- `mud add fmt@11.2.0`, when another version of `fmt` is there, now says all that has to be done: change the version in `mud.toml`, then run `mud update fmt@11.2.0`. With the first alone, `mud.lock` kept the higher version.
+- `mud add ZLIB`, with a name as `find_package` writes it, says that the library is called `zlib`.
+- `fmt = 12` in `mud.toml` is still an error, and says that a version is written in quotes.
+- The documentation says how long the path of a project can be on Windows: under 145 characters, also where Windows is set to allow longer ones.
+- An isolated build that does not find Python's development files says to add `from-machine = ["Python"]`. It used to say that the machine does not have them, also when it did.
+- `mud clean` says so when there is nothing to remove.
 - **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
 - **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
 - An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.

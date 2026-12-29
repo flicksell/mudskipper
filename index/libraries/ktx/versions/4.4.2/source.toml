@@ -1,3 +1,7 @@
 version = "4.4.2"
 tag = "v4.4.2"
 rev = "4d6fc70eaf62ad0558e63e8d97eb9766118327a6"
+
+# With files/lib/version.h, which its build would write into the source, where nothing can be
+# written: mud then builds it a second time, in a copy.
+options = { KTX_GIT_VERSION_FULL = "v4.4.2" }

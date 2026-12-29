@@ -632,6 +632,7 @@ constexpr ToolPackage tool_packages[] = {
      {"pkg-config", "pkgconf-pkg-config", "pkgconf-pkg-config", "pkgconf", "pkgconf"},
      "pkgconf", ""},
     {"autoreconf", {"autoconf", "autoconf", "autoconf", "autoconf", "autoconf"}, "autoconf", ""},
+    {"python3-dev", {"", "python3-devel", "python3-devel", "python", ""}, "", ""},
 };
 
 // The programs the Xcode command line tools put in /usr/bin, which a configure finds on macOS.

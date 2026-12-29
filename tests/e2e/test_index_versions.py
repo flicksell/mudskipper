@@ -92,6 +92,17 @@ class WhichVersion(VersionsTestCase):
         self.assertIn("Adding num 2.0 to", self.mud("add", "num@2", cwd=proj).err)
         self.assertIn('num = "2.0"\n', (proj / "mud.toml").read_text(encoding="utf-8"))
         self.runs(proj, 20)
+        # Another version of a library that is there: what the help says to do gives it.
+        self.assertIn("Keeping num 2.0 in dependencies", self.mud("add", "num", "num@2", cwd=proj).err)
+        res = self.mud("add", "num@1", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn('set its version in mud.toml to "1.0", then run `mud update num@1.0`', res.err)
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        (proj / "mud.toml").write_text(text.replace('"2.0"', '"1.0"'), encoding="utf-8")
+        self.assertOk(self.mud("update", "num@1.0", cwd=proj))
+        self.runs(proj, 10)
+        (proj / "mud.toml").write_text(text, encoding="utf-8")
+        self.runs(proj, 20)
         # Without a lockfile, mud.toml alone says it.
         (proj / "mud.lock").unlink()
         shutil.rmtree(proj / ".mud")

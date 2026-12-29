@@ -266,13 +266,23 @@ struct Added {
   std::optional<Held> held = {}; // when nobody named a version
 };
 
+// A library an add names that mud.toml has already, as the add asks for it: its entry stays.
+struct Kept {
+  std::string name;
+  std::string label; // "fmt 12.2.1": what mud.lock pins, else what mud.toml says
+  std::string table; // "dependencies" | "dev-dependencies"
+
+  bool operator==(const Kept&) const = default;
+};
+
 struct AddResult {
   std::vector<Added> entries; // a name given twice is one of them
+  std::vector<Kept> kept;     // likewise; with nothing in `entries`, no file was changed
   bool created_manifest = false;
 };
 
-// Adds the entries to the manifest and pins them in the lockfile: all of them, or on any error
-// none. Fetches and builds nothing. Uses the network only to refresh the index, to resolve a tag
+// Adds the entries to the manifest and pins them in the lockfile: all that are not there already, or
+// on any error none. Fetches and builds nothing. Uses the network only to refresh the index, to resolve a tag
 // or branch, or to hash an archive.
 Result<AddResult> add_dependencies(const AddRequest& request);
 
