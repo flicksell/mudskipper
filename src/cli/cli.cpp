@@ -33,6 +33,7 @@
 #include "util/names.hpp"
 #include "util/result.hpp"
 #include "util/suggest.hpp"
+#include "util/update.hpp"
 
 namespace mud {
 namespace {
@@ -1429,6 +1430,11 @@ int run_cli(int argc, char** argv) {
     }
     if (error.help.empty()) {
       error.help = disk_help(error.message);
+    }
+    if (error.index_lacks && newer_index_waits()) {
+      error.help += (error.help.empty() ? "" : "; ") +
+                    ("the newest index may have it, and needs a newer " + std::string(names::tool) +
+                     ": " + how_to_update());
     }
     print_error(error);
     return code.error().exit_code;

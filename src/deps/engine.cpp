@@ -1261,11 +1261,11 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     index_lacks_ = true;
     if (const IndexEntry* newest = available_.find(name);
         compare_versions(available_.versions(name).back()->version, version) < 0) {
-      return fail(ticked(library) + " asks for " + ticked(name) + " " + version +
-                      " or higher, but the index has " + newest->version,
-                  "take that version from its repository in the project's mud.toml: " + name +
-                      " = { git = \"<url>\", tag = \"<tag>\" }",
-                  exit_usage);
+      return fail_index_lacks(
+          ticked(library) + " asks for " + ticked(name) + " " + version +
+              " or higher, but the index has " + newest->version,
+          "take that version from its repository in the project's mud.toml: " + name +
+              " = { git = \"<url>\", tag = \"<tag>\" }");
     }
     return std::unexpected(about(library, chosen.error()));
   }
@@ -2194,6 +2194,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       });
       if (!newest.empty()) {
         failed.help = newest + (failed.help.empty() ? "" : "; " + failed.help);
+        failed.index_lacks = true;
       }
       return std::unexpected(std::move(failed));
     }
