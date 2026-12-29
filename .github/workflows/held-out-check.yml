@@ -1,174 +1,35 @@
 name: Held-out checks
 
-# Follow-up jobs of the held-out sweeps. Each round replaced the jobs of the one before (runs
-# 51223958655 and 51225061404 for docs/notes/held-out-2.md, 51240801240 for moving-over.md,
-# 51454011111, 51559661275 and 51570713912 for held-out-3.md). This one: the 27 `mud add` trials of
-# held-out-3.md again (tests/sweep/moved.py), and every entry of the index moved into an open
-# project (tests/sweep/platform_pairs.py). Started by hand. Nothing fails the jobs: the tables are
-# the result.
+# Why a second build of ArrayFire links 500 programs again with mud and none with the machine's CMake.
 on:
   workflow_dispatch:
-    inputs:
-      projects:
-        description: "Projects of held-out-2.toml and held-out-3.toml: their `mud add` trials and nothing else (empty: all the jobs). Spaces between jobs, commas between the projects of one job"
-        required: false
-        default: ""
-        type: string
 
 permissions:
   contents: read
 
-env:
-  # Run 51586125709 had all 16 projects of the note. Since then only what a library made against
-  # the platform is taken for has changed: the two projects with glew again, and two others.
-  PROJECTS: ${{ inputs.projects || 'slop widelands julius libvncserver' }}
-
 jobs:
-  mud:
-    name: Build mud
+  arrayfire:
+    name: ArrayFire again
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      projects: ${{ steps.list.outputs.projects }}
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - id: list
-        run: |
-          python3 tests/sweep/test_moved.py
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
-          import json, os
-          groups = [{"id": g.replace(",", "-"), "projects": g.replace(",", " ")} for g in os.environ["PROJECTS"].split()]
-          print("projects=" + json.dumps(groups))
-          PY
       - uses: ./.github/actions/build-mud
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: mud-check, path: build/mud, retention-days: 3 }
-
-  add:
-    name: ${{ matrix.group.projects }}
-    needs: mud
-    runs-on: ubuntu-24.04
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        group: ${{ fromJSON(needs.mud.outputs.projects) }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: mud-check, path: mud-bin }
-      - name: Free disk space
-        run: |
-          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ]; then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          fi
       - shell: bash
-        env: { GROUP: "${{ matrix.group.projects }}" }
-        # The container of sweep-system.yml, one for each project: what a setup installs stays in it.
-        # libvncserver has Ubuntu's Meson, which glib finds old. The index is the one in mud, with the
-        # tools of tests/sweep/index-tools.
         run: |
-          chmod +x mud-bin/mud
-          status=0
-          cp -r index moved-index
-          cp -r tests/sweep/index-tools/libraries moved-index/
-          for PROJECT in $GROUP; do
-          case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
-          export PROJECT TOOLS
-          docker run --rm -i -e PROJECT -e TOOLS -e MUD_REGISTRY=/w/moved-index -e DEBIAN_FRONTEND=noninteractive \
-            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH' || status=1
-          set -euo pipefail
-          apt-get update -q > /dev/null
-          apt-get install -y -q --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
-            bison flex pkg-config ${TOOLS} \
-            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
-            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
-            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
-            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
-          mkdir -p /s/h /s/w
-          export MUD_HOME=/s/h
-          python3 -u tests/sweep/moved.py --mud mud-bin/mud --file tests/sweep/held-out-2.toml \
-            --file tests/sweep/held-out-3.toml --cap 150 --work /s/w --out moved "$PROJECT"
-          chmod -R a+rwX moved
-          SH
-          done
-          exit $status
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
-        with: { name: "moved-${{ matrix.group.id }}", path: moved, retention-days: 90 }
-
-  tests:
-    name: Tests of moving over
-    if: inputs.projects == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Unit tests
-        run: |
-          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
-          cmake -S . -B build -G Ninja && cmake --build build
-          ./build/mud_unit
-      - name: End-to-end tests
-        run: |
-          status=0
-          for file in moved_back move_over open_build adoption deps_split wrapped_ux wrapped_tools; do
-            python3 tests/e2e/run.py --mud build/mud --jobs 0 --file "test_${file}.py" || status=1
-          done
-          exit $status
-
-  platform:
-    name: Index entries and the platform (${{ matrix.shard }}/3)
-    if: inputs.projects == ''
-    needs: mud
-    runs-on: ubuntu-24.04
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      matrix: { shard: [1, 2, 3] }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: mud-check, path: mud-bin }
-      - name: Free disk space
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-      - shell: bash
-        env: { SHARD: "${{ matrix.shard }}/3" }
-        run: |
-          chmod +x mud-bin/mud
-          docker run --rm -i -e SHARD -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
-            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
-          set -euo pipefail
-          apt-get update -q > /dev/null
-          apt-get install -y -q --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
-            bison flex gperf nasm perl m4 autoconf automake libtool pkg-config pipx \
-            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
-            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev libglu1-mesa-dev \
-            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev libvulkan-dev \
-            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
-          pipx install meson > /dev/null
-          export PATH="${HOME}/.local/bin:${PATH}" MUD_HOME=/s/h; mkdir -p /s/h /s/p
-          python3 -u tests/sweep/platform_pairs.py --mud mud-bin/mud --work /s/p --out pairs --shard "$SHARD"
-          chmod -R a+rwX pairs
-          SH
-          cat pairs/*.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
-        with: { name: "pairs-${{ matrix.shard }}", path: pairs, retention-days: 90 }
-
-  table:
-    name: Table
-    needs: [mud, add]
-    if: ${{ !cancelled() && needs.mud.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { pattern: moved-*, path: results }
-      - run: |
-          python3 tests/sweep/moved.py --merge results --out table.md ${PROJECTS//,/ }
-          cat table.md >> "$GITHUB_STEP_SUMMARY"
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -q > /dev/null
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ninja-build libfreeimage-dev libboost-all-dev libopenblas-dev libfftw3-dev liblapacke-dev ocl-icd-opencl-dev opencl-headers libglfw3-dev libfontconfig-dev libglu1-mesa-dev libgl-dev > /dev/null
+          export MUD_HOME=/mnt/h MUD_INDEX=builtin; sudo mkdir -p /mnt/h /mnt/w; sudo chown -R "$USER" /mnt/h /mnt/w
+          mud="$PWD/build/mud"; cd /mnt/w
+          git clone -q --depth 1 --branch v3.10.1 --recursive https://github.com/arrayfire/arrayfire a
+          cp -r a b
+          cd a; "$mud" build > ../first.txt 2>&1 || { tail -40 ../first.txt; exit 1; }; tail -3 ../first.txt
+          ninja=$(ls "$MUD_HOME"/tools/ninja-*/ninja); cmake=$(ls "$MUD_HOME"/tools/cmake-*/*/bin/cmake)
+          echo "== after mud's first build"; "$ninja" -C .mud/build/dev -d explain -n 2>&1 | grep -v '^\[' | head -12
+          stat -c '%y %n' .mud/build/dev/src/api/unified/libaf.so* | head
+          for i in 2 3; do "$mud" build > ../again.txt 2>&1; echo "== build $i: $(tail -1 ../again.txt)"; "$ninja" -C .mud/build/dev -d explain -n 2>&1 | grep -v '^\[' | head -6; done
+          echo "== mud's CMake and Ninja alone"
+          cd ..; "$cmake" -G Ninja -S b -B o -DCMAKE_BUILD_TYPE=Debug -DCMAKE_MAKE_PROGRAM="$ninja" > alone.txt 2>&1 || tail -30 alone.txt
+          "$ninja" -C o af > alone.txt 2>&1 || tail -30 alone.txt
+          "$ninja" -C o -d explain -n af 2>&1 | head -12
