@@ -92,7 +92,7 @@ A key that is known is read by its rules in all three: a wrong type or value, or
 
 When in doubt, it raises the number: an old index is a smaller fault than a wrong build.
 
-**What is said.** A refresh that finds a higher number says so in one line, ``warning: the newest index needs a newer mud, and this one goes on with the index it has; to update mud: brew upgrade mud``, once for each number and version of `mud` (`<home>/index/<key16>/newer` holds what was said), not at every refresh after that. The end is `scoop update mud`, or the page of the releases, by where the program is. `mud index update`, which asks for the newest index, is an error (exit 1) each time, and `mud doctor` says it as long as it is so.
+**What is said.** A refresh that finds a higher number says so in one line, ``warning: the newest index needs a newer mud, and this one goes on with the index it has; to update mud: brew upgrade mud``, once for each number and version of `mud` (`<home>/index/<key16>/newer` holds what was said), not at every refresh after that. The end is `scoop update mud`, or the page of the releases, by where the program is. `mud index update`, which asks for the newest index, is an error (exit 1) each time, and `mud doctor` says it as long as it is so. So does the help of an error that a library, or a version of one, is not in the index: ``the newest index may have it, and needs a newer mud: brew upgrade mud``, after what the help says anyway.
 
 mud 0.1.0 is older than these rules. It refuses an index with any key it does not know and stays with the copy it has, with a warning at each refresh.
 

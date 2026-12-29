@@ -252,7 +252,22 @@ bool refresh_due(IndexRefresh when, std::optional<fs::file_time_type> last_attem
   return *last_attempt > now || now - *last_attempt >= index_refresh_interval;
 }
 
+namespace {
+
+// That a refresh of this process found it, which is noted only when it is said.
+bool found_newer = false;
+
+// Notes in `folder` that it was said that the newest index has format `number`.
+void note_newer(const fs::path& folder, int number) {
+  (void)write_file(folder / "newer", note_of(number)); // else it is said again
+}
+
+} // namespace
+
 bool newer_index_waits() {
+  if (found_newer) {
+    return true;
+  }
   const auto source = index_source();
   const auto home = home_dir();
   if (!source || !*source || !home) {
@@ -334,6 +349,7 @@ Result<FetchedIndex> fetch_newest(int& newer) {
   }
   if (*format > index_format) {
     newer = *format;
+    found_newer = true;
     return fetch_failed(Error{"the newest index needs a newer " + std::string(names::tool) +
                                   ", and this one goes on with the index it has",
                               "to update " + std::string(names::tool) + ": " + how_to_update(),
@@ -382,6 +398,7 @@ Result<FetchedIndex> fetch_newest(int& newer) {
     return fetch_failed(written.error());
   }
   fs::remove(folder / "newer", error);
+  found_newer = false;
   // Keep the copy that was in use, which a process may be reading still; drop older ones.
   for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
     const std::string name = it->path().filename().string();
@@ -398,7 +415,13 @@ Result<FetchedIndex> fetch_newest(int& newer) {
 
 Result<FetchedIndex> update_index() {
   int newer = 0;
-  return fetch_newest(newer);
+  auto updated = fetch_newest(newer);
+  if (const auto source = index_source(); newer != 0 && source && *source) {
+    if (const auto home = home_dir()) {
+      note_newer(source_folder(*home, **source), newer); // the error says it
+    }
+  }
+  return updated;
 }
 
 bool refresh_index(IndexRefresh when) {
@@ -427,7 +450,7 @@ bool refresh_index(IndexRefresh when) {
   if (!said || *said != note_of(newer)) {
     warning(updated.error().message + "; " + updated.error().help);
     if (verbosity() != Verbosity::quiet) {
-      (void)write_file(folder / "newer", note_of(newer)); // else it is said again
+      note_newer(folder, newer);
     }
   }
   return false;

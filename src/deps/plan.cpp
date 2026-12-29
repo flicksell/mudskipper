@@ -198,7 +198,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
     return spec;
   }
   if (index == nullptr) {
-    return fail(ticked(name) + " is not in the index",
+    return fail_index_lacks(ticked(name) + " is not in the index",
                 "give its source in mud.toml: " + std::string(name) + " = { git = \"<url>\" }",
                 exit_usage);
   }
@@ -213,7 +213,7 @@ Result<PackageSpec> combine(std::string_view name, const ManifestDep* manifest,
   }
   if (is_library_version(spec.min_version) &&
       compare_versions(index->version, spec.min_version) < 0) {
-    return fail(too_high(name, spec.min_version, index->version), {}, exit_usage);
+    return fail_index_lacks(too_high(name, spec.min_version, index->version));
   }
   if (auto checked = check_submodules(name, spec); !checked) {
     return std::unexpected(checked.error());
@@ -289,14 +289,14 @@ Result<const IndexEntry*> choose_version(const Index& index, std::string_view na
       return entry;
     }
     if (withdrawn == nullptr && beyond != nullptr) {
-      return fail("the index has no version of " + ticked(name) + " from " + std::string(minimum) +
+      return fail_index_lacks("the index has no version of " + ticked(name) + " from " + std::string(minimum) +
                       " on that code written for it works with: the next one, " + beyond->version +
                       ", may break it",
                   "it has " + version_list(versions) + "; name the one to use in mud.toml",
                   exit_usage);
     }
     if (withdrawn == nullptr) {
-      return fail(too_high(name, minimum, newest->version), {}, exit_usage);
+      return fail_index_lacks(too_high(name, minimum, newest->version));
     }
   }
   if (withdrawn == nullptr) {
@@ -385,7 +385,7 @@ Result<const IndexEntry*> named_version(const Index& index, std::string_view nam
   if (const IndexEntry* entry = index.find(name, version)) {
     return entry;
   }
-  return fail("the index has no version " + std::string(version) + " of " + ticked(name),
+  return fail_index_lacks("the index has no version " + std::string(version) + " of " + ticked(name),
               "it has " + version_list(index.versions(name)), exit_usage);
 }
 
@@ -621,7 +621,7 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
   }
   if (request.git.empty() && request.url.empty()) {
     if (find_entry(index, name) == nullptr) {
-      return fail(ticked(name) + " is not in the index", not_in_index_help(name, index),
+      return fail_index_lacks(ticked(name) + " is not in the index", not_in_index_help(name, index),
                   exit_usage);
     }
     auto entry = request.name.find('@') == std::string::npos

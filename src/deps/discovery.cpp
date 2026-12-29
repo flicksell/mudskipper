@@ -60,7 +60,7 @@ Error unmapped_error(std::string_view self, const Lookup& lookup) {
   }
   return Error{ticked(self) + " " + describe(request) +
                    ", which is neither a dependency nor in the index",
-               help, exit_failure};
+               help, exit_failure, /*index_lacks=*/true};
 }
 
 Error rejected_error(std::string_view self, const Lookup& lookup, const std::string& why) {
