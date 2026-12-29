@@ -135,6 +135,11 @@ std::error_code remove_tree(const std::filesystem::path& path,
 // The same, as an error that names what could not be removed, and says what to do about it.
 Result<void> remove_folder(const std::filesystem::path& path);
 
+// Windows: an error when another program holds the file `path` so that it can be neither written nor
+// replaced, tried for a second as for rename_path. A file that is not there, or that may not be
+// written for another reason, is no error here.
+Result<void> check_not_held(const std::filesystem::path& path);
+
 // Windows: what to do when something failed on `path`, or on what is made in that folder, when it
 // is longer than `most` characters: the message of the system, "no such file or directory", does
 // not say so. Else empty.

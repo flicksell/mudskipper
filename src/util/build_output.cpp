@@ -44,6 +44,24 @@ bool is_link_command(std::string_view line) {
          line.ends_with(" with the following output:");
 }
 
+// Whether Ninja's last line only repeats that a step failed, which was shown, or that the user
+// stopped it. Any other reason, such as `Error writing to deps log: Permission denied`, is said here
+// alone.
+bool says_nothing_more(std::string_view line) {
+  constexpr std::string_view stopped = "ninja: build stopped: ";
+  if (!line.starts_with(stopped)) {
+    return false;
+  }
+  line.remove_prefix(stopped.size());
+  return line.starts_with("subcommand") || line.starts_with("interrupted by user") ||
+         line.starts_with("cannot make progress due to previous errors");
+}
+
+std::string held_file_help(std::string_view file) {
+  return "`" + std::string(file) + "` is open in another program, such as a virus scanner: build again, "
+         "and if it stays so, close that program";
+}
+
 } // namespace
 
 std::string in_use_help(std::string_view output) {
@@ -64,6 +82,26 @@ std::string in_use_help(std::string_view output) {
     file = file.substr(0, file.rfind(after));
     if (file.ends_with(".exe") || file.ends_with(".dll")) {
       return "`" + std::string(file) + "` is in use: end it if it still runs, and build again";
+    }
+    // A library that the failed step makes; one that it only links is not there.
+    std::string made(file);
+    std::ranges::replace(made, '\\', '/');
+    for (std::size_t line = output.find("FAILED: "); line != std::string_view::npos;
+         line = output.find("FAILED: ", line + 1)) {
+      const std::string_view failed = output.substr(line, output.find('\n', line) - line);
+      if (failed.find(" " + made) != std::string_view::npos) {
+        return held_file_help(file);
+      }
+    }
+  }
+  // a.cpp : fatal error C1083: Cannot open compiler generated file: 'C:\...\a.cpp.obj': Permission denied
+  constexpr std::string_view object = "Cannot open compiler generated file: '";
+  if (const std::size_t at = output.find(object); at != std::string_view::npos) {
+    std::string_view file = output.substr(at + object.size());
+    file = file.substr(0, file.find_first_of("\r\n"));
+    if (file.ends_with("': Permission denied")) {
+      file = file.substr(0, file.rfind("': "));
+      return held_file_help(file.substr(file.find_last_of("\\/") + 1));
     }
   }
   return {};
@@ -183,7 +221,7 @@ void BuildOutput::line(std::string_view text) {
   if (is_link_command(plain)) {
     return; // only with --verbose, like Ninja's own line with the command
   }
-  if (text == "ninja: no work to do." || text.starts_with("ninja: build stopped: ") ||
+  if (text == "ninja: no work to do." || says_nothing_more(text) ||
       text == "ninja: error: rebuilding 'build.ninja': subcommand failed") {
     return;
   }

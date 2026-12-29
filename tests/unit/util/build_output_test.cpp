@@ -142,6 +142,23 @@ TEST_CASE("the linker of Visual C++: its command is not shown, and a program tha
   CHECK(mud::in_use_help("LINK : fatal error LNK1104: cannot open file 'zlib.lib'\n").empty());
 }
 
+TEST_CASE("a library or an object file that a scanner holds is told from one that is not there") {
+  const std::string held = "LINK : fatal error LNK1104: cannot open file 'lib\\app.lib'\r\n";
+  CHECK(mud::in_use_help("FAILED: [code=1104] lib/app.lib \r\n" + held)
+            .starts_with("`lib\\app.lib` is open in another program, "));
+  CHECK(mud::in_use_help("FAILED: [code=1104] bin/app.exe \r\n" + held).empty()); // only linked
+  CHECK(mud::in_use_help("C:\\app\\a.cpp : fatal error C1083: Cannot open compiler generated file: "
+                         "'C:\\app\\.mud\\a.cpp.obj': Permission denied\r\n")
+            .starts_with("`a.cpp.obj` is open in another program, "));
+}
+
+TEST_CASE("Ninja's output: why the build stopped is shown when nothing else says it") {
+  CHECK(shown("[1/2] Building a\nninja: build stopped: Error writing to deps log: Permission denied.\n") ==
+        "BUILDING\n[1/2] Building a\n"
+        "ninja: build stopped: Error writing to deps log: Permission denied.\n");
+  CHECK(shown("ninja: build stopped: interrupted by user.\n") == "");
+}
+
 TEST_CASE("text without its colours") {
   CHECK(mud::without_colour("\x1b[31mFAILED: \x1b[0ma.o \x1b[01;31m\x1b[Kerror\x1b[m") ==
         "FAILED: a.o error");
