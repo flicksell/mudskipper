@@ -1,0 +1,22 @@
+Names what gRPC is linked with in its .pc files: they ask for OpenSSL's, which no build with BoringSSL has.
+Upstream: not sent yet.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b9afc6b..9a98ffa 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -57680,6 +57680,14 @@ install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/etc/roots.pem
+ # Function to generate pkg-config files.
+ function(generate_pkgconfig name description version requires requires_private
+                             libs libs_private output_filename)
++  if(gRPC_SSL_PROVIDER STREQUAL "module" AND requires_private MATCHES " openssl")
++    # BoringSSL is installed with gRPC, and has no .pc file.
++    string(REPLACE " openssl" "" requires_private "${requires_private}")
++    string(APPEND libs_private " -lssl -lcrypto")
++  endif()
++  if(WIN32)
++    string(APPEND libs_private " -lws2_32 -lcrypt32")
++  endif()
+   set(PC_NAME "${name}")
+   set(PC_DESCRIPTION "${description}")
+   set(PC_VERSION "${version}")

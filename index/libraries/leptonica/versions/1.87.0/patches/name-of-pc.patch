@@ -1,0 +1,17 @@
+Installs lept.pc by that name on Windows too, where it was lept_Debug.pc: Tesseract and others ask for `lept`.
+Upstream: not sent yet.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 42a7746..900d443 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -344,7 +344,8 @@ configure_file(
+   ${CMAKE_CURRENT_BINARY_DIR}/LeptonicaConfig.cmake @ONLY)
+ 
+ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${pkg_conf_name}
+-        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
++        DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig
++        RENAME lept.pc)
+ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/LeptonicaConfig.cmake
+               ${CMAKE_CURRENT_BINARY_DIR}/LeptonicaConfig-version.cmake
+         DESTINATION ${leptonica_INSTALL_CMAKE_DIR})
