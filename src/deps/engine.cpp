@@ -1720,6 +1720,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   input.profile = profile_id;
   if (backend != "commands") { // which configures nothing with them
     input.options = options;
+    // The interpreter is given to every library and used by few: `machine` has it for those.
+    for (const std::string_view variable : python_variables) {
+      if (!settings.options.contains(std::string(variable))) {
+        input.options.erase(std::string(variable));
+      }
+    }
   }
   for (const auto& [tool, path] : build.tools) {
     input.tools[tool] = path.generic_string() + " " + file_identity(path);
@@ -2965,8 +2971,8 @@ std::vector<std::string> Engine::files_beside(const Build& build, const fs::path
 }
 
 // What the pass just configured took from the machine, and what of the machine would have
-// changed it: names of KeyInput::machine. Its programs are not among them (store.md, "What the
-// key leaves out").
+// changed it: names of KeyInput::machine. Of its programs only Python is among them (store.md,
+// "Libraries of the machine").
 std::set<std::string> Engine::taken_from_machine(const Build& build,
                                                  const std::vector<Request>& requests) const {
   std::set<std::string> taken;
@@ -2990,7 +2996,12 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
       }
     }
   }
-  for (std::string& file : files_beside(build, layout_.build_dir(build.name, build.key))) {
+  const fs::path build_dir = layout_.build_dir(build.name, build.key);
+  if (deps::uses_python(requests, read_file(build_dir / "CMakeCache.txt").value_or(""),
+                        read_file(build_dir / "build.ninja").value_or(""), tools_.python)) {
+    taken.insert(std::string(python_of_machine));
+  }
+  for (std::string& file : files_beside(build, build_dir)) {
     taken.insert(std::move(file));
   }
   // Elsewhere the platform is an SDK, which the profile names; it names a sysroot by its path
@@ -4344,6 +4355,9 @@ std::string machine_identity(const std::string& what, const fs::path& home) {
   if (what.starts_with('$')) {
     const std::string value = get_env(what.substr(1)).value_or("");
     return value.empty() ? value : value + sdk_contents(value);
+  }
+  if (what == python_of_machine) {
+    return chosen_python().generic_string();
   }
   if (what.starts_with(package)) {
     return system_package_identity(what.substr(package.size()), system_pc_dir(home));

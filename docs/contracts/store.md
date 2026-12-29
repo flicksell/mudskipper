@@ -224,7 +224,7 @@ The settings are the combined ones, whichever layer wrote them: the library's ow
 |---|---|---|
 | The source | `source` | The source identity: commit or archive hash, the submodules fetched with it, a `path` source's fingerprint |
 | `subdir` | `settings` | |
-| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. `BUILD_SHARED_LIBS` among them: a shared library and a static one are two entries. An option the settings unset is not there. Empty for `commands`, which configures nothing with them |
+| `options` | `options` | **Every** option on the configure command line: the defaults of [interception.md](interception.md), a wrapped `mud` project's own, and the package's, as the text passed. `BUILD_SHARED_LIBS` among them: a shared library and a static one are two entries. An option the settings unset is not there, nor are the three variables that name the chosen Python, unless the settings set them: every library is given those, and `machine` has Python for the ones that use it. Empty for `commands`, which configures nothing with them |
 | `find`, `module-only`, `components`, `aliases`, `find-variables` | `settings` | Target discovery, which fills the entry's metadata, reads them; the first three sorted |
 | `build` | `settings` | `cmake` when not set |
 | `deps` of a CMake build | `settings`, sorted | And each package in `deps` |
@@ -250,7 +250,7 @@ What is left out, and why that is safe:
 | A package's names and URLs in the index that no lookup used | They decide the dependency set. A recorded resolution is used only while every lookup means the same ([interception.md](interception.md), "Recorded resolutions") |
 | Environment variables | A build gets a fixed set ([toolchain.md](toolchain.md), "Build environment"): the search paths are `mud`'s own, and `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TERM`, `LANG`, `LC_*` are the user's, which are the user's in every build of this store. `CC`, `CFLAGS` and the others that `commands` gets come from the profile. The one a dependency's configure searches with, `VULKAN_SDK`, is in `machine` |
 | Paths of the compiler, `ar`, `ranlib`, CMake, Ninja and of `<home>` | They say where, not what. The compilers' files are hashed in the profile. An `ar` or a Ninja of another version writes the same objects |
-| Programs a CMake build ran (`perl`, `bison`, a Python) | See "Known gaps" |
+| Programs a CMake build ran (`perl`, `bison`), and which version its Python is | See "Known gaps" |
 
 ### Libraries of the machine
 
@@ -259,6 +259,7 @@ A dependency may take a library of the platform ([interception.md](interception.
 - on Linux, and for another system than this one ([toolchain.md](toolchain.md), "A toolchain file that names a target"), every library, header and folder of the platform in the configure's cache (what the cache check records as `system_paths`), whatever found it: CMake's Find modules, the library's own, a bare `find_library`. Its identity is the first 16 characters of the SHA-256 of the file a link leads to (a folder is only `folder`);
 - on Linux, each package of the allowlist it looked up, found or not, or of which its own files looked for a library in vain ([interception.md](interception.md), "What the platform lacks"), as `package <name>`: a hash of the `.pc` files of that package on the machine, which changes when it is installed, removed or updated;
 - `$VULKAN_SDK`, when it looked up Vulkan, found or not: the variable's value, and what is in the folder it names, since an SDK is updated in place, or by moving a link such as `current`. That is told by the content of its header `include/vulkan/vulkan_core.h`, which holds its version, and of its loader (`lib/libvulkan.dylib`, `lib/libvulkan.so`, `lib/vulkan-1.lib`), each as above; one that is not there adds nothing;
+- `python`, when its build uses Python, or would if there were one: it looked up `Python3`, `Python`, `PythonInterp` or `PythonLibs`, found or not, a find of its own found the interpreter that `mud` chose ([toolchain.md](toolchain.md), "Build environment"), or its `build.ninja` names it. Its identity is the path of that interpreter, not its content: an update in place is a known gap. A library that uses none is not built again when Python is installed or another one is chosen;
 - of a `path` source, each file its build starts from that the folder's fingerprint does not cover ("Path sources" above), by its content.
 
 What is not there has no member in the key: the build is that of a machine that never had it. The names are kept in the recorded resolution, and what each of them is now is worked out **at every use**. So when one is changed or gone, the key is another one, and the library is built again without it or with the new one; when the old one comes back, so does the old entry. A project with nothing else to do compares them too, with what `.mud/state.json` recorded ([generated-cmake.md](generated-cmake.md), "Regeneration"). Like `trimmed`, they are known only once the package is configured, so a package that takes something from the machine is configured once more under its final key before it is built the first time.
@@ -267,7 +268,7 @@ A CMake build that a library's build starts by itself (`ExternalProject`) is con
 
 ### Known gaps
 
-- **Programs a CMake build ran** (`perl`, `awk`, `bison`, Python) are recorded in the metadata (`tools_used`) and are not in the key. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
+- **Programs a CMake build ran** (`perl`, `awk`, `bison`) are recorded in the metadata (`tools_used`) and are not in the key; of Python only the path is. A configure that runs `${Python3_EXECUTABLE}` by itself, without a lookup and without naming it in the build, is not seen to use it. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.
 - **A library of the machine that a program of the entry links** (`programs_link`) is not in the key: the library's consumers get nothing of it. When it is removed, that program no longer starts until the entry is deleted and built again.
 - **What a `commands` recipe's own configure takes from `/usr`** on Linux is not seen ([backends.md](backends.md)), nor is a library a CMake build links by a bare name (`-lm`) that none of its dependencies provides; one that a dependency provides is the store's ([interception.md](interception.md), "Libraries linked by name").
 - **The rest of a Vulkan SDK.** An SDK whose header and loader are the same but whose other libraries (`shaderc`, SPIRV-Tools) were replaced alone is taken for the same.

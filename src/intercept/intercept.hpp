@@ -389,6 +389,10 @@ std::vector<std::string> system_header_names();
 // empty.
 std::map<std::string, std::string> dependency_default_options(const std::filesystem::path& python);
 
+// The three of them that hold the chosen interpreter.
+inline constexpr std::string_view python_variables[] = {"Python3_EXECUTABLE", "Python_EXECUTABLE",
+                                                        "PYTHON_EXECUTABLE"};
+
 // Environment variables that keep a dependency's configure and build off the network.
 // `home` is mud's home folder, which git is not to search above.
 std::map<std::string, std::string> offline_environment(const std::filesystem::path& home);

@@ -159,6 +159,9 @@ bool follows_macos_target(const Compiler& compiler);
 // (toolchain.md, "Managed tools") they are the system's.
 Result<Tools> ensure_tools();
 
+// The Python that builds are given (toolchain.md, "Build environment"), or empty.
+std::filesystem::path chosen_python();
+
 // Where ensure_tools() would take one tool from, found without downloading or running anything.
 struct ToolChoice {
   std::string tool;            // "cmake" | "ninja"
