@@ -4253,6 +4253,9 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
       std::error_code error;
       fs::remove(results, error);
       ctest.args.insert(ctest.args.end(), {"--output-junit", results.generic_string()});
+      // Else CTest lets Windows open its error window for a test that crashes or does not find a
+      // DLL, and waits until somebody closes it.
+      ctest.args.insert(ctest.args.end(), {"--interactive-debug-mode", "0"});
     }
     if (!chosen.empty()) {
       ctest.args.insert(ctest.args.end(), {"-R", exact_names(chosen)});
