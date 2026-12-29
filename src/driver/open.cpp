@@ -117,7 +117,7 @@ std::string found_at(const std::map<std::string, std::string, std::less<>>& cach
 }
 
 // The Find modules of the project at `source` that answer a lookup without searching for
-// anything: a project that builds a library itself has one, for its own find_package(<name>) calls
+// anything themselves: a project that builds a library itself has one, for its own find_package(<name>) calls
 // (fineftp-server's only sets fineftp_FOUND). What it found is the project's. A project has
 // thousands of files and a configure hundreds of lookups, so its folders are gone through once, at
 // the first question, and each module is read once.
@@ -152,6 +152,14 @@ private:
     for (const std::string_view line : lines_of(written)) {
       text += lowered(line.substr(0, line.find('#'))) + '\n';
     }
+    // What it asks find_package and FetchContent for has lookups of its own (vcpkg-tool's
+    // FindLibCURL.cmake only asks for CURL).
+    for (const std::string_view asked : {"find_package", "include(fetchcontent)",
+                                         "include(findpackagehandlestandardargs)"}) {
+      for (std::size_t at; (at = text.find(asked)) != std::string::npos;) text.erase(at, asked.size());
+    }
+    // `<Name>_FIND_REQUIRED` is a variable, no call.
+    for (std::size_t at = 0; (at = text.find("_find_", at)) != std::string::npos;) text.erase(at, 6);
     const auto calls = [&](std::string_view what) { return text.find(what) != std::string::npos; };
     return !calls("find_") && !calls("pkg_") && !calls("include") && !calls("execute_process");
   }

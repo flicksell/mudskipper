@@ -1557,6 +1557,21 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   return captured;
 }
 
+// What CMake printed, without the lines about the flags that mud, and not the user, gave it.
+std::string without_flag_talk(std::string_view output) {
+  std::string kept;
+  while (!output.empty()) {
+    const std::string_view line = output.substr(0, output.find('\n'));
+    if (!line.starts_with("The --no-warn-unused-cli option is deprecated") &&
+        !line.starts_with("Put cmake in trace mode") && !line.starts_with("Trace will be written to ")) {
+      kept += line;
+      kept += line.size() < output.size() ? "\n" : "";
+    }
+    output.remove_prefix(std::min(line.size() + 1, output.size()));
+  }
+  return kept;
+}
+
 // The error for a configure that stopped because the compiler cannot build the standard that
 // mud.toml asks for, which CMake reports as `Target "bin_app" requires the language dialect
 // "CXX26" ...` amid the rest of its output. Nothing when the output says something else, or
@@ -2411,6 +2426,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
         break;
       }
       if (captured && !says_only(captured->err, shown)) {
+        captured->err = without_flag_talk(captured->err);
         print_tool_output(*captured);
       }
       if (downloads->error) {

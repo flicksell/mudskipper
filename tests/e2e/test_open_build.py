@@ -395,6 +395,34 @@ class OpenFetchContent(MudTestCase):
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
         self.assertEqual(len(self.entries("mybase")), 1)
 
+    def test_a_find_module_of_the_projects_that_declares_the_library(self):
+        # vcpkg-tool has a Findfmt.cmake that asks FetchContent, and one that only asks for another package.
+        url, rev = self.lib_repo("ix-base", tag="v1")
+        self.registry({"ix-base": {"version": "1.2.0", "git": url, "rev": rev, "find": ["IxBase"]}})
+        proj = self.make_project("modules", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(modules CXX)\n"
+                              'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")\n'
+                              "find_package(Outer REQUIRED)\n"
+                              "add_executable(modules main.cpp)\n"
+                              "target_link_libraries(modules PRIVATE ix-base)\n",
+            "cmake/FindOuter.cmake": "if(NOT Outer_FIND_REQUIRED)\n  return()\nendif()\nfind_package(IxBase REQUIRED)\n",
+            "cmake/FindIxBase.cmake": "include(FetchContent)\n"
+                                      f"FetchContent_Declare(IxBase GIT_REPOSITORY {url} GIT_TAG v1)\n"
+                                      "FetchContent_MakeAvailable(IxBase)\n",
+            "main.cpp": BASE_MAIN})
+        for moved in (False, True):
+            with self.subTest(moved=moved):
+                if moved:
+                    self.assertOk(self.mud("add", "ix-base", cwd=proj))
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+                self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+                self.assertTrue(_said(ran, "Finished")[0].endswith(", no library from this machine"), msg=repr(ran))
+                status = self.mud("status", cwd=proj)
+                self.assertNotIn("this machine", status.out, msg=repr(status))
+                self.assertIn("the project: cmake/FindOuter.cmake", status.out, msg=repr(status))
+
     def test_a_configure_that_fails_for_another_reason_does_not_blame_the_declared_library(self):
         url, _ = self.lib_repo("ix-base", tag="v1")
         self.registry({})
