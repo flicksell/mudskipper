@@ -78,6 +78,39 @@ std::vector<Place> places_of(const OwnProgram& program, std::string_view line,
   return places;
 }
 
+// `text` as Ninja writes it in a command, or in a list of files.
+std::string for_ninja(std::string_view text, bool in_list) {
+  std::string out;
+  for (const char c : text) {
+    if (c == '$' || (in_list && (c == ' ' || c == ':'))) {
+      out += '$';
+    }
+    out += c;
+  }
+  return out;
+}
+
+// `build a.c | b.c: CUSTOM_COMMAND in | implicit || order` with `files` among its implicit inputs.
+std::string with_inputs(std::string_view statement, const std::set<std::string>& files) {
+  std::string_view ending;
+  if (statement.ends_with('\r')) {
+    ending = "\r";
+    statement.remove_suffix(1);
+  }
+  std::size_t inputs = 0;
+  while (inputs < statement.size() && statement[inputs] != ':') {
+    inputs += statement[inputs] == '$' ? 2 : 1;
+  }
+  inputs = std::min(inputs, statement.size());
+  const std::size_t order = std::min(statement.find(" || ", inputs), statement.size());
+  std::string added = statement.substr(inputs, order - inputs).find(" | ") == npos ? " |" : "";
+  for (const std::string& file : files) {
+    added += " " + for_ninja(file, true);
+  }
+  return std::string(statement.substr(0, order)) + added + std::string(statement.substr(order)) +
+         std::string(ending);
+}
+
 } // namespace
 
 std::vector<OwnProgram> own_programs(std::string_view build_ninja) {
@@ -161,10 +194,23 @@ std::string with_programs(std::string_view build_ninja, const std::vector<OwnPro
   const std::string folder = slashed(build_dir);
   std::string out;
   out.reserve(build_ninja.size());
+  std::size_t statement = npos; // where in `out` the last `build` line begins
+  std::set<std::string> inputs;  // what the commands below it start
+  const auto end_statement = [&] {
+    if (!inputs.empty() && statement != npos) {
+      const std::size_t size = std::min(out.find('\n', statement), out.size()) - statement;
+      out.replace(statement, size, with_inputs(out.substr(statement, size), inputs));
+    }
+    inputs.clear();
+  };
   while (!build_ninja.empty()) {
     const std::size_t end = std::min(build_ninja.find('\n'), build_ninja.size());
     std::string_view line = build_ninja.substr(0, end);
     build_ninja.remove_prefix(end);
+    if (line.starts_with("build ")) {
+      end_statement();
+      statement = out.size();
+    }
     std::string_view command;
     for (const std::string_view key : {"  COMMAND = ", "  POST_BUILD = ", "  PRE_LINK = "}) {
       if (line.starts_with(key)) {
@@ -182,11 +228,12 @@ std::string with_programs(std::string_view build_ninja, const std::vector<OwnPro
         for (const Place& place : places_of(program, plain, folder, slashed(emulator))) {
           // A file with a space in its path is in quotes already, and a bare name is not.
           const bool quote = place.bare && file->second.find_first_of(" ()&;'") != npos;
-          std::string text = quote ? '"' + file->second + '"' : file->second;
-          for (std::size_t at = text.find('$'); at != npos; at = text.find('$', at + 2)) {
-            text.insert(at, "$"); // as Ninja writes one
-          }
-          changes[place.at] = {place.size, std::move(text)};
+          changes[place.at] = {
+              place.size, for_ninja(quote ? '"' + file->second + '"' : file->second, false)};
+          // One that this build makes is known to Ninja by its place in the build folder.
+          const std::string made_here = slashed(file->second);
+          inputs.insert(made_here.starts_with(folder + "/") ? made_here.substr(folder.size() + 1)
+                                                            : file->second);
         }
       }
       out += line.substr(0, line.size() - command.size());
@@ -204,6 +251,7 @@ std::string with_programs(std::string_view build_ninja, const std::vector<OwnPro
       build_ninja.remove_prefix(1);
     }
   }
+  end_statement();
   return out;
 }
 
