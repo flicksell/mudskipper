@@ -48,6 +48,10 @@ Result<std::intptr_t> open_lock_file(const std::filesystem::path& path) {
   if (auto created = create_parent(path); !created) {
     return std::unexpected(created.error());
   }
+  // Another mud shares it; a program that does not is waited for, and named.
+  if (auto free = check_not_held(path); !free) {
+    return std::unexpected(free.error());
+  }
   const HANDLE handle =
       CreateFileW(path.wstring().c_str(), GENERIC_READ | GENERIC_WRITE,
                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
