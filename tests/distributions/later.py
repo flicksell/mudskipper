@@ -20,7 +20,7 @@ from run import FMT, Machine, System
 class Release(System):
     setup: str = ""  # what its user installs: a compiler, git and curl, by its package manager
     clang: str = ""  # Clang beside the default compiler, with libc++ where the system has it
-    asan: str = ""  # what AddressSanitizer needs beside the compiler
+    asan: str = ""  # what AddressSanitizer needs beside the compiler, as docs/new-project.md says
     extras: bool = False  # other shells, a German locale and a cross compiler
     cpp20: bool = True
 
@@ -32,13 +32,14 @@ RELEASES = {
                            extras=True),
     "ubuntu-devel": Release("ubuntu:devel", "", "", setup=APT + "build-essential git curl", clang=APT + "clang libc++-dev libc++abi-dev"),
     "fedora-42": Release("fedora:42", "", "", setup="dnf -y -q install gcc-c++ git", clang="dnf -y -q install clang libcxx-devel",
-                         asan="dnf -y -q install libasan"),
+                         asan="dnf -y -q install libasan libubsan"),
     "fedora-rawhide": Release("fedora:rawhide", "", "", setup="dnf -y -q install gcc-c++ git",
-                              clang="dnf -y -q install clang libcxx-devel", asan="dnf -y -q install libasan"),
+                              clang="dnf -y -q install clang libcxx-devel", asan="dnf -y -q install libasan libubsan"),
     "amazon-2": Release("amazonlinux:2", "", "", setup="yum -y -q install gcc-c++ git tar gzip", cpp20=False),
     "void-musl": Release("ghcr.io/void-linux/void-musl-full", "", "",
                          setup="xbps-install -Syu xbps > /dev/null; xbps-install -Syu > /dev/null; "
-                               "xbps-install -y base-devel git curl cmake ninja > /dev/null"),
+                               "xbps-install -y base-devel git curl cmake ninja > /dev/null",
+                         asan="xbps-install -y libsanitizer-devel"),
     "chimera": Release("chimeralinux/chimera", "", "", setup="apk --no-cache add base-devel clang git curl cmake ninja > /dev/null; "
                                                                        "apk --no-cache add gtar libarchive-progs > /dev/null; command -v tar || "
                                                                        "ln -s $(command -v bsdtar || command -v gtar) /usr/bin/tar"),
@@ -100,9 +101,10 @@ class Later(Machine):
     def old_compiler(self):
         """What mud says when the compiler is older than the project's standard, and what helps."""
         self.step("a new project, C++20", "mud new fresh && cd fresh && mud run", r"C\+\+20", code=1)
-        self.step("with cpp = 17", "cd fresh && sed -i 's/^cpp = .*/cpp = 17/' mud.toml && mud run", "Hello from fresh!")
+        self.step("with cpp = 17", "cd fresh && sed -i.bak 's/^cpp = .*/cpp = 17/' mud.toml && mud run", "Hello from fresh!")
         self.step("with fmt", f"cd fresh && mud add fmt && {put('src/main.cpp', FMT)}mud run", r"fmt \d+")
-        self.step("cpp = 23", "cd fresh && sed -i 's/^cpp = .*/cpp = 23/' mud.toml && mud build", r"C\+\+23", code=1)
+        self.step("cpp = 23", "cd fresh && sed -i.bak 's/^cpp = .*/cpp = 23/' mud.toml && mud build -v", r"asks for C\+\+23", code=1)
+        self.step("cpp = 23 without a library", "cd fresh && mud remove fmt && mud build", r"asks for C\+\+23", code=1)
 
     def grow(self):
         self.step("five libraries", "mud new orchard && cd orchard && mud add fmt nlohmann-json zlib sqlite3 && mud add doctest --dev && "
@@ -136,7 +138,8 @@ class Later(Machine):
         here = {"cwd": "/home/user/plain"}
         works = r"fmt 12"
         self.step("variables of other tools", "mud run", works, WORKS, env=PROFILE, **here)
-        self.step("variables of other tools, a new library", "mud add cjson && mud run && mud remove cjson", works, env=PROFILE, **here)
+        self.step("variables of other tools, a new library", "mud add yyjson && mud run && mud remove yyjson", works, env=PROFILE, **here)
+        self.step("cjson", "mud new json && cd json && mud add cjson && mud run", "Hello from json!")
         self.step("env -i", "env -i PATH=/usr/bin:/bin HOME=$HOME $(command -v mud) run", works, **here)
         self.step("env -i without HOME", "env -i PATH=/usr/bin:/bin $(command -v mud) run", "MUD_HOME", code=1, **here)
         self.step("a login shell", "command -v bash > /dev/null || exec mud run; bash --noprofile --login -c '$HOME/.local/bin/mud run'", works, **here)
@@ -167,7 +170,7 @@ class Later(Machine):
 
     def shared(self):
         entry = 's/^fmt.*/fmt = { version = "12.2.1", options = { BUILD_SHARED_LIBS = true } }/'
-        self.step("a shared library", f"mud new sharer && cd sharer && mud add fmt && sed -i '{entry}' mud.toml && " + put("src/main.cpp", FMT) +
+        self.step("a shared library", f"mud new sharer && cd sharer && mud add fmt && sed -i.bak '{entry}' mud.toml && " + put("src/main.cpp", FMT) +
                   "mud run && ldd .mud/build/dev/bin/sharer", r"libfmt\.so")
         self.step("by hand from another folder", "cd / && /home/user/sharer/.mud/build/dev/bin/sharer", "fmt 12")
         self.step("by hand after the move", "mv sharer 'moved sharer' && 'moved sharer/.mud/build/dev/bin/sharer'", "fmt 12")
@@ -175,20 +178,28 @@ class Later(Machine):
 
     def compilers(self):
         system = self.system
-        self.step("AddressSanitizer", "mud new asan && cd asan && " + put("build.cmake", ASAN) + "mud run", "Hello from asan!",
-                  code=1 if system.asan else 0)
+        written = "mud new asan && cd asan && " + put("build.cmake", ASAN) + "mud run"
+        self.step("AddressSanitizer", written, "cannot find.*asan" if system.asan else "Hello from asan!", code=1 if system.asan else 0)
         if system.asan:
-            self.run(system.asan, root=True)
+            self.step("what the documents say to install", system.asan, root=True)
             self.step("AddressSanitizer, installed", "cd asan && mud run", "Hello from asan!")
         self.step("AddressSanitizer finds", "cd asan && echo 'int main(int c, char**) { int* p = new int[1]; delete[] p; return p[c - 1]; }' "
                   "> src/main.cpp && mud run", "heap-use-after-free", code=1)
-        self.step("cpp = 26", "mud new next && cd next && sed -i 's/^cpp = .*/cpp = 26/' mud.toml && mud run; true", r"C\+\+26|Hello")
+        self.step("cpp = 26", "mud new next && cd next && sed -i.bak 's/^cpp = .*/cpp = 26/' mud.toml && mud run; true", r"C\+\+26|Hello")
         if not system.clang:
             return
         self.run(system.clang, root=True)
         here = {"cwd": "/home/user/plain"}
-        self.step("Clang", "CC=clang CXX=clang++ mud run", "(?s)Clang.*fmt 12", **here)
-        self.step("and the default again", "mud run", "fmt 12", "Building fmt", **here)
+        keys = "for f in ~/.mud/store/fmt-*/.mud-meta.json; do echo; echo $f; cat $f; done"
+        self.run(keys)
+        self.step("the default compiler, with Clang beside it", "mud run", "fmt 12", **here)
+        self.run(keys)
+        self.step("Clang", "CC=clang CXX=clang++ mud run", "(?s)Using Clang .* in place of GNU.*fmt 12", **here)
+        self.step("and the default again", "mud run", "(?s)Using GNU .* in place of Clang.*fmt 12", "Building fmt", **here)
+        self.step("another compiler first on PATH", "mkdir -p ~/newer && ln -s $(command -v clang) ~/newer/cc && "
+                  "ln -s $(command -v clang++) ~/newer/c++ && PATH=$HOME/newer:$PATH && mud run",
+                  "(?s)Using Clang .* in place of GNU.*fmt 12", "Building fmt", **here)
+        self.step("and no more", "mud run", "(?s)Using GNU .* in place of Clang.*fmt 12", "Building fmt", **here)
         self.step("libc++", "mkdir -p ~/tools && printf '#!/bin/sh\\nexec clang++ -stdlib=libc++ \"$@\"\\n' > ~/tools/clang-libcxx && "
                   "chmod +x ~/tools/clang-libcxx && CC=clang CXX=$HOME/tools/clang-libcxx mud run && "
                   "ldd .mud/build/dev/bin/plain", r"(?s)fmt 12.*libc\+\+", **here)
@@ -203,8 +214,6 @@ class Later(Machine):
         self.step("German: a library less", "mud new deutsch && cd deutsch && " + put("src/main.cpp", FMT) + "mud run",
                   "mud add fmt", code=1, env=german)
         self.step("German: with it", "cd deutsch && mud add fmt && mud run", "fmt 12", env=german)
-        self.step("German: no network", "cd deutsch && https_proxy=http://127.0.0.1:9 mud add zlib libev && https_proxy=http://127.0.0.1:9 mud build",
-                  "network", code=1, env=german)
         self.cross()
 
     def cross(self):

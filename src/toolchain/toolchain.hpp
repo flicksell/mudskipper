@@ -187,7 +187,7 @@ std::string developer_tools_help(std::string_view why);
 
 // What `compiler` was taken from, each file with what tells it from another there: an update of
 // the compiler or the SDK, and another choice with xcode-select, change one (toolchain.md, "An
-// updated compiler or SDK"). Nothing on Windows, where `environment_id` stands for Visual Studio.
+// updated compiler or SDK"), and what the compilers' names lead to on PATH. Nothing on Windows, where `environment_id` stands for Visual Studio.
 std::map<std::string, std::string> toolchain_files(const Compiler& compiler);
 // Whether all of `recorded`, an answer of toolchain_files, is as it was. A few stats.
 bool toolchain_unchanged(const std::map<std::string, std::string>& recorded);

@@ -6,6 +6,7 @@ import http.server
 import os
 import sys
 import threading
+import unittest
 from pathlib import Path
 
 from mudtest import MudTestCase
@@ -152,6 +153,25 @@ class Reconfigure(ReconfigureCase):
         self.assertTrue(_said(built, "Configuring"), msg=repr(built))
         self.assertEqual(self.seen(proj), "1\n", msg=repr(built))
         self.assertIn("Using 1 package from this machine", built.err, msg=repr(built))
+
+    @unittest.skipIf(os.name == "nt", "scripts stand for the compilers")
+    def test_another_compiler_first_on_path_builds_the_project(self):
+        proj = self.make_project("plain", {
+            "mud.toml": '[package]\nname = "plain"\nversion = "0.1.0"\n',
+            "src/main.cpp": '#include <cstdio>\nint main() { std::puts(WHICH); }\n'})
+        for name in ("one", "two"):
+            for tool, real in (("my-cc", "/usr/bin/cc"), ("my-cxx", "/usr/bin/c++")):
+                script = self.tmp / name / tool
+                script.parent.mkdir(exist_ok=True)
+                script.write_text(f"#!/bin/sh\nexec {real} -DWHICH='\"{name}\"' \"$@\"\n", encoding="utf-8")
+                script.chmod(0o755)
+        for name, configures in (("one", True), ("one", False), ("two", True), ("two", False), ("one", True)):
+            env = self.env()
+            env.update(CC="my-cc", CXX="my-cxx", PATH=f"{self.tmp / name}{os.pathsep}{env['PATH']}")
+            ran = self.mud("run", cwd=proj, env=env)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, name + "\n")
+            (self.assertIn if configures else self.assertNotIn)("Configuring", ran.err)
 
     def test_a_package_left_to_the_machine_is_looked_up_in_a_changed_environment(self):
         proj = self.cmake_project(
