@@ -36,17 +36,23 @@ Fixed:
 - **macOS:** a project that asks for a macOS release or for processors that one of its libraries cannot be built for builds again once you change that. `mud` kept building the libraries for the old choice, until `mud clean`.
 - **macOS:** two source files of a target whose names differ only in case, on a disk that tells them apart, are an error that names them. CMake compiled one of them and left the other out without a word.
 - **Linux:** another compiler first on your `PATH`, as after `scl enable gcc-toolset-14 bash`, is used by the next build. A project that was built before kept the old one without a word.
-- A compiler that lacks the standard of `cpp` is named as the reason in a project with libraries too. The error said that a library did not fit.
 - Installing Python, or choosing another one, no longer builds every library again, only those that use it.
 - A per-user folder with a space in its path, beside a folder of the name up to the space (`ann lee` beside `ann`), no longer has libraries refused for the other folder.
 - `mud status` says `not built` for a library that was added and has not been built.
-- `mud list` and `mud uninstall` say which command of `mud` does that.
 - On Amazon Linux 2 the commands that install something use `yum`.
 - An error for a missing header names the library to add when GCC speaks another language than English, too.
 - Libraries build on systems with a glibc older than 2.28, such as Amazon Linux 2, where `mud` refused one of the system's own headers.
-- `mud run` says so when your program crashes: `was ended by SIGSEGV (segmentation fault)`. It ended without a word.
 - A project folder that cannot be written, a disk that fills up while a tool is unpacked, a `src/Main.cpp`, and `CC="ccache gcc"` in an isolated build now get an error that says what to do.
 - `mud doctor` no longer calls GCC 8 and 9 too old for C++20.
+- **A failed `assert` or an exception that nothing catches no longer stops `mud test` and `mud run` on Windows** at a window that waits for an answer, which nobody sees on a build server. The program ends and its message is shown.
+- **A build on Windows ends with the reason when another program holds one of its files**, such as a virus scanner. With `build.ninja` held it went on for minutes, and with others it said only that building had failed.
+- A project works in a folder whose name has a `&` or a `^` on Windows, such as `R&D`. A `;`, which CMake cannot have in a path, is an error that says so.
+- `mud run` says so when your program crashes: `was ended by SIGSEGV (segmentation fault)`, or on Windows `was ended by an access violation (0xC0000005)`. It ended without a word. On Windows `mud test` says it of each test.
+- `mud doctor` no longer calls a working MinGW a fault. Without Visual Studio and with a `g++` on `PATH`, the error says how to use that one. With `clang++` and no Visual Studio, it says that this is missing.
+- A `cpp` that the compiler does not have is said to be the reason, also in a project with libraries.
+- A CMake project whose own `Find<Name>.cmake` declares the library with `FetchContent` gets it from `mud`'s store, and `mud add` moves it over. It failed with targets that exist already. `mud status` no longer says of such a module, or of one that only asks for other packages, that it comes from this machine.
+- When a configure fails for another reason than the declared libraries, `mud` no longer says that its copies of them do not fit. When a project turns away the version of the store and then fails, the error says which it asked for.
+- `mud list` suggests `mud status`, `mud uninstall` suggests `mud remove`, and `mud add json` says how to see all libraries of that kind. `mud update` no longer says that it removes a library which the next build pins again.
 
 New:
 

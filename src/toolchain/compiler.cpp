@@ -698,7 +698,11 @@ Result<Compiler> detect_windows_compiler(bool arguments) {
     }
     msvc = std::move(*environment);
   } else if (!*named_cxx) {
-    return std::unexpected(studio.error());
+    Error error = studio.error();
+    if (const auto gcc = find_program("g++")) {
+      error.help += "; or build with " + gcc->string() + ": set CC to gcc and CXX to g++";
+    }
+    return std::unexpected(std::move(error));
   }
 
   fs::path cxx;
@@ -713,6 +717,9 @@ Result<Compiler> detect_windows_compiler(bool arguments) {
   }
   const auto base = msvc ? *msvc : internal::windows_base_environment();
   auto compiler = identify_windows(cxx, true, with_folder_on_path(base, cxx.parent_path()));
+  if (!compiler && !msvc && compiler.error().message.find("-windows-msvc") != std::string::npos) {
+    return std::unexpected(studio.error()); // Clang's own driver, which finds no headers
+  }
   if (!compiler) {
     return std::unexpected(compiler.error());
   }

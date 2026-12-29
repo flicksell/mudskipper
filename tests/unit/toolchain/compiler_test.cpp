@@ -789,7 +789,10 @@ TEST_CASE("detect_compiler with no Visual Studio to be found gives the install c
   const auto compiler = mud::detect_compiler();
   REQUIRE_FALSE(compiler.has_value());
   CHECK(compiler.error().message.starts_with("no C++ compiler found"));
-  CHECK(compiler.error().help == install_help(Os::windows, ""));
+  CHECK(compiler.error().help.starts_with(install_help(Os::windows, "")));
+  // A g++ that is there is named beside it.
+  CHECK((compiler.error().help.find("set CC to gcc and CXX to g++") != std::string::npos) ==
+        mud::find_program("g++").has_value());
   CHECK_FALSE(compiler.error().help.empty());
 }
 

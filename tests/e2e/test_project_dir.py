@@ -134,6 +134,17 @@ class ProjectFolder(MudTestCase):
                 self.assertEqual(contents(victim), before)
                 self.assertFalse(os.access(victim / "dev" / "thesis.txt", os.W_OK) and not AS_ROOT)
 
+    def test_a_folder_whose_name_cmake_cannot_have_is_the_reason_given(self):
+        for files in ({"mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n'},
+                      {"CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\n"
+                                         "add_executable(app src/main.cpp)\n"}):
+            with self.subTest(list(files)):
+                proj = self.make_project(f"a;{len(next(iter(files)))}", {**files, "src/main.cpp": "int main() {}\n"})
+                built = self.mud("build", cwd=proj)
+                self.assertExit(built, 1)
+                self.assertIn("error: the path of the project has a `;`, at which CMake cuts it in two: ", built.err)
+                self.assertNotIn("CMake Error", built.err, msg=repr(built))
+
     def test_mud_names_in_another_case_are_still_mud(self):
         """`.mud/LOCK` is `.mud/lock` where the file system does not tell them apart, and
         somebody's file where it does."""

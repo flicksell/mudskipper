@@ -395,6 +395,70 @@ class OpenFetchContent(MudTestCase):
         self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
         self.assertEqual(len(self.entries("mybase")), 1)
 
+    def test_a_find_module_of_the_projects_that_declares_the_library(self):
+        # vcpkg-tool has a Findfmt.cmake that asks FetchContent, and one that only asks for another package.
+        url, rev = self.lib_repo("ix-base", tag="v1")
+        self.registry({"ix-base": {"version": "1.2.0", "git": url, "rev": rev, "find": ["IxBase"]}})
+        proj = self.make_project("modules", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(modules CXX)\n"
+                              'list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")\n'
+                              "find_package(Outer REQUIRED)\n"
+                              "add_executable(modules main.cpp)\n"
+                              "target_link_libraries(modules PRIVATE ix-base)\n",
+            "cmake/FindOuter.cmake": "if(NOT Outer_FIND_REQUIRED)\n  return()\nendif()\nfind_package(IxBase REQUIRED)\n"
+                                     "add_library(outer INTERFACE)\n"
+                                     'set_target_properties(outer PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/include")\n',
+            "cmake/FindIxBase.cmake": "include(FetchContent)\n"
+                                      f"FetchContent_Declare(IxBase GIT_REPOSITORY {url} GIT_TAG v1)\n"
+                                      "FetchContent_MakeAvailable(IxBase)\n",
+            "main.cpp": BASE_MAIN})
+        for moved in (False, True):
+            with self.subTest(moved=moved):
+                if moved:
+                    self.assertOk(self.mud("add", "ix-base", cwd=proj))
+                ran = self.mud("run", cwd=proj)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+                self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+                self.assertTrue(_said(ran, "Finished")[0].endswith(", no library from this machine"), msg=repr(ran))
+                status = self.mud("status", cwd=proj)
+                self.assertNotIn("this machine", status.out, msg=repr(status))
+                self.assertIn("the project: cmake/FindOuter.cmake", status.out, msg=repr(status))
+
+    def test_a_configure_that_fails_for_another_reason_does_not_blame_the_declared_library(self):
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring("lacks", f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1)",
+                              uses="find_package(NowhereToBeFound REQUIRED)\n")
+        ran = self.mud("run", cwd=proj)
+        self.assertExit(ran, 1)
+        self.assertIn("requires the CMake package `NowhereToBeFound`", ran.err, msg=repr(ran))
+        self.assertNotIn("do not fit", ran.err, msg=repr(ran))
+        lists = proj / "CMakeLists.txt"
+        lists.write_text(lists.read_text(encoding="utf-8").replace("find_package(NowhereToBeFound REQUIRED)\n", ""),
+                         encoding="utf-8")
+        ran = self.mud("run", cwd=proj)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertNotIn("Using FetchContent", ran.err, msg=repr(ran))
+        self.assertEqual(len(self.entries("mybase")), 1)
+
+    def test_an_optional_lookup_of_another_version_is_the_reason_given(self):
+        url, rev = self.lib_repo("ix-base", tag="v1")
+        self.registry({"ix-base": {"version": "1.2.0", "git": url, "rev": rev, "find": ["IxBase"]}})
+        proj = self.make_project("older", {
+            "mud.toml": '[package]\nname = "older"\nversion = "0.1.0"\n[cmake]\nroot = "CMakeLists.txt"\n'
+                        'from-machine = ["*"]\n[dependencies]\nix-base = "1.2.0"\n',
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(older CXX)\n"
+                              "find_package(IxBase 3.1 QUIET CONFIG)\n"
+                              "if(NOT IxBase_FOUND)\n  add_subdirectory(own-copy)\nendif()\n"
+                              "add_executable(older main.cpp)\n",
+            "main.cpp": "int main() {}\n"})
+        built = self.mud("build", cwd=proj)
+        self.assertExit(built, 1)
+        self.assertIn("help: the project asks for `IxBase` 3.1, which mud's 1.2.0 does not satisfy", built.err,
+                      msg=repr(built))
+
     def test_a_declaration_with_nothing_to_fetch_is_left_to_fetchcontent(self):
         self.registry({})
         bar = {"CMakeLists.txt": "add_library(bar INTERFACE)\n"

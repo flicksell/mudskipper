@@ -123,19 +123,19 @@ Check xcode_check(const Result<Compiler>& compiler) {
 
 #if defined(_WIN32)
 // Windows: the Visual Studio install the compiler comes from, and its Windows SDK.
-Check visual_studio_check(const Result<Compiler>& compiler) {
+Check visual_studio_check(const Compiler& compiler) {
   std::string finding;
-  if (const auto install = compiler->environment.find("VSINSTALLDIR");
-      install != compiler->environment.end()) {
+  if (const auto install = compiler.environment.find("VSINSTALLDIR");
+      install != compiler.environment.end()) {
     finding = "Visual Studio in " + install->second;
   } else {
     finding = "the compiler is not Visual Studio's";
   }
-  if (compiler->sdk_version.empty()) {
+  if (compiler.sdk_version.empty()) {
     return {Status::fail, "msvc", finding + ", no Windows SDK",
             "add a Windows SDK to Visual Studio with its installer"};
   }
-  return {Status::ok, "msvc", finding + ", Windows SDK " + compiler->sdk_version, ""};
+  return {Status::ok, "msvc", finding + ", Windows SDK " + compiler.sdk_version, ""};
 }
 
 #endif
@@ -400,8 +400,9 @@ Result<int> doctor_command() {
 #if defined(__APPLE__)
   checks.push_back(xcode_check(compiler));
 #elif defined(_WIN32)
-  if (compiler) { // else the line above says why
-    checks.push_back(visual_studio_check(compiler));
+  // Without a compiler the line above says why. MinGW's has its own headers and libraries.
+  if (compiler && compiler->stdlib == "msvc") {
+    checks.push_back(visual_studio_check(*compiler));
   }
 #endif
   if (auto choices = tool_choices()) {
