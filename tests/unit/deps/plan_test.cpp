@@ -562,6 +562,10 @@ TEST_CASE("add: a name the index lacks gets the best help there is") {
   };
   CHECK(help("png") == "the package is called `libpng`: mud add libpng");
   CHECK(help("zlb") == "did you mean `zlib`?");
+  const auto many = index_of({index_entry("cjson", "1.7"), index_entry("nlohmann-json", "3.12")});
+  const auto json = mud::deps::plan_add(add_request("json"), "/work/app", {}, many, std::nullopt);
+  REQUIRE_FALSE(json);
+  CHECK(json.error().help == "did you mean `cjson`? `mud search json` lists more");
   // As a find_package writes it: no valid name, and still known.
   for (const auto& [name, meant] : {std::pair{"ZLIB", "zlib"}, std::pair{"PNG", "libpng"}}) {
     const auto dep = mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);

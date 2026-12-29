@@ -156,6 +156,20 @@ struct Args {
   std::vector<std::string> program_args; // `run`: what follows `--`
 };
 
+// The start of the help for a command there is not: the one that does what other tools call by this
+// name, or one whose name is close.
+std::string meant_command(std::string_view name) {
+  constexpr std::pair<std::string_view, std::string_view> elsewhere[] = {
+      {"list", "status"}, {"ls", "status"}, {"install", "add"}, {"uninstall", "remove"},
+      {"upgrade", "update"}, {"create", "new"}};
+  for (const auto& [word, command] : elsewhere) {
+    if (word == name) {
+      return "did you mean " + ticked(command) + "? If not, ";
+    }
+  }
+  return did_you_mean(name, commands);
+}
+
 Result<Args> parse(int argc, char** argv) {
   Args args;
   for (int i = 1; i < argc; ++i) {
@@ -171,7 +185,7 @@ Result<Args> parse(int argc, char** argv) {
         args.command = arg;
       } else {
         return usage_error("unknown command " + ticked(arg),
-                           did_you_mean(arg, commands) + "run " + ticked(tool + " help") +
+                           meant_command(arg) + "run " + ticked(tool + " help") +
                                " to see the commands");
       }
       continue;
@@ -1303,7 +1317,7 @@ Result<int> execute(const Args& args) {
     }
     for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
-        status("Removing", entry.name + " from " + lockfile_name);
+        status("Updating", entry.name + ": the next build pins it again, if a library still needs it");
       } else if (entry.before.empty()) {
         const std::string_view now = label_detail(entry.name, entry.after);
         status("Updating", now.empty() ? entry.name : entry.name + " " + std::string(now));
