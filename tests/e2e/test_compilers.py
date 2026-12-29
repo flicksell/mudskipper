@@ -235,9 +235,9 @@ class CompilerSubset(MudTestCase):
                 self.assertNotIn("CMake Error", built.err, msg=repr(built))
                 # With a library, whose configuration makes checks of its own that fail first.
                 url, rev = self.lib_repo("basic-leaf")
-                self.registry({"leaf": {"version": "1.0.0", "git": url, "rev": rev, "cpp": 17}})
+                self.registry({"leaf": {"version": "1.0.0", "git": url, "rev": rev}})
                 with open(proj / "mud.toml", "a", encoding="utf-8") as manifest:
-                    manifest.write('\n[dependencies]\nleaf = "1.0.0"\n')
+                    manifest.write('\n[dependencies]\nleaf = { version = "1.0.0", cpp = 17 }\n')
                 self.assertIn(f"asks for C++{cpp}", self.mud("build", cwd=proj).err)
         write_report("standards.json", supported)
 
