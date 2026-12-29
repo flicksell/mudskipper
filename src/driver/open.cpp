@@ -152,16 +152,28 @@ private:
     for (const std::string_view line : lines_of(written)) {
       text += lowered(line.substr(0, line.find('#'))) + '\n';
     }
-    // What it asks find_package and FetchContent for has lookups of its own (vcpkg-tool's
-    // FindLibCURL.cmake only asks for CURL).
-    for (const std::string_view asked : {"find_package", "include(fetchcontent)",
-                                         "include(findpackagehandlestandardargs)"}) {
-      for (std::size_t at; (at = text.find(asked)) != std::string::npos;) text.erase(at, asked.size());
+    // The commands it calls: each name before a parenthesis. What it asks find_package and FetchContent
+    // for has lookups of its own (vcpkg-tool's FindLibCURL.cmake asks for CURL).
+    for (std::size_t open = text.find('('); open != std::string::npos; open = text.find('(', open + 1)) {
+      const std::size_t end = text.find_last_not_of(" \t\n\r", open == 0 ? 0 : open - 1) + 1;
+      std::size_t start = end;
+      while (start > 0 && (std::isalnum(static_cast<unsigned char>(text[start - 1])) || text[start - 1] == '_')) {
+        --start;
+      }
+      const std::string_view command = std::string_view(text).substr(start, end - start);
+      std::string_view argument = std::string_view(text).substr(open + 1);
+      argument.remove_prefix(std::min(argument.find_first_not_of(" \t\n\r"), argument.size()));
+      if (command == "find_package" || command == "find_package_handle_standard_args" ||
+          (command == "include" && (argument.starts_with("fetchcontent") ||
+                                    argument.starts_with("findpackagehandlestandardargs")))) {
+        continue;
+      }
+      if (command.find("find_") != std::string_view::npos || command.find("pkg_") != std::string_view::npos ||
+          command == "include" || command == "execute_process") {
+        return false;
+      }
     }
-    // `<Name>_FIND_REQUIRED` is a variable, no call.
-    for (std::size_t at = 0; (at = text.find("_find_", at)) != std::string::npos;) text.erase(at, 6);
-    const auto calls = [&](std::string_view what) { return text.find(what) != std::string::npos; };
-    return !calls("find_") && !calls("pkg_") && !calls("include") && !calls("execute_process");
+    return true;
   }
 
   fs::path source_;

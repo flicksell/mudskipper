@@ -405,7 +405,9 @@ class OpenFetchContent(MudTestCase):
                               "find_package(Outer REQUIRED)\n"
                               "add_executable(modules main.cpp)\n"
                               "target_link_libraries(modules PRIVATE ix-base)\n",
-            "cmake/FindOuter.cmake": "if(NOT Outer_FIND_REQUIRED)\n  return()\nendif()\nfind_package(IxBase REQUIRED)\n",
+            "cmake/FindOuter.cmake": "if(NOT Outer_FIND_REQUIRED)\n  return()\nendif()\nfind_package(IxBase REQUIRED)\n"
+                                     "add_library(outer INTERFACE)\n"
+                                     'set_target_properties(outer PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/include")\n',
             "cmake/FindIxBase.cmake": "include(FetchContent)\n"
                                       f"FetchContent_Declare(IxBase GIT_REPOSITORY {url} GIT_TAG v1)\n"
                                       "FetchContent_MakeAvailable(IxBase)\n",
