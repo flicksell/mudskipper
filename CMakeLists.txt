@@ -25,7 +25,8 @@ file(GLOB MUD_INDEX_FILES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/library.toml"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/source.toml"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/patches/*"
-  "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/installs.txt")
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/installs.txt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/FORMAT")
 file(GLOB_RECURSE MUD_INDEX_OVERLAYS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/files/*")
 list(APPEND MUD_EMBEDDED_FILES ${MUD_INDEX_FILES} ${MUD_INDEX_OVERLAYS})

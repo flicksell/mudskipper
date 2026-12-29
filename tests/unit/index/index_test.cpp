@@ -1,5 +1,6 @@
 #include "doctest/doctest.h"
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -1835,6 +1836,71 @@ TEST_CASE("index: `breaks-at` says which versions fit together, and is recorded 
   CHECK(index->newest("foo", "1.4.0")->version == "1.4.2");
   CHECK(index->newest("foo", "1.3") == nullptr);
   CHECK(index->newest("bar") == nullptr);
+}
+
+TEST_CASE("index: a key this mud does not know is an error in a folder and nothing in a fetched copy") {
+  const std::string common = library_toml(
+      "foo", "https://github.com/org/foo",
+      "build = \"sources\"\nnew-top = \"x\"\ninstall-first = { apt = \"a\", port = [1] }\n"
+      "[sources]\nfiles = [\"a.c\"]\nnew-source = 1\n[sources.linux]\nlinks = [\"m\"]\nnew-part = 1\n"
+      "[linux]\nnew-setting = { a = 1 }\n[new-table]\na = 1\n");
+  const std::string plain = library_toml(
+      "foo", "https://github.com/org/foo",
+      "build = \"sources\"\ninstall-first = { apt = \"a\" }\n"
+      "[sources]\nfiles = [\"a.c\"]\n[sources.linux]\nlinks = [\"m\"]\n");
+  const std::string vendor = "vendor = { bar = { git = \"https://e/b\", rev = \"" + rev_a + "\"";
+  const auto files = [](const std::string& library, const std::string& source) {
+    return std::vector<mud::IndexFile>{{"libraries/foo/library.toml", library},
+                                       {"libraries/foo/versions/1/source.toml", source}};
+  };
+  const auto fetched = mud::read_fetched_index(
+      files(common, version_toml("1.0", "new-own = true\n" + vendor + ", new-pin = 1 } }\n")));
+  REQUIRE_MESSAGE(fetched, (fetched ? std::string() : fetched.error().message));
+  const auto without = mud::read_index(files(plain, version_toml("1.0", vendor + " } }\n")));
+  REQUIRE_MESSAGE(without, (without ? std::string() : without.error().message));
+  // As if they were not there, also in what a lockfile records, which this mud reads back.
+  CHECK(fetched->entries[0].settings == without->entries[0].settings);
+  CHECK(fetched->entries[0].about.install_first == without->entries[0].about.install_first);
+  CHECK(fetched->entries[0].text == without->entries[0].text);
+  CHECK(mud::read_index_entry(fetched->entries[0].text, "mud.lock"));
+
+  for (const auto& [library, source, expect] : std::vector<std::array<std::string, 3>>{
+           {plain + "[linux]\na = 1\n", version_toml("1.0"), "library.toml:10: unknown key `linux.a`"},
+           {"new = 1\n" + plain, version_toml("1.0"), "library.toml:1: unknown key `new`"},
+           {plain, version_toml("1.0", "new = 1\n"), "source.toml:3: unknown key `new`"},
+           {plain, version_toml("1.0", vendor + ", new = 1 } }\n"), "unknown key `vendor.bar.new`"},
+           {plain, version_toml("1.0", "[sources]\nnew = 1\n"), "unknown key `sources.new`"}}) {
+    const auto refused = mud::read_index(files(library, source));
+    REQUIRE_FALSE(refused);
+    CHECK_MESSAGE(refused.error().message.find(expect) != std::string::npos, refused.error().message);
+    CHECK(mud::read_fetched_index(files(library, source)));
+  }
+  // What it does know is read by its rules there too.
+  CHECK_FALSE(mud::read_fetched_index(files(plain, version_toml("1.0", "targets = 1\n"))));
+  CHECK_FALSE(mud::read_fetched_index(files("version = \"1\"\n" + plain, version_toml("1.0"))));
+}
+
+TEST_CASE("index: the number of its format") {
+  CHECK(*mud::parse_index_format("1\n") == 1);
+  CHECK(*mud::parse_index_format("12\r\n") == 12);
+  for (const char* wrong : {"", "\n", "0\n", "-1", "1.0", "one", "1 2", "99999999999"}) {
+    CHECK_FALSE(mud::parse_index_format(wrong));
+  }
+  const auto files = [](const std::string& format) {
+    return std::vector<mud::IndexFile>{
+        {"FORMAT", format},
+        {"libraries/foo/library.toml", library_toml("foo", "https://github.com/org/foo", "")},
+        {"libraries/foo/versions/1/source.toml", version_toml("1.0")}};
+  };
+  const std::string known = std::to_string(mud::index_format);
+  const std::string next = std::to_string(mud::index_format + 1);
+  CHECK(mud::read_index(files(known + "\n"), "i/"));
+  CHECK(mud::read_index(files(next), "i/").error().message ==
+        "i/FORMAT: the index has format " + next + ", and this mud reads up to " + known);
+  CHECK_FALSE(mud::read_fetched_index(files(next)));
+  CHECK(mud::index_reads("FORMAT"));
+  CHECK(mud::index_leads_through("FORMAT")); // so a link in its place is refused
+  CHECK_FALSE(mud::index_reads("FORMAT/x"));
 }
 
 TEST_CASE("index: the newest version is neither withdrawn nor a pre-release") {
