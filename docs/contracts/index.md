@@ -8,11 +8,12 @@ The libraries `mud` knows by name, kept as files in a git repository that `mud` 
 2. **Makes `mud add zlib` work by name.**
 3. **Holds the few settings some libraries need**, so that a library reached only through another library's lookup is built correctly without the user writing anything.
 
-Each library has a folder: one file with what is true of every version, and a folder for each version with where it comes from and what differs. There are no version ranges, no features, no server and no accounts: a library is added by a pull request to the index's repository. Nothing outside `mud` reads these files, but every `mud` in use fetches them and lockfiles record what they say, so a new key must wait until the `mud` versions people use can read it: a fetched index that a `mud` cannot load is not used by it (below).
+Each library has a folder: one file with what is true of every version, and a folder for each version with where it comes from and what differs. There are no version ranges, no features, no server and no accounts: a library is added by a pull request to the index's repository. Nothing outside `mud` reads these files, but every `mud` in use fetches them, so what they say may only grow by rule ("How the format grows").
 
 ## Layout
 
 ```
+FORMAT                    optional: the number of the format ("How the format grows"). Without it, 1
 libraries/
   <folder>/
     library.toml          what is true of every version: names, description, licence, and how it is built
@@ -64,9 +65,36 @@ Loading the index never uses the network; only a refresh (below) does.
 
 **The index source** is one setting, so that a company can keep an index of its own. `MUD_INDEX` holds it, as `<git repository>[#[<branch>][:<folder>]]`: the repository, its branch (default: the remote's default branch) and the folder that holds `libraries/` (default: its root). Unset, it is `https://github.com/flicksell/mudskipper-index#main` (`names::default_index`). A relative path to a local repository (`./index`) is made absolute, from the current folder, before it is used, so the copy fetched from it, and what is noted with its name, belong to that one repository. `MUD_INDEX=builtin` means the built-in copy only: nothing is ever fetched. A value that does not parse is an error (exit 1) naming `MUD_INDEX`. There is no user configuration file; the variable is the only way to set it.
 
-**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the files `mud` reads (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of the repository holds far more than `mud` reads, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` (every rule below) before they are used; otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. When the newest commit is the one the copy is of, the copy is compared with what was fetched and written again when it differs, so `mud index update` puts a damaged copy right. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result, and fetches itself when that refresh failed.
+**Fetching.** A refresh is a shallow git clone of the newest commit of the branch that downloads only the files `mud` reads (`--depth 1 --filter=blob:none --sparse`), by the `git` on `PATH`, which honours the user's proxy settings and credentials. Git rather than an archive download: the GitHub API's archive endpoint is rate-limited for unauthenticated users, an archive of the repository holds far more than `mud` reads, and the same command serves any git host and a local repository. The fetched files must load as an index with this `mud` before they are used: every rule below, but that a key it does not know is ignored ("How the format grows"). Otherwise the refresh fails and the copy in use stays, so an index that needs a newer `mud` never breaks an older one. A copy is written as `<home>/index/<key16>/<commit>/` and then named in `<home>/index/<key16>/current`, so a process reading the index meanwhile reads one whole copy or the other. When the newest commit is the one the copy is of, the copy is compared with what was fetched and written again when it differs, so `mud index update` puts a damaged copy right. One refresh runs at a time per source (`<home>/locks/index-<key16>.lock`); a process that waited for another's refresh uses its result, and fetches itself when that refresh failed.
 
 **A fetched copy that does not load** (an older `mud` after a newer one fetched it, or a file of it that cannot be read) is not used: a warning says so and the built-in copy answers.
+
+### How the format grows
+
+The index gains keys, and a `mud` that was released before them must keep working and keep getting new libraries.
+
+**Who refuses a key it does not know, and who ignores it:**
+
+| The index | An unknown key |
+|---|---|
+| The folder that `MUD_REGISTRY` names, which somebody is writing, and with which the index's repository checks every change | An error with the file and the line |
+| The built-in copy | An error: it is as old as the `mud` it is in, and a unit test loads it |
+| The fetched copy | Ignored, as if it were not there, in `library.toml` and `source.toml`, at the top and in every table. `mud.lock` does not record it either |
+
+A key that is known is read by its rules in all three: a wrong type or value, or a place where it may not be, is an error.
+
+**`FORMAT`**, at the root of the index beside `libraries/`, holds one whole number and nothing else. This `mud` reads up to **1** (`index_format`). An index with a higher number is not used, whatever else is in it: a refresh leaves the copy in use as it is.
+
+**A change to the format is one of two:**
+
+- **An addition**, when a `mud` that ignores it does what it did before the addition: it says something to the reader, or how versions are chosen (`breaks-at`: an older `mud` updates as it always did). It needs no new number, and every `mud` that ignores unknown keys reads on. It is not part of the entry that `mud.lock` records, since an older `mud` reads that file too.
+- **Everything else raises the number by one**: a key that changes what is fetched or how it is built, so that a `mud` that ignored it would build something else or something wrong; a new value or type of a key there is (another `build`, another system in `systems`); a key that is gone or means something else; another layout. The number is raised in the change that first uses it in the index, after a release of `mud` that reads it. From then on older ones stay with the copy they have.
+
+When in doubt, it raises the number: an old index is a smaller fault than a wrong build.
+
+**What is said.** A refresh that finds a higher number says so in one line, ``warning: the newest index needs a newer mud, and this one goes on with the index it has; to update mud: brew upgrade mud``, once for each number and version of `mud` (`<home>/index/<key16>/newer` holds what was said), not at every refresh after that. The end is `scoop update mud`, or the page of the releases, by where the program is. `mud index update`, which asks for the newest index, is an error (exit 1) each time, and `mud doctor` says it as long as it is so. So does the help of an error that a library, or a version of one, is not in the index: ``the newest index may have it, and needs a newer mud: brew upgrade mud``, after what the help says anyway.
+
+mud 0.1.0 is older than these rules. It refuses an index with any key it does not know and stays with the copy it has, with a warning at each refresh.
 
 ### When it is refreshed
 
@@ -207,7 +235,7 @@ The result is an entry like any other, and every rule of this document is checke
 
 ### Rules
 
-- An unknown key (a system other than `linux`, `macos` and `windows` among them), a wrong type, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
+- An unknown key (a system other than `linux`, `macos` and `windows` among them; not in a fetched index: "How the format grows"), a wrong type, a `rev` that is not 40 hexadecimal characters, or an option that `mud` reserves ([interception.md](interception.md), "Configure command for a dependency") is an error.
 - Character rules:
   - `options` and `find-variables` keys match `^[A-Za-z_][A-Za-z0-9_.-]*$`.
   - `find`, `module-only` and `components` entries match `^[A-Za-z0-9_][A-Za-z0-9_.+-]*$`. Each `module-only` entry must match `name` or an entry in `find`, ignoring case.

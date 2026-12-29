@@ -1,5 +1,7 @@
 """End-to-end tests for `mud run`."""
 
+import sys
+import unittest
 from pathlib import Path
 
 from mudtest import MudTestCase
@@ -59,6 +61,15 @@ class RunTest(MudTestCase):
             with self.subTest(exit_code=code):
                 res = self.mud("run", "--", "--exit", str(code), cwd=proj)
                 self.assertExit(res, code)
+
+    @unittest.skipIf(sys.platform == "win32", "Windows has no signals")
+    def test_run_says_what_ended_a_program_that_crashed(self):
+        proj = self.make_project("crash", {
+            "mud.toml": '[package]\nname = "crash"\nversion = "0.1.0"\n',
+            "src/main.cpp": "#include <csignal>\nint main() { std::raise(SIGSEGV); }\n"})
+        res = self.mud("run", cwd=proj)
+        self.assertExit(res, 139)
+        self.assertIn("error: `.mud/build/dev/bin/crash` was ended by SIGSEGV (segmentation fault)", res.err)
 
     def test_run_preserves_cwd_when_invoked_from_subdirectory(self):
         proj = self.project("run-behavior")

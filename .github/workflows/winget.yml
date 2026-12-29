@@ -1,10 +1,12 @@
 name: winget manifests
 
-# Checks the manifests that .github/release/winget/submit.sh proposes to winget, when they change:
-# winget's own validation, then an install from them and a first project.
+# Checks the manifests that .github/release/winget/submit.sh proposes to winget, when they change on
+# main: winget's own validation, then an install from them and a first project. On a branch it is
+# started by hand, since a push that brings main's manifests to a branch changes them there too.
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: [".github/release/winget/**", ".github/workflows/winget.yml"]
 
 permissions:
@@ -43,7 +45,9 @@ jobs:
           # What a new terminal has.
           $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
           (Get-Command mud).Source
-          mud --version
+          mud --version | Tee-Object -Variable shown
+          $version = Split-Path -Leaf $env:MANIFESTS
+          if ("$shown" -notlike "mud $version (*") { throw "this is not mud $version" }
           mud new hello
           Set-Location hello
           mud run | Tee-Object -Variable shown

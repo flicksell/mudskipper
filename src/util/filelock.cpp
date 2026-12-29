@@ -48,10 +48,19 @@ Result<std::intptr_t> open_lock_file(const std::filesystem::path& path) {
   if (auto created = create_parent(path); !created) {
     return std::unexpected(created.error());
   }
-  const HANDLE handle =
-      CreateFileW(path.wstring().c_str(), GENERIC_READ | GENERIC_WRITE,
-                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                  FILE_ATTRIBUTE_NORMAL, nullptr);
+  const auto open = [&] {
+    return CreateFileW(path.wstring().c_str(), GENERIC_READ | GENERIC_WRITE,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+  };
+  HANDLE handle = open();
+  // Another mud shares it; a program that does not is waited for, and named.
+  if (handle == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION) {
+    if (auto free = check_not_held(path); !free) {
+      return std::unexpected(free.error());
+    }
+    handle = open();
+  }
   if (handle == INVALID_HANDLE_VALUE) {
     return fail("cannot open lock file " + path.string() + ": " +
                 win32::error_text(GetLastError()));

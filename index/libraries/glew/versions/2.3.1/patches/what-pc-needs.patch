@@ -1,0 +1,30 @@
+Names what the static library is linked with in glew.pc: OpenGL, and not GLU, which it is built without.
+Upstream: not sent yet.
+
+diff --git a/build/cmake/CMakeLists.txt b/build/cmake/CMakeLists.txt
+index 5649972..0601a0a 100644
+--- a/build/cmake/CMakeLists.txt
++++ b/build/cmake/CMakeLists.txt
+@@ -217,12 +217,16 @@ set (libdir ${CMAKE_INSTALL_FULL_LIBDIR})
+ set (includedir ${CMAKE_INSTALL_FULL_INCLUDEDIR})
+ set (version ${GLEW_VERSION})
+ set (libname ${GLEW_LIB_NAME})
+-set (cflags)
+-set (requireslib glu)
+-
+-#  Mac OSX has no glu.pc unless optional X11/GLX is installed
+-if (APPLE)
+-  set (requireslib)
++set (cflags "-DGLEW_NO_GLU")
++if (NOT BUILD_SHARED_LIBS)
++  set (cflags "${cflags} -DGLEW_STATIC")
++endif ()
++if (WIN32)
++  set (libgl "-lopengl32")
++elseif (APPLE)
++  set (libgl "-framework OpenGL")
++else ()
++  set (requireslib gl)
+ endif ()
+ 
+ configure_file (${GLEW_DIR}/glew.pc.in ${CMAKE_CURRENT_BINARY_DIR}/glew.pc @ONLY)

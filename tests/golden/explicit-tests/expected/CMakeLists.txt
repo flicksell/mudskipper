@@ -46,6 +46,34 @@ set(MUD_LIB calc)
 set(MUD_BINS "")
 set(MUD_TESTS test_add test_mul)
 set(MUD_TARGETS calc test_add test_mul)
+
+if(MSVC AND MUD_PROFILE STREQUAL "dev")
+  # A program that aborts says so and ends, and opens no window that waits.
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
+#include <crtdbg.h>
+#include <intrin.h>
+#include <io.h>
+#include <signal.h>
+static void __cdecl mud_aborted(int signal_number) {
+  (void)signal_number;
+  _write(2, "\n", 1); // after `abort() has been called`, which does not end its line
+  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
+}
+static int __cdecl mud_no_window(void) {
+  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  signal(SIGABRT, mud_aborted);
+  return 0;
+}
+#pragma section(".CRT$XIU", long, read)
+__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
+]=] @ONLY)
+  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
+    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+  endforeach()
+endif()
 # [build] warnings = "default"
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   set(_mud_warnings /W3)

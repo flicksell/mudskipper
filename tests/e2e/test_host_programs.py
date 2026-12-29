@@ -7,6 +7,7 @@ compiler is this machine's with a definition more, TC_FLAVOUR: what a program wr
 of it ran. test_cross.py does the same for systems whose programs do not start here at all."""
 
 import platform
+import shutil
 import subprocess
 import sys
 import unittest
@@ -128,6 +129,47 @@ class HostPrograms(Vendor):
                           toolchain=(proj / "vendor.cmake").read_text())
         run = self.runs(second, "7 42 42", "--toolchain", "vendor.cmake")
         self.assertNotRegex(run.err, "Building tc-|Resolving")
+
+    def test_where_the_programs_of_the_target_run_here(self):
+        # A file for this machine's system that names another compiler: here this one, with a
+        # definition more. Each program is then the one built with it, and is built once.
+        compilers = ""
+        for language, name in (("C", "cc"), ("CXX", "c++")):
+            script = self.tmp / f"other-{name}"
+            script.write_text(f'#!/bin/sh\nexec {shutil.which(name)} -DTC_FLAVOUR=7 "$@"\n', encoding="utf-8")
+            script.chmod(0o755)
+            compilers += f'set(CMAKE_{language}_COMPILER "{script}")\n'
+        proj = self.app("same", "tc-tool-user", "<tc_tool_user.hpp>",
+                        "tc_answer(), tc_second(), tc_user(), project(), found()", LISTS.replace(
+                            "find_package(tc-tool REQUIRED)", "find_package(tc-tool-user REQUIRED)").replace(
+                            "PRIVATE tc-tool::tc-tool", "PRIVATE tc-tool-user::tc-tool-user"))
+        (proj / "main.cpp").write_text("int found();\n" + (proj / "main.cpp").read_text(), encoding="utf-8")
+        (proj / "same.cmake").write_text(f"set(CMAKE_SYSTEM_NAME {SYSTEM})\n{compilers}", encoding="utf-8")
+
+        self.runs(proj, "0 42 42 42 42 42")
+        ordinary = {name: {entry.path for entry in self.entries(name)} for name in ("tc-tool", "tc-tool-user")}
+        run = self.runs(proj, "7 49 49 49 49 49", "--toolchain", "same.cmake")
+        self.assertNotIn("this machine", run.err)
+        self.assertFalse((proj / ".mud/host").exists())
+        for name, before in ordinary.items():
+            self.assertEqual(len(before), 1)
+            after = {entry.path for entry in self.entries(name)}
+            self.assertEqual(len(after), 2)
+            self.assertLess(before, after)
+        # Each build goes on with its own.
+        for expected, args in (("0 42 42 42 42 42", ()), ("7 49 49 49 49 49", ("--toolchain", "same.cmake"))):
+            self.assertNotRegex(self.runs(proj, expected, *args).err, "Building|Configuring")
+        if SYSTEM == "Darwin":
+            # Another SDK, by its path, is another target.
+            (proj / "same.cmake").write_text("set(CMAKE_SYSTEM_NAME Darwin)\nset(CMAKE_OSX_SYSROOT "
+                                             f'"{self.linked_sdk()}")\n', encoding="utf-8")
+            self.runs(proj, "0 42 42 42 42 42", "--toolchain", "same.cmake")
+            self.assertEqual(len(self.entries("tc-tool")), 3)
+
+    def linked_sdk(self):
+        link = self.tmp / "Other.sdk"
+        link.symlink_to(self.sdk())
+        return link
 
     def test_programs_the_project_runs(self):
         proj = self.app("wrapped", "tc-tool", "<tc_tool.hpp>", "tc_answer(), project(), found()", LISTS)

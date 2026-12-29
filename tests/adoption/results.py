@@ -6,7 +6,8 @@ whether `mud` did worse than plain CMake.
 Prints the table, adds it to $GITHUB_STEP_SUMMARY when set, and exits 1 when plain CMake builds a
 project that `mud build` does not, or when moving a library fails and `mud` does not say how to
 go back. Nothing else is `mud`'s fault: a project that plain CMake does not build on a machine
-measures nothing there, and its row says so."""
+measures nothing there, and its row says so. A system on which no project was measured is no answer,
+and exits 1 as well."""
 
 import argparse
 import json
@@ -35,6 +36,12 @@ def worse(row):
     found += [f"{where}: moving `{library}` fails, and mud does not say how to go back"
               for library, result in row["moves"] if result == FAILS]
     return found
+
+
+def unmeasured(rows, systems):
+    """The systems on which plain CMake built no project, so that nothing was compared."""
+    return [f"nothing was measured on {system}" for system in systems
+            if not any(row["system"] == system and row["plain"] == BUILDS for row in rows)]
 
 
 def _cell(text):
@@ -97,7 +104,7 @@ def main():
     rows = merged(args.merge, [(name, system) for system in args.systems
                                for name in projects.tried_on(system)])
     measured = [row for row in rows if row["plain"] == BUILDS]
-    faults = [fault for row in rows for fault in worse(row)]
+    faults = [fault for row in rows for fault in worse(row)] + unmeasured(rows, args.systems)
     built = sum(row["mud"] == BUILDS for row in measured)
     say(f"Plain CMake builds {len(measured)} of {len(rows)}; of those `mud build` builds {built}."
         "\n\n" + table(rows))

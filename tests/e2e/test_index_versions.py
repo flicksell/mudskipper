@@ -349,7 +349,7 @@ class Pinned(VersionsTestCase):
         self.index_repo({"num": [one, two]})
         res = self.mud("update", "num", cwd=proj, env=env)
         self.assertIn("Updating index", res.err)
-        self.assertIn("Removing num from mud.lock", res.err)
+        self.assertIn("Updating num: the next build pins it again", res.err)
         self.runs(proj, 20, env=env)
         self.assertEqual(self.pinned(proj), "2.0")
 

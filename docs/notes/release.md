@@ -2,7 +2,7 @@
 
 How `mud` is built for people who do not build it from source, how to cut a release, what each build was tested on, and what is not done yet.
 
-Status: the release path is built and tested with `workflow_dispatch`; **no release has been made**. No tag exists.
+Released: [0.1.0](https://github.com/flicksell/mudskipper/releases/tag/v0.1.0), on 2026-12-27.
 
 ## What a release holds
 
@@ -34,7 +34,7 @@ Sizes, from run [52123039734](https://github.com/flicksell/mudskipper/actions/ru
 - What usually makes a static binary unsafe does not apply to `mud`. It resolves no host names itself: every download is a `curl` child process ([`src/util/fetch.cpp`](https://github.com/flicksell/mudskipper/blob/main/src/util/fetch.cpp)), so musl's resolver and glibc's NSS never come into it. It looks up no users (`HOME` comes from the environment), uses no locales, and calls no `dlopen`. It runs `git`, `tar`, `curl`, CMake and the compilers with `fork` and `exec`, which a static binary does like any other. A static glibc binary, by contrast, would load NSS modules at run time for any user or host lookup and warns at link time for each.
 - musl gives a new thread 128 KiB of stack, glibc 8 MiB; the binary is linked with `-z stack-size=8388608`, which musl reads from the `PT_GNU_STACK` header, so threads get glibc's size.
 - The build checks that the binary has no program interpreter and no `NEEDED` entry, and runs it on the build runner's own glibc system.
-- **Limit (of `mud`, not of this binary):** the CMake and Ninja that `mud` downloads are the projects' official Linux builds, linked against glibc. On a musl distribution (Alpine) `mud` itself runs, but they do not; there it takes the distribution's own from `PATH` (`apk add cmake ninja-build`; samurai, Alpine's default `ninja`, lacks `ninja -t deps`, which `mud` uses). The smoke test on Alpine names them with `MUD_CMAKE` and `MUD_NINJA`, and runs every step.
+- **Limit (of `mud`, not of this binary):** the CMake and Ninja that `mud` downloads are the projects' official Linux builds, linked against glibc. On a musl distribution (Alpine) `mud` itself runs, but they do not; there it takes the distribution's own from `PATH` (`apk add cmake ninja-build`; samurai, Alpine's default `ninja`, lacks `ninja -t deps`, which `mud` uses). The smoke test on Alpine installs what [Supported systems](../platforms.md#install-what-is-missing) says and sets nothing, checks that `mud` downloaded neither, and runs every step.
 
 **macOS: one universal binary** (`arm64` and `x86_64` in one file, twice the size), not two. One archive means `install.sh` needs no architecture choice on macOS, and the binary runs under Rosetta and natively alike. The deployment target is set to **11.0** (Big Sur, the first macOS on Apple Silicon); the code compiles for it with no availability error, so nothing newer is used from the system's libc++. The build checks both slices (`lipo`), the `minos` and that only `/usr/lib` libraries are linked.
 
@@ -44,13 +44,14 @@ Sizes, from run [52123039734](https://github.com/flicksell/mudskipper/actions/ru
 
 ## Tested on
 
-Every archive is tested from the archive alone, on a machine that has none of the build: `smoke.sh` ([Linux and macOS](https://github.com/flicksell/mudskipper/blob/main/.github/release/smoke.sh)) and `smoke.ps1` ([Windows](https://github.com/flicksell/mudskipper/blob/main/.github/release/smoke.ps1)) install it with the install script, also a second time over the first, then, with only the system's folders on `PATH` (no CMake, no Ninja: `mud` downloads its own) and an empty `mud` home, do what a first user does:
+Every archive is tested from the archive alone, on a machine that has none of the build: `smoke.sh` ([Linux and macOS](https://github.com/flicksell/mudskipper/blob/main/.github/release/smoke.sh)) and `smoke.ps1` ([Windows](https://github.com/flicksell/mudskipper/blob/main/.github/release/smoke.ps1)) install it with the install script, also a second time over the first, then, with only the system's folders on `PATH` (no CMake, no Ninja: `mud` downloads its own, but on Alpine) and an empty `mud` home, do what a first user does:
 
 - `mud --version`, whose version, commit and target have to be right;
 - `mud new hello`, `mud build`, `mud run`; `mud add fmt` and a program that prints with it;
 - `mud add fmt nlohmann-json` in one command; `mud add fmt@11.2.0`;
 - a [small CMake project](https://github.com/flicksell/mudskipper/blob/main/.github/release/packer/CMakeLists.txt) built with nothing changed or added, then with zlib from `mud` (`mud add zlib`), then back (`mud remove zlib`);
-- a second build of each, which has to do nothing; `mud doctor`.
+- a second build of each, which has to do nothing; `mud doctor`;
+- an upgrade: a project that the newest release made and built, whose `mud.lock` has to stay as it is and whose libraries have to be used, or built again with a line that says why (not on Alpine, where 0.1.0 needs settings).
 
 The same run then does what [Continuous integration](../continuous-integration.md) tells a user to do, on the three systems, with the archives it has built ([`ci-example.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/ci-example.yml)): twice, where the second has to find every library in the cache. Started by hand it does the same with the newest release. It does not hold up the draft.
 
@@ -61,11 +62,11 @@ The same run then does what [Continuous integration](../continuous-integration.m
 | macOS universal | `macos-15` (arm64 slice) and `macos-15-intel` (x86_64 slice), macOS 15 |
 | Windows x86-64 | `windows-2022` and `windows-2025` |
 
-**Other Linux distributions** have a workflow of their own, [`distributions.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/distributions.yml), started by hand before a release (`gh workflow run distributions.yml`; with `-f released=true` it installs the newest release in place of building the commit). In containers of Fedora, Debian stable and oldstable, Arch, openSUSE Tumbleweed, Rocky Linux 9, Alpine, Nix, and the `gcc` and `silkeh/clang` images, and on arm64 of Fedora, Debian and Alpine, [`run.py`](https://github.com/flicksell/mudskipper/blob/main/tests/distributions/run.py) installs what [Supported systems](../platforms.md#install-what-is-missing) tells a user of that system to install and nothing more, then does what a first user does: a new project, a library built with CMake, one with a configure script, one with Meson and one that opens windows, and an existing CMake project with two libraries of the distribution, one of them moved to `mud` and back. When `mud` says what to install, it runs that command as it stands. It checks that every package `mud` can name exists there, and tries a user without an entry in the system, root, a home that cannot be written, a read-only root and `ccache` first on `PATH`. It takes six jobs, eight minutes from start to end and 18 minutes of machines (run [52169698775](https://github.com/flicksell/mudskipper/actions/runs/52169698775)). The transcripts are artifacts of the run.
+**Other Linux distributions** have a workflow of their own, [`distributions.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/distributions.yml), started by hand before a release (`gh workflow run distributions.yml`; with `-f run=<id>` it installs the archives that a run of `release.yml` built, and with `-f released=true` the newest release, in place of building the commit). In containers of Fedora, Debian stable and oldstable, Arch, openSUSE Tumbleweed, Rocky Linux 9, Alpine, Nix, and the `gcc` and `silkeh/clang` images, and on arm64 of Fedora, Debian and Alpine, [`run.py`](https://github.com/flicksell/mudskipper/blob/main/tests/distributions/run.py) installs what [Supported systems](../platforms.md#install-what-is-missing) tells a user of that system to install and nothing more, then does what a first user does: a new project, a library built with CMake, one with a configure script, one with Meson and one that opens windows, and an existing CMake project with two libraries of the distribution, one of them moved to `mud` and back. When `mud` says what to install, it runs that command as it stands. It checks that every package `mud` can name exists there, and tries a user without an entry in the system, root, a home that cannot be written, a read-only root and `ccache` first on `PATH`. It takes six jobs, eight minutes from start to end and 18 minutes of machines (run [52169698775](https://github.com/flicksell/mudskipper/actions/runs/52169698775)). The transcripts are artifacts of the run.
 
 Not tested: macOS 11 to 14 (no standard runners), Windows 10, Linux distributions older than Ubuntu 20.04. SELinux: the runners have none, so no container is confined by it.
 
-**The first hour on Windows.** Before a release, start [`first-hour.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/first-hour.yml) by hand (`gh workflow run first-hour.yml --ref <branch>`, or with `-f release=<tag>` for the archive of a release), and read its transcripts. On `windows-2022` and `windows-2025`, [`sessions.py`](https://github.com/flicksell/mudskipper/blob/main/tests/first_hour/sessions.py) types what a new user would into real console windows: the install script; PowerShell, `cmd.exe`, Git Bash and a developer prompt; a user named `José Núñez` without administrator rights; deep folders, a second drive, a junction and `core.autocrlf`; the pages of the documentation; a project that uses vcpkg and one that uses `FetchContent`; files in use, no network, Ctrl-C, two builds at once; and a machine without Visual Studio, which gets it with the command in `mud`'s own error message. A command that ends otherwise than it should, or shows a wrong letter or an escape sequence, fails the run. Its five jobs take 5 to 8 minutes each, after one that builds the archive.
+**The first hour on Windows.** Before a release, start [`first-hour.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/first-hour.yml) by hand (`gh workflow run first-hour.yml --ref <branch> -f run=<id>` for the archive that a run of `release.yml` built, or `-f release=<tag>` for that of a release; without either it builds the branch as CI does, which is not quite what is released: that program needs the Visual C++ runtime), and read its transcripts. On `windows-2022` and `windows-2025`, [`sessions.py`](https://github.com/flicksell/mudskipper/blob/main/tests/first_hour/sessions.py) types what a new user would into real console windows: the install script; PowerShell, `cmd.exe`, Git Bash and a developer prompt; a user named `José Núñez` without administrator rights; deep folders, a second drive, a junction and `core.autocrlf`; the pages of the documentation; a project that uses vcpkg and one that uses `FetchContent`; files in use, no network, Ctrl-C, two builds at once; and a machine without Visual Studio, which gets it with the command in `mud`'s own error message. A command that ends otherwise than it should, or shows a wrong letter or an escape sequence, fails the run. More of its jobs play a second hour: a project that grows and moves to another folder and drive, built from every shell; folders with odd names, a `subst` drive, files that another program holds, one project in two terminals and a per-user folder that cannot be written; a machine with only MinGW, only Clang or only Visual Studio 2019; and two projects of others, `vcpkg-tool` and `cppgraphqlgen`, with one library moved over and back. Its ten jobs take 5 to 20 minutes each, after one that builds the archive.
 
 ## What a release is built from
 
@@ -122,7 +123,18 @@ GitHub stops the schedules of a public repository that had no commit for 60 days
 
 **The name.** Homebrew's own formulae and casks have no `mud`, and neither do Scoop's `main` and `extras`. With Homebrew the full name is needed the first time: it adds the tap and trusts this one formula, where `brew install mud` after `brew tap flicksell/mud` is refused until `brew trust --formula flicksell/mud/mud`. After the install, `brew upgrade mud` works. Should Homebrew get a `mud` of its own, the full name still means this one.
 
-**winget** needs a pull request to `microsoft/winget-pkgs`, which is for the owner to make. The three manifests are in [`.github/release/winget/manifests`](https://github.com/flicksell/mudskipper/tree/main/.github/release/winget/manifests), and [`winget.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/winget.yml) runs `winget validate` on them, installs from them and builds a first project whenever they change.
+**winget** needs a pull request to `microsoft/winget-pkgs`, which is for the owner to make. The three manifests are in [`.github/release/winget/manifests`](https://github.com/flicksell/mudskipper/tree/main/.github/release/winget/manifests), and [`winget.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/winget.yml) runs `winget validate` on them, installs from them and builds a first project whenever they change on `main` (on a branch: `gh workflow run winget.yml --ref <branch>`).
+
+The manifests name one version, and winget installs that one. So long as they are not proposed, move them to each new release once it is published, since they hold the archive's SHA-256:
+
+```sh
+cd .github/release/winget/manifests/f/Flicksell/Mudskipper
+old=0.1.0 new=0.1.1 # the versions
+git mv $old $new
+hash=$(curl -fsSL https://github.com/flicksell/mudskipper/releases/download/v$new/mud-x86_64-pc-windows-msvc.zip.sha256 | cut -d' ' -f1 | tr a-f A-F)
+perl -pi -e "s/\Q$old\E/$new/g; s/^(ReleaseDate: ).*/\${1}$(date -u +%F)/; s/^(  InstallerSha256: ).*/\${1}$hash/" $new/*.yaml
+git diff HEAD
+```
 
 1. `sh .github/release/winget/submit.sh`, with `gh` signed in as the person who proposes it. It forks that repository into their account and opens the pull request.
 2. Microsoft's bot asks that person to accept its contributor licence agreement, in a comment. Then its checks run, and a moderator looks at it. The program is not signed, which its malware scan may hold against it.
@@ -132,10 +144,11 @@ GitHub stops the schedules of a public repository that had no commit for 60 days
 
 The version is in one place: `project(mudskipper VERSION x.y.z)` in `CMakeLists.txt`.
 
-1. On `main`: the new version there; an entry in `CHANGELOG.md`; the text of the release in `docs/notes/release-x.y.z.md`, with full addresses for its links; the version in the workflow of `docs/continuous-integration.md`. `tests/e2e/test_release.py` fails until they agree. Wait for CI to pass. (Dry run: `gh workflow run release.yml --ref main`. It does all but the release and keeps the archives as artifacts of the run.)
+1. On `main`: the new version there; an entry in `CHANGELOG.md` (what is under "Unreleased" gets the version as its heading); the text of the release in `docs/notes/release-x.y.z.md`, with full addresses for its links; the version in the workflow of `docs/continuous-integration.md`. `tests/e2e/test_release.py` fails until they agree. Wait for CI to pass. (Dry run: `gh workflow run release.yml --ref main`. It does all but the release and keeps the archives as artifacts of the run.)
 2. Tag that commit and push the tag: `git tag -a vx.y.z -m "mud x.y.z" && git push origin vx.y.z`. The workflow stops at once when the tag is not the version, then builds and tests every archive and makes a **draft** release with the archives, their checksums and that text. It never publishes.
 3. On GitHub, open the draft under Releases, read it, and press Publish. From then on the install scripts install it.
 4. Homebrew and Scoop follow within six hours. To have it at once, and to see that they work: `gh workflow run update.yml --repo flicksell/homebrew-mud` and `gh workflow run update.yml --repo flicksell/scoop-mud`. If one says that the workflow is disabled, `gh workflow enable update.yml --repo <the same>` first.
+5. The winget manifests, so long as they are not proposed: the commands under "Package managers".
 
 A machine that GitHub does not find within 15 minutes cancels its job (`macos-15` was scarce in December 2026), and then no draft is made. `gh run rerun <run> --failed` runs that job and the rest again, with the same archives.
 

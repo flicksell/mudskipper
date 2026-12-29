@@ -579,6 +579,23 @@ TEST_CASE("a file that another program has open is waited for, then named") {
   CHECK_FALSE(fs::exists(tree));
 }
 
+TEST_CASE("a file that another program holds is no file to write, and says why") {
+  test::TempDir temp;
+  const fs::path file = temp.path / "held.txt";
+  CHECK(mud::check_not_held(file).has_value()); // not there
+  test::put(file, "a\n");
+  CHECK(mud::check_not_held(file).has_value());
+  HANDLE held = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+  REQUIRE(held != INVALID_HANDLE_VALUE);
+  for (const auto& refused : {mud::check_not_held(file), mud::write_file(file, "b\n")}) {
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().message.starts_with("cannot write " + file.string() + ": "));
+    CHECK(refused.error().help.starts_with("a program has it open"));
+  }
+  CloseHandle(held);
+  CHECK(mud::check_not_held(file).has_value());
+}
+
 TEST_CASE("what cannot be written for the length of its path says so") {
   CHECK(mud::long_path_help("C:/short", 247).empty());
   CHECK(mud::long_path_help("C:/" + std::string(300, 'a'), 247).starts_with("the path has 303 characters, but"));

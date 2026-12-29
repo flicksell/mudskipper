@@ -628,7 +628,8 @@ class RemoveCommandTest(MudTestCase):
 
         upd = self.mud("update", cwd=proj)
         self.assertOk(upd)
-        self.assertTrue(has_status_exact(upd, "Removing", "basic-leaf from mud.lock"), msg=repr(upd))
+        self.assertTrue(has_status_exact(
+            upd, "Updating", "basic-leaf: the next build pins it again, if a library still needs it"), msg=repr(upd))
         self.assertFalse((proj / "mud.lock").exists())
 
     def test_remove_usage_errors_leave_files_unchanged(self):

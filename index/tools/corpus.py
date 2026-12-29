@@ -122,6 +122,9 @@ LINUX_RUNTIME_LIBRARIES = (
     "gfortran", "nsl",
 )
 
+# The stage at which a library fails that builds and runs, but whose `.pc` files name what is not there.
+PC_STAGE = "pkg-config"
+
 PC_LIB_FLAG_RE = re.compile(r"(?:^|\s)-l(\S+)")
 
 
@@ -819,6 +822,24 @@ def collect_store_facts(
         dedupe_preserve_order(optional_refusals),
         entry_records,
     )
+
+
+def missing_modules(entries: list[dict[str, Any]], lib_name: str) -> list[str]:
+    """What is wrong with the `.pc` files of a library: each module they require that neither it nor what
+    it was built against has a `.pc` file of. A project that looks for the library with pkg-config does
+    not find it then, gets no include folders, or does not link.
+
+    `mud` finds them when it builds the library. A module of the platform is none of them: `mud` knows
+    those of Linux by its list of system packages (OpenGL, X11, ALSA and so on: "The system .pc folder"
+    in its docs/contracts/interception.md), and no other system has any."""
+    files: dict[str, set[str]] = {}
+    for entry in entries:
+        if entry["name"] == lib_name:
+            for problem in entry["unresolved_requires"]:
+                file, _, module = problem.partition(" requires ")
+                files.setdefault(module, set()).add(file.rpartition("/")[2])
+    return [f"{', '.join(sorted(names))} {'require' if len(names) > 1 else 'requires'} `{module}`, a pkg-config module that nothing in the build has"
+            for module, names in sorted(files.items())]
 
 
 def find_built_executable(project_dir: Path, lib_name: str, run_stderr: str) -> Path | None:
@@ -1770,6 +1791,10 @@ def main(argv: list[str] | None = None) -> int:
                         for lib in linked_libs
                         if not is_platform_library(lib, platform_libraries)
                     ]
+
+            # The library builds, but who asks pkg-config for it cannot use it.
+            if failed_stage is None and not args.bare and (missing := missing_modules(entry_records, entry["name"])):
+                failed_stage, error_line, error_lines = PC_STAGE, missing[0], missing
 
             works = failed_stage is None
             result = "pass" if works else "fail"

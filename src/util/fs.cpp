@@ -107,6 +107,44 @@ Result<std::string> read_file(const std::filesystem::path& path) {
   return content;
 }
 
+#ifdef _WIN32
+namespace {
+
+// A virus scanner or the search indexer that has just opened a file makes what is done to it fail
+// for a moment with one of these; so does a program that keeps it open, for longer.
+bool is_busy(const std::error_code& error) {
+  return error && error.category() == std::system_category() &&
+         (error.value() == ERROR_ACCESS_DENIED || error.value() == ERROR_SHARING_VIOLATION ||
+          error.value() == ERROR_LOCK_VIOLATION || error.value() == ERROR_DIR_NOT_EMPTY);
+}
+
+// Does `again`, which sets `error`, until it is not busy any more: for about a second in all.
+template <class Action> void try_again_while_busy(std::error_code& error, const Action& again) {
+  for (int attempt = 1; attempt <= 10 && is_busy(error); ++attempt) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20 * attempt));
+    error.clear();
+    again();
+  }
+}
+
+} // namespace
+#endif
+
+namespace {
+
+// What to do about `error` when a program that has the file open is the reason; else empty.
+std::string held_help([[maybe_unused]] const std::error_code& error) {
+#ifdef _WIN32
+  if (is_busy(error)) {
+    return "a program has it open: end it if it is one that you built and that still runs, close "
+           "the editor or the terminal that uses the folder, and try again";
+  }
+#endif
+  return {};
+}
+
+} // namespace
+
 Result<void> write_file(const std::filesystem::path& path, std::string_view content) {
   std::error_code error;
   if (path.has_parent_path()) {
@@ -145,8 +183,10 @@ Result<void> write_file(const std::filesystem::path& path, std::string_view cont
   rename_path(temporary, path, error);
   if (error) {
     const std::string reason = os_message(error);
+    const std::string help = is_read_only(path) ? "the file is read-only: allow writing to it, and try again"
+                                                : held_help(error);
     std::filesystem::remove(temporary, error);
-    return fail("cannot write " + path.string() + ": " + reason);
+    return fail("cannot write " + path.string() + ": " + reason, help);
   }
   return {};
 }
@@ -456,29 +496,6 @@ std::optional<std::string> get_env(std::string_view name) {
   return std::string(value);
 #endif
 }
-
-#ifdef _WIN32
-namespace {
-
-// A virus scanner or the search indexer that has just opened a file makes what is done to it fail
-// for a moment with one of these; so does a program that keeps it open, for longer.
-bool is_busy(const std::error_code& error) {
-  return error && error.category() == std::system_category() &&
-         (error.value() == ERROR_ACCESS_DENIED || error.value() == ERROR_SHARING_VIOLATION ||
-          error.value() == ERROR_LOCK_VIOLATION || error.value() == ERROR_DIR_NOT_EMPTY);
-}
-
-// Does `again`, which sets `error`, until it is not busy any more: for about a second in all.
-template <class Action> void try_again_while_busy(std::error_code& error, const Action& again) {
-  for (int attempt = 1; attempt <= 10 && is_busy(error); ++attempt) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(20 * attempt));
-    error.clear();
-    again();
-  }
-}
-
-} // namespace
-#endif
 
 void rename_path(const std::filesystem::path& from, const std::filesystem::path& to,
                  std::error_code& error) {
@@ -800,14 +817,29 @@ Result<void> remove_folder(const std::filesystem::path& path) {
   if (!error) {
     return {};
   }
-  std::string help;
+  return fail("cannot remove " + kept.string() + ": " + os_message(error), held_help(error));
+}
+
+Result<void> check_not_held([[maybe_unused]] const std::filesystem::path& path) {
 #ifdef _WIN32
-  if (is_busy(error)) {
-    help = "a program has it open: end it if it is one that you built and that still runs, close "
-           "the editor or the terminal that uses the folder, and try again";
+  std::error_code error;
+  const auto open = [&] {
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE | DELETE,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+      error = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+    } else {
+      CloseHandle(file);
+    }
+  };
+  open();
+  try_again_while_busy(error, open);
+  if (error.value() == ERROR_SHARING_VIOLATION || error.value() == ERROR_LOCK_VIOLATION) {
+    return fail("cannot write " + path.string() + ": " + os_message(error), held_help(error));
   }
 #endif
-  return fail("cannot remove " + kept.string() + ": " + os_message(error), help);
+  return {};
 }
 
 } // namespace mud

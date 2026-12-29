@@ -8,7 +8,12 @@ systems = ["linux", "macos"]
 
 build = "autotools"
 
+# The last argument is what it finds on Linux. On macOS it finds the system's ncurses, and readline.pc
+# then asks for a module of that name.
 [commands]
 deps = ["ncurses"]
-args = ["--with-curses", "CPPFLAGS=-I{deps.ncurses}/include -I{deps.ncurses}/include/ncursesw"]
+args = [
+  "--with-curses", "CPPFLAGS=-I{deps.ncurses}/include -I{deps.ncurses}/include/ncursesw",
+  "bash_cv_termcap_lib=libncursesw",
+]
 install = [["make", "install-static", "DESTDIR={destdir}"]]

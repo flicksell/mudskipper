@@ -856,8 +856,9 @@ bool looks_like_archive_url(std::string_view url) {
 
 // What to do when the version of `package` that the build has does not satisfy a lookup of version
 // `asked` ("2.5", or a range "1.2...2"): the index's version with the first number asked for, or
-// that it has none, which leaves the library to this machine.
-std::string version_help(const NameMap& map, const std::string& package, const std::string& asked) {
+// that it has none, which leaves the library to this machine and sets `index_lacks`.
+std::string version_help(const NameMap& map, const std::string& package, const std::string& asked,
+                         bool& index_lacks) {
   const auto known = map.versions.find(package);
   const std::string least = asked.substr(0, asked.find("..."));
   if (known != map.versions.end() && !least.empty()) {
@@ -879,6 +880,7 @@ std::string version_help(const NameMap& map, const std::string& package, const s
              ticked(tool + " add " + package + "@" + fits);
     }
     if (fits.empty() && first(in_use) != first(least)) {
+      index_lacks = true;
       return "the index has no version " + first(least) + " of " + ticked(package) +
              ": it can stay on this machine, and other libraries still move to mud";
     }
@@ -965,9 +967,11 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                    failed->reason, exit_failure};
     }
     const std::string why = not_found_chain(log, at);
-    std::string help = version_help(map, mapped.value_or(""), failed->version);
+    bool index_lacks = false;
+    std::string help = version_help(map, mapped.value_or(""), failed->version, index_lacks);
     // Parts of it that other packages provide: qtsvg for the Svg of Qt6.
     if (const auto parts = deps::missing_parts(log, at, map); !parts.empty()) {
+      index_lacks = false;
       help = "add what it lacks with: " + tool + " add";
       for (const deps::MissingPart& part : parts) {
         help += " " + part.package;
@@ -975,7 +979,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
     }
     return Error{self + " requires " + what + ", which " + copy + " does not satisfy" +
                      (why.empty() ? "" : ": " + why),
-                 help, exit_failure};
+                 help, exit_failure, index_lacks};
   }
 
   if (failed->answer == Request::Answer::machine) {
@@ -1027,7 +1031,8 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
             : (looks_like_archive_url(failed->url) ? "--url " : "--git ") + failed->url;
     return Error{self + " fetches " + ticked(failed->name) + from +
                      ", which is neither a dependency nor in the index",
-                 "add it with: " + tool + " add " + dep + " " + source_flag, exit_failure};
+                 "add it with: " + tool + " add " + dep + " " + source_flag, exit_failure,
+                 /*index_lacks=*/true};
   }
 
   if (mapped) {
@@ -1041,7 +1046,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                    ", which is neither a dependency nor in the index",
                "add it with: " + tool + " add " + dep_name_hint(failed->name) + " --git <url>" +
                    or_machine,
-               exit_failure};
+               exit_failure, /*index_lacks=*/true};
 }
 
 } // namespace mud::wrapped
