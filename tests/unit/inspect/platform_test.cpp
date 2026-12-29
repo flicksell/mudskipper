@@ -223,6 +223,8 @@ TEST_CASE("the platform's libraries and headers come from the system .pc folder"
   CHECK(has(contents.libraries, "rt"));
   CHECK(has(contents.libraries, "stdc++"));
   CHECK(has(contents.headers, "stdio.h"));
+  CHECK(has(contents.headers, "libio.h")); // <stdio.h> of glibc before 2.28 includes it
+  CHECK(has(contents.headers, "_G_config.h"));
   CHECK(contents.include_dirs ==
         std::vector<fs::path>{"/usr/include/dbus-1.0",
                               "/usr/lib/x86_64-linux-gnu/dbus-1.0/include"});
