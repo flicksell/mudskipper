@@ -44,7 +44,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 
 ## What is new
 
-- **Building for another system** with a CMake toolchain file: Android, WebAssembly, Linux on arm64 and, from Windows on x64, Windows on ARM. `mud` builds the libraries for it too. Name the file as `toolchain` under `[cmake]`, or give it once with `mud build --toolchain <file>` ([how](https://github.com/flicksell/mudskipper/blob/main/docs/cross-platform.md#build-for-another-system)).
+- **Building for another system** with a CMake toolchain file: Android, WebAssembly, Linux on arm64 and, from Windows on x64, Windows on ARM. `mud` builds the libraries for it too, and builds for this machine the programs that the build itself runs, such as a code generator. Name the file as `toolchain` under `[cmake]`, or give it once with `mud build --toolchain <file>` ([how](https://github.com/flicksell/mudskipper/blob/main/docs/cross-platform.md#build-for-another-system)).
 - **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and your program finds it when it starts ([how](https://github.com/flicksell/mudskipper/blob/main/docs/dependencies.md#use-a-shared-library)).
 - **A library that a CMake project patches** when it fetches it (`PATCH_COMMAND`, or CPM's `PATCHES`) is built patched.
 - **A command that installs what is missing** for [each Linux distribution](https://github.com/flicksell/mudskipper/blob/main/docs/platforms.md#install-what-is-missing).

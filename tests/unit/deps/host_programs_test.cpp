@@ -89,6 +89,9 @@ TEST_CASE("host programs: a build.ninja that is given others") {
   CHECK(text.find("  POST_BUILD = cd /b/x && /h/gen --check\n") != std::string::npos);
   CHECK(text.find("  COMMAND = cd /b/x && /h/gen a.c && python3 /s/run.py --tool /h/gen /b/x/bin/gen.txt\n") !=
         std::string::npos);
+  // A command that starts it runs again when it changed.
+  CHECK(text.find("build a.c: CUSTOM_COMMAND bin/gen | /h/gen\n") != std::string::npos);
+  CHECK(text.find("build b.c: CUSTOM_COMMAND\n") != std::string::npos);
   // What builds it, what copies it and all else stay.
   for (const char* line : {"build bin/gen: CXX_EXECUTABLE_LINKER__gen_", "  DESC = Generating with gen\n",
                            "-E copy /b/x/bin/gen /b/x/dist/gen && gen3 && genuine\n"}) {
@@ -98,4 +101,20 @@ TEST_CASE("host programs: a build.ninja that is given others") {
   CHECK(mud::deps::with_programs("  COMMAND = cmd /C \"cd /D C:\\b && t a\"\n", {{"t", "t.exe"}}, "C:\\b",
                                  {{"t", "C:\\my $\\t.exe"}}) ==
         "  COMMAND = cmd /C \"cd /D C:\\b && \"C:\\my $$\\t.exe\" a\"\n");
+}
+
+TEST_CASE("host programs: an input of the commands that start them") {
+  const auto given = [](const std::string& statement) {
+    return mud::deps::with_programs("build " + statement + "\n  COMMAND = cd /b/x && gen a\n\nbuild z: phony y\n",
+                                    programs, "/b/x", {{"gen", "/h$/my gen"}});
+  };
+  const std::string rest = "\n  COMMAND = cd /b/x && \"/h$$/my gen\" a\n\nbuild z: phony y\n";
+  CHECK(given("a | b: CUSTOM_COMMAND c") == "build a | b: CUSTOM_COMMAND c | /h$$/my$ gen" + rest);
+  CHECK(given("a: CUSTOM_COMMAND | c || d") == "build a: CUSTOM_COMMAND | c /h$$/my$ gen || d" + rest);
+  CHECK(given("a$: | b: CUSTOM_COMMAND c || d") ==
+        "build a$: | b: CUSTOM_COMMAND c | /h$$/my$ gen || d" + rest);
+  // The build's own program, where those start here.
+  CHECK(mud::deps::with_programs("build a: CUSTOM_COMMAND\n  COMMAND = cd /b/x && gen a\n", programs,
+                                 "/b/x", {{"gen", "/b/x/bin/gen"}}) ==
+        "build a: CUSTOM_COMMAND | bin/gen\n  COMMAND = cd /b/x && /b/x/bin/gen a\n");
 }

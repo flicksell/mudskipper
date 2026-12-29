@@ -94,6 +94,12 @@ TEST_CASE("a program for another system that was started here") {
   const std::string ninja = "# Object build statements for EXECUTABLE target tc-writer\n";
   CHECK(foreign_program("[3/5] a\n/bin/sh: 1: tc-writer: not found\nninja: stopped\n", ninja));
   CHECK(foreign_program("/bin/sh: tc-writer: command not found\n", ninja));
+  CHECK(mud::deps::absent_program("[3/5] a\n/bin/sh: 1: other: not found\n", "") == "other");
+  CHECK(mud::deps::absent_program("'other' is not recognized as an internal or external command,\r\n", "") == "other");
+  const char* no_rule = "ninja: error: 'sub/moc', needed by 'a.cpp', missing and no known rule to make it\n";
+  CHECK(mud::deps::absent_program(no_rule, "  COMMAND = cd /b && moc a.cpp\n") == "moc");
+  CHECK(mud::deps::absent_program(no_rule, "  COMMAND = cd /b && touch sub/moc\n").empty());
+  CHECK(mud::deps::absent_program("a.cpp:1: error: x\n", "").empty());
   CHECK_FALSE(foreign_program("/bin/sh: 1: perl: not found\n", ninja));
   CHECK(foreign_program("'tc-writer' is not recognized as an internal or external command,\r\n", ninja));
   CHECK_FALSE(foreign_program("'perl' is not recognized as an internal or external command,\r\n", ninja));
