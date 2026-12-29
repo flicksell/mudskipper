@@ -1,3 +1,5 @@
+#include <string>
+
 #include "doctest/doctest.h"
 #include "util/distribution.hpp"
 
@@ -17,6 +19,16 @@ TEST_CASE("the distribution is ID's, or the nearest known one of ID_LIKE") {
   CHECK(distribution_of("ID=\"sles\"\nID_LIKE=\"suse\"\n") == Distribution::suse);
   CHECK(distribution_of("ID=manjaro\r\nID_LIKE=arch\r\n") == Distribution::arch);
   CHECK(distribution_of("NAME=\"Alpine Linux\"\nID=alpine\n") == Distribution::alpine);
+}
+
+TEST_CASE("Amazon Linux 2 has yum alone, and 2023 has dnf") {
+  const std::string two = "NAME=\"Amazon Linux\"\nVERSION=\"2\"\nID=\"amzn\"\n"
+                          "ID_LIKE=\"centos rhel fedora\"\nVERSION_ID=\"2\"\n";
+  CHECK(distribution_of(two) == Distribution::amazon2);
+  CHECK(mud::install_help_for("git", two) == "sudo yum install git");
+  CHECK(std::string(mud::name_in({"a", "f", "s", "r", "l"}, Distribution::amazon2)) == "f");
+  CHECK(distribution_of("ID=\"amzn\"\nID_LIKE=\"fedora\"\nVERSION_ID=\"2023\"\n") ==
+        Distribution::fedora);
 }
 
 TEST_CASE("a word elsewhere in os-release names no distribution") {

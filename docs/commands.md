@@ -115,7 +115,7 @@ Builds, then runs all tests, or those named. Names match exactly. It exits with 
 
 ### `mud clean`
 
-Deletes `.mud/` and `compile_commands.json`. From the store it deletes only libraries that this project names by `path`, and what was built against them. The pins of a CMake project without `mud.toml` (`.mud/mud.lock`) are kept.
+Deletes what is in `.mud/`, but for its lock file and its `.gitignore`, and `compile_commands.json`. From the store it deletes only libraries that this project names by `path`, and what was built against them. The pins of a CMake project without `mud.toml` (`.mud/mud.lock`) are kept.
 
 ## Libraries
 
@@ -164,6 +164,7 @@ Lists each library and where it comes from, as of the last configure. For one th
 | `From` | Meaning |
 |---|---|
 | `mud store <version>, isolated` | Built by `mud` |
+| `mud store <version>, not built` | Added, and not built yet |
 | `FetchContent, built by mud, isolated` | Declared by the project's CMake files, built by `mud` |
 | `FetchContent, built with the project` | Declared by the project's CMake files, pinned by `mud`, built in the project's own build |
 | `vendored: <folder>` | In the project's own tree |

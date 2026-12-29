@@ -133,6 +133,13 @@ std::optional<fs::path> named_compiler(const std::string& value, bool arguments)
   return found;
 }
 
+// What to do with a command in CC or CXX, such as `ccache gcc`, where only a program is taken.
+std::string script_help(const std::string& value) {
+  return value.find(' ') != std::string::npos ? "; for a compiler with arguments or behind a launcher, "
+                                       "name a script that runs it"
+                                                : "";
+}
+
 // The compiler for `language`: from the environment when set, else the system's.
 Result<fs::path> locate(const Language& language, bool arguments) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
@@ -149,7 +156,7 @@ Result<fs::path> locate(const Language& language, bool arguments) {
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
                     ", which is not an executable file",
                 "set " + std::string(language.variable) + " to a " + std::string(language.name) +
-                    " compiler, or unset it to use the system's");
+                    " compiler, or unset it to use the system's" + script_help(*value));
   }
   const std::string missing = "no " + std::string(language.name) + " compiler found";
   if (internal::host_os() == Os::macos) {
@@ -629,7 +636,7 @@ Result<std::optional<fs::path>> named_windows_compiler(const Language& language,
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
                     ", which is not an executable file",
                 "set " + std::string(language.variable) + " to a " + std::string(language.name) +
-                    " compiler, or unset it to use Visual Studio's");
+                    " compiler, or unset it to use Visual Studio's" + script_help(*value));
   }
   return std::optional<fs::path>();
 }
@@ -1276,6 +1283,25 @@ std::string file_stamp(const fs::path& path) {
 
 } // namespace
 
+// The names that are looked up on PATH for the compilers of this machine, those of CC and CXX or
+// the system's, each as "PATH:<name>" with what it leads to: another folder first on PATH
+// (`scl enable`, a module, an activated environment) is another compiler.
+constexpr std::string_view path_entry = "PATH:";
+
+std::map<std::string, std::string> compilers_on_path() {
+  std::map<std::string, std::string> found;
+  for (const auto& [variable, fallback] : {std::pair{"CC", "cc"}, std::pair{"CXX", "c++"}}) {
+    std::string name = get_env(variable).value_or("");
+    if (name.empty() && internal::host_os() != Os::macos) {
+      name = fallback;
+    }
+    if (!name.empty() && name.find('/') == std::string::npos) {
+      found[std::string(path_entry) + name] = find_program(name).value_or(fs::path()).string();
+    }
+  }
+  return found;
+}
+
 std::map<std::string, std::string> toolchain_files(const Compiler& compiler) {
   std::map<std::string, std::string> files;
   if (internal::host_os() == Os::windows) {
@@ -1290,12 +1316,18 @@ std::map<std::string, std::string> toolchain_files(const Compiler& compiler) {
   for (const fs::path& path : paths) {
     files[path.string()] = file_stamp(path);
   }
+  files.merge(compilers_on_path());
   return files;
 }
 
 bool toolchain_unchanged(const std::map<std::string, std::string>& recorded) {
-  return std::ranges::all_of(
-      recorded, [](const auto& file) { return file_stamp(file.first) == file.second; });
+  return std::ranges::all_of(recorded, [](const auto& file) {
+    if (file.first.starts_with(path_entry)) {
+      const std::string name = file.first.substr(path_entry.size());
+      return find_program(name).value_or(fs::path()).string() == file.second;
+    }
+    return file_stamp(file.first) == file.second;
+  });
 }
 
 void internal::hash_compiler_files(Compiler& compiler) {

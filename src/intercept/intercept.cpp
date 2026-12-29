@@ -1220,8 +1220,8 @@ std::map<std::string, std::string> dependency_default_options(const fs::path& py
       {"FETCHCONTENT_FULLY_DISCONNECTED", "ON"},
   };
   if (!python.empty()) {
-    for (const char* name : {"Python3_EXECUTABLE", "Python_EXECUTABLE", "PYTHON_EXECUTABLE"}) {
-      options[name] = path_text(python);
+    for (const std::string_view name : python_variables) {
+      options[std::string(name)] = path_text(python);
     }
   }
   return options;

@@ -2,6 +2,7 @@
 
 import hashlib
 import http.server
+import json
 import os
 import shutil
 import stat
@@ -307,6 +308,38 @@ class InterceptEnvAndAllowlists(MudTestCase):
         self.assertTrue(py_exe, msg=repr(run))
         self.assertFalse(_same_path(py_exe, decoy), msg=f"the decoy was chosen: {py_exe!r}")
         self.assertTrue(_same_path(py_exe, chosen), msg=f"expected {chosen}, got {py_exe!r}")
+
+    def test_only_a_library_that_uses_python_is_built_again_for_another(self):
+        """store.md, "Libraries of the machine". Every library is given the interpreter's path."""
+        if sys.platform != "win32" and not _system_python3():
+            self.skipTest("no interpreter mud could choose on this machine")
+        uses, uses_rev = self.lib_repo("ix-tool-python")
+        plain, plain_rev = self.lib_repo("alpha", tag="v1")
+        self.registry({"alpha": {"version": "1.0.0", "git": plain, "rev": plain_rev},
+                       "ix-tool-python": {"version": "1.0.0", "git": uses, "rev": uses_rev}})
+        env = self.env()
+        path = env.get("PATH", "")
+        if sys.platform == "win32":  # elsewhere the system's is chosen, whatever PATH holds
+            for name in ("one", "two"):
+                subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(self.tmp / name)], check=True)
+            env["PATH"] = f"{self.tmp / 'one' / 'Scripts'}{os.pathsep}{path}"
+        proj = self.make_project("both", {
+            "mud.toml": '[package]\nname = "both"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        'alpha = "1.0.0"\nix-tool-python = "1.0.0"\n',
+            "src/main.cpp": '#include "ix_tool_python.hpp"\nint main() { return ix_tool_python_exe()[0] == 0; }\n'})
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        for name, uses_it in (("alpha", False), ("ix-tool-python", True)):
+            for record in (self.home / "resolved").glob(name + "-*.json"):
+                machine = json.loads(record.read_text(encoding="utf-8"))[0]["machine"]
+                self.assertEqual("python" in machine, uses_it, msg=f"{name}: {machine}")
+            self.assertEqual(len(self.entries(name)), 1)
+        self.assertNotIn("Building", self.mud("build", cwd=proj, env=env).err)
+        if sys.platform != "win32":
+            return
+        env["PATH"] = f"{self.tmp / 'two' / 'Scripts'}{os.pathsep}{path}"
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+        self.assertEqual(len(self.entries("alpha")), 1)
+        self.assertEqual(len(self.entries("ix-tool-python")), 2)
 
     def test_python_generates_a_source_file_while_a_wrapped_project_builds(self):
         env = self.env()

@@ -465,12 +465,7 @@ Result<Tools> internal::ensure_tools_from(const ToolArchive& cmake, const ToolAr
       return std::unexpected(version.error());
     }
   }
-  // On Linux and macOS the system's python3, from the build environment's PATH. Windows has no
-  // system Python, and the build environment's PATH holds none: the user's PATH says which.
-  fs::path python = internal::find_python(internal::host_os() == Os::windows
-                                              ? get_env("PATH").value_or("")
-                                              : std::string(internal::build_path));
-  return Tools{*cmake_path, *ninja_path, *version, std::move(python)};
+  return Tools{*cmake_path, *ninja_path, *version, chosen_python()};
 }
 
 Result<std::vector<ToolChoice>> tool_choices() {
@@ -511,6 +506,14 @@ Result<std::vector<ToolChoice>> tool_choices() {
     choices.push_back(std::move(choice));
   }
   return choices;
+}
+
+// On Linux and macOS the system's python3, from the build environment's PATH. Windows has no system
+// Python, and the build environment's PATH holds none: the user's PATH says which.
+fs::path chosen_python() {
+  return internal::find_python(internal::host_os() == Os::windows
+                                   ? get_env("PATH").value_or("")
+                                   : std::string(internal::build_path));
 }
 
 Result<Tools> ensure_tools() {

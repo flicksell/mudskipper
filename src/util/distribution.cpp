@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "util/fs.hpp"
+#include "util/text.hpp"
 
 namespace mud {
 namespace {
@@ -20,6 +21,15 @@ Distribution distribution_named(std::string_view word) {
 } // namespace
 
 Distribution distribution_of(std::string_view os_release) {
+  // Amazon Linux 2023 has dnf, 2 has not; both derive from fedora.
+  const auto says = [&](std::string_view key, std::string_view value) {
+    return std::ranges::any_of(lines_of(os_release), [&](std::string_view line) {
+      return line.starts_with(key) && has_word(line.substr(key.size()), value) &&
+             line.substr(key.size()).find_first_not_of("\"'" + std::string(value)) ==
+                 std::string_view::npos;
+    });
+  };
+  if (says("ID=", "amzn") && says("VERSION_ID=", "2")) return Distribution::amazon2;
   // ID names the distribution and ID_LIKE the ones it derives from, nearest first, e.g.
   //   ID=linuxmint
   //   ID_LIKE="ubuntu debian"
@@ -60,7 +70,8 @@ std::string host_os_release() {
 std::string_view name_in(const PackageNames& names, Distribution distribution) {
   switch (distribution) {
   case Distribution::debian: return names.debian;
-  case Distribution::fedora: return names.fedora;
+  case Distribution::fedora:
+  case Distribution::amazon2: return names.fedora;
   case Distribution::suse: return names.suse;
   case Distribution::arch: return names.arch;
   case Distribution::alpine: return names.alpine;
@@ -72,7 +83,9 @@ std::string_view name_in(const PackageNames& names, Distribution distribution) {
 std::string install_command(Distribution distribution, std::string_view packages) {
   constexpr PackageNames commands = {"sudo apt install ", "sudo dnf install ",
                                      "sudo zypper install ", "sudo pacman -S ", "apk add "};
-  const std::string_view command = name_in(commands, distribution);
+  const std::string_view command = distribution == Distribution::amazon2
+                                       ? "sudo yum install "
+                                       : name_in(commands, distribution);
   return command.empty() ? std::string() : std::string(command).append(packages);
 }
 

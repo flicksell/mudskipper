@@ -102,6 +102,19 @@ TEST_CASE("missing: the headers and libraries a failed build could not find") {
                                           "lib crypto", "lib bz2", "lib lzma", "lib zstd",
                                           "lib sqlite3"});
   CHECK(mud::missing_files("ninja: build stopped: subcommand failed.\n").empty());
+
+  // GCC with a German and a French locale, the second in colour.
+  const std::vector<MissingFile> translated = mud::missing_files(
+      "/s/a.cpp:1:10: fatal error: fmt/core.h: Datei oder Verzeichnis nicht gefunden\n"
+      "    1 | #include <fmt/core.h>\n"
+      "      |          ^~~~~~~~~~~~\n"
+      "/s/b.cpp:12:11: \x1b[01;31m\x1b[Kerreur fatale : \x1b[m\x1b[Kzlib.h : Aucun fichier ou dossier\n"
+      "   12 | # include \x1b[01;31m\x1b[K\"zlib.h\"\x1b[m\x1b[K\n"
+      "/s/c.cpp:3:1: error: expected ';'\n"
+      "    3 | #include <vector>\n");
+  REQUIRE(translated.size() == 2);
+  CHECK(translated[0].name == "fmt/core.h");
+  CHECK(translated[1].name == "zlib.h");
 }
 
 TEST_CASE("missing: the lookups a failed build could be explained by, in the order it names them") {

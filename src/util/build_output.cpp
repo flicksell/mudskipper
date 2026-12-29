@@ -190,6 +190,13 @@ std::string short_step(std::string_view text, std::string_view root) {
     const std::size_t word = slashed.rfind(' ', files);
     start = word == std::string::npos ? 0 : word + 1;
   }
+  // A name with letters beyond ASCII, which CMake writes in quotes.
+  if (start > 0 && slashed[start - 1] == '\'') {
+    --start;
+  }
+  if (slashed[start] == '\'' && slashed.ends_with('\'')) {
+    out.pop_back();
+  }
   return out.erase(start, end - start);
 }
 

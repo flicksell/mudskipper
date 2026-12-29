@@ -1,5 +1,6 @@
 """End-to-end tests for `mud run`."""
 
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -70,6 +71,24 @@ class RunTest(MudTestCase):
         res = self.mud("run", cwd=proj)
         self.assertExit(res, 139)
         self.assertIn("error: `.mud/build/dev/bin/crash` was ended by SIGSEGV (segmentation fault)", res.err)
+
+    def test_run_names_a_main_file_in_another_case(self):
+        proj = self.make_project("upper", {
+            "mud.toml": '[package]\nname = "upper"\nversion = "0.1.0"\n', "src/Main.cpp": "int main() {}\n"})
+        res = self.mud("run", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn("rename `src/Main.cpp` to `src/main.cpp`", res.err)
+
+    @unittest.skipIf(sys.platform == "win32" or getattr(os, "geteuid", int)() == 0, "needs a folder that cannot be written")
+    def test_a_project_that_cannot_be_written_says_so(self):
+        proj = self.project("exe-only")
+        proj.chmod(0o555)
+        try:
+            res = self.mud("run", cwd=proj)
+        finally:
+            proj.chmod(0o755)
+        self.assertExit(res, 1)
+        self.assertIn("make that folder and what is in it writable for you", res.err)
 
     def test_run_preserves_cwd_when_invoked_from_subdirectory(self):
         proj = self.project("run-behavior")

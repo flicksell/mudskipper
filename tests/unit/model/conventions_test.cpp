@@ -301,3 +301,14 @@ TEST_CASE("model: a library cannot have a name of CMake's own or of a dependency
         "the library `fmt` has the name of its dependency `fmt`");
   CHECK(resolve_ok(from, {"src/main.cpp"}).executables.size() == 1);
 }
+
+TEST_CASE("sources that only some systems tell apart") {
+  const auto apart = [](const Strings& files) {
+    return mud::check_source_case(resolve_ok(files));
+  };
+  CHECK(apart({"src/main.cpp", "src/util.cpp", "src/a/util.cpp"}).has_value());
+  const auto same = apart({"src/Util.cpp", "src/main.cpp", "src/util.cpp"});
+  REQUIRE_FALSE(same.has_value());
+  CHECK(same.error().message ==
+        "the sources `src/Util.cpp` and `src/util.cpp` of library `game` differ only in case");
+}

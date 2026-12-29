@@ -241,7 +241,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target mud
 ```
 
-The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on your `PATH`.
+The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on your `PATH`; on macOS, delete an older copy there first, or the system ends the new one with `Killed: 9`.
 
 ## Next steps
 
