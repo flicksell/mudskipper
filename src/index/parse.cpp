@@ -172,6 +172,9 @@ bool is_unset(const toml::node& value) {
 struct Context {
   std::string_view file; // of a node that does not say which file it was read from
   std::optional<Error> error;
+  // Set for a fetched index: the values of keys this mud does not know, which are not an error
+  // there (index.md, "How the format grows").
+  std::set<const toml::node*>* ignored = nullptr;
 
   void fail(const Region& at, std::string message, std::string help = {},
             int exit_code = exit_failure) {
@@ -211,9 +214,12 @@ struct Section {
       return std::find(keys.begin(), keys.end(), key) != keys.end();
     };
     for (auto&& [key, value] : table) {
-      (void)value;
       const std::string_view name = key.str();
       if (contains(known, name)) {
+        continue;
+      }
+      if (ctx.ignored != nullptr) {
+        ctx.ignored->insert(&value);
         continue;
       }
       std::string help;
@@ -640,7 +646,7 @@ Settings read_settings(const Section& in, const IndexEntry& entry, const Setting
       in.wrong_type("trim", *trim, "a boolean");
     }
   }
-  if (auto problem = read_build_settings(in.table, settings, in.path)) {
+  if (auto problem = read_build_settings(in.table, settings, in.path, ctx.ignored)) {
     ctx.fail(problem->where, problem->message, problem->help);
   }
   return settings;
@@ -1043,7 +1049,9 @@ About take_about(Context& ctx, toml::table& root) {
   if (const auto packages = top.child("install-first")) {
     packages->check_keys({"apt", "dnf", "pacman", "brew", "winget", "pip"});
     for (auto&& [manager, names] : packages->table) {
-      (void)names;
+      if (ctx.ignored != nullptr && ctx.ignored->contains(&names)) {
+        continue;
+      }
       if (auto text = packages->text(manager.str())) {
         about.install_first.emplace(manager.str(), std::move(*text));
       }
@@ -1130,7 +1138,9 @@ std::string toml_value(const toml::node& node) {
   return "\"\""; // a date or a float, which no key of an entry takes
 }
 
-void write_table(std::string& out, const toml::table& table, const std::string& path) {
+// Without the values in `ignored`, which this mud did not read.
+void write_table(std::string& out, const toml::table& table, const std::string& path,
+                 const std::set<const toml::node*>& ignored) {
   constexpr std::string_view first[] = {"name", "version", "git", "url", "tag", "rev", "sha256"};
   const auto is_table = [](const toml::node& node) { return node.is_table() && !is_unset(node); };
   if (path.empty()) {
@@ -1141,21 +1151,25 @@ void write_table(std::string& out, const toml::table& table, const std::string& 
     }
   }
   for (auto&& [key, value] : table) {
-    if (!is_table(value) && !(path.empty() && holds(first, key.str()))) {
+    if (!is_table(value) && !(path.empty() && holds(first, key.str())) &&
+        !ignored.contains(&value)) {
       out += toml_key(key.str()) + " = " + toml_value(value) + "\n";
     }
   }
   for (auto&& [key, value] : table) {
-    if (is_table(value)) {
+    if (is_table(value) && !ignored.contains(&value)) {
       const std::string name = path + toml_key(key.str());
       const toml::table& inner = *value.as_table();
       const bool only_tables =
           !inner.empty() && std::all_of(inner.begin(), inner.end(),
-                                        [&](auto&& item) { return is_table(item.second); });
+                                        [&](auto&& item) {
+                                          return is_table(item.second) ||
+                                                 ignored.contains(&item.second);
+                                        });
       if (!only_tables) {
         out += "\n[" + name + "]\n";
       }
-      write_table(out, inner, name + ".");
+      write_table(out, inner, name + ".", ignored);
     }
   }
 }
@@ -1177,7 +1191,8 @@ bool names_host(std::string_view url) {
          url.find('/') > colon;
 }
 
-Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::string_view system) {
+Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::string_view system,
+                                             UnknownKeys unknown) {
   std::vector<IndexEntry> versions;
   const IndexFile* reading = &files.library;
   try {
@@ -1191,7 +1206,9 @@ Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::str
       toml::table entry = toml::parse(files.library.text, files.library.name);
       reading = &version.source;
       toml::table own = toml::parse(version.source.text, version.source.name);
-      Context ctx{version.source.name, std::nullopt};
+      std::set<const toml::node*> ignored;
+      Context ctx{version.source.name, std::nullopt,
+                  unknown == UnknownKeys::ignored ? &ignored : nullptr};
       for (auto&& [key, value] : entry) {
         (void)value;
         if (holds(of_version, key.str())) {
@@ -1248,7 +1265,7 @@ Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files, std::str
       read.withdrawn = std::move(withdrawn);
       read.breaks_at = breaks_at;
       read.changes = version.changes;
-      write_table(read.text, entry, "");
+      write_table(read.text, entry, "", ignored);
       versions.push_back(std::move(read));
     }
   } catch (const std::exception& error) {

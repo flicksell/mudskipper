@@ -193,7 +193,7 @@ error: `fmt` asks for version 99 or higher, but the index has 12.2.1
 error: `spdlog` asks for `fmt` 99 or higher, but the index has 12.2.1
 ```
 
-**Cause:** your `mud.toml`, or a library you use, asks for a version that the index does not have. `mud` has fetched the newest index before it says so.
+**Cause:** your `mud.toml`, or a library you use, asks for a version that the index does not have. `mud` has fetched the newest index before it says so. When that index needs a newer `mud`, it has kept an older copy: `mud doctor` tells you.
 
 **Fix:** take the version from git: `fmt = { git = "...", tag = "..." }`.
 
