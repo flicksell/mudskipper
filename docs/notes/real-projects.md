@@ -9,14 +9,14 @@ Does `mud` build what plain CMake builds, on real projects? About fifteen branch
 | | Linux, before | Linux, now | Windows, before | Windows, now | New, Linux | New, Windows |
 |---|---:|---:|---:|---:|---:|---:|
 | Tried | 190 | 190 | 171 | 171 | 40 | 25 |
-| **Both build** | 132 | **132** | 100 | **100** | **36** | **18** |
+| **Both build** | 132 | **132** | 100 | **100** | **39** | **18** |
 | **CMake builds, `mud` does not** | 0 | **0** | 0 | **0** | **0** | **0** |
 | `mud` builds, CMake does not: with nothing added | 2 | 2 | 4 | 4 | 0 | 0 |
 | ... after the `mud add` its errors name | 14 | 17 | 5 | 5 | 0 | 0 |
-| Neither | 41 | 38 | 59 | 60 | 4 | 7 |
+| Neither | 41 | 38 | 59 | 60 | 1 | 7 |
 | The setup failed | 1 | 1 | 3 | 2 | 0 | 0 |
 
-Every project that built with both before does so now. No second `mud build` fails. In the 286 pairs that build with both, a first full build takes `mud` 25.8 hours and CMake 28.4; the median project takes the same (1.007 times). CMake goes first, and what a setup's package manager fetches is then there for `mud`, so the sums flatter `mud`.
+Every project that built with both before does so now. No second `mud build` fails. In the 289 pairs that build with both, a first full build takes `mud` 26.6 hours and CMake 29.1; the median project takes the same (1.007 times). CMake goes first, and what a setup's package manager fetches is then there for `mud`, so the sums flatter `mud`.
 
 macOS was not run: its machines were taken.
 
@@ -37,20 +37,20 @@ The four results of each project are in the runs' `sweep-results`.
 
 | Kind | Linux | Windows |
 |---|---|---|
-| Games | both: uzdoom, luanti, sdlpop, godot-cpp; neither: openmw | both: uzdoom, luanti, godot-cpp |
-| Emulators | both: ppsspp, flycast, snes9x; neither: azahar | both: azahar; neither: flycast |
+| Games | both: openmw, uzdoom, luanti, sdlpop, godot-cpp | both: uzdoom, luanti, godot-cpp |
+| Emulators | both: ppsspp, flycast, azahar, snes9x | both: azahar; neither: flycast |
 | Databases | both: rocksdb, monetdb, kvrocks | both: monetdb; neither: rocksdb |
 | Compilers, runtimes | both: hermes, wasmedge, souffle, gravity | both: wasmedge; neither: hermes, gravity |
-| Scientific | both: lammps, openmm, sundials; neither: gromacs | both: lammps, openmm, sundials |
+| Scientific | both: gromacs, lammps, openmm, sundials | both: lammps, openmm, sundials |
 | Qt applications | both: qbittorrent, keepassxc, sqlitebrowser, stellarium, openscad | both: sqlitebrowser, stellarium |
 | Servers | both: trafficserver; neither: softether | neither: softether |
 | Embedded, on the host | both: lvgl, pico-sdk, zenoh-pico, iceoryx | both: lvgl, zenoh-pico, iceoryx; neither: pico-sdk |
 | Command line | both: nzbget, openfpgaloader | neither: nzbget |
 | Libraries | both: openvdb, libheif, pcl, occt, quantlib, libdatachannel, faiss | both: openvdb, libheif, quantlib, libdatachannel |
 
-Why neither builds: OpenMW, Azahar and GROMACS on Linux had a setup of mine that lacked something; they run again with it corrected, and were not finished when this was written. On Windows Visual C++ stops at RocksDB's own warning as an error, Hermes and NZBGet do not link, pico-sdk's host headers do not compile, Gravity's install rules name its source folder, and Flycast wants the DirectX SDK of 2010. SoftEther does not compile on either.
+Why neither builds: on Windows Visual C++ stops at RocksDB's own warning as an error, Hermes and NZBGet do not link, pico-sdk's host headers do not compile, Gravity's install rules name its source folder, and Flycast wants the DirectX SDK of 2010. SoftEther does not compile on either.
 
-Setups corrected after a first run in which neither built: OpenVDB, OpenSCAD, godot-cpp, NZBGet. RocksDB, PCL and OCCT are Release builds.
+Setups corrected after a first run in which neither built: OpenMW, Azahar, GROMACS, OpenVDB, OpenSCAD, godot-cpp, NZBGet. RocksDB, PCL and OCCT are Release builds.
 
 **GROMACS's quick start does not work with `mud`.** It has CMake build FFTW (`GMX_BUILD_OWN_FFTW=ON`), and GROMACS refuses that with Ninja, which is all `mud` drives. Someone who follows the page with Make has a build, and with `mud` has none. The comparison uses Ninja for both, so it cannot count this.
 
@@ -100,7 +100,7 @@ So on Windows the archive fix makes Stellarium's **first** build slower than it 
 1. **A fetched library is built without the options the project sets for it.** Stellarium passes NLopt `NLOPT_CXX ON`, the store's copy is built without it and has no `nlopt.hpp` where it looks, the build stops after about ten minutes on Windows, and `mud` starts it over with `FetchContent`. It happens once in a project. On `main` the refused archive hid it. The missing option as the reason is read from the project's CMake files and the error, not proved. The cure is to take those options into the store's build, or to notice before the build that a header is missing.
 2. **Tracy's first build on Windows** takes 353 s against 191. While it configures it asks pkg-config for libcurl, finds none, and fetches it. `mud` builds what it fetched, configures again, and now pkg-config does find libcurl, `mud`'s, so the project goes down its other path and the link fails (`__imp_curl_global_init`); `mud` then starts over. That a fetched library is offered to pkg-config was reproduced with fmt; that this is why Tracy does not link is likely, not proved. In plain CMake pkg-config never finds a fetched library. It reaches the project's `CMAKE_PREFIX_PATH` as well, so the change is not small.
 3. **ArrayFire on Linux links 516 programs again at every build**, 83 s with nothing changed, against 0.1 s with Ubuntu's CMake 3.28. It is not `mud`'s code: CMake 4.5.1 with Ninja alone does it, for a versioned shared library that a `POST_BUILD` step changes (here: strips), run 52590514556. But `mud` brings that CMake. `CMAKE_LINK_DEPENDS_USE_LINKER=OFF` cures it with Ninja 1.11 and not with the 1.13.2 that `mud` brings. It was there before (72 s on the 26th) and was not seen, because the second build of CMake was not timed.
-Other second builds over a second: kvrocks 11 s, DuckDB 43, Librum 43, azerothcore 7, tdlib 5, ITK 3, Datoviz 3, Stellarium, QuantLib, cppcheck and UZDoom 2 to 3. Where CMake's was timed (DuckDB, Librum, azerothcore, Stellarium, UZDoom) it takes the same.
+Other second builds over a second: kvrocks 9 s, DuckDB 43, Librum 43, azerothcore 7, tdlib 5, ITK 3, Datoviz 3, Stellarium, QuantLib, cppcheck and UZDoom 2 to 3. Where CMake's was timed (kvrocks, DuckDB, Librum, azerothcore, Stellarium, UZDoom) it takes the same.
 
 **Tests of the projects**, where both ran them: the same number pass, but for the two above, and ccache on Windows, whose tests skip themselves in the Visual Studio prompt that plain CMake was given. libarchive's and uncrustify's on Windows run past the fifteen minutes with both.
 
