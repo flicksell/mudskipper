@@ -200,6 +200,13 @@ class Reports(unittest.TestCase):
 
 
 class Setup(unittest.TestCase):
+    def test_counts_of_ctest(self):
+        for text, counts in (("88% tests passed, 7 tests failed out of 56", (49, 56)),
+                             ("100% tests passed, 0 tests failed out of 6", (6, 6)),
+                             ("100% tests passed out of 5", (5, 5))):
+            self.assertEqual(run.ctest_counts(text), {"passed": counts[0], "total": counts[1]})
+        self.assertEqual(run.ctest_counts("     Testing 52 tests\n"), {"total": 52})
+
     def test_manifest_takes_from_the_machine_unless_isolated(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = {"name": "P", "options": {"A": True}}

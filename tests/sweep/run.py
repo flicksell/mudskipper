@@ -548,11 +548,12 @@ def test_outcome(tested: dict, none: bool) -> str:
 
 
 def ctest_counts(text: str) -> dict:
-    m = re.search(r"(\d+)% tests passed, (\d+) tests? failed out of (\d+)", text)
+    # "100% tests passed, 0 tests failed out of 5"; CMake 4 leaves out the ones that did not fail.
+    m = re.search(r"\d+% tests passed(?:, (\d+) tests? failed)? out of (\d+)", text)
     if not m:
         m = re.search(r"Testing (\d+) tests?", text)
         return {"total": int(m.group(1))} if m else {}
-    total, failed = int(m.group(3)), int(m.group(2))
+    total, failed = int(m.group(2)), int(m.group(1) or 0)
     return {"passed": total - failed, "total": total}
 
 
