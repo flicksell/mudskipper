@@ -3059,6 +3059,18 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       if (!written_declarations) {
         written_declarations = written_declarations_of(options.project_root);
+        // And those of the profile's last configure, which no file may spell out (CPM.cmake's):
+        // without them it would be told of none, stop at each, and run a second time.
+        if (has_requests(hook_dir)) {
+          if (auto requests = read_requests(hook_dir)) {
+            std::erase_if(*requests, [](const Request& request) {
+              return request.kind != Request::Kind::fetch_content || request.url.empty();
+            });
+            for (Declaration& made : declarations_of(options.project_root, *requests)) {
+              written_declarations->push_back(std::move(made));
+            }
+          }
+        }
       }
       // Why libraries that nobody touched are built again.
       if (const std::string name = toolchain_text(compiler);
