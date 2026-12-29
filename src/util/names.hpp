@@ -12,6 +12,7 @@ inline constexpr std::string_view lockfile = "mud.lock";    // lockfile
 inline constexpr std::string_view package_file = "mud-package.toml";
 inline constexpr std::string_view project_dir = ".mud";     // generated files, inside the project
 inline constexpr std::string_view targets_dir = "targets";  // in it: a folder for each --toolchain
+inline constexpr std::string_view host_dir = "host"; // in it: programs for this machine that a build for another system runs
 inline constexpr std::string_view last_target = "last-target"; // in it: the one built last
 inline constexpr std::string_view home_dir = ".mud";        // per-user folder under $HOME
 inline constexpr std::string_view home_dir_windows = "mud"; // per-user folder under %LOCALAPPDATA%

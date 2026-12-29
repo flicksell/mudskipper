@@ -33,7 +33,9 @@ std::set<std::string> own_programs_used(std::string_view commands,
 std::set<std::string> programs_used_of(std::string_view commands, std::string_view prefix);
 
 // `build_ninja` with the file `made` gives for a target in place of the target's own, wherever a
-// custom command starts it or hands it on, but for `emulator` as above.
+// custom command starts it or hands it on, but for `emulator` as above. That file becomes an input
+// of the command, which then runs again when the program changed: CMake makes a program one only
+// when it is started by its file.
 std::string with_programs(std::string_view build_ninja, const std::vector<OwnProgram>& programs,
                           std::string_view build_dir,
                           const std::map<std::string, std::string>& made,
