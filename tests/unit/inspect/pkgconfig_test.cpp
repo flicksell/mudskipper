@@ -57,6 +57,14 @@ TEST_CASE("parse_pkgconfig keeps a path with a space whole when it is there") {
   REQUIRE(pc);
   CHECK(pc->libs == Strings{"-L" + prefix + "/lib", "-lx", prefix + "/lib/libx.a", "-lm"});
   CHECK(pc->cflags.size() == 2);
+
+  // Beside a folder of the name up to the blank.
+  std::filesystem::create_directories(temp.path / "my" / "lib");
+  const auto beside = mud::parse_pkgconfig("prefix=" + prefix +
+                                           "\nLibs: -L${prefix}/lib -lx\nCflags: -I${prefix}\n");
+  REQUIRE(beside);
+  CHECK(beside->libs == Strings{"-L" + prefix + "/lib", "-lx"});
+  CHECK(beside->cflags == Strings{"-I" + prefix});
 }
 
 TEST_CASE("parse_pkgconfig reads Requires and Conflicts with their version constraints") {

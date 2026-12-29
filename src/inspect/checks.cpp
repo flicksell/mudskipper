@@ -651,6 +651,23 @@ void scan_tokens_for_paths(std::string_view text, std::vector<fs::path>& out) {
     while (end < text.size() && !is_path_end_delimiter(text[end])) {
       ++end;
     }
+    // A blank may be part of the path, which nothing here quotes: `prefix=/Users/ann lee/.mud` is
+    // not /Users/ann. It is when the folder or file with the blank in its name exists.
+    while (end < text.size() && text[end] == ' ' && end - i > root) {
+      const auto next_end = [&](std::size_t from, bool part) {
+        while (from < text.size() && !is_path_end_delimiter(text[from]) &&
+               !(part && text[from] == '/')) {
+          ++from;
+        }
+        return from;
+      };
+      const std::size_t name = next_end(end + 1, true);
+      if (name == end + 1 ||
+          !exists_non_root_absolute(fs::path(text.substr(i, name - i)))) {
+        break;
+      }
+      end = next_end(name, false);
+    }
     if (end - i > root) {
       out.emplace_back(text.substr(i, end - i));
     }

@@ -315,6 +315,33 @@ TEST_CASE("the header check allows only the platform's headers and linker inputs
   CHECK(leaks[0].where == "obj.o");
 }
 
+TEST_CASE("a folder is not another one whose name goes on after a blank") {
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "ann lee" / "store" / "foo";
+  fs::create_directories(temp.path / "ann" / "lib");
+  fs::create_directories(prefix / "include");
+  test::put(prefix / "lib/libfoo.a", "archive");
+  const std::string own = prefix.generic_string();
+  test::put(prefix / "lib/pkgconfig/foo.pc",
+            "prefix=" + own + "\nlibdir=" + own + "/lib\nName: foo\n"
+            "Libs: -L${libdir} -lfoo\nCflags: -I${prefix}/include\n");
+  test::put(prefix / "lib/cmake/foo/foo-config.cmake", "set(foo_dir " + own + "/gone)\n");
+  Roots roots;
+  roots.allowed = {prefix};
+  const auto clean = mud::check_installed_files(prefix, roots, {});
+  REQUIRE(clean.has_value());
+  CHECK(clean->leaks.empty());
+
+  // The neighbour itself is still refused, with another word after it.
+  const fs::path neighbour = temp.path / "ann" / "lib";
+  test::put(prefix / "lib/cmake/foo/foo-config.cmake",
+            "set(foo_dir " + neighbour.generic_string() + " lee)\n");
+  const auto found = mud::check_installed_files(prefix, roots, {});
+  REQUIRE(found.has_value());
+  REQUIRE(found->leaks.size() == 1);
+  CHECK(found->leaks[0].path == neighbour);
+}
+
 // Windows: a Linux platform root, with `.so` names and POSIX paths.
 TEST_CASE("the installed-files check refuses what a package exports from the machine" *
           test::unix_only) {
