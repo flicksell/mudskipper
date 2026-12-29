@@ -10,6 +10,10 @@ on:
         description: "Install the newest release, not an archive of this commit"
         type: boolean
         default: false
+      run:
+        description: "The id of a run of release.yml, to install the archives it built"
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -23,6 +27,9 @@ jobs:
     name: Build ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # the archives of another run
     strategy:
       matrix:
         include:
@@ -31,14 +38,22 @@ jobs:
     env:
       ARCHIVE: mud-${{ matrix.arch }}-unknown-linux-musl.tar.gz
       RELEASED: ${{ inputs.released }}
+      RUN: ${{ inputs.run }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Build and pack
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p out dist
           if [ "$RELEASED" = true ]; then echo "nothing to build" > dist/released; exit 0; fi
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "${ARCHIVE%.tar.gz}" --dir dist
+            cd dist && sha256sum -c "$ARCHIVE.sha256"
+            exit 0
+          fi
           docker run --rm -v "$PWD:/src" -w /src -e MUD_COMMIT="$GITHUB_SHA" alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -euxc '
             apk add --no-cache build-base cmake samurai linux-headers > /dev/null
             cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release \

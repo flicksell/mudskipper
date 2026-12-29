@@ -54,6 +54,7 @@ std::optional<CommandsRecipe> recipe_of(std::string_view build) {
 struct Reader {
   std::optional<TomlProblem> problem;
   std::string prefix; // "windows." in a system table, else empty
+  std::set<const toml::node*>* ignored = nullptr; // where unknown keys go instead of failing
 
   void fail(const toml::node& at, std::string message, std::string help = {}) {
     if (!problem) {
@@ -71,7 +72,9 @@ struct Reader {
       for (const std::string_view name : known) {
         found = found || name == key.str();
       }
-      if (!found) {
+      if (!found && ignored != nullptr) {
+        ignored->insert(&value);
+      } else if (!found) {
         const std::string name = prefix + std::string(path) + "." + std::string(key.str());
         const bool nested = !prefix.empty() && path == "sources" &&
                             (key.str() == "linux" || key.str() == "macos" || key.str() == "windows");
@@ -161,8 +164,10 @@ struct Reader {
 } // namespace
 
 std::optional<TomlProblem> read_build_settings(const toml::table& table, Settings& settings,
-                                               std::string_view system) {
+                                               std::string_view system,
+                                               std::set<const toml::node*>* ignored) {
   Reader reader;
+  reader.ignored = ignored;
   if (!system.empty()) {
     reader.prefix = std::string(system) + ".";
   }

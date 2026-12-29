@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 INDEX = "https://github.com/flicksell/mudskipper-index"
 REF = ROOT / "INDEX_REF"
 COPY = "index"
-PARTS = ("libraries", "measured", "tools/library.py", "tools/corpus.py")
+PARTS = ("FORMAT", "libraries", "measured", "tools/library.py", "tools/corpus.py")
 
 
 def git(folder, *args, check=True):
@@ -70,7 +70,9 @@ def main():
                          f"are changed in {INDEX}; then run python3 tools/refresh-index.py here")
             print(f"{COPY}/ is the index at {commit}")
             return
-        archive = git(index, "archive", commit, *PARTS).stdout
+        # An index may have no FORMAT, which stands for 1.
+        parts = [part for part in PARTS if text(index, "ls-tree", commit, "--", part)]
+        archive = git(index, "archive", commit, *parts).stdout
         shutil.rmtree(ROOT / COPY, ignore_errors=True)
         with tarfile.open(fileobj=io.BytesIO(archive)) as packed:
             packed.extractall(ROOT / COPY, filter="data")

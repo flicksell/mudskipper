@@ -3,6 +3,7 @@ key sensitivity (options, profile, --release), recovery and concurrency."""
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import json
 import os
 import shutil
 import subprocess
@@ -59,6 +60,38 @@ class StoreSharingAndKeysTest(MudTestCase):
     """store.md: sharing entries across projects, distinct options/profiles and --release."""
 
     CONFIGURING = f"{'Configuring':>12} "
+
+    def test_a_mud_that_builds_libraries_in_another_way_says_so_once(self):
+        url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
+        dep = f'\n[dependencies]\nbasic-leaf = {{ git = "{url}", tag = "v1" }}\n'
+        proj = self.make_project("upgraded", {"mud.toml": manifest(rest=dep), "src/main.cpp": LEAF_MAIN})
+        said = "each is built once more"
+        first = self.mud("build", cwd=proj)
+        self.assertOk(first)
+        self.assertNotIn(said, first.err)
+        # As one that built them in another way left it. A new mud never takes the fast path.
+        path = proj / ".mud" / "state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**state, "mud_abi": {"dev": 1}, "hash": ""}), encoding="utf-8")
+        res = self.mud("build", cwd=proj)
+        self.assertOk(res)
+        self.assertRegex(res.err, r"(?m)^ +Using mud \S+, which builds libraries in another way than "
+                                  r"the version before: each is built once more$")
+        self.assertNotIn(said, self.mud("build", cwd=proj).err)
+        # Each profile has its own libraries.
+        self.assertOk(self.mud("build", "--release", cwd=proj))
+        state = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**state, "mud_abi": {"dev": 1, "release": 1}, "hash": ""}), encoding="utf-8")
+        for profile in ((), ("--release",)):
+            self.assertIn(said, self.mud("build", *profile, cwd=proj).err)
+            self.assertNotIn(said, self.mud("build", *profile, cwd=proj).err)
+        # One without libraries has nothing to say.
+        plain = self.make_project("plain", {"mud.toml": manifest(), "src/main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("build", cwd=plain))
+        path = plain / ".mud" / "state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**state, "mud_abi": {"dev": 1}, "hash": ""}), encoding="utf-8")
+        self.assertNotIn(said, self.mud("build", cwd=plain).err)
 
     def test_one_entry_shared_by_two_projects(self):
         url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")

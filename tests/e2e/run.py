@@ -230,6 +230,10 @@ def main():
     if not (options.deps or os.environ.get("MUD_TEST_DEPS") == "1"):
         # `mud add`, `remove` and `update` are not in the commands yet; these tests cannot pass.
         suite = without_gated_tests(suite)
+    if not suite.countTestCases():
+        # Else a workflow that names a file which is gone would pass.
+        print("error: no test matches", file=sys.stderr)
+        return 2
 
     if jobs > 1 or options.shard:
         pieces = collect_pieces(suite)

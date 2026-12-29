@@ -2,11 +2,16 @@ name: First hour on Windows
 
 # A new user's first hour on Windows, played by tests/first_hour/sessions.py: the install script,
 # the shells, the pages of the documentation, an existing project, and what goes wrong on a real
-# machine. Started by hand before a release, with the tag of a release to test its archive, or
-# without one to test this branch. The transcripts are the artifacts: read them.
+# machine. Started by hand before a release, with the id of a run of release.yml to test the archive
+# it built, with the tag of a release to test that one's, or without either to test this branch,
+# built as CI builds it. The transcripts are the artifacts: read them.
 on:
   workflow_dispatch:
     inputs:
+      run:
+        description: The id of a run of release.yml, to take its archive
+        type: string
+        default: ''
       release:
         description: A tag, such as v0.1.0; empty for this branch
         type: string
@@ -24,22 +29,30 @@ jobs:
     name: The archive
     runs-on: windows-2025
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # the archive of another run
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Build this branch
-        if: inputs.release == ''
+        if: inputs.release == '' && inputs.run == ''
         uses: ./.github/actions/build-mud
-      - name: Pack it, or download the release's
+      - name: Pack it, or download the one asked for
         shell: bash
         env:
+          RUN: ${{ inputs.run }}
           RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir dist
           cd dist
           archive=mud-x86_64-pc-windows-msvc.zip
-          if [ -n "$RELEASE" ]; then
+          if [ -n "$RUN" ]; then
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name mud-x86_64-pc-windows-msvc
+            sha256sum -c "$archive.sha256"
+          elif [ -n "$RELEASE" ]; then
             url=https://github.com/flicksell/mudskipper/releases/download/$RELEASE
             curl -fsSLO "$url/$archive" -O "$url/$archive.sha256"
           else
