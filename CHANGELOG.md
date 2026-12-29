@@ -33,6 +33,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - **macOS:** a project that asks for a macOS release or for processors that one of its libraries cannot be built for builds again once you change that. `mud` kept building the libraries for the old choice, until `mud clean`.
 - **macOS:** two source files of a target whose names differ only in case, on a disk that tells them apart, are an error that names them. CMake compiled one of them and left the other out without a word.
 - **Linux:** another compiler first on your `PATH`, as after `scl enable gcc-toolset-14 bash`, is used by the next build. A project that was built before kept the old one without a word.
+- A compiler that lacks the standard of `cpp` is named as the reason in a project with libraries too. The error said that a library did not fit.
 - An error for a missing header names the library to add when GCC speaks another language than English, too.
 - Libraries build on systems with a glibc older than 2.28, such as Amazon Linux 2, where `mud` refused one of the system's own headers.
 - `mud run` says so when your program crashes: `was ended by SIGSEGV (segmentation fault)`. It ended without a word.
