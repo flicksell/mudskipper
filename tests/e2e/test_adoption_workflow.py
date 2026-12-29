@@ -45,6 +45,13 @@ class Rows(unittest.TestCase):
         self.assertIn("| q | Linux | not measured | not measured | - | no result", results.table(rows))
 
 
+    def test_a_system_on_which_nothing_was_measured_is_no_answer(self):
+        rows = [self.row(results.BUILDS, results.BUILDS), dict(self.row(results.FAILS, results.FAILS), system="Windows")]
+        self.assertEqual(results.unmeasured(rows, ["Linux"]), [])
+        self.assertEqual(results.unmeasured(rows, ["Linux", "Windows", "Darwin"]),
+                         ["nothing was measured on Windows", "nothing was measured on Darwin"])
+
+
 class Projects(MudTestCase):
     def measured(self, cmakelists, cache=None, **spec):
         """The row of a project that finds `custompkg` on this machine."""

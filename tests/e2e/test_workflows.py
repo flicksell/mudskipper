@@ -1,11 +1,15 @@
 """What every workflow in .github keeps to, since anyone can open a pull request on a public
 repository: a token that can only read unless a job that no pull request starts says otherwise, no
-text from outside put into a script, and every action by its commit.
+text from outside put into a script, and every action by its commit. And that a check still checks
+what it names: the files are there, and no push to any branch at all starts one.
 
 The rules say what is allowed and refuse the rest, so that a way to write a workflow that nobody
 thought of here is an error too. GitHub reads `.yml` and `.yaml` alike, and so do these tests."""
 
+import os
 import re
+import subprocess
+import sys
 import unittest
 
 import workflow_yaml
@@ -32,6 +36,9 @@ INPUTS = {
     "actions/cache/restore": {"key", "restore-keys"},
     "actions/cache/save": {"key"},
 }
+
+# A file of this repository, named in a workflow or in what one runs.
+FILE = re.compile(r"(?<![\w/.$}-])(?:tests|docs|src|tools|site|index|examples|corpus|\.github)/[\w./-]*\.\w+")
 
 # The two terms that keep a job from every pull request.
 FOR_MAIN = {"github.event_name == 'push'", "github.ref == 'refs/heads/main'"}
@@ -90,6 +97,14 @@ def _events(on):
     return set(on) if isinstance(on, list) else {on}
 
 
+def _any_push(on):
+    """Whether a push to every branch starts it: one that merges main brings main's changes along,
+    so a filter by files alone does not keep a branch from it."""
+    if isinstance(on, dict):
+        return "push" in on and not {"branches", "tags"} & set(on["push"] or {})
+    return "push" in _events(on)
+
+
 def _uses(node):
     """Each `uses:` of a workflow or an action, with its line."""
     if isinstance(node, dict):
@@ -134,6 +149,8 @@ def problems(text, files=()):
         events = _events(read.get("on"))
         for event in sorted(str(event) for event in events - EVENTS):
             found.append(f"started by `{event}`")
+        if _any_push(read.get("on")):
+            found.append("started by a push to any branch")
         # A called workflow runs with what its caller was started by.
         pull_request = bool(events & {"pull_request", "workflow_call"})
         jobs = read.get("jobs") or {}
@@ -224,6 +241,24 @@ class Workflows(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(problems(path.read_text(encoding="utf-8"), set(files.values())), [])
 
+    def test_every_file_that_one_names_is_there(self):
+        for path in _checked():
+            named = set(FILE.findall(path.read_text(encoding="utf-8")))
+            with self.subTest(path.name):
+                self.assertEqual([name for name in sorted(named) if not (REPO / name).exists()], [])
+        self.assertEqual(FILE.findall("python3 tests/gone.py --out docs/x; see docs/notes/a.md."),
+                         ["tests/gone.py", "docs/notes/a.md"])
+
+    @unittest.skipIf(os.name == "nt" or sys.version_info < (3, 11),
+                     "the workflows run them on Linux, with Python 3.11's tomllib")
+    def test_the_tests_that_a_sweep_starts_with_pass(self):
+        files = sorted((REPO / "tests" / "sweep").glob("test_*.py"))
+        self.assertGreaterEqual(len(files), 2)
+        for path in files:
+            with self.subTest(path.name):
+                ran = subprocess.run([sys.executable, str(path)], capture_output=True, text=True, errors="replace")
+                self.assertEqual(ran.returncode, 0, msg=ran.stderr)
+
     def test_no_action_lies_elsewhere(self):
         # GitHub runs one from any folder; only those of .github are read above.
         for path in REPO.glob("*/**/action.y*ml"):
@@ -263,6 +298,13 @@ class Workflows(unittest.TestCase):
                     "on: { pull_request_target: { types: [opened] } }\n", '"on":\n- pull_request_target\n'):
             with self.subTest(new):
                 self.bad((trigger, new), expect="pull_request_target")
+
+    def test_a_push_to_any_branch(self):
+        push = "  push:\n    branches: [main]\n"
+        for new in ("  push:\n", "  push:\n    paths: [src/**]\n", "  push:\n    branches-ignore: [main]\n"):
+            with self.subTest(new):
+                self.bad((push, new), expect="a push to any branch")
+        self.assertEqual(problems(GOOD.replace(push, "  push:\n    tags: ['v*']\n")), [])
 
     def test_a_token_that_writes(self):
         top = "permissions:\n  contents: read\njobs:"
