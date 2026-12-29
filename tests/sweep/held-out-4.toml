@@ -1,0 +1,557 @@
+# The fourth list: forty projects that nothing in this repository named before they were chosen
+# (docs/notes/real-projects-2026-12-29.md). Chosen by kind and by size, not drawn by the rule of
+# held-out.toml. Same format as held-out-3.toml: `setup` and `options` are what the project's README,
+# or the page or script it points to, says, and nothing where it says nothing.
+#
+# The list was committed before anything was run. Each project on each of its systems: plain CMake
+# with Ninja, then `mud build` with nothing added, from a clean checkout (run.py), each project in a
+# job of its own. Windows: windows-2022.
+
+# ---------------------------------------------------------------------------------------------
+# Games and engines
+[[project]]
+# The packages of its CI/install_debian_deps.sh, the groups openmw-deps and openmw-deps-dynamic.
+name = "openmw"
+repo = "https://github.com/OpenMW/openmw"
+tag = "openmw-0.52.0"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libboost-program-options-dev libboost-system-dev libboost-iostreams-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libsdl2-dev libqt6opengl6-dev qt6-tools-dev qt6-tools-dev-tools libopenal-dev libunshield-dev libtinyxml-dev libbullet-dev liblz4-dev libpng-dev libjpeg-dev libluajit-5.1-dev librecast-dev libsqlite3-dev ca-certificates libicu-dev libyaml-cpp-dev libqt6svg6 libqt6svg6-dev libmygui-dev libopenscenegraph-dev libcollada-dom-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+# Its page names no library for Windows: they are in its tree or fetched by it.
+name = "uzdoom"
+repo = "https://github.com/UZDoom/UZDoom"
+tag = "5.0.5"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake g++ git make libbz2-dev libomp-dev libopenal-dev libsdl2-dev libvpx-dev libwebp-dev libcurl4-openssl-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+name = "luanti"
+repo = "https://github.com/luanti-org/luanti"
+tag = "5.18.1"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends g++ make libc6-dev cmake libpng-dev libjpeg-dev libgl1-mesa-dev libsqlite3-dev libogg-dev libvorbis-dev libopenal-dev libcurl4-gnutls-dev libfreetype6-dev zlib1g-dev libgmp-dev libjsoncpp-dev libzstd-dev libluajit-5.1-dev gettext libsdl2-dev libzip-dev > /dev/null',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib zstd curl[ssl] openal-soft libvorbis libogg libjpeg-turbo sqlite3 freetype luajit gmp jsoncpp gettext[tools] sdl2',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+# Its page gives CMake for MinGW alone on Windows.
+name = "sdlpop"
+repo = "https://github.com/NagyD/SDLPoP"
+tag = "v1.23"
+root = "src"
+systems = ["linux"]
+size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libsdl2-image-dev > /dev/null',
+] }
+from = "game"
+
+[[project]]
+name = "godot-cpp"
+repo = "https://github.com/godotengine/godot-cpp"
+tag = "10.0.1-stable"
+systems = ["linux", "windows"]
+size = "medium"
+from = "game"
+
+
+# ---------------------------------------------------------------------------------------------
+# Emulators
+[[project]]
+# Its page names libsdl3-dev and libsdl3-ttf-dev, which Ubuntu 24.04 does not have: built from
+# source.
+name = "ppsspp"
+repo = "https://github.com/hrydgard/ppsspp"
+tag = "v2.0.2"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libvulkan-dev libglew-dev libcurl4-openssl-dev libfreetype-dev libharfbuzz-dev > /dev/null',
+  'git clone -q --depth 1 --branch release-3.4.0 https://github.com/libsdl-org/SDL /opt/sdl3 && cmake -G Ninja -S /opt/sdl3 -B /opt/sdl3/b -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=OFF > /dev/null && cmake --build /opt/sdl3/b > /dev/null && cmake --install /opt/sdl3/b > /dev/null',
+  'git clone -q --depth 1 --branch release-3.2.2 https://github.com/libsdl-org/SDL_ttf /opt/sdl3_ttf && cmake -G Ninja -S /opt/sdl3_ttf -B /opt/sdl3_ttf/b -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build /opt/sdl3_ttf/b > /dev/null && cmake --install /opt/sdl3_ttf/b > /dev/null && ldconfig',
+] }
+from = "emulator"
+
+[[project]]
+name = "flycast"
+repo = "https://github.com/flyinghead/flycast"
+tag = "v2.7"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libcurl4-openssl-dev libudev-dev libsdl2-dev libvulkan-dev > /dev/null',
+] }
+from = "emulator"
+
+[[project]]
+# On Windows its build downloads Qt itself.
+name = "azahar"
+repo = "https://github.com/azahar-emu/azahar"
+tag = "2127.1.1"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential clang clang-format cmake jackd libasound-dev libgl-dev libpipewire-0.3-dev libsndio-dev libssl-dev libsdl2-dev libx11-dev libxext-dev qt6-base-dev qt6-base-private-dev qt6-l10n-tools qt6-multimedia-dev qt6-tools-dev qt6-tools-dev-tools xorg-dev > /dev/null',
+] }
+from = "emulator"
+
+[[project]]
+# The GTK program. Its page names no package: these are what its CMakeLists.txt requires.
+name = "snes9x"
+repo = "https://github.com/snes9xgit/snes9x"
+tag = "1.63"
+root = "gtk"
+systems = ["linux"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libgtkmm-3.0-dev libsdl2-dev libxrandr-dev libxv-dev libpulse-dev portaudio19-dev libasound2-dev libpng-dev zlib1g-dev libminizip-dev gettext > /dev/null',
+] }
+from = "emulator"
+
+
+# ---------------------------------------------------------------------------------------------
+# Databases
+[[project]]
+# Release, where it builds no tests: a debug build makes two hundred test programs.
+name = "rocksdb"
+repo = "https://github.com/facebook/rocksdb"
+tag = "v11.14.0"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+release = true
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libgflags-dev libsnappy-dev zlib1g-dev libbz2-dev liblz4-dev libzstd-dev > /dev/null',
+] }
+from = "database"
+
+[[project]]
+name = "monetdb"
+repo = "https://github.com/MonetDB/MonetDB"
+tag = "Dec2025_11"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends bison cmake gcc pkg-config python3 libbz2-dev liblz4-dev libpcre2-dev libreadline-dev liblzma-dev libssl-dev zlib1g-dev > /dev/null',
+], windows = [
+  'choco install -y --no-progress winflexbison3',
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows libiconv bzip2 geos libxml2 pcre2 zlib getopt openssl',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "database"
+
+[[project]]
+name = "kvrocks"
+repo = "https://github.com/apache/kvrocks"
+tag = "v2.17.0"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git build-essential cmake libtool python3 libssl-dev autoconf automake > /dev/null',
+] }
+from = "database"
+
+
+# ---------------------------------------------------------------------------------------------
+# Compilers and language runtimes
+[[project]]
+name = "hermes"
+repo = "https://github.com/facebook/hermes"
+tag = "hermes-v260318099.0.9"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake git ninja-build libicu-dev python3 tzdata libreadline-dev > /dev/null',
+] }
+from = "compiler"
+
+[[project]]
+name = "wasmedge"
+repo = "https://github.com/WasmEdge/WasmEdge"
+tag = "0.19.0"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends software-properties-common cmake llvm-14-dev liblld-14-dev gcc g++ clang-14 > /dev/null',
+], windows = [
+  'curl -sfL -o C:/llvm.zip https://github.com/WasmEdge/llvm-windows/releases/download/llvmorg-21.1.3/LLVM-21.1.3-win64-MultiThreadedDLL.zip && 7z x -y -oC:/llvm C:/llvm.zip > /dev/null',
+  "printf '%s\\n' \"LLVM_DIR=C:/llvm/LLVM-21.1.3-win64/lib/cmake/llvm\" >> \"$SWEEP_ENV\"",
+] }
+from = "compiler"
+
+[[project]]
+name = "souffle"
+repo = "https://github.com/souffle-lang/souffle"
+tag = "2.5"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends bison build-essential clang cmake doxygen flex g++ git libffi-dev libncurses5-dev libsqlite3-dev make mcpp python3 sqlite3 zlib1g-dev > /dev/null',
+] }
+from = "compiler"
+
+[[project]]
+name = "gravity"
+repo = "https://github.com/marcobambini/gravity"
+tag = "0.9.9"
+systems = ["linux", "windows"]
+size = "small"
+from = "compiler"
+
+
+# ---------------------------------------------------------------------------------------------
+# Scientific
+[[project]]
+# The quick start of its installation guide, without the download of the regression tests. It
+# builds its own FFTW with make, which is not for Windows.
+name = "gromacs"
+repo = "https://github.com/gromacs/gromacs"
+tag = "v2026.4"
+systems = ["linux"]
+size = "large"
+tests = false
+options = { GMX_BUILD_OWN_FFTW = true }
+from = "scientific"
+
+[[project]]
+name = "lammps"
+repo = "https://github.com/lammps/lammps"
+tag = "stable_30Sep2026_update2"
+root = "cmake"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+from = "scientific"
+
+[[project]]
+name = "openmm"
+repo = "https://github.com/openmm/openmm"
+tag = "8.6.1"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake make cython3 swig doxygen python3-numpy python3-setuptools python3-dev python3-pip > /dev/null',
+], windows = [
+  'choco install -y --no-progress swig doxygen.install',
+  'python -m pip install -q cython numpy setuptools',
+] }
+from = "scientific"
+
+[[project]]
+name = "sundials"
+repo = "https://github.com/LLNL/sundials"
+tag = "v7.9.0"
+systems = ["linux", "windows"]
+size = "medium"
+from = "scientific"
+
+
+# ---------------------------------------------------------------------------------------------
+# Qt applications
+[[project]]
+# It asks for Qt 6.6 or newer, and Ubuntu 24.04 has 6.4.
+name = "qbittorrent"
+repo = "https://github.com/qbittorrent/qBittorrent"
+tag = "release-5.3.2"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake git ninja-build pkg-config libboost-dev libssl-dev zlib1g-dev libgl1-mesa-dev libtorrent-rasterbar-dev python3-pip libfontconfig1-dev libfreetype-dev libxkbcommon-x11-dev libxcb-cursor-dev libglib2.0-dev > /dev/null',
+  'python3 -m pip install -q --break-system-packages aqtinstall',
+  'python3 -m aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O /opt/qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=/opt/qt/6.8.3/gcc_64\" \"PATH+=/opt/qt/6.8.3/gcc_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "qt"
+
+[[project]]
+name = "keepassxc"
+repo = "https://github.com/keepassxreboot/keepassxc"
+tag = "2.8.0"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake asciidoctor libbotan-2-dev libkeyutils-dev libminizip-dev libpcsclite-dev libqrencode-dev libqt6svg6-dev libreadline-dev libusb-1.0-0-dev libxkbcommon-dev libxtst-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools zlib1g-dev > /dev/null',
+] }
+from = "qt"
+
+[[project]]
+name = "sqlitebrowser"
+repo = "https://github.com/sqlitebrowser/sqlitebrowser"
+tag = "v3.13.1"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake git libqcustomplot-dev libqt5scintilla2-dev libsqlcipher-dev libsqlite3-dev qt5-qmake qtbase5-dev qtbase5-dev-tools qtchooser qttools5-dev qttools5-dev-tools > /dev/null',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows sqlite3',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 5.15.2 win64_msvc2019_64 -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/5.15.2/msvc2019_64\" \"PATH+=C:/Qt/5.15.2/msvc2019_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "qt"
+
+[[project]]
+name = "stellarium"
+repo = "https://github.com/Stellarium/stellarium"
+tag = "v26.4"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends build-essential cmake zlib1g-dev libgl1-mesa-dev libdrm-dev libglx-dev gcc g++ graphviz doxygen gettext git libxkbcommon-x11-dev libgps-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio gstreamer1.0-libav qt6-image-formats-plugins libqt6svg6-dev qt6-base-private-dev qt6-multimedia-dev qt6-positioning-dev qt6-tools-dev qt6-tools-dev-tools qt6-base-dev-tools qt6-qpa-plugins libqt6svgwidgets6 qt6-l10n-tools qt6-webengine-dev qt6-webengine-dev-tools libqt6charts6-dev libqt6charts6 libqt6opengl6-dev libqt6positioning6-plugins libqt6serialport6-dev qt6-base-dev libqt6webenginecore6-bin libqt6webengine6-data libexiv2-dev libnlopt-cxx-dev libqt6concurrent6 libmd4c-dev libmd4c-html0-dev libglm-dev libeigen3-dev > /dev/null',
+], windows = [
+  'python -m pip install -q aqtinstall',
+  'python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtcharts qtpositioning qtserialport qtmultimedia qtspeech qtwebengine qtwebchannel qtimageformats qtshadertools -O C:/Qt',
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64\" \"PATH+=C:/Qt/6.8.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "qt"
+
+[[project]]
+# The packages of its scripts/uni-get-dependencies.sh for Qt 5.
+name = "openscad"
+repo = "https://github.com/openscad/openscad"
+tag = "openscad-2026.11-RC1"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends bison build-essential cmake curl flex gettext ghostscript git gtk-doc-tools imagemagick lib3mf-dev libboost-program-options-dev libboost-regex-dev libboost-system-dev libcairo2-dev libcgal-dev libdouble-conversion-dev libeigen3-dev libffi-dev libfontconfig-dev libfreetype-dev libgl1-mesa-dev libglew-dev libglib2.0-dev libgmp-dev libharfbuzz-dev libmimalloc-dev libmpfr-dev libopencsg-dev libtbb-dev libxi-dev libxml2-dev libxmu-dev libssl-dev libzip-dev nettle-dev ninja-build pkg-config python3-dev python3-setuptools python3-venv ragel catch2 libqscintilla2-qt5-dev libqt5multimedia5-plugins libqt5opengl5-dev libqt5svg5-dev qtbase5-dev qtmultimedia5-dev > /dev/null',
+] }
+from = "qt"
+
+
+# ---------------------------------------------------------------------------------------------
+# Network servers
+[[project]]
+name = "trafficserver"
+repo = "https://github.com/apache/trafficserver"
+tag = "10.2.2"
+systems = ["linux"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake ninja-build pkg-config gcc g++ zlib1g-dev libssl-dev libpcre2-dev libcap-dev libhwloc-dev libncurses5-dev libcurl4-openssl-dev > /dev/null',
+] }
+from = "server"
+
+[[project]]
+# On Windows vcpkg installs what its vcpkg.json lists while it configures.
+name = "softether"
+repo = "https://github.com/SoftEtherVPN/SoftEtherVPN"
+tag = "5.2.5192"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake gcc g++ make pkgconf libncurses5-dev libssl-dev libsodium-dev libreadline-dev zlib1g-dev > /dev/null',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "server"
+
+
+# ---------------------------------------------------------------------------------------------
+# Embedded, built for the machine
+[[project]]
+# Its configuration as its header has it, with no lv_conf.h.
+name = "lvgl"
+repo = "https://github.com/lvgl/lvgl"
+tag = "v9.6.1"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+options = { LV_CONF_SKIP = true }
+from = "embedded"
+
+[[project]]
+name = "pico-sdk"
+repo = "https://github.com/raspberrypi/pico-sdk"
+tag = "2.3.1"
+systems = ["linux", "windows"]
+size = "medium"
+options = { PICO_PLATFORM = "host" }
+from = "embedded"
+
+[[project]]
+name = "zenoh-pico"
+repo = "https://github.com/eclipse-zenoh/zenoh-pico"
+tag = "1.10.2"
+systems = ["linux", "windows"]
+size = "medium"
+from = "embedded"
+
+[[project]]
+name = "iceoryx"
+repo = "https://github.com/eclipse-iceoryx/iceoryx"
+tag = "v2.0.8"
+root = "iceoryx_meta"
+systems = ["linux", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends gcc g++ cmake libacl1-dev libncurses5-dev pkg-config > /dev/null',
+] }
+from = "embedded"
+
+
+# ---------------------------------------------------------------------------------------------
+# Command-line tools
+[[project]]
+name = "nzbget"
+repo = "https://github.com/nzbgetcom/nzbget"
+tag = "v26.3"
+systems = ["linux", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends cmake build-essential libncurses-dev libssl-dev libxml2-dev zlib1g-dev libboost-json-dev > /dev/null',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows-static openssl libxml2 zlib boost-json boost-asio boost-test',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" \"VCPKG_TARGET_TRIPLET=x64-windows-static\" >> \"$SWEEP_ENV\"",
+] }
+from = "cli"
+
+[[project]]
+name = "openfpgaloader"
+repo = "https://github.com/trabucayre/openFPGALoader"
+tag = "v1.2.0"
+systems = ["linux"]
+size = "small"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends git gzip libftdi1-2 libftdi1-dev libhidapi-hidraw0 libhidapi-dev libudev-dev zlib1g-dev cmake pkg-config make g++ > /dev/null',
+] }
+from = "cli"
+
+
+# ---------------------------------------------------------------------------------------------
+# Libraries with many optional dependencies
+[[project]]
+name = "openvdb"
+repo = "https://github.com/AcademySoftwareFoundation/openvdb"
+tag = "v14.0.0"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libtbb-dev zlib1g-dev libblosc-dev libboost-iostreams-dev > /dev/null',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib tbb blosc boost-iostreams',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "libheif"
+repo = "https://github.com/strukturag/libheif"
+tag = "v1.23.7"
+systems = ["linux", "windows"]
+size = "medium"
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libde265-dev libx265-dev libaom-dev libdav1d-dev libjpeg-dev libpng-dev libtiff-dev > /dev/null',
+], windows = [
+  'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
+  'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows libde265 aom dav1d libjpeg-turbo libpng tiff',
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+# Release: its debug libraries are over ten gigabytes.
+name = "pcl"
+repo = "https://github.com/PointCloudLibrary/pcl"
+tag = "pcl-1.15.1"
+systems = ["linux"]
+size = "large"
+tests = false
+release = true
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libboost-all-dev libeigen3-dev libflann-dev libvtk9-dev libvtk9-qt-dev libqhull-dev libpcap-dev libpng-dev libusb-1.0-0-dev libglew-dev > /dev/null',
+] }
+from = "library"
+
+[[project]]
+name = "occt"
+repo = "https://github.com/Open-Cascade-SAS/OCCT"
+tag = "V8_0_2"
+systems = ["linux"]
+size = "large"
+tests = false
+release = true
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends tcllib tklib tcl-dev tk-dev libfreetype-dev libx11-dev libgl1-mesa-dev libfreeimage-dev rapidjson-dev libdraco-dev > /dev/null',
+] }
+from = "library"
+
+[[project]]
+name = "quantlib"
+repo = "https://github.com/lballabio/QuantLib"
+tag = "v1.44.1"
+systems = ["linux", "windows"]
+size = "large"
+tests = false
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libboost-all-dev > /dev/null',
+], windows = [
+  'choco install -y --no-progress boost-msvc-14.3 --version=1.87.0',
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "libdatachannel"
+repo = "https://github.com/paullouisageneau/libdatachannel"
+tag = "v0.25.0"
+systems = ["linux", "windows"]
+size = "medium"
+options = { USE_GNUTLS = false, USE_NICE = false }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libssl-dev > /dev/null',
+] }
+from = "library"
+
+[[project]]
+name = "faiss"
+repo = "https://github.com/facebookresearch/faiss"
+tag = "v1.16.1"
+systems = ["linux"]
+size = "large"
+tests = false
+options = { FAISS_ENABLE_GPU = false, FAISS_ENABLE_PYTHON = false }
+setup = { linux = [
+  'apt-get install -y -q --no-install-recommends libopenblas-dev libgflags-dev > /dev/null',
+] }
+from = "library"
