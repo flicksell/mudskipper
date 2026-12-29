@@ -1,3 +1,5 @@
+#include <string>
+
 #include "doctest/doctest.h"
 #include "util/distribution.hpp"
 
@@ -24,7 +26,7 @@ TEST_CASE("Amazon Linux 2 has yum alone, and 2023 has dnf") {
                           "ID_LIKE=\"centos rhel fedora\"\nVERSION_ID=\"2\"\n";
   CHECK(distribution_of(two) == Distribution::amazon2);
   CHECK(mud::install_help_for("git", two) == "sudo yum install git");
-  CHECK(mud::name_in({"a", "f", "s", "r", "l"}, Distribution::amazon2) == "f");
+  CHECK(std::string(mud::name_in({"a", "f", "s", "r", "l"}, Distribution::amazon2)) == "f");
   CHECK(distribution_of("ID=\"amzn\"\nID_LIKE=\"fedora\"\nVERSION_ID=\"2023\"\n") ==
         Distribution::fedora);
 }
