@@ -1,0 +1,10 @@
+[package]
+name = "corpus-pybind11"
+version = "0.1.0"
+
+[cmake]
+root = "CMakeLists.txt"
+from-machine = ["Python"]
+
+[dependencies]
+pybind11 = { find-variables = { PYBIND11_NOPYTHON = true } }

@@ -174,6 +174,9 @@ Result<Project> load(const BuildOptions& options) {
   if (project && options.toolchain) {
     project->package.manifest.toolchain = options.toolchain;
   }
+  if (project && !options.host_programs.empty()) {
+    project->package.manifest.toolchain.reset();
+  }
   return project;
 }
 
@@ -182,6 +185,9 @@ Result<Project> load(const BuildOptions& options) {
 // second file of that name gets a number. In each, `toolchain.txt` says whose it is.
 std::string work_folder(const BuildOptions& options) {
   const std::string own(names::project_dir);
+  if (!options.host_programs.empty()) {
+    return own + "/" + std::string(names::host_dir);
+  }
   if (!options.toolchain) {
     return own;
   }
@@ -213,6 +219,8 @@ struct BuiltFor {
   std::vector<std::string> emulator;
   std::string suffix; // of a program's file
   std::vector<std::string> compilers; // Windows: those that are none of Visual Studio's
+  bool foreign = false; // another system, whose programs do not run here
+  bool host = false;    // and this machine has a compiler, for those that have to
 };
 
 // `.mud/state.json`: what the generated files and each build directory were last made from.
@@ -270,6 +278,13 @@ struct State {
   // machine").
   std::map<std::string, std::vector<std::string>> host_programs;
   std::map<std::string, std::vector<std::string>> host_prefixes;
+  // profile -> the targets of the project's own programs that such a build runs, and the configure
+  // (configure_id) whose commands were given those for this machine.
+  std::map<std::string, std::vector<std::string>> own_programs;
+  std::map<std::string, std::string> own_programs_given;
+  // The profiles of an open build without dependencies whose toolchain file is asked what it names
+  // all the same: CMake said that the build is for another system, and it runs programs of its own.
+  std::set<std::string> asks_target;
   // profile -> what it was last configured for, when the project's toolchain file named a target:
   // what a build that has nothing to configure still needs to know of it.
   std::map<std::string, BuiltFor> built_for;
@@ -345,12 +360,14 @@ State read_state(const fs::path& path) {
   read_lists(json, "built_with", state.built_with);
   read_lists(json, "host_programs", state.host_programs);
   read_lists(json, "host_prefixes", state.host_prefixes);
+  read_lists(json, "own_programs", state.own_programs);
   read_lists(json, "machine_lists", state.machine_lists);
   for (const auto& [key, map] : {std::pair{"paths", &state.paths},
                                  std::pair{"machine", &state.machine},
                                  std::pair{"toolchain", &state.toolchain},
                                  std::pair{"seen", &state.seen},
                                  std::pair{"modules", &state.modules},
+                                 std::pair{"own_programs_given", &state.own_programs_given},
                                  std::pair{"msvc_environment", &state.msvc_environment}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_object()) {
       for (const auto& [name, identity] : all->items()) {
@@ -380,6 +397,7 @@ State read_state(const fs::path& path) {
     }
   }
   for (const auto& [key, set] : {std::pair{"plain_fetch", &state.plain_fetch},
+                                 std::pair{"asks_target", &state.asks_target},
                                  std::pair{"machine_unused", &state.machine_unused}}) {
     if (const auto all = json.find(key); all != json.end() && all->is_array()) {
       for (const auto& profile : *all) {
@@ -407,6 +425,8 @@ State read_state(const fs::path& path) {
       built_for.environment = lists["environment"];
       built_for.emulator = lists["emulator"];
       built_for.compilers = lists["compilers"];
+      built_for.foreign = value.contains("foreign");
+      built_for.host = value.contains("host");
     }
   }
   if (const auto all = json.find("built"); all != json.end()) {
@@ -448,6 +468,13 @@ Result<void> write_state(const fs::path& path, const State& state) {
     json["host_programs"] = state.host_programs;
     json["host_prefixes"] = state.host_prefixes;
   }
+  if (!state.asks_target.empty()) {
+    json["asks_target"] = state.asks_target;
+  }
+  if (!state.own_programs_given.empty()) {
+    json["own_programs"] = state.own_programs;
+    json["own_programs_given"] = state.own_programs_given;
+  }
   if (!state.machine_lists.empty()) {
     json["machine_lists"] = state.machine_lists;
   }
@@ -487,6 +514,12 @@ Result<void> write_state(const fs::path& path, const State& state) {
                                   {"emulator", target.emulator},
                                   {"compilers", target.compilers},
                                   {"suffix", target.suffix}};
+    if (target.foreign) {
+      json["built_for"][profile]["foreign"] = true;
+    }
+    if (target.host) {
+      json["built_for"][profile]["host"] = true;
+    }
   }
   return write_file(
       path, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n");
@@ -923,6 +956,15 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
   return env;
 }
 
+// In an open build of host programs, CMake must not read the toolchain file of the build that runs
+// them, which the user's environment may name.
+void leave_out_toolchain(std::map<std::string, std::string>& env, const BuildOptions& options,
+                         const Manifest& manifest) {
+  if (is_open(manifest) && !options.host_programs.empty()) {
+    env.erase("CMAKE_TOOLCHAIN_FILE");
+  }
+}
+
 // The project's configure under adoption (interception.md, "Left to the machine"): what the
 // hook leaves to the machine, with the user's search variables for those lookups, and the
 // pkg-config modules of `pkg-config-from-machine`, whose folder is appended to `pkgconfig_dirs`.
@@ -1050,9 +1092,11 @@ private:
 
 // Copies compile_commands.json to the project root so editors follow the profile built last.
 // Nothing is compiled when the build folder has none: a copy mud made earlier is then removed.
-// Not without a mud.toml: a build writes nothing into someone's repository but .mud.
-Result<void> refresh_compile_commands(const fs::path& project_root, const fs::path& build_dir) {
-  if (!has_manifest(project_root)) {
+// Not without a mud.toml: a build writes nothing into someone's repository but .mud. Nor for a
+// build of host programs: the file is that of the build that runs them.
+Result<void> refresh_compile_commands(const BuildOptions& options, const fs::path& build_dir) {
+  const fs::path& project_root = options.project_root;
+  if (!has_manifest(project_root) || !options.host_programs.empty()) {
     return {};
   }
   // The copy gets the time of the file it is of, and one with its size and time is not read again:
@@ -1881,6 +1925,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   configure.program = tools.cmake;
   const std::vector<std::string> dlls = dlls_of(graph);
   add_dll_folders(*env, {dlls.begin(), dlls.end()}); // for what it tries to run
+  leave_out_toolchain(*env, options, package.manifest);
   configure.base_env = *env;
   const fs::path source_dir = wrapped ? source_folder(options.project_root, package) : dir / "gen";
   configure.args = {"-S", source_dir.generic_string(), "-B", build_dir.generic_string(),
@@ -2125,7 +2170,8 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       }
     }
     status("Configuring", project.configured + " (" + profile_name + ")" +
-                              (open ? " as CMake does on this machine" : ""));
+                              (!options.host_programs.empty() ? " for this machine"
+                               : open ? " as CMake does on this machine" : ""));
     if (compiler.target) {
       status("Using", "the toolchain file " + ticked(*package.manifest.toolchain) + ", for " +
                           compiler.target->name);
@@ -2422,7 +2468,8 @@ Result<Compiler> compiler_for(bool needed, bool open, const State& state,
 
 // compiler_for, for a project whose toolchain file may name a target (toolchain.md, "A toolchain
 // file that names a target"): then the target's compilers. An open build without dependencies has
-// CMake read the file alone, so nothing asks what it names, but for one given with --toolchain,
+// CMake read the file alone, so nothing asks what it names, but for one given with --toolchain, one
+// that State::asks_target is about,
 // and on Windows, where that decides the environment. `host` gets this machine's own compiler when the target's programs do not run
 // here, for what has to.
 Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
@@ -2455,7 +2502,7 @@ Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
   }
   if (!manifest.toolchain ||
       (this_os() != Os::windows && !options.toolchain && open && manifest.dependencies.empty() &&
-       manifest.dev_dependencies.empty())) {
+       manifest.dev_dependencies.empty() && !state.asks_target.contains(profile))) {
     return own;
   }
   auto file = resolve_toolchain(options.project_root, *manifest.toolchain);
@@ -2480,7 +2527,7 @@ Result<Compiler> project_compiler_for(bool needed, const BuildOptions& options,
 // What the last configure read of the project's toolchain file, for State::machine: an edit of it
 // can change what the libraries are built for, which is not CMake's to notice.
 void record_toolchain(State& state, const BuildOptions& options, const Manifest& manifest,
-                      const Compiler& compiler, const fs::path& home) {
+                      const Compiler& compiler, bool host, const fs::path& home) {
   const std::string profile(to_string(options.profile));
   state.built_for.erase(profile);
   if (!manifest.toolchain) {
@@ -2493,7 +2540,7 @@ void record_toolchain(State& state, const BuildOptions& options, const Manifest&
   if (compiler.target) {
     BuiltFor& built_for = state.built_for[profile];
     built_for = {compiler.target->name, *manifest.toolchain, {}, compiler.target->emulator,
-                 compiler.target->suffix, {}};
+                 compiler.target->suffix, {}, compiler.target->foreign, host};
     if (compiler.target->user_path) {
       built_for.compilers = {compiler.cc.generic_string(), compiler.cxx.generic_string()};
     }
@@ -2672,6 +2719,9 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
 
 // Says whose the folder `dir` of the build is, and that it is the one built last.
 Result<void> record_work_dir(const BuildOptions& options, const fs::path& dir) {
+  if (!options.host_programs.empty()) {
+    return {};
+  }
   const fs::path last = options.project_root / names::project_dir / names::last_target;
   if (!options.toolchain) {
     std::error_code error;
@@ -2703,6 +2753,52 @@ bool take_host_programs(State& state, const std::string& profile, const Graph& g
   std::vector<std::string>& known = state.host_programs[profile];
   known.insert(known.end(), used.begin(), used.end());
   return true;
+}
+
+// Whether CMake says that it configured `build_dir` for another system.
+bool is_cross_build(const fs::path& build_dir) {
+  std::error_code error;
+  for (fs::directory_iterator it(build_dir / "CMakeFiles", error), end; !error && it != end;
+       it.increment(error)) {
+    if (read_file(it->path() / "CMakeSystem.cmake")
+            .value_or("")
+            .find("set(CMAKE_CROSSCOMPILING \"TRUE\")") != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+Result<BuildResult> build_package(const BuildOptions& options, Project project,
+                                  const Tools& tools,
+                                  std::chrono::steady_clock::time_point started, Failure& failure);
+
+// Builds the project's own `programs` for this machine, which its build for `target` runs, and
+// gives the file of each (toolchain.md, "Programs that run on this machine").
+Result<std::map<std::string, std::string>>
+build_host_programs(const BuildOptions& options, const std::set<std::string>& programs,
+                    const std::string& project, const std::string& target, const Tools& tools) {
+  const OnThisMachine settings;
+  BuildOptions here = options;
+  here.toolchain.reset();
+  here.members.clear();
+  here.host_programs = programs;
+  auto loaded = load(here);
+  if (!loaded) {
+    return std::unexpected(loaded.error());
+  }
+  Failure failure;
+  auto built =
+      build_package(here, std::move(*loaded), tools, std::chrono::steady_clock::now(), failure);
+  if (!built) {
+    Error error = std::move(built.error());
+    error.message += "; it is built for this machine because the build of " + ticked(project) +
+                     " for " + target + " runs " + listed({programs.begin(), programs.end()});
+    return std::unexpected(std::move(error));
+  }
+  std::map<std::string, std::string> made = own_program_files(built->build_dir);
+  std::erase_if(made, [&](const auto& one) { return !programs.contains(one.first); });
+  return made;
 }
 
 // `failure` is filled as far as the build gets.
@@ -2783,7 +2879,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       return false;
     }
     if (!have_compiler) {
-      auto found = project_compiler_for(true, options, package.manifest, state, tools);
+      auto found = project_compiler_for(true, options, package.manifest, state, tools, &host);
       if (!found) {
         return std::unexpected(found.error());
       }
@@ -2940,8 +3036,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     return true;
   };
   // A library a toolchain file's package manager provides goes with that file's settings, which
-  // mud's store knows nothing of.
-  if (open && package.manifest.toolchain) {
+  // mud's store knows nothing of. Its programs for this machine are built from the same.
+  if (open && (package.manifest.toolchain || !options.host_programs.empty())) {
     state.plain_fetch.insert(profile_name);
   }
   if (open && traced_file_edited(hook_dir)) {
@@ -2990,7 +3086,8 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                       host ? &*host : nullptr, &host_manifest,
                       runs == state.host_programs.end()
                           ? std::set<std::string>()
-                          : std::set<std::string>(runs->second.begin(), runs->second.end())},
+                          : std::set<std::string>(runs->second.begin(), runs->second.end()),
+                      !options.host_programs.empty()},
           compiler, tools);
       if (!graph) {
         if (!declared.empty()) {
@@ -3017,7 +3114,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         state.toolchain.merge(toolchain_files(*host)); // of the programs that run here
       }
       state.toolchain_name = toolchain_text(compiler);
-      record_toolchain(state, options, package.manifest, compiler,
+      record_toolchain(state, options, package.manifest, compiler, host.has_value(),
                        home_dir().value_or(fs::path()));
       state.msvc_environment.erase(profile_name);
       if (!compiler.environment_id.empty()) {
@@ -3062,6 +3159,22 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       if (*followed) {
         continue;
       }
+      if (open && package.manifest.toolchain && !compiler.target &&
+          !state.asks_target.contains(profile_name) && is_cross_build(build_dir) &&
+          !own_programs_run(tools, build_dir, {}).empty()) {
+        State asking = state;
+        asking.asks_target.insert(profile_name);
+        // One that mud cannot read stays CMake's alone, as before.
+        if (auto found = project_compiler_for(true, options, package.manifest, asking, tools, &host);
+            found && found->target) {
+          compiler = std::move(*found);
+          state = std::move(asking);
+          if (auto written = write_state(dir / "state.json", state); !written) {
+            return std::unexpected(written.error());
+          }
+          continue;
+        }
+      }
       if (host && take_host_programs(state, profile_name, *graph, tools, build_dir)) {
         continue;
       }
@@ -3077,7 +3190,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
 
     // The root copy follows the profile that was built last.
-    if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
+    if (auto copied = refresh_compile_commands(options, build_dir); !copied) {
       return std::unexpected(copied.error());
     }
 
@@ -3092,21 +3205,112 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (!env) {
       return std::unexpected(env.error());
     }
+    leave_out_toolchain(*env, options, package.manifest);
     std::vector<std::string> dlls; // `state` is read again after a configure
     if (const auto recorded = state.dlls.find(profile_name); recorded != state.dlls.end()) {
       dlls = recorded->second;
     }
     add_dll_folders(*env, {dlls.begin(), dlls.end()});
-    std::vector<std::string> wanted;
+    // A build for another system: the programs of the project that it runs are built for this
+    // machine first, and its commands name those (toolchain.md, "Programs that run on this
+    // machine"). Where the target's own start here, they name those: CMake leaves them out for
+    // every file that names a system. Ninja would go on with CMake's own commands after a configure that it runs, so it
+    // is asked for that alone before.
+    std::string configured_first; // what that one printed
+    if (const auto target = state.built_for.find(profile_name);
+        target != state.built_for.end() && (target->second.host || !target->second.foreign)) {
+      const BuiltFor& built_for = target->second;
+      if (current) {
+        Command configure;
+        configure.program = tools.ninja;
+        configure.cwd = build_dir;
+        configure.base_env = *env;
+        configure.args = {"build.ninja"};
+        detail(display(configure));
+        auto configured =
+            verbosity() == Verbosity::verbose ? capture_and_print(configure) : capture(configure);
+        project_files_changed();
+        if (!configured) {
+          return std::unexpected(configured.error());
+        }
+        if (configured->exit_code != 0) {
+          // mud's own says why and what to do about it, or gives it what it lacks.
+          configured_for_ninja = true;
+          state.configured[profile_name].clear();
+          current = false;
+          continue;
+        }
+        configured_first = configured->out + configured->err;
+      }
+      const std::string emulator =
+          built_for.emulator.empty() ? std::string() : built_for.emulator.front();
+      const std::string configure = configure_id(build_dir, hook_dir);
+      const bool given = state.own_programs_given[profile_name] == configure;
+      std::set<std::string> programs(state.own_programs[profile_name].begin(),
+                                     state.own_programs[profile_name].end());
+      if (!given) {
+        programs = own_programs_run(tools, build_dir, emulator);
+      }
+      if (!programs.empty()) {
+        auto made = built_for.host ? build_host_programs(options, programs, project.name,
+                                                         built_for.name, tools)
+                                   : own_program_files(build_dir);
+        if (!made) {
+          return std::unexpected(made.error());
+        }
+        if (!given) {
+          if (auto written = give_own_programs(build_dir, *made, emulator); !written) {
+            return std::unexpected(written.error());
+          }
+        }
+      }
+      bool pinned = false; // by it, what only this machine's build needs
+      if (!programs.empty() && state.hash == hash) {
+        hash = input_hash(options, project, tools);
+        pinned = std::exchange(state.hash, hash) != hash;
+      }
+      if (!given || pinned) {
+        state.own_programs[profile_name] = {programs.begin(), programs.end()};
+        state.own_programs_given[profile_name] = configure_id(build_dir, hook_dir);
+        if (auto written = write_state(dir / "state.json", state); !written) {
+          return std::unexpected(written.error());
+        }
+      }
+    }
+    std::vector<std::string> wanted(options.host_programs.begin(), options.host_programs.end());
+    bool missing_program = false;
+    if (!wanted.empty()) {
+      const auto programs = own_program_files(build_dir);
+      for (const std::string& program : wanted) {
+        if (!programs.contains(program) && current) {
+          missing_program = true; // its CMake files may have been edited since
+          break;
+        }
+        if (!programs.contains(program)) {
+          return fail(ticked(project.name) + " has no program " + ticked(program) +
+                          " in its build for this machine",
+                      "its CMake files add it only where they build for the other system: add it "
+                      "in every build");
+        }
+      }
+    }
+    if (missing_program) {
+      state.configured[profile_name].clear();
+      current = false;
+      continue;
+    }
     for (const std::string& member : project.selected) {
       // Everything in its folder of the build, and through Ninja what that needs.
       wanted.push_back(member_part(member) + "/all");
     }
     auto ran = run_ninja(tools, build_dir, std::move(*env), options, wanted,
-                         project.built + " (" + profile_name + ")");
+                         options.host_programs.empty()
+                             ? project.built + " (" + profile_name + ")"
+                             : listed(wanted) + " of " + project.built + " for this machine");
     if (!ran) {
       return std::unexpected(ran.error());
     }
+    ran->out.insert(0, configured_first);
     const Captured* const built = &*ran;
     // A configure Ninja ran is recorded as mud's own is: what it printed, and what it found.
     const bool by_ninja = ninja_configured(build_dir);
@@ -3229,7 +3433,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
           continue;
         }
       }
-      (void)refresh_compile_commands(options.project_root, build_dir);
+      (void)refresh_compile_commands(options, build_dir);
       // Lookups the configure answered "not found" whose headers or libraries the failed
       // commands could not find (wrapped.md, "Lookups answered not found").
       const std::vector<MissingLookup> explained =
@@ -3249,6 +3453,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       if (help.empty()) {
         help = in_use_help(built->out + built->err);
+      }
+      if (const auto target = state.built_for.find(profile_name);
+          help.empty() && target != state.built_for.end() && target->second.foreign) {
+        help = unstarted_program_help(built->out + built->err, build_dir, target->second.name,
+                                      target->second.file, target->second.host);
       }
       if (help.empty() && !is_wrapped(package)) {
         help = missing_dependency_help(built->out + built->err, project);
@@ -3308,10 +3517,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         return std::unexpected(written.error());
       }
     }
-    if (auto copied = refresh_compile_commands(options.project_root, build_dir); !copied) {
+    if (auto copied = refresh_compile_commands(options, build_dir); !copied) {
       return std::unexpected(copied.error());
     }
     break;
+  }
+
+  // The rest is about the build that runs them.
+  if (!options.host_programs.empty()) {
+    return BuildResult{std::move(project.package), build_dir};
   }
 
   // The last configure, mud's or the one Ninja ran, went to the end: a recorded declaration is
@@ -3600,14 +3814,14 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
                                                        : read_wrapped_error(built.build_dir);
   if (ran->exit_code != 0) {
     if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
-    (void)refresh_compile_commands(options.project_root, built.build_dir);
+    (void)refresh_compile_commands(options, built.build_dir);
     return fail("building " + ticked(target) + " failed");
   }
   if (wrapped_error) return std::unexpected(std::move(*wrapped_error));
   if (auto placed = place_dlls(built.package, built.build_dir, dlls); !placed) {
     return std::unexpected(placed.error());
   }
-  if (auto copied = refresh_compile_commands(options.project_root, built.build_dir); !copied) {
+  if (auto copied = refresh_compile_commands(options, built.build_dir); !copied) {
     return std::unexpected(copied.error());
   }
   return {};
@@ -3990,6 +4204,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
   std::error_code cc_error;
   const bool has_cc = fs::exists(fs::symlink_status(cc_path, cc_error));
   std::string removed_dir;
+  bool removed_link = false; // .mud/lock, which was one
   const auto say_removed = [&] {
     if (!removed_dir.empty() || has_cc) {
       status("Removing", removed_dir + (removed_dir.empty() || !has_cc ? "" : " and ") +
@@ -4008,6 +4223,7 @@ Result<void> clean(const std::filesystem::path& project_root) {
       if (remove_error) {
         return fail("cannot remove " + lock_path.string() + ": " + os_message(remove_error));
       }
+      removed_link = true;
     }
     auto locked = lock_file(lock_path, [] {
       status("Waiting", "for another mud process to finish with this project");
@@ -4019,7 +4235,8 @@ Result<void> clean(const std::filesystem::path& project_root) {
 
     // Cleaning is what makes everything of the project anew, and a library that is a folder on
     // this machine is part of what the user works on (store.md, "Path sources").
-    std::vector<fs::path> states = {mud_dir / "state.json"};
+    std::vector<fs::path> states = {mud_dir / "state.json",
+                                    mud_dir / names::host_dir / "state.json"};
     const fs::path targets = mud_dir / names::targets_dir;
     if (fs::is_directory(fs::symlink_status(targets, status_error))) {
       for (fs::directory_iterator it(targets, status_error), end; !status_error && it != end;
@@ -4102,6 +4319,8 @@ Result<void> clean(const std::filesystem::path& project_root) {
     if (cc_error) {
       return fail("cannot remove " + cc_path.string() + ": " + os_message(cc_error));
     }
+  } else if (removed_dir.empty() && !removed_link) {
+    status("Removing", "nothing: there are no build files here");
   }
   return {};
 }

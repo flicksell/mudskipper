@@ -23,6 +23,7 @@
 #include "util/decompress.hpp"
 #include "util/fetch.hpp"
 #include "util/fs.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {
@@ -421,6 +422,10 @@ private:
 
   Result<void> write_file(const Entry& entry, const fs::path& path, Reader& reader) {
     const fs::path at = root_ / path;
+    std::optional<NoStarts> no_starts;
+    if ((entry.mode & 0111) != 0) {
+      no_starts.emplace(); // a program: it may be run as soon as it is unpacked
+    }
     std::ofstream out(at, std::ios::binary | std::ios::trunc);
     bool attributes = false;
     std::string_view name = entry.name;

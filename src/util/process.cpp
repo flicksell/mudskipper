@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <mutex>
 #include <set>
 #include <string_view>
 #include <system_error>
@@ -14,6 +15,18 @@
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
 #include "util/log.hpp"
+
+namespace mud {
+namespace {
+
+std::mutex start_mutex; // NoStarts
+
+} // namespace
+
+NoStarts::NoStarts() { start_mutex.lock(); }
+NoStarts::~NoStarts() { start_mutex.unlock(); }
+
+} // namespace mud
 
 #ifdef _WIN32
 
@@ -865,8 +878,9 @@ bool open_terminal(int (&ends)[2]) {
 }
 
 // Starts the child. With `out_fd` and `err_fd` set, they become its stdout and stderr and its
-// stdin reads end-of-file; otherwise it shares the parent's three streams.
-Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
+// stdin reads end-of-file; otherwise it shares the parent's three streams. With `told_fd` set, the
+// child writes its number there before it becomes the program (Keeper).
+Result<pid_t> spawn(const Command& command, int told_fd, int out_fd = -1, int err_fd = -1) {
   const Environment environment = child_environment(command);
 
   // A bare name is looked up on the PATH the child will have.
@@ -944,6 +958,10 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
   }
   if (pid == 0) {
     // In the child: only async-signal-safe calls, and no allocation, until the program starts.
+    if (told_fd >= 0) {
+      const pid_t self = getpid();
+      (void)!write(told_fd, &self, sizeof self);
+    }
     if (held) {
       // Until the program starts, an interrupt ends the child as it would end the program.
       struct sigaction current {};
@@ -1003,28 +1021,48 @@ Result<pid_t> spawn(const Command& command, int out_fd = -1, int err_fd = -1) {
 // It has the locks too, since a lock belongs to the open file they share. When it finds this process
 // gone it ends the child, waits until it is gone, and ends, and only then the locks are free.
 //
+// The copy is made before the child, and the child itself tells it its number before it becomes the
+// program: at whatever instant this process is killed, no program runs that the copy does not know.
+//
 // The child itself does not get the locks: what it leaves running (a compiler cache's server) would
 // hold them for ever.
 class Keeper {
 public:
-  // `read_ends`: where this process reads what the child writes. The copy closes its own, so that a
-  // child whose reader is gone is told so instead of waiting for it.
-  explicit Keeper(pid_t child, std::initializer_list<int> read_ends = {}) {
-    if (!holds_lock()) {
+  // `ends`: those of the pipes from the child to this process. The copy closes its own, so that each
+  // side is told when the other is gone instead of waiting for it.
+  explicit Keeper(std::initializer_list<int> ends = {}) {
+    if (!holds_lock() || !open_pipe(told_)) {
       return;
     }
     const pid_t parent = getpid();
     pid_ = fork();
     if (pid_ == 0) {
-      for (const int fd : read_ends) {
+      for (const int fd : ends) {
         close(fd); // -1 is no error to mind
       }
-      keep(parent, child);
+      close(told_[1]);
+      keep(parent, told_[0]);
     }
   }
-  ~Keeper() { end(); }
+  ~Keeper() {
+    started();
+    end();
+  }
   Keeper(const Keeper&) = delete;
   Keeper& operator=(const Keeper&) = delete;
+
+  // Where the child writes its number; -1 when nobody asks.
+  int told_fd() const { return pid_ > 0 ? told_[1] : -1; }
+
+  // For when the child was started, or could not be: nobody else will write its number.
+  void started() {
+    for (int& fd : told_) {
+      if (fd >= 0) {
+        close(fd);
+      }
+      fd = -1;
+    }
+  }
 
   // For when the child has ended.
   void end() {
@@ -1038,7 +1076,7 @@ public:
 
 private:
   // Only async-signal-safe calls: another thread may have held any lock of the C library.
-  [[noreturn]] static void keep(pid_t parent, pid_t child) {
+  [[noreturn]] static void keep(pid_t parent, int told) {
     // An interrupt, or the end of the terminal, is for the others to act on.
     sigset_t all;
     sigfillset(&all);
@@ -1047,6 +1085,14 @@ private:
     // Nobody who reads what this process writes waits for the copy.
     for (const int fd : {STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO}) {
       close(fd);
+    }
+    pid_t child = 0;
+    ssize_t count = 0;
+    do {
+      count = read(told, &child, sizeof child);
+    } while (count < 0 && errno == EINTR);
+    if (count != sizeof child) {
+      _exit(0); // this process ended, or gave up, before there was a child
     }
     // Names the child also once its number could be another's, and says when it has ended where
     // nobody asks for its exit code (a container whose first process does not).
@@ -1076,6 +1122,7 @@ private:
   }
 
   pid_t pid_ = -1;
+  int told_[2] = {-1, -1};
 };
 
 Result<int> wait_for(pid_t pid, const Command& command) {
@@ -1105,16 +1152,22 @@ void end_if_interrupted() {
 
 Result<int> run(const Command& command) {
   const InterruptGuard guard;
-  auto pid = spawn(command);
+  std::unique_lock starting(start_mutex);
+  Keeper keeper;
+  auto pid = spawn(command, keeper.told_fd());
+  keeper.started();
+  starting.unlock();
   if (!pid) {
     return std::unexpected(pid.error());
   }
-  const Keeper keeper(*pid);
   return wait_for(*pid, command);
 }
 
 Result<Captured> capture(const Command& command) {
   const InterruptGuard guard;
+  // Until the ends the child writes to are closed here: a copy of them in what another thread
+  // starts would keep this one waiting for the end of that program too.
+  std::unique_lock starting(start_mutex);
   int out_pipe[2];
   int err_pipe[2] = {-1, -1};
   const bool terminal = command.terminal && open_terminal(out_pipe);
@@ -1128,11 +1181,14 @@ Result<Captured> capture(const Command& command) {
     return fail("cannot run " + command.program.string() + ": pipe: " + reason);
   }
   // Close-on-exec: only the copies made onto the child's stdout and stderr survive into it.
-  auto pid = spawn(command, out_pipe[1], terminal ? out_pipe[1] : err_pipe[1]);
+  Keeper keeper({out_pipe[0], out_pipe[1], err_pipe[0], err_pipe[1]});
+  auto pid = spawn(command, keeper.told_fd(), out_pipe[1], terminal ? out_pipe[1] : err_pipe[1]);
+  keeper.started();
   close(out_pipe[1]);
   if (!terminal) {
     close(err_pipe[1]);
   }
+  starting.unlock();
   if (!pid) {
     close(out_pipe[0]);
     if (!terminal) {
@@ -1140,8 +1196,6 @@ Result<Captured> capture(const Command& command) {
     }
     return std::unexpected(pid.error());
   }
-
-  Keeper keeper(*pid, {out_pipe[0], err_pipe[0]});
 
   // Both pipes are drained together: a child that fills one while we wait on the other would
   // otherwise block for ever.

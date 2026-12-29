@@ -101,24 +101,14 @@ std::optional<Os> system_built_for(const Compiler& compiler) {
 // Whether the machine's own libraries are for another system than `compiler` builds for.
 bool foreign(const Compiler& compiler) { return compiler.target && compiler.target->foreign; }
 
-// While it stands, settings by system are those of this machine, as in a build for it.
-class OnThisMachine {
-public:
-  OnThisMachine() : target_(target_system()) { set_target_system({}); }
-  ~OnThisMachine() { set_target_system(std::move(target_)); }
-  OnThisMachine(const OnThisMachine&) = delete;
-  OnThisMachine& operator=(const OnThisMachine&) = delete;
-
-private:
-  std::string target_;
-};
-
-// The commands of all that Ninja builds by default in `build_dir`, one a line. Empty when it cannot
-// say.
-std::string commands_in(const Tools& tools, const fs::path& build_dir) {
+// The commands of `targets`, or of all that Ninja builds by default in `build_dir`, one a line.
+// Empty when it cannot say.
+std::string commands_in(const Tools& tools, const fs::path& build_dir,
+                        const std::vector<std::string>& targets = {}) {
   Command list;
   list.program = tools.ninja;
   list.args = {"-C", build_dir.string(), "-t", "commands"};
+  list.args.insert(list.args.end(), targets.begin(), targets.end());
   auto printed = capture(list);
   return printed && printed->exit_code == 0 ? std::move(printed->out) : std::string();
 }
@@ -797,7 +787,7 @@ public:
       : entries_(std::move(entries)), available_(std::move(index)),
         minimums_(std::move(minimums)), asked_by_(std::move(asked_by)), compiler_(compiler),
         tools_(tools), request_(request), project_cpp_(project_cpp),
-        project_name_(std::move(project_name)), said_(said) {}
+        project_name_(std::move(project_name)), said_(said), on_host_(request.on_host) {}
 
   Result<Graph> run();
 
@@ -1156,7 +1146,7 @@ private:
   std::map<std::string, std::string> host_asked_by_;
   std::map<std::string, ResolvedPackage> host_entries_;
   // Of that one: it is it, and what of a library it is to make in place of its entry.
-  bool on_host_ = false;
+  bool on_host_;
   Programs* wanted_programs_ = nullptr;
   ResolvedPackage no_entry_; // what ensure() then gives
 };
@@ -2547,11 +2537,11 @@ Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
       host_request_ = request_;
       host_request_.host = nullptr;
       host_request_.host_manifest = nullptr;
+      host_request_.on_host = true;
       host_request_.macos_target = {}; // the project's, and these run here
       host_ = std::make_unique<Engine>(manifest_deps(*request_.host_manifest), std::move(*index),
                                        *request_.host, tools_, host_request_, project_cpp_,
                                        project_name_, host_minimums_, host_asked_by_, said_);
-      host_->on_host_ = true;
       if (auto prepared = host_->prepare(lockfile_); !prepared) {
         host_.reset();
         return std::unexpected(prepared.error());
@@ -4408,6 +4398,79 @@ std::set<std::string> programs_run(const Tools& tools, const fs::path& build_dir
   return used;
 }
 
+std::set<std::string> own_programs_run(const Tools& tools, const fs::path& build_dir,
+                                       const std::string& emulator) {
+  const std::vector<deps::OwnProgram> programs =
+      deps::own_programs(read_file(build_dir / "build.ninja").value_or(""));
+  if (programs.empty()) {
+    return {};
+  }
+  std::string commands = commands_in(tools, build_dir);
+  constexpr std::size_t at_once = 200; // a command line has a longest length
+  for (std::size_t from = 0; from < programs.size(); from += at_once) {
+    std::vector<std::string> targets;
+    for (std::size_t i = from; i < std::min(from + at_once, programs.size()); ++i) {
+      targets.push_back(programs[i].target);
+    }
+    commands += commands_in(tools, build_dir, targets);
+  }
+  return deps::own_programs_used(commands, programs, build_dir.string(), emulator);
+}
+
+std::map<std::string, std::string> own_program_files(const fs::path& build_dir) {
+  std::map<std::string, std::string> files;
+  for (const deps::OwnProgram& program :
+       deps::own_programs(read_file(build_dir / "build.ninja").value_or(""))) {
+    files[program.target] = (build_dir / program.file).make_preferred().string();
+  }
+  return files;
+}
+
+Result<void> give_own_programs(const fs::path& build_dir,
+                               const std::map<std::string, std::string>& made,
+                               const std::string& emulator) {
+  const fs::path file = build_dir / "build.ninja";
+  auto text = read_file(file);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  std::error_code error;
+  const auto configured = fs::last_write_time(file, error);
+  if (auto written = write_file(file, deps::with_programs(*text, deps::own_programs(*text),
+                                                          build_dir.string(), made, emulator));
+      !written) {
+    return written;
+  }
+  if (!error) {
+    fs::last_write_time(file, configured, error);
+  }
+  if (error) {
+    return fail("cannot write " + file.string() + ": " + os_message(error));
+  }
+  return {};
+}
+
+std::string unstarted_program_help(const std::string& output, const fs::path& build_dir,
+                                   const std::string& target, const std::string& toolchain,
+                                   bool replaced) {
+  const std::string ninja = read_file(build_dir / "build.ninja").value_or("");
+  if (deps::foreign_program(output, ninja)) {
+    return "the build runs a program that it has just built, for " + target +
+           ", which this machine cannot start: " +
+           (replaced ? "" : "install a compiler for this machine, with which " +
+                                std::string(names::tool) + " builds such a program, or ") +
+           "set CMAKE_CROSSCOMPILING_EMULATOR in " + ticked(toolchain) +
+           " to a program that runs it here";
+  }
+  if (const std::string name = deps::absent_program(output, ninja); !name.empty()) {
+    return ticked(name) + " is no program of the build for " + target +
+           ", and this machine has none of that name: when it is one of the project's own, its CMake "
+           "files are to add it in this build too, and " + std::string(names::tool) +
+           " runs one that is built for this machine";
+  }
+  return {};
+}
+
 std::string machine_identity(const std::string& what, const fs::path& home) {
   constexpr std::string_view package = "package ";
   if (what.starts_with('$')) {
@@ -4793,21 +4856,33 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   if (!files) {
     return std::unexpected(files.error());
   }
+  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
+  const fs::path old_lockfile = lockfile_path(request.project_root);
+  auto lockfile = load_lockfile_at(old_lockfile);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  std::vector<const AddEntry*> wanted;
+  for (const AddEntry& entry : request.entries) {
+    auto there = deps::already_there(entry, folder_edited, files->entries, *lockfile);
+    if (!there) {
+      wanted.push_back(&entry);
+    } else if (std::ranges::find(result.kept, *there) == result.kept.end()) {
+      result.kept.push_back(std::move(*there));
+    }
+  }
+  if (wanted.empty()) {
+    return result;
+  }
   // A package added from the index is pinned from the newest index there is.
-  if (std::ranges::any_of(request.entries, [](const AddEntry& entry) {
-        return entry.git.empty() && entry.url.empty();
+  if (std::ranges::any_of(wanted, [](const AddEntry* entry) {
+        return entry->git.empty() && entry->url.empty();
       })) {
     refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
   if (!index) {
     return std::unexpected(index.error());
-  }
-  // Without mud.toml the lockfile was in .mud/; it moves beside the new mud.toml.
-  const fs::path old_lockfile = lockfile_path(request.project_root);
-  auto lockfile = load_lockfile_at(old_lockfile);
-  if (!lockfile) {
-    return std::unexpected(lockfile.error());
   }
   std::vector<ManifestDep> of_members;
   if (!request.member.empty()) {
@@ -4828,7 +4903,8 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   };
   // Every name is checked before the first is pinned, which may take the network.
   std::vector<std::pair<const AddEntry*, ManifestDep>> planned;
-  for (const AddEntry& entry : request.entries) {
+  for (const AddEntry* asked : wanted) {
+    const AddEntry& entry = *asked;
     std::optional<std::string> url_owner;
     if (!entry.git.empty() || !entry.url.empty()) {
       auto index_names = make_name_map(*index, {});

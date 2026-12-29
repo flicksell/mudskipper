@@ -254,6 +254,12 @@ std::vector<Updated> lock_changes(const Lockfile& before, const Lockfile& after)
 
 // ---------------------------------------------------------------------------- add, remove, update
 
+// The dependency of `manifest` that `request` names, when it is there as `request` asks for it: with
+// no version and no source named, or with those it has. `folder` holds the mud.toml.
+std::optional<Kept> already_there(const AddEntry& request, const std::filesystem::path& folder,
+                                  const std::vector<ManifestDep>& manifest,
+                                  const Lockfile& lockfile);
+
 // Checks what `mud add` is asked for and returns the entry to write in the mud.toml of `folder`. An
 // index entry comes back with the version `request` names, else the newest that fits together with
 // `beside`, the version the project has of it already (empty: none), and no source.

@@ -1,4 +1,4 @@
-# Header-only: add vulkan-headers alongside volk and define VOLK_IMPLEMENTATION in one file.
+# Header-only: a program defines VOLK_IMPLEMENTATION in one of its files.
 name = "volk"
 description = "Loads Vulkan's functions at run time"
 licence = "MIT"
@@ -9,3 +9,4 @@ build = "sources"
 
 [sources]
 headers = ["volk.h", "volk.c"]
+deps = ["vulkan-headers"]

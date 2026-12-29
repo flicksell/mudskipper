@@ -100,13 +100,14 @@ Some libraries run a program they have just built: protobuf's `protoc` in every 
 - **A program of a dependency** comes from the dependency's ordinary entry for this machine, of the same version. It has the key it always had, so a machine that builds for itself too has it already. The hook gives the imported executable the file of that entry, and a project's `add_custom_command(COMMAND protobuf::protoc ...)` works unchanged. The key of that entry is in the key of a library that was built with it.
 - **A program of the library's own build** is mostly not installed, so no entry has it. The library is configured for this machine and those programs alone are built. CMake writes the bare name of a target into the commands of a build for another system, so that one on `PATH` can stand in for it, and the path when the project asks for `$<TARGET_FILE:...>`. `mud` puts its own in the place of both, in the `build.ninja` of that build, which is thrown away with it. An emulator in the toolchain file goes first where CMake writes it, which is before the name of a target and not before its path.
 
+- **A program of the project's own** is found in the same way, and the project is built for this machine too, in `.mud/host/`: only the programs that are run, and what they need. This is what CMake projects do by hand, with a second build whose programs the first imports. It cannot be told from the first build which libraries such a program needs, so the second configure asks for all of the project's: each is then built for both systems. The folder is one for all targets. It is not `.mud` itself, which is the target's when `[cmake] toolchain` names the file.
+
 What this does not reach:
 
 | | |
 |---|---|
 | A library that runs a program while it is **configured** | The commands do not show it |
 | One that has an option for the folder of such programs and builds nothing else: `QT_HOST_PATH` of Qt, `LLVM_NATIVE_TOOL_DIR` of LLVM | Needs a key in the index: `{host}` in the value of an option, for the prefix of the entry for this machine, in a table that applies when building for another system. Not built: no library that works without it needs it |
-| A program the **project** builds and runs | The project would have to be configured for this machine too. Many have a way of their own |
 
 ## Recipes
 
@@ -142,16 +143,15 @@ The system is CMake's name for it and the processor is the one the compiler says
 
 | | |
 |---|---|
-| Works, proven on GitHub's machines (`cross.yml`, started by hand; protobuf, which takes 18 minutes, when asked) | From Linux x86-64: Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`, with protobuf and a program that uses its messages; Android arm64 with the NDK; Emscripten, run under Node. From Windows x64: Android arm64; Emscripten, run under Node; Windows arm64 with `cl` and with `clang-cl`. A file that names this machine's system |
+| Works, proven on GitHub's machines (`cross.yml`, started by hand; protobuf, which takes 18 minutes, when asked) | From Linux x86-64: Linux arm64 with Debian's cross compiler, run under `qemu-aarch64`, with protobuf and a program that uses its messages; Android arm64 with the NDK; Emscripten, run under Node. From Windows x64: Android arm64; Emscripten, run under Node; Windows arm64 with `cl` and with `clang-cl`. A file that names this machine's system. A project whose build runs its own programs, one of them with fmt: for Linux arm64 (its result run), for Android, for Windows arm64 |
 | Recipes, proven by the same workflow from Linux x86-64 | For Linux arm64, run under `qemu-aarch64`: gmp, libexif, libffi, libsodium, libusb, ncurses and pixman in one program, libusb and pixman as shared libraries too; libev and readline, built. For Android arm64, linked: libffi, libusb and pixman; libsodium, built |
 | Works, tried on a Mac | macOS arm64 to x86-64 |
 | Should work, not tried | iOS, bare metal, Conan's file for another system, MinGW from Linux or Windows |
 | Refused, with an error that says so | Recipes that run a build system that is neither autoconf's nor Meson; vcpkg's file when it also names a target, since it replaces `find_package` for whoever reads it; `[cmake] toolchain` in a member of a workspace (`--toolchain` works there) |
-| Stops with an explanation | A library that runs a program it built, on a machine without a compiler of its own and without an emulator |
+| Stops with an explanation | A library or a project that runs a program it built, on a machine without a compiler of its own and without an emulator |
 
 ## Next, in this order
 
 1. **openssl, then ffmpeg and luajit**, by a table of the target's names.
-2. **Programs the project builds and runs**, such as a generator of a game engine: the same as for a library, with a build folder of the project for this machine.
-3. **The key for Qt and LLVM**, as above.
-4. **For a console**: a trial with a real SDK, by someone who has one. What to look at first: the variables its compiler reads, `try_run` in libraries, which CMake cannot answer without a console, and libraries that need its system's name in the index's settings.
+2. **The key for Qt and LLVM**, as above.
+3. **For a console**: a trial with a real SDK, by someone who has one. What to look at first: the variables its compiler reads, `try_run` in libraries, which CMake cannot answer without a console, and libraries that need its system's name in the index's settings.

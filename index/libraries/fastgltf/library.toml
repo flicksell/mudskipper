@@ -4,6 +4,9 @@ licence = "MIT"
 categories = ["Graphics"]
 git = "https://github.com/spnda/fastgltf"
 
+# It looks them up as optional, and stops without them.
+deps = ["simdjson", "simdutf"]
+
 [options]
 FASTGLTF_DOWNLOAD_SIMDJSON = false
 FASTGLTF_DOWNLOAD_SIMDUTF = false

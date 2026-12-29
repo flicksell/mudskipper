@@ -285,12 +285,10 @@ class AddCommandTest(MudTestCase):
         )
         before_toml = (proj / "mud.toml").read_bytes()
 
-        # Duplicate in either table.
+        # In a table already, and asked for otherwise.
         for args in (
-            ("add", "basic-leaf"),
-            ("add", "basic-leaf", "--dev"),
-            ("add", "basic-dev"),
-            ("add", "basic-dev", "--dev"),
+            ("add", "basic-leaf", "--git", leaf_url),
+            ("add", "basic-dev", "--dev", "--url", arch_url),
         ):
             with self.subTest(dup=args):
                 res = self.mud(*args, cwd=proj)
@@ -426,6 +424,43 @@ class AddCommandTest(MudTestCase):
         self.assertOk(res)
         self.assertEqual(res.err.count("Creating mud.toml"), 1, msg=repr(res))
         self.assertIn('from-machine = ["*"]', (proj / "mud.toml").read_text(encoding="utf-8"))
+
+    def test_add_keeps_what_is_there_already(self):
+        leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
+        dev_url, dev_rev = self.lib_repo("basic-dev", tag="v1", branch="main")
+        self.registry(
+            {
+                "basic-leaf": index_toml("basic-leaf", "1.0.0", git=leaf_url, tag="v1", rev=leaf_rev),
+                "basic-dev": index_toml("basic-dev", "2.3.4", git=dev_url, tag="v1", rev=dev_rev),
+            }
+        )
+        proj = self.make_project("there", {"mud.toml": manifest("app"), "src/main.cpp": LEAF_MAIN})
+        files = lambda: [(proj / name).read_bytes() for name in ("mud.toml", "mud.lock")]
+        self.assertOk(self.mud("add", "basic-leaf", cwd=proj))
+
+        # The new one is added, and an error of any name still leaves everything as it was.
+        before = files()
+        self.assertExit(self.mud("add", "basic-leaf", "basic-dev", "nosuch", cwd=proj), 2)
+        self.assertEqual(files(), before)
+        res = self.mud("add", "basic-leaf", "basic-dev", "--dev", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual([line.strip() for line in res.err.splitlines()],
+                         ["Adding basic-dev 2.3.4 to dev-dependencies",
+                          "Keeping basic-leaf 1.0.0 in dependencies: already in mud.toml"])
+
+        # Nothing is new.
+        before = files()
+        res = self.mud("add", "basic-leaf@1.0.0", "basic-dev", "basic-leaf", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(res.err.splitlines()[0].strip(),
+                         "Keeping basic-leaf 1.0.0 in dependencies, basic-dev 2.3.4 in dev-dependencies: "
+                         "already in mud.toml")
+        self.assertIn("warning: `basic-dev` is for tests only", res.err)
+        self.assertNotIn("Adding", res.err)
+        res = self.mud("add", "basic-leaf@9.9", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn("no version 9.9", res.err)
+        self.assertEqual(files(), before)
 
     def test_add_rejects_uneditable_table_forms_and_gives_line_in_help(self):
         leaf_url, leaf_rev = self.lib_repo("basic-leaf", tag="v1", branch="main")

@@ -22,7 +22,7 @@ boost 1.93.0 include=boost,boost-1_93
 box2d 3.2.0 pc=box2d include=box2d
 brotli 1.2.1 pc=libbrotlicommon,libbrotlidec,libbrotlienc include=brotli
 bs-thread-pool 5.1.0 include=BS_thread_pool.hpp
-bullet3 3.25 pc=bullet include=bullet
+bullet3 3.25 pc=bullet include=Bullet3Collision,Bullet3Common,Bullet3Dynamics,Bullet3Geometry,Bullet3OpenCL,Bullet3Serialize,BulletCollision,BulletDynamics,BulletInverseDynamics,BulletSoftBody,LinearMath,btBulletCollisionCommon.h,btBulletDynamicsCommon.h,bullet,clew
 bzip2 1.0.8 include=bzlib.h
 c-ares 1.34.9 pc=libcares include=ares.h,ares_build.h,ares_dns.h,ares_dns_record.h,ares_nameser.h,ares_version.h
 cairo 1.18.6 pc=cairo,cairo-dwrite-font,cairo-fc,cairo-ft,cairo-pdf,cairo-png,cairo-ps,cairo-script,cairo-script-interpreter,cairo-svg,cairo-win32,cairo-win32-font include=cairo
@@ -133,7 +133,7 @@ kcp 2.1.1 include=ikcp.h
 ktx 4.4.2 include=KHR,ktx.h,ktxvulkan.h
 lcms2 2.20 pc=lcms2 include=lcms2.h,lcms2_plugin.h
 ldtkloader 1.5.3.1 include=LDtkLoader
-leptonica 1.87.0 pc=lept include=leptonica
+leptonica 1.87.0 pc=lept,lept_Debug include=leptonica
 leveldb 1.23 include=leveldb
 lexy 2025.05.0 include=lexy,lexy_ext
 libarchive 3.8.12 pc=libarchive include=archive.h,archive_entry.h
@@ -145,6 +145,7 @@ libdeflate 1.27 pc=libdeflate include=libdeflate.h
 libdivide 5.4.0 include=libdivide.h
 libepoxy 1.5.10 pc=epoxy include=epoxy
 libev 4.33 include=ev++.h,ev.h,event.h
+libevdev 1.14.0 pc=libevdev include=libevdev-1.0
 libevent 2.1.13 pc=libevent,libevent_core,libevent_extra,libevent_pthreads include=evdns.h,event.h,event2,evhttp.h,evrpc.h,evutil.h
 libexif 0.6.26 pc=libexif include=libexif
 libffi 3.8.3 pc=libffi include=ffi.h,ffitarget.h
@@ -152,7 +153,9 @@ libgcrypt 1.12.5 pc=libgcrypt include=gcrypt.h
 libgit2 2.0.0 pc=libgit2 include=git2,git2.h
 libgpg-error 1.62 pc=gpg-error include=gpg-error.h,gpgrt.h
 libjpeg-turbo 3.2.2 pc=libjpeg,libturbojpeg include=jconfig.h,jerror.h,jmorecfg.h,jpeglib.h,turbojpeg.h
+libmagic 5.48 pc=libmagic include=magic.h
 libmaxminddb 1.14.1 pc=libmaxminddb include=maxminddb.h,maxminddb_config.h
+libmicrohttpd 1.0.11 pc=libmicrohttpd include=microhttpd.h
 libogg 1.3.6 pc=ogg include=ogg
 libpng 1.6.59 pc=libpng,libpng16 include=libpng16,png.h,pngconf.h,pnglibconf.h
 libpq 19.0 pc=libpq include=libpq,libpq-events.h,libpq-fe.h,pg_config.h,pg_config_manual.h,pg_config_os.h,postgres_ext.h
@@ -169,6 +172,7 @@ libtcod 2.3.4 pc=libtcod include=libtcod,libtcod.h,libtcod.hpp
 libtermkey 0.22 pc=termkey include=termkey.h
 libtiff 4.7.2 pc=libtiff-4 include=tiff.h,tiffconf.h,tiffio.h,tiffio.hxx,tiffvers.h
 libtommath 1.3.0 include=tommath.h
+libunistring 1.5 include=unicase.h,uniconv.h,unictype.h,unigbrk.h,unilbrk.h,unimetadata.h,uniname.h,uninorm.h,unistdio.h,unistr.h,unistring,unitypes.h,uniwbrk.h,uniwidth.h
 liburing 2.15 pc=liburing,liburing-ffi include=liburing,liburing.h
 libusb 1.0.30 pc=libusb-1.0 include=libusb-1.0,libusb.h
 libuv 1.53.0 pc=libuv-static include=uv,uv.h
@@ -185,7 +189,7 @@ lodepng 2026.12.9 include=lodepng.h
 lpeg 1.1.0 include=lpcap.h,lpcode.h,lpcset.h,lpprint.h,lptree.h,lptypes.h,lpvm.h
 lua 5.4.9 include=lauxlib.h,lua.h,lua.hpp,luaconf.h,lualib.h
 luafilesystem 1.9.0 include=lfs.h
-luajit 2.1.20261128 pc=luajit include=luajit-2.1
+luajit 2.1.20261128 pc=luajit include=lauxlib.h,lua.h,lua.hpp,luaconf.h,luajit-2.1,luajit.h,lualib.h
 lunasvg 3.5.0 pc=lunasvg include=lunasvg
 luv 1.53.0.1 include=luv
 lz4 1.11.1 pc=liblz4 include=lz4.h,lz4file.h,lz4frame.h,lz4hc.h
@@ -225,7 +229,7 @@ oatpp 1.3.1 include=oatpp-1.3.0
 onetbb 2023.2.0 pc=tbb include=oneapi,tbb
 openal-soft 1.25.2 pc=openal include=AL
 openblas 0.3.34 pc=openblas include=openblas
-opencv 5.1.0 include=opencv5
+opencv 5.1.0 include=opencv2,opencv5
 openexr 3.5.5 pc=OpenEXR include=OpenEXR
 openjpeg 2.5.4 pc=libopenjp2 include=openjpeg-2.5
 openssl 4.1.1 pc=libcrypto,libssl,openssl include=openssl
@@ -252,7 +256,9 @@ portaudio 19.7.0 pc=portaudio-2.0 include=pa_linux_alsa.h,pa_mac_core.h,pa_win_d
 prometheus-cpp 1.3.0 pc=prometheus-cpp-core,prometheus-cpp-pull,prometheus-cpp-push include=prometheus
 protobuf 37.0 pc=protobuf,protobuf-lite,upb,utf8_range include=google,upb,utf8_range.h,utf8_validity.h
 proxy-libintl 0.5 pc=proxy-libintl include=libintl.h
+pthreads4w 3.0.0 include=_ptw32.h,pthread.h,sched.h,semaphore.h
 pugixml 1.16 pc=pugixml include=pugiconfig.hpp,pugixml.hpp
+pybind11 3.1.0 pc=pybind11 include=pybind11
 qoi 2026.9.27 include=qoi.h
 qt 6.12.1 include=QtConcurrent,QtCore,QtDBus,QtDeviceDiscoverySupport,QtEglFSDeviceIntegration,QtFbSupport,QtFreetype,QtGui,QtHarfbuzz,QtInputSupport,QtJpeg,QtNetwork,QtOpenGL,QtOpenGLWidgets,QtPng,QtPrintSupport,QtSql,QtTest,QtWaylandClient,QtWaylandGlobal,QtWidgets,QtWlShellIntegration,QtXml,QtZlib
 qt5compat 6.12.1 include=QtCore5Compat
@@ -361,6 +367,7 @@ uthash 2.4.0 include=utarray.h,uthash.h,utlist.h,utringbuffer.h,utstack.h,utstri
 uwebsockets 20.81.0 include=App.h,AsyncSocket.h,AsyncSocketData.h,BloomFilter.h,ChunkedEncoding.h,ClientApp.h,Http3App.h,Http3Context.h,Http3ContextData.h,Http3Request.h,Http3Response.h,Http3ResponseData.h,HttpCache.h,HttpContext.h,HttpContextData.h,HttpErrors.h,HttpParser.h,HttpResponse.h,HttpResponseData.h,HttpRouter.h,LocalCluster.h,Loop.h,LoopData.h,MessageParser.h,MoveOnlyFunction.h,Multipart.h,PerMessageDeflate.h,ProxyParser.h,QueryParser.h,TopicTree.h,Utilities.h,WebSocket.h,WebSocketContext.h,WebSocketContextData.h,WebSocketData.h,WebSocketExtensions.h,WebSocketHandshake.h,WebSocketProtocol.h
 v-hacd 4.1.0 include=VHACD.h
 vk-bootstrap 1.4.370 include=VkBootstrap.h,VkBootstrapDispatch.h,VkBootstrapFeatureChain.h,VkBootstrapFeatureChain.inl
+vk-bootstrap 1.4.372 include=VkBootstrap.h,VkBootstrapDispatch.h,VkBootstrapFeatureChain.h,VkBootstrapFeatureChain.inl
 volk 1.4.370.0 include=volk.c,volk.h
 vulkan-headers 1.4.370.0 include=vk_video,vulkan
 vulkan-memory-allocator 3.5.0 include=vk_mem_alloc.h

@@ -1,1 +1,0 @@
-target = "redis++::redis++_static"

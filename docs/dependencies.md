@@ -194,7 +194,7 @@ $ mud update
     Updating nothing: mud.lock is up to date
 ```
 
-A library of the index gets the newest version before a [breaking release](#breaking-releases). To go to another, also an older one, name it: `mud update fmt@12.2.1`. It cannot be lower than what `mud.toml` asks for.
+A library of the index gets the newest version before a [breaking release](#breaking-releases). To go to another, also an older one, name it: `mud update fmt@12.2.1`. It cannot be lower than what `mud.toml` asks for: lower the version there first.
 
 ### Breaking releases
 

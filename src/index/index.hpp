@@ -121,11 +121,11 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
                                               const std::string& what);
 
 // The package a name that is not in the index most likely means, for the help of an error:
-// the entry that has it among its `find` names (case ignored), else the entry whose name is
+// the entry that has it as its name or among its `find` names (case ignored), else the entry whose name is
 // closest to it, within two edits. Nullopt when neither exists.
 struct PackageGuess {
   std::string name;
-  bool by_find = false; // `name` is a CMake package name of the entry
+  bool by_find = false; // what was asked for is the entry's name in other case, or a `find` name
 };
 std::optional<PackageGuess> guess_package(const Index& index, std::string_view name);
 

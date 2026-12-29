@@ -169,8 +169,10 @@ class ExitCodeTest(MudTestCase):
     def test_clean_with_nothing_to_delete_succeeds(self):
         proj = self.project("exe-only")
         before = self.project_entries(proj, ignore_mud=False)
-        self.assertOk(self.mud("clean", cwd=proj))
-        self.assertOk(self.mud("clean", cwd=proj / "src"))
+        for folder in (proj, proj / "src"):
+            res = self.mud("clean", cwd=folder)
+            self.assertOk(res)
+            self.assertEqual(res.err.strip(), "Removing nothing: there are no build files here")
         self.assertEqual(self.project_entries(proj, ignore_mud=False), before)
 
     def test_run_selection_errors_are_exit_2_and_build_nothing(self):

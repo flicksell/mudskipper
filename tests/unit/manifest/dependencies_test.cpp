@@ -503,6 +503,7 @@ TEST_CASE("manifest: two dependencies cannot claim the same CMake package name")
 TEST_CASE("manifest: dependency type errors") {
   CHECK(message(with_dep("fmt = 11")) ==
         "mud.toml:5: `dependencies.fmt` must be a string or a table, found an integer");
+  CHECK(parse_error(with_dep("fmt = 11.2")).help == "write the version in quotes, as in fmt = \"12.2.1\"");
   CHECK(message(with_dep("fmt = true")) ==
         "mud.toml:5: `dependencies.fmt` must be a string or a table, found a boolean");
   CHECK(message(with_dep(R"(fmt = ["https://example.com/fmt"])")) ==

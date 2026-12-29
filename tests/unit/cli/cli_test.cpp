@@ -376,7 +376,7 @@ TEST_CASE("cli: clean works from a subfolder, and -q silences it") {
   // Nothing to delete: still a success.
   const Outcome again = mud_in(project, {"-v", "clean"});
   CHECK(again.code == 0);
-  CHECK(again.err == "");
+  CHECK(again.err == "    Removing nothing: there are no build files here\n");
 }
 
 TEST_CASE("cli: an error from a module is printed with its help and gives its exit code") {

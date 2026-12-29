@@ -486,9 +486,73 @@ TEST_CASE("add: usage errors change nothing and exit 2") {
   CHECK(owned.message.find("`fmt`") != std::string::npos);
 }
 
+TEST_CASE("add: a library that is there as it is asked for stays, and any other request is an error") {
+  mud::deps::ManifestDep tagged = from_index("mylib", "");
+  tagged.source = git("https://example.com/mylib.git", "tag", "v1.2");
+  mud::deps::ManifestDep folder = from_index("greet", "");
+  folder.source.emplace();
+  folder.source->kind = mud::Pin::Kind::path;
+  folder.source->url = "../greet";
+  const std::vector<mud::deps::ManifestDep> manifest{from_index("zlib", "1.3"), from_index("fmt", "11.2.0"),
+                                                     from_index("catch2", "3.8.0", true), tagged, folder};
+  mud::Lockfile lockfile;
+  mud::LockedPackage pinned;
+  pinned.name = "fmt";
+  pinned.version = "12.2.1";
+  lockfile.set(pinned);
+  const auto there = [&](const mud::AddEntry& request) {
+    return mud::deps::already_there(request, "/work/app", manifest, lockfile);
+  };
+
+  // The version is the pinned one, else the one mud.toml gives.
+  CHECK(there(add_request("fmt")) == mud::Kept{"fmt", "fmt 12.2.1", "dependencies"});
+  CHECK(there(add_request("fmt@12.2.1")));
+  CHECK_FALSE(there(add_request("fmt@11.2.0")));
+  CHECK(there(add_request("zlib")) == mud::Kept{"zlib", "zlib 1.3", "dependencies"});
+  CHECK(there(add_request("zlib@1.3.0")));
+  CHECK_FALSE(there(add_request("zlib@1.4")));
+  CHECK_FALSE(there(add_request("zlib@")));
+  CHECK(there(add_request("catch2")) == mud::Kept{"catch2", "catch2 3.8.0", "dev-dependencies"});
+  CHECK_FALSE(there(add_request("libpng")));
+
+  mud::AddEntry same = add_request("mylib");
+  CHECK(there(same));
+  same.git = "https://example.com/mylib.git";
+  CHECK_FALSE(there(same));
+  same.ref_kind = "tag";
+  same.ref = "v1.2";
+  CHECK(there(same));
+  same.ref = "v1.3";
+  CHECK_FALSE(there(same));
+  CHECK_FALSE(there(add_request("mylib@1.2")));
+
+  mud::AddEntry path = add_request("greet");
+  path.path = "/work/greet/";
+  CHECK(there(path));
+  path.path = "/work/other";
+  CHECK_FALSE(there(path));
+  path.name = "fmt";
+  CHECK_FALSE(there(path));
+}
+
+TEST_CASE("add: another version of a library that is there needs mud.toml and the pin changed") {
+  const auto index = index_of({index_entry("zlib", "1.3.2")});
+  const auto dep = mud::deps::plan_add(add_request("zlib@1.3.2"), "/work/app",
+                                       {from_index("zlib", "1.4")}, index, std::nullopt);
+  REQUIRE_FALSE(dep);
+  CHECK(dep.error().exit_code == mud::exit_usage);
+  CHECK(dep.error().message == "`zlib` is already in [dependencies]");
+  CHECK(dep.error().help ==
+        "set its version in mud.toml to \"1.3.2\", then run `mud update zlib@1.3.2`");
+  const auto unknown = mud::deps::plan_add(add_request("zlib@9.9"), "/work/app",
+                                           {from_index("zlib", "1.4")}, index, std::nullopt);
+  REQUIRE_FALSE(unknown);
+  CHECK(unknown.error().message == "the index has no version 9.9 of `zlib`");
+}
+
 TEST_CASE("add: a name the index lacks gets the best help there is") {
-  const auto index = index_of({index_entry("zlib", "1.3.2"), index_entry("libpng", "1.6.59",
-                                                                          {"PNG"})});
+  const auto index = index_of({index_entry("libpng", "1.6.59", {"PNG"}),
+                               index_entry("zlib", "1.3.2")}); // in the order of their names
   const auto help = [&](const std::string& name) {
     const auto dep = mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);
     REQUIRE_FALSE(dep);
@@ -498,6 +562,12 @@ TEST_CASE("add: a name the index lacks gets the best help there is") {
   };
   CHECK(help("png") == "the package is called `libpng`: mud add libpng");
   CHECK(help("zlb") == "did you mean `zlib`?");
+  // As a find_package writes it: no valid name, and still known.
+  for (const auto& [name, meant] : {std::pair{"ZLIB", "zlib"}, std::pair{"PNG", "libpng"}}) {
+    const auto dep = mud::deps::plan_add(add_request(name), "/work/app", {}, index, std::nullopt);
+    REQUIRE_FALSE(dep);
+    CHECK(dep.error().help == "the package is called `" + std::string(meant) + "`: mud add " + meant);
+  }
   CHECK(help("somethingelse") == "look for it with `mud search`, or add it from its repository: "
         "mud add somethingelse --git <url>");
 }

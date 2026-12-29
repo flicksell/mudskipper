@@ -907,10 +907,10 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   // The lock file was never unlinked or recreated.
   CHECK(file_identity(f.root / ".mud/lock") == before);
 
-  // With nothing left to delete it succeeds, says nothing, and leaves the lock file intact.
+  // With nothing left to delete it succeeds, says so, and leaves the lock file intact.
   const auto [out2, err2] = output_of([&] { cleaned = mud::clean(f.root); });
   CHECK(cleaned.has_value());
-  CHECK(err2 == "");
+  CHECK(err2 == "    Removing nothing: there are no build files here\n");
   CHECK(test::names_in(f.root / ".mud") == std::vector<std::string>{".gitignore", "lock"});
 
   // The one file outside .mud/ alone is named once.
@@ -924,7 +924,7 @@ TEST_CASE("clean removes everything inside .mud/ except lock, and compile_comman
   const auto [out3, err3] = output_of([&] { cleaned = mud::clean(fresh.root); });
   CHECK(cleaned.has_value());
   CHECK(out3 == "");
-  CHECK(err3 == "");
+  CHECK(err3 == "    Removing nothing: there are no build files here\n");
   CHECK(test::names_in(fresh.root) == std::vector<std::string>{"mud.toml", "src"});
 }
 

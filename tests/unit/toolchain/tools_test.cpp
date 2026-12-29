@@ -1,5 +1,6 @@
 #include "doctest/doctest.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -33,6 +34,26 @@ namespace {
 
 bool contains(const std::string& text, const std::string& part) {
   return text.find(part) != std::string::npos;
+}
+
+// What a test that needed `result` shows when there is none.
+template <class T> std::string why(const mud::Result<T>& result) {
+  return result ? "" : result.error().message;
+}
+
+// The exit code of a process that installed the tools of the fixture; says on stderr what is wrong.
+int installed_well(const mud::Result<mud::Tools>& tools) {
+  if (tools && tools->cmake_version == "9.8.7" && fs::is_regular_file(tools->cmake) &&
+      fs::is_regular_file(tools->ninja)) {
+    return 0;
+  }
+  const std::string text = "process " + std::to_string(test::process_id()) + ": " +
+                           (tools ? "CMake " + tools->cmake_version + " at " + tools->cmake.string() +
+                                        ", Ninja at " + tools->ninja.string()
+                                  : why(tools)) + "\n";
+  std::fputs(text.c_str(), stderr);
+  std::fflush(stderr);
+  return 1;
 }
 
 } // namespace
@@ -72,10 +93,10 @@ ToolArchive pack(const std::string& tool, const std::string& version, const fs::
     tar.args.push_back(name);
   }
   const auto packed = mud::capture(tar);
-  REQUIRE(packed.has_value());
+  REQUIRE_MESSAGE(packed.has_value(), why(packed));
   REQUIRE(packed->exit_code == 0);
   const auto sha256 = mud::sha256_file(archive);
-  REQUIRE(sha256.has_value());
+  REQUIRE_MESSAGE(sha256.has_value(), why(sha256));
   return {tool, version, file_url(archive), *sha256, executable};
 }
 
@@ -86,7 +107,7 @@ ToolArchive pack_zip(const std::string& tool, const std::string& version,
                      const std::string& executable) {
   test::put(archive, test::make_zip(entries));
   const auto sha256 = mud::sha256_file(archive);
-  REQUIRE(sha256.has_value());
+  REQUIRE_MESSAGE(sha256.has_value(), why(sha256));
   return {tool, version, file_url(archive), *sha256, executable};
 }
 
@@ -188,7 +209,7 @@ TEST_CASE("ensure_tools uses MUD_CMAKE and MUD_NINJA as they are") {
   ScopedEnv set_ninja("MUD_NINJA", ninja.string());
 
   const auto tools = mud::ensure_tools();
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->cmake == cmake);
   CHECK(tools->ninja == ninja);
   CHECK(tools->cmake_version == "3.31.4-rc2");
@@ -229,7 +250,7 @@ TEST_CASE("where the downloads cannot run, the tools are the ones on PATH" * tes
   fs::remove(bin / "ninja");
   fake_tool(bin / "ninja", "1.12.1");
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja, false);
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->cmake == bin / "cmake");
   CHECK(tools->ninja == bin / "ninja");
   CHECK(tools->cmake_version == "4.1.2"); // asked, not the archive's
@@ -239,7 +260,7 @@ TEST_CASE("where the downloads cannot run, the tools are the ones on PATH" * tes
   const fs::path given = fake_tool(fixture.temp.path / "given", "cmake version 3.31.0");
   ScopedEnv set_cmake("MUD_CMAKE", given.string());
   const auto named = ensure_tools_from(fixture.cmake, fixture.ninja, false);
-  REQUIRE(named.has_value());
+  REQUIRE_MESSAGE(named.has_value(), why(named));
   CHECK(named->cmake == given);
 }
 
@@ -279,7 +300,7 @@ TEST_CASE("the window program of CMake's app stands for the command-line one bes
     const fs::path cmake = fs::canonical(contents) / "bin/cmake";
     fake_tool(cmake, "cmake version 4.0.1");
     const auto tools = mud::ensure_tools();
-    REQUIRE(tools.has_value());
+    REQUIRE_MESSAGE(tools.has_value(), why(tools));
     CHECK(tools->cmake == cmake);
     CHECK(tools->cmake_version == "4.0.1");
     CHECK(mud::tool_choices()->front().path == cmake); // what `mud doctor` runs
@@ -340,7 +361,7 @@ TEST_CASE("ensure_tools downloads, verifies and unpacks on first use only") {
   const std::string first = test::capture_fd(STDERR_FILENO, [&] {
     tools = ensure_tools_from(fixture.cmake, fixture.ninja);
   });
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->cmake == fixture.tools / "cmake-9.8.7/cmake-9.8.7-test/bin" / exe("cmake"));
   CHECK(tools->ninja == fixture.tools / "ninja-1.2.3" / exe("ninja"));
   CHECK(tools->cmake_version == "9.8.7"); // the archive's
@@ -352,7 +373,7 @@ TEST_CASE("ensure_tools downloads, verifies and unpacks on first use only") {
   mud::Command ninja;
   ninja.program = tools->ninja; // unpacked from the zip, and runs
   const auto ran = mud::capture(ninja);
-  REQUIRE(ran.has_value());
+  REQUIRE_MESSAGE(ran.has_value(), why(ran));
   CHECK(ran->out == "1.2.3\n");
   CHECK(contains(first, " Downloading cmake 9.8.7\n"));
   CHECK(contains(first, " Downloading ninja 1.2.3\n"));
@@ -363,7 +384,7 @@ TEST_CASE("ensure_tools downloads, verifies and unpacks on first use only") {
   const std::string second = test::capture_fd(STDERR_FILENO, [&] {
     again = ensure_tools_from(fixture.cmake, fixture.ninja);
   });
-  REQUIRE(again.has_value());
+  REQUIRE_MESSAGE(again.has_value(), why(again));
   CHECK(again->cmake == tools->cmake);
   CHECK(again->ninja == tools->ninja);
   CHECK(again->cmake_version == "9.8.7");
@@ -377,7 +398,7 @@ TEST_CASE("ensure_tools downloads only the tool that has no override") {
     const fs::path cmake = fake_tool(fixture.temp.path / "my-cmake", "cmake version 4.0.1");
     ScopedEnv set_cmake("MUD_CMAKE", cmake.string());
     const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-    REQUIRE(tools.has_value());
+    REQUIRE_MESSAGE(tools.has_value(), why(tools));
     CHECK(tools->cmake == cmake);
     CHECK(tools->cmake_version == "4.0.1");
     CHECK(tools->ninja == fixture.tools / "ninja-1.2.3" / exe("ninja"));
@@ -387,7 +408,7 @@ TEST_CASE("ensure_tools downloads only the tool that has no override") {
     const fs::path ninja = fake_tool(fixture.temp.path / "my-ninja", "1.0");
     ScopedEnv set_ninja("MUD_NINJA", ninja.string());
     const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-    REQUIRE(tools.has_value());
+    REQUIRE_MESSAGE(tools.has_value(), why(tools));
     CHECK(tools->ninja == ninja);
     CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7"});
   }
@@ -395,7 +416,7 @@ TEST_CASE("ensure_tools downloads only the tool that has no override") {
     ScopedEnv set_cmake("MUD_CMAKE", "");
     ScopedEnv set_ninja("MUD_NINJA", "");
     const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-    REQUIRE(tools.has_value());
+    REQUIRE_MESSAGE(tools.has_value(), why(tools));
     CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
   }
 }
@@ -468,7 +489,7 @@ TEST_CASE("ensure_tools rejects a managed tool that is not executable") {
   // An installed copy that has lost it is a damaged install, not a tool to use: it is replaced.
   test::put(fixture.tools / "ninja-1.2.3/ninja", "#!/bin/sh\necho '1.2.3'\n");
   const auto replaced = ensure_tools_from(fixture.cmake, good_ninja);
-  REQUIRE(replaced.has_value());
+  REQUIRE_MESSAGE(replaced.has_value(), why(replaced));
   CHECK(mud::find_program(replaced->ninja.string()).has_value());
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
 }
@@ -480,7 +501,7 @@ TEST_CASE("ensure_tools replaces a damaged tool folder") {
   test::put(fixture.tools / "cmake-9.8.7/leftover", "half of something");
 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
   CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
 }
@@ -492,7 +513,7 @@ TEST_CASE("ensure_tools replaces what interrupted runs left") {
             "from a process that died");
 
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
   CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
 }
@@ -503,10 +524,7 @@ TEST_CASE("ensure_tools replaces what interrupted runs left") {
 TEST_CHILD(install_tools) {
   const ToolArchive cmake{args.at(0), args.at(1), args.at(2), args.at(3), args.at(4)};
   const ToolArchive ninja{args.at(5), args.at(6), args.at(7), args.at(8), args.at(9)};
-  const auto tools = ensure_tools_from(cmake, ninja);
-  const bool good = tools && tools->cmake_version == "9.8.7" &&
-                    fs::is_regular_file(tools->cmake) && fs::is_regular_file(tools->ninja);
-  return good ? 0 : 1;
+  return installed_well(ensure_tools_from(cmake, ninja));
 }
 #endif
 
@@ -533,10 +551,8 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
     const pid_t child = fork();
     REQUIRE(child >= 0);
     if (child == 0) {
-      const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-      const bool good = tools && tools->cmake_version == "9.8.7" &&
-                        fs::is_regular_file(tools->cmake) && fs::is_regular_file(tools->ninja);
-      _exit(good ? 0 : 1); // without running the test runner's own exit handlers
+      // Without running the test runner's own exit handlers.
+      _exit(installed_well(ensure_tools_from(fixture.cmake, fixture.ninja)));
     }
     children.push_back(child);
   }
@@ -552,7 +568,7 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
   CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->cmake_version == "9.8.7");
 }
 
@@ -620,7 +636,7 @@ TEST_CASE("ensure_tools chooses python from the user's PATH on Windows") {
   ScopedEnv set_cmake("MUD_CMAKE", cmake.string());
   ScopedEnv set_ninja("MUD_NINJA", ninja.string());
   const auto tools = mud::ensure_tools();
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->python == python);
 }
 
@@ -664,7 +680,7 @@ TEST_CASE("ensure_tools chooses python3 from the build PATH, not the user's PATH
   ScopedEnv set_ninja("MUD_NINJA", ninja.string());
 
   const auto tools = mud::ensure_tools();
-  REQUIRE(tools.has_value());
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->python != decoy_python);
   if (!tools->python.empty()) {
     CHECK(tools->python.filename() == "python3");

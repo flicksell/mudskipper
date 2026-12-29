@@ -132,13 +132,53 @@ set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR ARM64)
 ```
 
+### Programs your build runs
+
+A project may build a program and run it in the same build: a code generator, a shader compiler, a tool that embeds a file. Built for another system, that program does not start here. `mud` sees which programs your build runs, and builds those for this machine first. You write nothing for it.
+
+This `build.cmake` has the program `embed` write a source file of the program `motto`. Both use `fmt`:
+
+```cmake
+add_custom_command(
+  OUTPUT motto.cpp
+  COMMAND bin_embed "${MUD_PROJECT_DIR}/data/motto.txt" motto.cpp
+  DEPENDS bin_embed "${MUD_PROJECT_DIR}/data/motto.txt"
+  VERBATIM
+)
+target_sources(bin_motto PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/motto.cpp")
+```
+
+```mud
+$ mud build --toolchain cmake/arm64.cmake
+...
+    Building fmt 12.2.1
+ Configuring motto v0.1.0 (dev)
+...
+    Building fmt 12.2.1 for this machine
+ Configuring motto v0.1.0 (dev) for this machine
+    Building bin_embed of motto v0.1.0 for this machine
+...
+    Building motto v0.1.0 (dev)
+...
+[3/6] Generating motto.cpp
+...
+```
+
+It works in the same way in a project with its own `CMakeLists.txt`.
+
+- **The build for this machine** is in `.mud/host/`, and holds only the programs that are run. An edit of one is noticed by the next build for the other system.
+- **Libraries.** CMake configures your whole project for this machine too, so every library it uses is built for both systems. Those of an earlier build for this machine are used again.
+- **The program is also built for the other system**, as every target of your project is. `mud run` and `mud test` start only what is built for that system.
+- **Add the program in every build.** When your CMake files leave it out where `CMAKE_CROSSCOMPILING` is set, or add it only there, `mud` cannot build it for this machine, and the error says so. A project that has a setting of its own for where such programs are keeps working with it.
+- **With an emulator** in the toolchain file, CMake starts a program that a command names by its target through the emulator, and `mud` leaves that as it is.
+
 ### Good to know
 
 - **An SDK outside the project** is named through the environment in `mud.toml`: `toolchain = "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake"`.
 - **What the file reads** reaches the libraries too: variables of your environment that it mentions as `$ENV{NAME}`, and `[cmake] options` that it mentions by name, such as `ANDROID_ABI`. When only the SDK's compiler reads a variable, mention it in your file, in a comment if need be.
 - **A project without a `mud.toml`** uses the file that the environment variable `CMAKE_TOOLCHAIN_FILE` names, and `mud init` writes it down.
 - **`mud run` and `mud test`** start programs through `CMAKE_CROSSCOMPILING_EMULATOR`, when the file sets it: `set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-aarch64;-L;/usr/aarch64-linux-gnu")`.
-- **Libraries that run a program while they are built**, as those that generate code do, get one that runs here: `mud` builds it for this machine first, with this machine's compiler. The same goes for a program of a library that your own CMake runs, such as `protoc`. A program that your project builds and runs itself is yours to build for this machine.
+- **Libraries that run a program while they are built**, as those that generate code do, get one that runs here: `mud` builds it for this machine first, with this machine's compiler. The same goes for a program of a library that your own CMake runs, such as `protoc`, and for [programs of your project](#programs-your-build-runs).
 - **Libraries with a configure script or a Meson build** (`autotools` and `meson` recipes), such as `libffi`, `libusb` and `pixman`, are built for the other system with the same file. A few configure scripts have to run a program that they built: set `CMAKE_CROSSCOMPILING_EMULATOR` for those, as above.
 - **Libraries with a build system all their own**, such as `openssl`, `ffmpeg` and `luajit`, are refused. `icu` stops too: its build needs one for this machine beside it.
 

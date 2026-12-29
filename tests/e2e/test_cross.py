@@ -161,6 +161,30 @@ class Cross(MudTestCase):
         self.assertIn("Building tc-tool 1.0.0 for this machine", built.err)
         return proj, built
 
+    def runs_its_own_program(self, wanted, toolchain, *args):
+        """tests/fixtures/generators/motto-fmt: a program of the project, which uses fmt, writes a
+        source file of another one. `toolchain` is the text of the file, which names no emulator."""
+        proj = self.project("generators/motto-fmt")
+        (proj / "cross.cmake").write_text(toolchain, encoding="utf-8")
+        built = self.mud("build", "--toolchain", "cross.cmake", *args, cwd=proj)
+        print(built.err)
+        self.assertOk(built)
+        self.assertRegex(built.err, r"Building fmt \S+ for this machine")
+        self.assertIn("Building bin_embed of motto v0.1.0 for this machine", built.err)
+        ending = ".exe" if os.name == "nt" else ""
+        there = ".exe" if wanted.startswith("Windows") else ""
+        folder = proj / ".mud/targets/cross/build/dev/bin"
+        for name in ("motto", "embed"):
+            self.assertEqual(machine_of((folder / f"{name}{there}").read_bytes()), wanted)
+        self.assertNotEqual(machine_of((proj / f".mud/host/build/dev/bin/embed{ending}").read_bytes()), wanted)
+        self.assertIn("Small tools, joined well.",
+                      (folder.parent / "motto.cpp").read_text(encoding="utf-8"))
+        self.assertEqual(len(self.entries("fmt")), 2)
+        again = self.mud("build", "--toolchain", "cross.cmake", *args, cwd=proj)
+        self.assertOk(again)
+        self.assertNotRegex(again.err, "Configuring|Building|Resolving")
+        return proj
+
     def libraries(self, name):
         (entry,) = self.entries(name)
         found = [path for ending in ("a", "lib") for path in entry.path.glob(f"lib*/*.{ending}")]
@@ -315,6 +339,27 @@ class LinuxArm64(Cross):
         self.assertOk(run)
         self.assertEqual(run.out.split(), ["42"] * 4)
 
+    def test_a_program_of_the_project_that_its_build_runs(self):
+        proj = self.runs_its_own_program("ELF arm64", ARM64)
+        with open(proj / "cross.cmake", "a", encoding="utf-8") as file:
+            file.write(EMULATOR)
+        run = self.mud("run", "--bin", "motto", "--toolchain", "cross.cmake", cwd=proj)
+        print(run.err, run.out)
+        self.assertOk(run)
+        self.assertEqual(run.out.strip(), "Small tools, joined well. (0, 0)")
+
+    def test_a_cmake_project_that_runs_its_own_programs(self):
+        proj = self.project("generators/motto-cmake")
+        (proj / "arm64.cmake").write_text(ARM64, encoding="utf-8")
+        built = self.mud("build", "--toolchain", "arm64.cmake", cwd=proj)
+        print(built.err)
+        self.assertOk(built)
+        program = proj / ".mud/targets/arm64/build/dev/motto"
+        self.assertEqual(machine_of(program.read_bytes()), "ELF arm64")
+        ran = subprocess.run(["qemu-aarch64", "-L", "/usr/aarch64-linux-gnu", program],
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(ran.stdout.strip(), "0 10 1020")
+
 
 @unittest.skipUnless("protobuf" in CASES, "needs Linux on x86-64 with the arm64 cross compiler")
 class Protobuf(Cross):
@@ -425,6 +470,11 @@ extern "C" __attribute__((visibility("default"))) int engine_size() {
         proj, _ = self.runs_programs_here(self.TOOLCHAIN, self.OPTIONS)
         self.assertEqual(machine_of((proj / ".mud/build/dev/app").read_bytes()), "ELF arm64")
 
+    def test_a_program_of_the_project_that_its_build_runs(self):
+        self.runs_its_own_program(
+            "ELF arm64", "set(ANDROID_ABI arm64-v8a)\nset(ANDROID_PLATFORM android-24)\n"
+            'include("$ENV{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake")\n')
+
     def test_beside_the_build_for_this_machine(self):
         proj = self.app("app", self.TOOLCHAIN, wrapped=False)
         (proj / "mud.toml").write_text(MANIFEST.replace("[cmake]\n", ""), encoding="utf-8")
@@ -450,12 +500,12 @@ class WindowsArm64(Cross):
 
     TOOLCHAIN = "set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR ARM64)\n"
 
-    def is_arm64(self, proj, folder, *args):
+    def is_arm64(self, proj, folder, *args, program="app"):
         built = self.mud("build", *args, cwd=proj)
         print(built.err)
         self.assertOk(built)
         self.assertRegex(built.err, r"Finished dev for Windows arm64 in")
-        program = next((proj / ".mud").glob(f"{folder}/**/app.exe"))
+        program = next((proj / ".mud").glob(f"{folder}/**/{program}.exe"))
         self.assertEqual(machine_of(program.read_bytes()), "Windows arm64")
         again = self.mud("build", *args, cwd=proj)
         self.assertOk(again)
@@ -478,6 +528,12 @@ class WindowsArm64(Cross):
     def test_what_runs_here_is_built_for_this_machine(self):
         proj, _ = self.runs_programs_here("arm64.cmake", arm64_cmake=self.TOOLCHAIN)
         self.assertEqual(machine_of((proj / ".mud/build/dev/app.exe").read_bytes()), "Windows arm64")
+
+    def test_a_program_of_the_project_that_its_build_runs(self):
+        self.runs_its_own_program("Windows arm64", self.TOOLCHAIN)
+        proj = self.project("generators/motto-cmake")
+        (proj / "arm64.cmake").write_text(self.TOOLCHAIN, encoding="utf-8")
+        self.is_arm64(proj, "targets", "--toolchain", "arm64.cmake", program="motto")
 
     def test_clang_cl_an_open_build_and_a_mud_toml_project(self):
         clang = self.TOOLCHAIN + "".join(
