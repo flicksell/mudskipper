@@ -12,7 +12,7 @@ Released: [0.1.0](https://github.com/flicksell/mudskipper/releases/tag/v0.1.0), 
 |---|---|---|
 | `mud-x86_64-unknown-linux-musl.tar.gz` | `alpine:3.22`, by its digest (GCC 14, musl) in `ubuntu-24.04` | any x86-64 Linux |
 | `mud-aarch64-unknown-linux-musl.tar.gz` | `alpine:3.22` in `ubuntu-24.04-arm` | any arm64 Linux |
-| `mud-universal-apple-darwin.tar.gz` | `macos-15`, Apple Clang, `arm64;x86_64` | macOS 11 or later, Apple Silicon and Intel |
+| `mud-universal-apple-darwin.tar.gz` | `macos-15-intel`, Apple Clang, `arm64;x86_64` | macOS 11 or later, Apple Silicon and Intel |
 | `mud-x86_64-pc-windows-msvc.zip` | `windows-latest`, MSVC, `/MT` | 64-bit Windows 10 and 11 (x86-64) |
 
 The names carry no version, so that `https://github.com/flicksell/mudskipper/releases/latest/download/<archive>` always names the newest one; `mud --version` says which it is.

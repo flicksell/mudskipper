@@ -24,8 +24,11 @@ jobs:
             os: ubuntu-24.04
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
+          # On an Intel Mac, of which GitHub has had machines to give: the Apple silicon ones were
+          # often all taken, and without this archive nothing for macOS is tested or released. The
+          # binary is for both processors from either.
           - target: universal-apple-darwin
-            os: macos-15
+            os: macos-15-intel
           - target: x86_64-pc-windows-msvc
             os: windows-latest
     env:
