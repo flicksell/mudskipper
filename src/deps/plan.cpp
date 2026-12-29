@@ -59,9 +59,15 @@ std::string too_high(std::string_view name, std::string_view asked, std::string_
 // The help for `mud add <name>` with no source when the index has no such package.
 std::string not_in_index_help(std::string_view name, const Index& index) {
   if (const std::optional<PackageGuess> guess = guess_package(index, name)) {
-    return guess->by_find
-               ? "the package is called " + ticked(guess->name) + ": mud add " + guess->name
-               : "did you mean " + ticked(guess->name) + "?";
+    if (guess->by_find) {
+      return "the package is called " + ticked(guess->name) + ": mud add " + guess->name;
+    }
+    // `json` is no typo of `cjson` alone.
+    const bool others = std::ranges::any_of(index.entries, [&](const IndexEntry& entry) {
+      return entry.name != guess->name && entry.name.find(name) != std::string::npos;
+    });
+    return "did you mean " + ticked(guess->name) + "?" +
+           (others ? " `mud search " + std::string(name) + "` lists more" : "");
   }
   return "look for it with `mud search`, or add it from its repository: mud add " +
          std::string(name) + " --git <url>";

@@ -138,7 +138,7 @@ What `glfw`, `sdl2` and `sdl3` need to open a window with X11 or Wayland:
 
 - The index has libraries that do not build with Visual C++, such as `ffmpeg`, `gmp`, `ncurses` and `readline`. `mud` [leaves them out](cross-platform.md#libraries-that-exist-on-some-systems) there.
 - The first build of OpenSSL takes several minutes, because `nmake` compiles one file at a time.
-- MinGW-w64 builds projects, with [limits](compilers.md#known-limits).
+- MinGW-w64 builds projects when `CC` and `CXX` name it, with [limits](compilers.md#known-limits).
 
 ## Which libraries work where
 

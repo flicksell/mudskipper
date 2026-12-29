@@ -100,8 +100,16 @@ def developer_powershell(line):
     return powershell(f"{start}\n{line}")
 
 
+def powershell_7(line):
+    return ["C:\\Program Files\\PowerShell\\7\\pwsh.exe", *powershell(line)[1:]]
+
+
 def cmd(line):
     return f'cmd.exe /d /s /c "{line}"'
+
+
+def developer_cmd(line):
+    return cmd(f'call "{studio()}\\Common7\\Tools\\VsDevCmd.bat" -no_logo && {line}')
 
 
 def git_bash(line):
@@ -111,7 +119,9 @@ def git_bash(line):
 SHELLS = {
     "PowerShell": (powershell, "PS {}> "),
     "Developer PowerShell": (developer_powershell, "Dev PS {}> "),
+    "PowerShell 7": (powershell_7, "PS7 {}> "),
     "cmd.exe": (cmd, "{}>"),
+    "Developer Command Prompt": (developer_cmd, "Dev {}>"),
     "Git Bash": (git_bash, "{} $ "),
 }
 
@@ -690,7 +700,512 @@ def tools(report):
     s.run("mud run", has=["hello from fmt"])
 
 
-PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, paths, tools)}
+# ---------------------------------------------------------------- a project that grows
+
+
+REPORT_HPP = """#pragma once
+#include <string>
+
+std::string report(const std::string& city);
+"""
+REPORT_CPP = """#include <weather/report.hpp>
+
+#include <nlohmann/json.hpp>
+#include <sqlite3.h>
+#include <zlib.h>
+
+std::string report(const std::string& city) {
+  sqlite3* store = nullptr;
+  sqlite3_open(":memory:", &store);
+  sqlite3_close(store);
+  nlohmann::json told;
+  told["city"] = city;
+  told["check"] = crc32(0, reinterpret_cast<const Bytef*>(city.data()), static_cast<uInt>(city.size()));
+  told["sqlite"] = sqlite3_libversion();
+  return told.dump();
+}
+"""
+WEATHER_MAIN = """#include <GLFW/glfw3.h>
+#include <spdlog/spdlog.h>
+#include <weather/report.hpp>
+
+int main(int argc, char** argv) {
+  spdlog::info("window library {}", glfwGetVersionString());
+  spdlog::info("{}", report(argc > 1 ? argv[1] : "Pune"));
+}
+"""
+WEATHER_TEST = """#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+#include <doctest/doctest.h>
+#include <weather/report.hpp>
+
+TEST_CASE("the city is in the report") { CHECK(report("Pune").find("Pune") != std::string::npos); }
+"""
+
+
+def another_drive():
+    """D:, or a drive made in a file where the machine has none."""
+    if Path("D:/").exists():
+        return Path("D:/")
+    script = SHARED / "disk.txt"
+    script.write_text("create vdisk file=C:\\first-hour\\disk.vhdx maximum=8192 type=expandable\nattach vdisk\n"
+                      "create partition primary\nformat fs=ntfs quick\nassign letter=M\n", encoding="ascii")
+    subprocess.run(["diskpart", "/s", str(script)], check=True, stdout=subprocess.DEVNULL)
+    return Path("M:/")
+
+
+def in_every_shell(s, line, **expected):
+    """`line` in each shell that a machine with Visual Studio has, and as Visual Studio Code opens one."""
+    before = s.shell, s.env
+    for shell in ("cmd.exe", "PowerShell", "PowerShell 7", "Git Bash", "Developer Command Prompt",
+                  "Developer PowerShell"):
+        s.shell = shell
+        s.note(shell)
+        s.run(line, **expected)
+    code = "C:\\Users\\runneradmin\\AppData\\Local\\Programs\\Microsoft VS Code"
+    s.shell = "PowerShell 7"
+    s.env = {**s.env, "TERM_PROGRAM": "vscode", "TERM_PROGRAM_VERSION": "1.107.1", "COLORTERM": "truecolor",
+             "LANG": "en_US.UTF-8", "VSCODE_INJECTION": "1", "VSCODE_GIT_IPC_HANDLE": "\\\\.\\pipe\\vscode-git-1.sock",
+             "GIT_ASKPASS": f"{code}\\resources\\app\\extensions\\git\\dist\\askpass.sh",
+             "VSCODE_GIT_ASKPASS_NODE": f"{code}\\Code.exe", "VSCODE_GIT_ASKPASS_EXTRA_ARGS": "",
+             "VSCODE_GIT_ASKPASS_MAIN": f"{code}\\resources\\app\\extensions\\git\\dist\\askpass-main.js"}
+    s.note("the terminal of Visual Studio Code")
+    s.run(line, **expected)
+    s.shell, s.env = before
+
+
+def grow(report):
+    install(report)
+    s = Session(report, "70 a project that grows", "PowerShell", home() / "source" / "repos")
+    s.run("mud --help")
+    s.run("mud new Weather", code="any")
+    s.run("mud new weather")
+    s.cd("weather")
+    s.run("mud run", has=["Hello from weather!"])
+    s.note("what a newcomer tries")
+    for line in ("mud list", "mud install fmt", "mud ls", "mud add json", "mud add sqlite", "mud add gtest", "mud build --debug",
+                 "mud run hello", "mud help add", "mud add"):
+        s.run(line, code="any")
+    s.run("mud search json")
+    s.run("mud info glfw")
+    s.run("mud add nlohmann-json")
+    s.run("mud add zlib sqlite3")
+    s.run("mud add spdlog glfw")
+    s.write("include/weather/report.hpp", REPORT_HPP)
+    s.write("src/report.cpp", REPORT_CPP)
+    s.write("src/main.cpp", WEATHER_MAIN)
+    s.run("mud run -- Oslo", has=["window library", "Oslo"])
+    s.run("mud status")
+    s.run("mud tree")
+    s.run("mud tree --why fmt")
+    s.note("tests")
+    s.write("tests/report.cpp", WEATHER_TEST)
+    s.run("mud test", code="any")
+    s.run("mud add doctest --dev")
+    s.run("mud test", has=["100% tests passed"])
+    s.write("tests/wrong.cpp", '#include <cassert>\n#include <iostream>\n\nint main() {\n'
+            '  std::cout << "before the check" << std::endl;\n  assert(1 + 1 == 3);\n}\n')
+    s.run("mud test", code=1, timeout=120, has=["1 + 1 == 3", "1 tests failed out of 2"])
+    s.run("mud test report", has=["100% tests passed"])
+    s.run("mud test nothing", code="any")
+    s.run("Remove-Item tests/wrong.cpp; mud test", has=["100% tests passed"])
+    s.note("a second program")
+    s.write("src/bin/weather-import.cpp",
+            '#include <weather/report.hpp>\n#include <iostream>\n\nint main() { std::cout << "imported " << report("Rome") << "\\n"; }\n')
+    s.run("mud run", code="any")
+    s.run("mud run --bin weather-import", has=["imported"])
+    s.run("mud run --bin weather -- Lima", has=["Lima"])
+    s.note("a program that crashes, one that ends with a code, and one that prints a letter outside ASCII")
+    s.write("src/bin/crash.cpp", "int main(int argc, char**) { int* p = argc > 99 ? &argc : nullptr; *p = 1; }\n")
+    s.run("mud run --bin crash", code=None, has=["was ended by an access violation"])
+    s.write("src/bin/crash.cpp", '#include <stdexcept>\n\nint main() { throw std::runtime_error("no such city"); }\n')
+    s.run("mud run --bin crash", code=None, timeout=120, has=["was ended by abort()"])
+    s.write("src/bin/crash.cpp", "int main() { return 3; }\n")
+    s.run("mud run --bin crash", code=3)
+    s.run("Remove-Item src/bin/crash.cpp; mud build")
+
+    s.note("a library of its own")
+    s.cd("..")
+    s.run("mud new units --lib")
+    s.cd("units")
+    s.run("mud test", has=["100% tests passed"])
+    s.run("mud run", code="any")
+    s.cd("../weather")
+    s.run("mud add units --path ../units")
+    s.write("src/bin/weather-import.cpp", '#include <units/units.hpp>\n#include <iostream>\n\n'
+            'int main() { std::cout << "sum " << units::add(2, 3) << "\\n"; }\n')
+    s.run("mud run --bin weather-import", has=["sum 5"])
+    (s.cwd / "../units/src/units.cpp").write_text(
+        '#include "units/units.hpp"\n\nnamespace units {\n\nint add(int a, int b) { return 10 * (a + b); }\n\n}\n')
+    s.note("units.cpp is changed: the sum is ten times itself")
+    s.run("mud run --bin weather-import", has=["sum 50"])
+
+    s.note("release, update, remove")
+    s.run("mud build --release", has=["Finished release"])
+    s.run(".mud\\build\\release\\bin\\weather.exe Cairo", has=["Cairo"])
+    s.run("mud run --release --bin weather -- Quito", has=["Quito"], lacks=["Building"])
+    s.run("mud update")
+    s.run("mud build")
+    s.run("mud remove nlohmann-json")
+    s.run("mud build", code=1, has=["mud add nlohmann-json"])
+    s.write("src/report.cpp", REPORT_CPP.replace("#include <nlohmann/json.hpp>\n", "").replace("nlohmann::json told", "std::string told")
+            .replace('told["city"] = city;', "told += city;").replace('told["check"] = ', "told += ' '; told += std::to_string(")
+            .replace("city.size()));", "city.size())));").replace('told["sqlite"] = ', "told += ").replace("told.dump()", "told"))
+    s.run("mud run --bin weather -- Bern", has=["Bern"])
+    s.run("mud test", has=["100% tests passed"])
+    s.run("mud remove nlohmann-json", code="any")
+
+    s.note("another name for the folder")
+    s.cd("..")
+    s.run("Rename-Item weather forecast")
+    s.cd("forecast")
+    s.run("mud run --bin weather -- Bern", has=["Bern"])
+    s.run("mud run --bin weather -- Bern", has=["Bern"], lacks=["Building", "Configuring"])
+    s.run("Get-ChildItem -Force -Name")
+
+    s.note("another drive, first without the library beside it")
+    target = another_drive() / "work"
+    target.mkdir(exist_ok=True)
+    s.cd("..")
+    s.run(f"Move-Item forecast {str(target)}")
+    s.cwd = target / "forecast"
+    s.run("mud build", code="any")
+    s.run(f"Move-Item {home()}\\source\\repos\\units {str(target)}")
+    s.run("mud run --bin weather -- Bern", has=["Bern"])
+    s.run("mud test", has=["100% tests passed"])
+    s.run("Get-ChildItem -Force -Name")
+    in_every_shell(s, "mud run --bin weather -- Bern", has=["Bern"], lacks=["Building", "Configuring"])
+    s.note("an edit in each shell")
+    for shell in ("Developer Command Prompt", "Git Bash", "PowerShell 7"):
+        s.shell = shell
+        s.write("src/bin/weather-import.cpp", f'#include <iostream>\n\nint main() {{ std::cout << "from {shell}\\n"; }}\n')
+        s.run("mud run --bin weather-import", has=[f"from {shell}"], lacks=["Configuring"])
+    s.note("a fresh build in the prompt whose compiler is for x86")
+    s.shell = "Developer Command Prompt"
+    s.run("mud clean")
+    s.run("mud run --bin weather -- Bern", has=["Bern"], lacks=["Building zlib"])
+    s.run("mud doctor")
+
+
+# ---------------------------------------------------------------- projects of others
+
+
+def theirs(report, number, repository, commit, library, toolchain, program, refused=()):
+    """Somebody's project as it is, then with one library from the store, then as it was. `refused`: what
+    the error says when the project turns the store's version of that library away."""
+    s = Session(report, f"{number} {repository.split('/')[1]}", "PowerShell", home() / "source" / "repos")
+    s.run(f"git clone -q https://github.com/{repository}", timeout=900, slow=600)
+    s.cd(repository.split("/")[1])
+    s.run(f"git checkout -q {commit}")
+    if toolchain:
+        s.env["VCPKG_ROOT"] = "C:\\vcpkg"
+    first = s.run("mud build", code="any", timeout=2100, slow=2000)
+    advised = re.search(r"take it from the index: (mud add [\w-]+)", first.text)
+    if advised:  # the machine lacks a library, and CMake alone stops there too
+        s.run(advised[1])
+        first = s.run("mud build", timeout=2100, slow=2000)
+    if first.code != 0:
+        s.note("the same with CMake alone")
+        cmake = next(Path(os.environ["LOCALAPPDATA"], "mud/tools").glob("cmake-*/**/bin/cmake.exe"))
+        ninja = next(Path(os.environ["LOCALAPPDATA"], "mud/tools").glob("ninja-*/ninja.exe"))
+        given = '-DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ' if toolchain else ""
+        s.shell = "cmd.exe"
+        s.run(f'call "{studio()}\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul && "{cmake}" -S . -B ..\\plain -G Ninja '
+              f'-DCMAKE_MAKE_PROGRAM="{ninja}" -DCMAKE_BUILD_TYPE=Debug {given}&& "{cmake}" --build ..\\plain',
+              code="any", timeout=2100, slow=2000)
+        s.shell = "PowerShell"
+    if toolchain:
+        s.run("mud init", code="any", timeout=1500, slow=1500)
+        s.run("Get-Content mud.toml", code="any")
+        s.run("mud build", timeout=2100, slow=2000)
+    s.run("mud build", lacks=["Configuring"])
+    s.run("mud status", lacks=[] if toolchain else ["this machine"])
+    s.run(program)
+    s.run("mud test", timeout=600, slow=600)
+    s.run(f"mud add {library}")
+    s.run("Get-Content mud.toml")
+    s.run("mud build", timeout=2100, slow=2000, code=1 if refused else 0, has=refused)
+    s.run("mud status", has=["mud store"])
+    if not refused:
+        s.run(program)
+    s.run(f"mud remove {library}")
+    s.run("mud build", timeout=2100, slow=2000)
+    s.run("mud status")
+    s.run("git status --short")
+
+
+def fetching(report):
+    install(report)
+    theirs(report, "72", "microsoft/vcpkg-tool", "934248dd4c69d58e0ed34fe32f8c2524a9423c03", "fmt", False,
+           "mud run --bin vcpkg -- version")
+
+
+def manifests(report):
+    install(report)
+    subprocess.run(["git", "-C", "C:/vcpkg", "pull", "-q"], check=False)
+    subprocess.run(["C:/vcpkg/bootstrap-vcpkg.bat", "-disableMetrics"], check=False)
+    theirs(report, "73", "microsoft/cppgraphqlgen", "7df6c3f5dd97e4601335ab589b8ea656ea756abd", "pegtl", True,
+           "mud run --bin schemagen -- --version", refused=["the project asks for `pegtl` 3.2.7"])
+
+
+# ---------------------------------------------------------------- what goes wrong
+
+
+def odd(report):
+    install(report)
+    top = home() / "odd"
+    for number, (folder, shell) in enumerate((
+            ("C++ projects", "PowerShell"), ("R&D 100% done", "cmd.exe"), ("it's (mine) #1", "PowerShell"),
+            ("Проекты 日本語", "PowerShell"), ("[work] $HOME", "cmd.exe"), ("a, b=c", "PowerShell"),
+            ("bang! ^caret @at", "cmd.exe"))):
+        s = Session(report, f"74 a folder's name {number}", shell, top / folder)
+        s.run("mud new hello")
+        s.cd("hello")
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+        s.write("src/more.cpp", "int more() { return 1; }\n")
+        s.write("tests/adds.cpp", "int more();\n\nint main() { return more() - 1; }\n")
+        s.run("mud run", has=["hello from fmt"])
+        s.run("mud test", has=["100% tests passed"])
+        s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
+
+    s = Session(report, "75 a folder that CMake cannot have", "PowerShell", top / "a;b")
+    s.run("mud new hello")
+    s.cd("hello")
+    s.run("mud build", code=1, has=["has a `;`"], lacks=["CMake Error"])
+    s = Session(report, "75 mud init in a folder", "PowerShell", top / "C++ Projects 2" / "My App")
+    s.run("mud init", code="any")
+
+    cloud = home() / "OneDrive - Contoso GmbH" / "Documents"
+    s = Session(report, "76 subst and OneDrive", "cmd.exe", cloud)
+    s.run("mud new cloud")
+    s.cd("cloud")
+    s.run("mud add fmt")
+    s.write("src/main.cpp", FMT_MAIN)
+    s.write("include/cloud/a.hpp", "#pragma once\ninline int a() { return 1; }\n")
+    s.write("tests/a.cpp", "#include <cloud/a.hpp>\n\nint main() { return a() - 1; }\n")
+    s.run("mud test", has=["100% tests passed"])
+    s.run(f'subst X: "{cloud}"')
+    s.cwd = Path("X:/cloud")
+    s.run("mud run", has=["hello from fmt"])
+    s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
+    s.note("the header is changed: the test has to fail")
+    s.write("include/cloud/a.hpp", "#pragma once\ninline int a() { return 2; }\n")
+    s.run("mud test", code=1, has=["0% tests passed"])
+    s.run("mud clean")
+    s.run("mud build")
+    s.write("include/cloud/a.hpp", "#pragma once\ninline int a() { return 1; }\n")
+    s.run("mud test", has=["100% tests passed"])
+    s.run("dir /a /b")
+    s.cwd = cloud / "cloud"
+    s.run("mud run", has=["hello from fmt"])
+    s.run("dir /a /b")
+    s.note("a link to the folder, as OneDrive's own is one, and files that are read-only")
+    s.cwd = home()
+    s.run(f'mklink /D cloud-link "{cloud}"')
+    s.cwd = home() / "cloud-link" / "cloud"
+    s.run("attrib +R mud.* & attrib +R /S src\\*.*")
+    s.run("mud run", has=["hello from fmt"])
+    s.run("mud add zlib", code=1, has=["is read-only"])
+    s.run("attrib -R mud.* & attrib -R /S src\\*.*")
+    s.run("mud add zlib")
+    s.run("mud test", has=["100% tests passed"])
+    s.run("mud clean")
+    s.run("subst X: /D")
+
+    s = Session(report, "77 a file held open", "PowerShell", top / "held")
+    s.run("mud new held")
+    s.cd("held")
+    s.run("mud add fmt")
+    s.write("src/main.cpp", FMT_MAIN)
+    s.write("src/part.cpp", "int part() { return 0; }\n")
+    s.run("mud build")
+    inside = s.cwd / ".mud/build/dev"
+    held_files = [s.cwd / "compile_commands.json", s.cwd / "mud.lock", *inside.glob(".ninja_*"), inside / "CMakeCache.txt",
+                  inside / "build.ninja", inside / "bin/held.exe", *inside.glob("**/part.cpp.obj"), *inside.glob("**/held.lib"),
+                  *(s.cwd / ".mud").glob("*.*"), s.cwd / ".mud/lock"]
+    for turn, path in enumerate(path for path in dict.fromkeys(held_files) if path.is_file()):
+        s.note(f"{path.relative_to(s.cwd)} is held")
+        s.write("src/part.cpp", f"int part() {{ return {turn + 1}; }}\nint more_{turn}() {{ return 0; }}\n")
+        s.write("src/main.cpp", FMT_MAIN + f"// {turn}\n")
+        library = ("zlib", "doctest", "cli11")[turn % 3]
+        with held(path):
+            for line in ("mud build", f"mud add {library}", "mud build"):
+                shown = s.run(line, code="any", timeout=60)
+                if shown.code != 0 and "  help: " not in shown.text:
+                    s.problem(line, "does not say what to do")
+        s.note("it is free")
+        s.run("mud run", has=["hello from fmt"])
+        s.run(f"mud remove {library}", code="any")
+    s.note("another terminal is in the build folder")
+    other = subprocess.Popen(["cmd.exe", "/k"], cwd=inside / "bin", stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+    s.run("mud clean", code="any")
+    other.kill()
+    other.wait()
+    s.run("mud run", has=["hello from fmt"])
+
+    s = Session(report, "79 one project in two terminals", "PowerShell", top / "both")
+    s.run("mud new both")
+    s.cd("both")
+    s.run("mud add fmt")
+    s.write("src/main.cpp", FMT_MAIN)
+    for part in range(12):
+        s.write(f"src/part{part}.cpp", f"#include <iostream>\n#include <regex>\n\nbool part{part}() "
+                f'{{ return std::regex_match("{part}", std::regex("[0-9]+")); }}\n')
+    for first, second in (("mud run", "mud run"), ("mud build", "mud clean"), ("mud build", "mud build --release"),
+                          ("mud build", "mud add zlib"), ("mud test", "mud status")):
+        s.note(f"`{first}` and, four seconds later, `{second}`")
+        for part in range(12):
+            with open(s.cwd / f"src/part{part}.cpp", "a", encoding="utf-8") as out:
+                out.write("// again\n")
+        one = s.begin(first)
+        time.sleep(4)
+        two = s.begin(second)
+        s.end(first, one)
+        s.end(second, two)
+    s.run("mud run", has=["hello from fmt"])
+    s.note("a server runs in one terminal while the other builds")
+    s.write("src/main.cpp", '#include <chrono>\n#include <iostream>\n#include <thread>\n\nint main() {\n'
+            '  std::cout << "serving" << std::endl;\n  std::this_thread::sleep_for(std::chrono::seconds(45));\n}\n')
+    s.run("mud build")
+    one = s.begin("mud run")
+    time.sleep(10)
+    s.run("mud build", lacks=["error:"])
+    s.write("src/main.cpp", FMT_MAIN)
+    s.run("mud run", code="any")
+    s.end("mud run", one)
+    s.run("mud run", has=["hello from fmt"])
+
+
+# As the user who is no administrator, whom Windows holds to what a folder allows.
+
+
+def rights(report):
+    install(report)
+    store = Path(os.environ["LOCALAPPDATA"], "mud")
+    s = Session(report, "78 no rights to the store", "cmd.exe", home() / "rights")
+    s.run("mud new rights")
+    s.cd("rights")
+    s.run("mud add fmt")
+    s.write("src/main.cpp", FMT_MAIN)
+    s.run("mud run", has=["hello from fmt"])
+    s.note(f"{store} may be read and not written")
+    s.run(f'icacls "{store}" /inheritance:r /grant:r "%USERNAME%:(OI)(CI)(RX)" /q')
+    s.run("mud doctor", code=1, has=["MUD_HOME"])
+    s.run("mud build --release", code=1, has=["MUD_HOME"])
+    s.run("mud build", code="any")
+    s.run("mud add zlib", code="any")
+    s.run("mud status")
+    s.run("mud search zlib")
+    s.note("what the message advises: another folder")
+    s.run("set MUD_HOME=%USERPROFILE%\\mud-home&& mud run", has=["hello from fmt"])
+    s.run(f'icacls "{store}" /reset /q')
+    s.run("mud run", has=["hello from fmt"])
+
+
+# ---------------------------------------------------------------- the compilers of a machine
+
+
+def compilers(report):
+    install(report)
+    mingw = "C:\\mingw64\\bin"
+    llvm = "C:\\Program Files\\LLVM\\bin"
+
+    def project(s, name, **expected):
+        s.run(f"mud new {name}")
+        s.cd(name)
+        s.run("mud run", **expected)
+        s.run("mud add fmt")
+        s.write("src/main.cpp", FMT_MAIN)
+
+    s = Session(report, "82 MinGW first on PATH", "PowerShell", home() / "mingw")
+    s.env["PATH"] = f"{mingw};{s.env['PATH']}"
+    s.run("g++ --version")
+    s.run("mud doctor")
+    project(s, "first", has=["Hello from first!"])
+    s.run("mud run", has=["hello from fmt"])
+    s.note("as docs/compilers.md chooses one")
+    s.run("$env:CC = 'gcc'; $env:CXX = 'g++'; mud doctor", lacks=["fail "])
+    s.run("$env:CC = 'gcc'; $env:CXX = 'g++'; mud run", has=["hello from fmt"])
+    s.run("$env:CXX = 'g++'; mud run", code="any")
+    s.run("mud run", has=["hello from fmt"])
+
+    installer = Path("C:/Program Files (x86)/Microsoft Visual Studio/Installer")
+    instances = Path("C:/ProgramData/Microsoft/VisualStudio/Packages/_Instances")
+    shutil.move(instances, SHARED / "instances-2025")
+    installer.rename(installer.with_name("Installer-aside"))
+    s = Session(report, "83 only clang-cl", "PowerShell", home() / "clang")
+    s.note("a machine with LLVM and no Visual Studio")
+    s.env["PATH"] += f";{llvm}"
+    s.run("clang-cl --version")
+    s.run("mud doctor", code="any")
+    s.run("mud new only")
+    s.cd("only")
+    s.run("mud build", code="any")
+    s.run("$env:CC = 'clang-cl'; $env:CXX = 'clang-cl'; mud doctor", code="any")
+    s.run("$env:CC = 'clang-cl'; $env:CXX = 'clang-cl'; mud build", code="any")
+    s.run("$env:CC = 'clang'; $env:CXX = 'clang++'; mud build", code=1, has=["Visual Studio is not installed"])
+
+    s = Session(report, "84 only MinGW", "PowerShell", home() / "mingw-only")
+    s.env["PATH"] = f"{mingw};{s.env['PATH']}"
+    s.run("mud doctor", code="any")
+    s.run("mud new only")
+    s.cd("only")
+    s.run("mud run", code=1, has=["set CC to gcc and CXX to g++"])
+    s.note("a new window with CC and CXX set")
+    s.env.update(CC="gcc", CXX="g++")
+    s.run("mud doctor", code="any")
+    s.run("mud run", has=["Hello from only!"])
+    s.run("mud add fmt zlib")
+    s.write("src/main.cpp", FMT_MAIN)
+    s.write("tests/adds.cpp", "int main() { return 0; }\n")
+    s.run("mud run", has=["hello from fmt"])
+    s.run("mud test", has=["100% tests passed"])
+    s.run("mud build --release")
+
+    s = Session(report, "86 only Visual Studio 2019", "PowerShell", home() / "vs2019")
+    installer.with_name("Installer-aside").rename(installer)
+    subprocess.run(["curl.exe", "-fsSLo", "C:/first-hour/vs2019.exe", "https://aka.ms/vs/16/release/vs_buildtools.exe"], check=True)
+    subprocess.run(["C:/first-hour/vs2019.exe", "--quiet", "--wait", "--norestart", "--nocache", "--add",
+                    "Microsoft.VisualStudio.Workload.VCTools", "--includeRecommended"], check=False)
+    s.note(f"installed: {vswhere('-all', '-products', '*', '-property', 'displayName')}")
+    s.run("mud doctor")
+    project(s, "older", has=["Hello from older!"])
+    s.write("tests/adds.cpp", "int main() { return 0; }\n")
+    s.run("mud run", has=["hello from fmt"])
+    s.run("mud test", has=["100% tests passed"])
+    s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8").replace("cpp = 20", "cpp = 23"))
+    s.run("mud build", code="any")
+    s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8").replace("cpp = 23", "cpp = 26"))
+    s.run("mud build", code=1, has=["asks for C++26"])
+    s.run("mud build -v", code=1)
+    s.note("without git")
+    s.write("mud.toml", (s.cwd / "mud.toml").read_text(encoding="utf-8").replace("cpp = 26", "cpp = 20"))
+    path = s.env["PATH"]
+    s.env["PATH"] = ";".join(folder for folder in path.split(";") if "Git" not in folder)
+    s.env["MUD_HOME"] = str(home() / "home-no-git")
+    s.run("mud build", code=1, has=["winget install Git.Git"])
+    s.env["PATH"] = path
+    del s.env["MUD_HOME"]
+
+    s = Session(report, "87 the advice, in cmd.exe", "cmd.exe", home() / "advice")
+    shutil.move(instances, SHARED / "instances-2019")
+    installer.rename(installer.with_name("Installer-aside"))
+    s.run("mud new hello")
+    s.cd("hello")
+    said = s.run("mud build", code=1, has=["winget"])
+    installer.with_name("Installer-aside").rename(installer)
+    s.env["PATH"] += ";" + os.path.expandvars("%LOCALAPPDATA%\\Microsoft\\WindowsApps")
+    told = re.search(r"`(winget install [^`]*)`", said.text)
+    if told:
+        s.run(told[1] + " --accept-source-agreements --accept-package-agreements", code="any", timeout=1200, slow=900)
+    s.run("mud run", has=["Hello from hello!"])
+    s.note("these Build Tools have no compiler for ARM64")
+    s.write("arm.cmake", "set(CMAKE_SYSTEM_NAME Windows)\nset(CMAKE_SYSTEM_PROCESSOR ARM64)\n")
+    s.run("mud build --toolchain arm.cmake", code=1, has=["Visual Studio Installer"])
+
+
+PARTS = {part.__name__: part for part in (start, documents, stranger, existing, faults, paths, tools,
+                                         grow, fetching, manifests, odd, rights, compilers)}
 
 
 # ---------------------------------------------------------------- setting up
@@ -779,7 +1294,7 @@ def main():
     out = SHARED / "out"
     try:
         for part in given.parts:
-            if part == "stranger":
+            if part in ("stranger", "rights"):
                 as_stranger(["-I", str(SHARED / "repo/tests/first_hour/sessions.py"), "--out", str(out), part])
             else:
                 play([part], out)

@@ -154,6 +154,41 @@ std::string installable_path(std::string_view relative) {
   return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + cmake_escaped_in_expression(relative) + ">\"";
 }
 
+// The debug runtime of Visual C++ tells of a failed assert() and of an exception that nothing catches in
+// a window that waits for an answer, which a run of tests or a build server never gives. A source of
+// mud's own in each program and test has it write to the standard error output instead, and end the
+// program as a release build ends, before main() and what runs ahead of it.
+std::string no_window_text(std::string_view extension) {
+  const std::string file = "\"${CMAKE_CURRENT_BINARY_DIR}/mud-no-window." + std::string(extension) + "\"";
+  return "\nif(MSVC AND MUD_PROFILE STREQUAL \"dev\")\n"
+         "  # A program that aborts says so and ends, and opens no window that waits.\n"
+         "  file(CONFIGURE OUTPUT " + file + " CONTENT [=[\n"
+         "#include <crtdbg.h>\n"
+         "#include <intrin.h>\n"
+         "#include <io.h>\n"
+         "#include <signal.h>\n"
+         "static void __cdecl mud_aborted(int signal_number) {\n"
+         "  (void)signal_number;\n"
+         "  _write(2, \"\\n\", 1); // after `abort() has been called`, which does not end its line\n"
+         "  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release\n"
+         "}\n"
+         "static int __cdecl mud_no_window(void) {\n"
+         "  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);\n"
+         "  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);\n"
+         "  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);\n"
+         "  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);\n"
+         "  signal(SIGABRT, mud_aborted);\n"
+         "  return 0;\n"
+         "}\n"
+         "#pragma section(\".CRT$XIU\", long, read)\n"
+         "__declspec(allocate(\".CRT$XIU\")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;\n"
+         "]=] @ONLY)\n"
+         "  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)\n"
+         "    target_sources(${_mud_target} PRIVATE " + file + ")\n"
+         "  endforeach()\n"
+         "endif()\n";
+}
+
 // How the package is built: on its own, as an installed dependency, or as a member of a workspace.
 enum class Form { project, installable, member };
 
@@ -274,6 +309,9 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   out += "set(MUD_BINS " + names_of(package.executables) + ")\n";
   out += "set(MUD_TESTS " + names_of(package.tests) + ")\n";
   out += "set(MUD_TARGETS " + (all.empty() ? std::string("\"\"") : all) + ")\n";
+  if (!package.executables.empty() || !package.tests.empty()) {
+    out += no_window_text(shape.needs_cxx(package.script.has_value()) ? "cpp" : "c");
+  }
   return out;
 }
 

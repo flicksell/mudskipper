@@ -142,7 +142,7 @@ The machine's copy is recognised by what found it (a package, module or variable
 
 A package that stays on the machine may have been made for the machine's copy of a library that has moved: the machine's SDL2_mixer says it needs the shared SDL2, and the store's is static. CMake then refuses to link both ("The INTERFACE_SDL2_SHARED property of ... does not agree"), and the help names the package to move as well.
 
-**A module of the project's that looks for nothing.** A lookup that a `Find<Name>.cmake` of the project answers, whose text has no `find_*`, pkg-config, `include` or `execute_process` call, found nothing on the machine: the project builds that library itself, and has the module for its own `find_package(<Name>)` calls (fineftp-server). It is not counted.
+**A module of the project's that looks for nothing.** A lookup that a `Find<Name>.cmake` of the project answers, whose text has no `find_library`, `find_path`, `find_file`, `find_program`, pkg-config, `include` or `execute_process` call, found nothing on the machine. What it asks `find_package` or `FetchContent` for is looked up and counted under its own name (vcpkg-tool's `FindLibCURL.cmake`). A project that builds a library itself has such a module for its own `find_package(<Name>)` calls (fineftp-server). The module's own name is not counted.
 
 ### Packages that move together
 
