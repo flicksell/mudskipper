@@ -806,7 +806,8 @@ TEST_CASE("test builds, then runs CTest in the build directory") {
   const auto ctest_call = [&](Call extra = {}) {
     Call call = {"ctest", "--test-dir", f.build_dir().generic_string(), "--output-on-failure"};
 #ifdef _WIN32
-    call.insert(call.end(), {"--output-junit", (f.build_dir() / "mud-tests.xml").generic_string()});
+    call.insert(call.end(), {"--output-junit", (f.build_dir() / "mud-tests.xml").generic_string(),
+                             "--interactive-debug-mode", "0"});
 #endif
     call.insert(call.end(), extra.begin(), extra.end());
     return call;
