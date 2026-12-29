@@ -1,174 +1,50 @@
 name: Held-out checks
 
-# Follow-up jobs of the held-out sweeps. Each round replaced the jobs of the one before (runs
-# 51223958655 and 51225061404 for docs/notes/held-out-2.md, 51240801240 for moving-over.md,
-# 51454011111, 51559661275 and 51570713912 for held-out-3.md). This one: the 27 `mud add` trials of
-# held-out-3.md again (tests/sweep/moved.py), and every entry of the index moved into an open
-# project (tests/sweep/platform_pairs.py). Started by hand. Nothing fails the jobs: the tables are
-# the result.
+# A test program that does not find a DLL of its project, under `mud test` and under CTest alone.
 on:
   workflow_dispatch:
-    inputs:
-      projects:
-        description: "Projects of held-out-2.toml and held-out-3.toml: their `mud add` trials and nothing else (empty: all the jobs). Spaces between jobs, commas between the projects of one job"
-        required: false
-        default: ""
-        type: string
 
 permissions:
   contents: read
 
-env:
-  # Run 51586125709 had all 16 projects of the note. Since then only what a library made against
-  # the platform is taken for has changed: the two projects with glew again, and two others.
-  PROJECTS: ${{ inputs.projects || 'slop widelands julius libvncserver' }}
-
 jobs:
-  mud:
-    name: Build mud
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      projects: ${{ steps.list.outputs.projects }}
+  windows:
+    name: A missing DLL
+    runs-on: windows-2022
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - id: list
-        run: |
-          python3 tests/sweep/test_moved.py
-          python3 - >> "$GITHUB_OUTPUT" <<'PY'
-          import json, os
-          groups = [{"id": g.replace(",", "-"), "projects": g.replace(",", " ")} for g in os.environ["PROJECTS"].split()]
-          print("projects=" + json.dumps(groups))
-          PY
       - uses: ./.github/actions/build-mud
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: { name: mud-check, path: build/mud, retention-days: 3 }
-
-  add:
-    name: ${{ matrix.group.projects }}
-    needs: mud
-    runs-on: ubuntu-24.04
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      max-parallel: 8
-      matrix:
-        group: ${{ fromJSON(needs.mud.outputs.projects) }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: mud-check, path: mud-bin }
-      - name: Free disk space
-        run: |
-          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 60 ]; then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-          fi
       - shell: bash
-        env: { GROUP: "${{ matrix.group.projects }}" }
-        # The container of sweep-system.yml, one for each project: what a setup installs stays in it.
-        # libvncserver has Ubuntu's Meson, which glib finds old. The index is the one in mud, with the
-        # tools of tests/sweep/index-tools.
         run: |
-          chmod +x mud-bin/mud
-          status=0
-          cp -r index moved-index
-          cp -r tests/sweep/index-tools/libraries moved-index/
-          for PROJECT in $GROUP; do
-          case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
-          export PROJECT TOOLS
-          docker run --rm -i -e PROJECT -e TOOLS -e MUD_REGISTRY=/w/moved-index -e DEBIAN_FRONTEND=noninteractive \
-            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH' || status=1
-          set -euo pipefail
-          apt-get update -q > /dev/null
-          apt-get install -y -q --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
-            bison flex pkg-config ${TOOLS} \
-            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
-            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev \
-            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev \
-            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
-          mkdir -p /s/h /s/w
-          export MUD_HOME=/s/h
-          python3 -u tests/sweep/moved.py --mud mud-bin/mud --file tests/sweep/held-out-2.toml \
-            --file tests/sweep/held-out-3.toml --cap 150 --work /s/w --out moved "$PROJECT"
-          chmod -R a+rwX moved
-          SH
-          done
-          exit $status
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
-        with: { name: "moved-${{ matrix.group.id }}", path: moved, retention-days: 90 }
-
-  tests:
-    name: Tests of moving over
-    if: inputs.projects == ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Unit tests
-        run: |
-          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
-          cmake -S . -B build -G Ninja && cmake --build build
-          ./build/mud_unit
-      - name: End-to-end tests
-        run: |
-          status=0
-          for file in moved_back move_over open_build adoption deps_split wrapped_ux wrapped_tools; do
-            python3 tests/e2e/run.py --mud build/mud --jobs 0 --file "test_${file}.py" || status=1
-          done
-          exit $status
-
-  platform:
-    name: Index entries and the platform (${{ matrix.shard }}/3)
-    if: inputs.projects == ''
-    needs: mud
-    runs-on: ubuntu-24.04
-    timeout-minutes: 340
-    strategy:
-      fail-fast: false
-      matrix: { shard: [1, 2, 3] }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { name: mud-check, path: mud-bin }
-      - name: Free disk space
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-      - shell: bash
-        env: { SHARD: "${{ matrix.shard }}/3" }
-        run: |
-          chmod +x mud-bin/mud
-          docker run --rm -i -e SHARD -e MUD_INDEX=builtin -e DEBIAN_FRONTEND=noninteractive \
-            -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
-          set -euo pipefail
-          apt-get update -q > /dev/null
-          apt-get install -y -q --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates curl git python3 xz-utils bzip2 unzip file \
-            bison flex gperf nasm perl m4 autoconf automake libtool pkg-config pipx \
-            libgl-dev libopengl-dev libegl-dev libglx-dev libgles-dev libdrm-dev libgbm-dev libxxf86vm-dev \
-            libx11-dev libxext-dev libxcursor-dev libxfixes-dev libxi-dev libxinerama-dev libglu1-mesa-dev \
-            libxrandr-dev libxrender-dev libxss-dev libxtst-dev libxkbcommon-dev libvulkan-dev \
-            libwayland-dev wayland-protocols libasound2-dev libpulse-dev libudev-dev libdbus-1-dev > /dev/null
-          pipx install meson > /dev/null
-          export PATH="${HOME}/.local/bin:${PATH}" MUD_HOME=/s/h; mkdir -p /s/h /s/p
-          python3 -u tests/sweep/platform_pairs.py --mud mud-bin/mud --work /s/p --out pairs --shard "$SHARD"
-          chmod -R a+rwX pairs
-          SH
-          cat pairs/*.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
-        with: { name: "pairs-${{ matrix.shard }}", path: pairs, retention-days: 90 }
-
-  table:
-    name: Table
-    needs: [mud, add]
-    if: ${{ !cancelled() && needs.mud.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with: { pattern: moved-*, path: results }
-      - run: |
-          python3 tests/sweep/moved.py --merge results --out table.md ${PROJECTS//,/ }
-          cat table.md >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p /c/t/p/lib /c/t/p/tests && cd /c/t/p
+          printf 'cmake_minimum_required(VERSION 3.20)\nproject(p C CXX)\nenable_testing()\nadd_library(l SHARED lib/l.c)\nadd_subdirectory(tests)\nset_target_properties(l PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)\n' > CMakeLists.txt
+          printf '__declspec(dllexport) int l(void) { return 0; }\n' > lib/l.c
+          printf 'add_executable(t t.c)\ntarget_link_libraries(t l)\nadd_test(NAME missing COMMAND ./t)\nadd_executable(a a.cpp)\nadd_test(NAME aborts COMMAND ./a)\nadd_executable(s a.cpp)\ntarget_compile_definitions(s PRIVATE ASSERT)\nadd_test(NAME asserts COMMAND ./s)\n' > tests/CMakeLists.txt
+          printf 'int l(void);\nint main(void) { return l(); }\n' > tests/t.c
+          printf '#include <cassert>\n#include <cstdlib>\nint main() {\n#ifdef ASSERT\n  assert(false);\n#else\n  std::abort();\n#endif\n}\n' > tests/a.cpp
+          cat > /c/t/try.py <<'PY'
+          import glob, os, subprocess, sys, time
+          mud = sys.argv[1]
+          def go(name, cmd, cwd=None, env=None):
+              t = time.time()
+              p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+              try:
+                  out, _ = p.communicate(timeout=40); how = f"exit {p.returncode:#x}"
+              except subprocess.TimeoutExpired:
+                  print(subprocess.run(["tasklist", "/v", "/fo", "csv"], capture_output=True, text=True, errors="replace").stdout and "\n".join(l for l in subprocess.run(["tasklist", "/v", "/fo", "csv"], capture_output=True, text=True, errors="replace").stdout.splitlines() if any(w in l.lower() for w in ("t.exe", "a.exe", "s.exe", "ctest", "mud", "csrss", "werfault"))))
+                  subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+                  out, _ = p.communicate(); how = "HANGS"
+              print(f"== {name}: {how} after {time.time() - t:.1f}s\n{out[-1500:]}", flush=True)
+          go("mud build", [mud, "build"], "C:/t/p")
+          b = "C:/t/p/.mud/build/dev"
+          go("the program", [b + "/tests/t.exe"], b + "/tests")
+          own = glob.glob(os.environ["MUD_HOME"] + "/tools/cmake-*/**/bin/ctest.exe", recursive=True)[0]
+          for test in ("missing", "aborts", "asserts"):
+              go(test + ", ctest of the machine", ["ctest", "--test-dir", b, "-R", test])
+              go(test + ", ctest of mud", [own, "--test-dir", b, "-R", test])
+              go(test + ", ctest of mud, output on failure", [own, "--test-dir", b, "-R", test, "--output-on-failure"])
+              go(test + ", mud test", [mud, "test", test], "C:/t/p")
+          PY
+          export MUD_HOME=C:/t/h MUD_INDEX=builtin
+          python /c/t/try.py "$GITHUB_WORKSPACE/build/mud.exe"
