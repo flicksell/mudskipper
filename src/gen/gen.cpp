@@ -154,6 +154,31 @@ std::string installable_path(std::string_view relative) {
   return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + cmake_escaped_in_expression(relative) + ">\"";
 }
 
+// The debug runtime of Visual C++ tells of a failed assert() and of an uncaught exception in a window
+// that waits for an answer, which a run of tests never gives. A source of mud's own in each test has
+// it write to the standard error output instead, before main() and what runs ahead of it.
+std::string test_report_text(std::string_view extension) {
+  const std::string file = "\"${CMAKE_CURRENT_BINARY_DIR}/mud-test-report." + std::string(extension) + "\"";
+  return "\nif(MSVC AND MUD_PROFILE STREQUAL \"dev\")\n"
+         "  # What a failed test says is printed, not shown in a window that waits.\n"
+         "  file(CONFIGURE OUTPUT " + file + " CONTENT [=[\n"
+         "#include <crtdbg.h>\n"
+         "static int __cdecl mud_test_report(void) {\n"
+         "  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);\n"
+         "  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);\n"
+         "  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);\n"
+         "  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);\n"
+         "  return 0;\n"
+         "}\n"
+         "#pragma section(\".CRT$XIU\", long, read)\n"
+         "__declspec(allocate(\".CRT$XIU\")) int(__cdecl* mud_test_report_first)(void) = mud_test_report;\n"
+         "]=] @ONLY)\n"
+         "  foreach(_mud_target IN LISTS MUD_TESTS)\n"
+         "    target_sources(${_mud_target} PRIVATE " + file + ")\n"
+         "  endforeach()\n"
+         "endif()\n";
+}
+
 // How the package is built: on its own, as an installed dependency, or as a member of a workspace.
 enum class Form { project, installable, member };
 
@@ -274,6 +299,9 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   out += "set(MUD_BINS " + names_of(package.executables) + ")\n";
   out += "set(MUD_TESTS " + names_of(package.tests) + ")\n";
   out += "set(MUD_TARGETS " + (all.empty() ? std::string("\"\"") : all) + ")\n";
+  if (!package.tests.empty()) {
+    out += test_report_text(shape.needs_cxx(package.script.has_value()) ? "cpp" : "c");
+  }
   return out;
 }
 

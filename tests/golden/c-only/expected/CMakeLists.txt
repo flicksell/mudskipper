@@ -48,6 +48,25 @@ set(MUD_LIB cee)
 set(MUD_BINS bin_cee)
 set(MUD_TESTS test_twice)
 set(MUD_TARGETS cee bin_cee test_twice)
+
+if(MSVC AND MUD_PROFILE STREQUAL "dev")
+  # What a failed test says is printed, not shown in a window that waits.
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-test-report.c" CONTENT [=[
+#include <crtdbg.h>
+static int __cdecl mud_test_report(void) {
+  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  return 0;
+}
+#pragma section(".CRT$XIU", long, read)
+__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_test_report_first)(void) = mud_test_report;
+]=] @ONLY)
+  foreach(_mud_target IN LISTS MUD_TESTS)
+    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-test-report.c")
+  endforeach()
+endif()
 # [build] warnings = "default", warnings-as-errors = true
 if(CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   set(_mud_warnings /W3 /WX)
