@@ -1,13 +1,13 @@
 #!/bin/sh
-# Proposes mud 0.1.0 to winget: opens a pull request at microsoft/winget-pkgs with the three files
-# in manifests/, from a fork in the account that gh is signed in to. docs/notes/release.md says
-# what comes before and after. Run it once, from any folder:
+# Proposes mud to winget: opens a pull request at microsoft/winget-pkgs with the three files in
+# manifests/, whose folder names the version, from a fork in the account that gh is signed in to.
+# docs/notes/release.md says what comes before and after. Run it once, from any folder:
 #
 #   sh .github/release/winget/submit.sh
 set -eu
 
 cd "$(dirname "$0")"
-version=0.1.0
+version=$(ls manifests/f/Flicksell/Mudskipper)
 title="New package: Flicksell.Mudskipper version $version"
 branch=Flicksell.Mudskipper-$version
 fork=$(gh api user --jq .login)/winget-pkgs

@@ -30,6 +30,11 @@ class Distributions(unittest.TestCase):
             name = re.split(r"[ ,]", system)[0]
             self.assertIn(f'"{name}"', script)
 
+    def test_a_release_is_tested_on_alpine_with_the_documented_packages(self):
+        given = commands("platforms.md")["Alpine"][0].removeprefix("apk add ")
+        text = (REPO / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn(f"prepare: apk add --no-cache {given} > /dev/null\n", text)
+
     def test_the_command_for_windows_is_the_one_of_the_table(self):
         page = (REPO / "docs" / "cross-platform.md").read_text(encoding="utf-8")
         self.assertIn(commands("platforms.md")["Debian, Ubuntu"][1], page)
