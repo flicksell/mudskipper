@@ -65,7 +65,7 @@ Fetching a pinned source into `src/<name>-<source id>/`:
 
    - Folders and files are written first, into a folder that holds no link of any kind, under names checked as above. So no name leads elsewhere.
    - A hard link becomes a file of its own: a copy of an earlier entry of the same archive. One to anything else is an error. No hard link is ever made, so nothing outside can change with a file that was unpacked.
-   - Symbolic links are made last, after everything else is written, and nothing is written after them. One that is absolute, or that leads outside, is an error, and so is one with a name that another entry uses as a folder. On Windows, one the user has no right to make is left out. Zip archives with symbolic links are refused.
+   - Symbolic links are made last, after everything else is written, and nothing is written after them. One that is absolute, or that leads outside, is an error, and so is one with a name that another entry uses as a folder. On Windows, one the user has no right to make is left out. A zip archive's are those of its entries that Unix mode bits say are links; GitHub's archives of a repository with links have them.
    - A device, a named pipe, a sparse file or an entry of any other kind is an error. The `._<name>` files in which macOS' `tar` keeps extended attributes are left out.
    - Files get their executable bits and their time, and never write permission for others.
    - The finished tree is then read again: it may hold files, folders and symbolic links that stay inside it when followed, and nothing else (on Windows, no other reparse point).

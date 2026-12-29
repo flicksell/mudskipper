@@ -205,6 +205,23 @@ class WindowsConsole(MudTestCase):
             self.assertIn(f"error: test `{name}` was ended by {aborted}\n", tested.err, msg=repr(tested))
         self.assertNotIn("`one` was ended", tested.err)
 
+    def test_a_test_that_does_not_find_a_dll_fails_and_opens_no_window(self):
+        """libheif and zenoh-pico: their tests are in another folder than their DLL. The window that
+        Windows opened for it stood until CTest's limit, 25 minutes for each test."""
+        proj = self.make_project("no-dll", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(p C)\nenable_testing()\n"
+                              "add_library(l SHARED l.c)\n"
+                              "set_target_properties(l PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/elsewhere)\n"
+                              "add_executable(t t.c)\ntarget_link_libraries(t l)\nadd_test(NAME t COMMAND t)\n"
+                              "set_tests_properties(t PROPERTIES TIMEOUT 60)\n",
+            "l.c": "__declspec(dllexport) int l(void) { return 0; }\n",
+            "t.c": "int l(void);\nint main(void) { return l(); }\n"})
+        self.assertOk(self.mud("build", cwd=proj))
+        tested = self.mud("test", cwd=proj, timeout=300)
+        self.assertExit(tested, 1)
+        self.assertIn("0xc0000135", tested.out.lower(), msg=repr(tested))
+        self.assertNotIn("Timeout", tested.out, msg=repr(tested))
+
     def test_a_path_that_is_too_long_is_the_reason_given(self):
         deep = self.tmp
         while len(str(deep)) < 235:

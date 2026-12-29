@@ -9,6 +9,11 @@ on:
         required: false
         default: ""
         type: string
+      projects:
+        description: "The projects, of PROJECTS in speed.py, as a JSON list with the ones of one job in a string"
+        required: false
+        default: '["llama.cpp openttd", "mixxx", "itk"]'
+        type: string
 
 permissions:
   contents: read
@@ -63,7 +68,7 @@ jobs:
       fail-fast: false
       matrix:
         system: [linux, windows]
-        projects: [llama.cpp openttd, mixxx, itk]
+        projects: ${{ fromJSON(inputs.projects) }}
         include:
           - { system: linux, os: ubuntu-24.04 }
           - { system: windows, os: windows-latest }

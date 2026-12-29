@@ -3143,6 +3143,18 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       if (!written_declarations) {
         written_declarations = written_declarations_of(options.project_root);
+        // And those of the profile's last configure, which no file may spell out (CPM.cmake's):
+        // without them it would be told of none, stop at each, and run a second time.
+        if (has_requests(hook_dir)) {
+          if (auto requests = read_requests(hook_dir)) {
+            std::erase_if(*requests, [](const Request& request) {
+              return request.kind != Request::Kind::fetch_content || request.url.empty();
+            });
+            for (Declaration& made : declarations_of(options.project_root, *requests)) {
+              written_declarations->push_back(std::move(made));
+            }
+          }
+        }
       }
       // Why libraries that nobody touched are built again.
       const int built_with = state.store_abi.try_emplace(profile_name, 13).first->second;
@@ -4266,6 +4278,9 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
       std::error_code error;
       fs::remove(results, error);
       ctest.args.insert(ctest.args.end(), {"--output-junit", results.generic_string()});
+      // Else CTest lets Windows open its error window for a test that crashes or does not find a
+      // DLL, and waits until somebody closes it.
+      ctest.args.insert(ctest.args.end(), {"--interactive-debug-mode", "0"});
     }
     if (!chosen.empty()) {
       ctest.args.insert(ctest.args.end(), {"-R", exact_names(chosen)});

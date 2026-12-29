@@ -89,6 +89,41 @@ class FetchContentDeclared(DeclaredTestCase):
             },
         )
 
+    def test_an_edit_configures_once_when_no_file_writes_the_declaration(self):
+        """Stellarium takes six libraries through CPM.cmake, which declares from a function: every
+        edit of a CMake file had its configure stop at them, and run a second time."""
+        url, v1, v2 = self.base_repo()
+        proj = self.declaring_project(
+            "decl-function",
+            [
+                'file(APPEND "${CMAKE_SOURCE_DIR}/configures.txt" "x")',
+                "function(add_package name url tag)",
+                "  FetchContent_Declare(${name} GIT_REPOSITORY ${url} GIT_TAG ${tag})",
+                "  FetchContent_MakeAvailable(${name})",
+                "endfunction()",
+                f"add_package(ix_base {url} {v1})",
+            ],
+            "ix-base",
+        )
+        cmake, configures = proj / "CMakeLists.txt", proj / "configures.txt"
+
+        def edited(text):
+            configures.unlink()
+            time.sleep(1.1)  # past the times of what the last build wrote
+            cmake.write_text(text, encoding="utf-8")
+            ran = self.mud("run", cwd=proj)
+            self.assertOk(ran)
+            return ran
+
+        self.assertOk(self.mud("build", cwd=proj))
+        ran = edited(cmake.read_text(encoding="utf-8") + "# one more line\n")
+        self.assertEqual(ran.out, "base=101\n", msg=repr(ran))
+        self.assertEqual(configures.read_text(encoding="utf-8"), "x", msg=repr(ran))
+        self.assertNothingTaken(ran)
+        # What the edit declares counts, not what the last configure did.
+        ran = edited(cmake.read_text(encoding="utf-8").replace(v1, v2))
+        self.assertEqual(ran.out, "base=202\n", msg=repr(ran))
+
     def test_no_manifest_index_library_is_built_at_the_declared_tag(self):
         url, v1, v2 = self.base_repo()
         self.registry(

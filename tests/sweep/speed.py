@@ -48,6 +48,11 @@ PROJECTS = {
     # The tests and examples of these two are most of the build and nothing new to the configure.
     "mixxx": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False, "BUILD_BENCH": False}},
     "itk": {"list": "held-out-2.toml", "options": {"BUILD_TESTING": False, "BUILD_EXAMPLES": False}},
+    "quantlib": {"list": "held-out-4.toml"},
+    "stellarium": {"list": "held-out-4.toml"},
+    "openmm": {"list": "held-out-4.toml"},
+    "libheif": {"list": "held-out-4.toml"},
+    "libdatachannel": {"list": "held-out-4.toml"},
 }
 REPEAT = 3
 LONG_BUILD_S = 6 * 60  # a full build that takes longer is made once, and so are those of two muds

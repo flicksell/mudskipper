@@ -166,6 +166,7 @@ class Reports(unittest.TestCase):
             text = run.write_reports(results, Path(tmp, "out"))
             self.assertIn("### linux: 2 / 2 build", text)
             self.assertIn("| builds with no manifest | 1 | a |", text)
+            self.assertIn("| pass 3/3 |", text)
             self.assertIn("| builds after adds (1 adds) | 1 | b (+1) |", text)
 
 
@@ -173,7 +174,7 @@ class Reports(unittest.TestCase):
         built = {"result": "built", "seconds": 1, "first_error": ""}
         failed = {"result": "fail", "seconds": 1, "first_error": "no"}
         text = run.summary([
-            self.result(name="a", control=built),
+            self.result(name="a", control=built, rebuild="fail"),
             self.result(name="b", control=built, adds=["zlib"]),
             self.result(name="c", control=built, status="failed", bare=False, **{"class": "mud"}),
             self.result(name="d", control=failed, adds=["zlib"]),
@@ -186,12 +187,26 @@ class Reports(unittest.TestCase):
         self.assertIn("| `mud build`, not plain CMake | 1 | e |", text)
         self.assertIn("| `mud build` after adds, not plain CMake | 1 | d |", text)
         self.assertIn("| neither | 1 | f |", text)
+        self.assertIn("| built, and a second `mud build` does not | 1 | a |", text)
+
+    def test_the_tests_of_both_builds_are_beside_each_other(self):
+        control = {"result": "built", "seconds": 1, "first_error": "",
+                   "test": {"result": "fail", "passed": 2, "total": 3}}
+        self.assertIn("| pass 3/3; plain CMake fail 2/3 |",
+                      run.table([self.result(name="a", control=control)]))
 
     def test_no_comparison_without_a_control(self):
         self.assertNotIn("plain CMake builds", run.summary([self.result(name="a")]))
 
 
 class Setup(unittest.TestCase):
+    def test_counts_of_ctest(self):
+        for text, counts in (("88% tests passed, 7 tests failed out of 56", (49, 56)),
+                             ("100% tests passed, 0 tests failed out of 6", (6, 6)),
+                             ("100% tests passed out of 5", (5, 5))):
+            self.assertEqual(run.ctest_counts(text), {"passed": counts[0], "total": counts[1]})
+        self.assertEqual(run.ctest_counts("     Testing 52 tests\n"), {"total": 52})
+
     def test_manifest_takes_from_the_machine_unless_isolated(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = {"name": "P", "options": {"A": True}}

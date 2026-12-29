@@ -498,7 +498,8 @@ def developer_environment(env: dict) -> dict:
 def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
                   env: dict) -> dict:
     """Plain CMake with Ninja on a copy of the clone: does the project build on this machine at
-    all? The copy keeps whatever a configure writes into its sources away from mud's build."""
+    all, how long does a second build take, and what do its tests say? The copy keeps whatever a
+    configure writes into its sources away from mud's build."""
     folder = home / "c"  # short: Windows paths must stay under 260 characters
     copy = folder / src.name
     result = {"result": "fail", "seconds": None, "first_error": ""}
@@ -525,19 +526,34 @@ def control_build(project: dict, system: str, src: Path, home: Path, log: Path,
                 result["first_error"] = first_error(read(log, mark))
                 break
         else:
-            result["result"] = "built"
+            result.update({"result": "built", "seconds": round(time.monotonic() - started, 1)})
+            again = run([program or command[0], *command[1:]], home, log, 30 * 60, env)
+            result["rebuild_s"] = again["seconds"] if again["exit"] == 0 else None
+            if project.get("tests", True):
+                mark = log.stat().st_size
+                program = shutil.which("ctest", path=env.get("PATH") or env.get("Path")) or "ctest"
+                tested = run([program, "--test-dir", str(build)], home, log, TEST_CAP_S, env)
+                text = read(log, mark)
+                result["test"] = {"result": test_outcome(tested, "No tests were found" in text),
+                                  "seconds": tested["seconds"], **ctest_counts(text)}
     finally:
         remove_tree(folder)
-    result["seconds"] = round(time.monotonic() - started, 1)
+    result["seconds"] = result["seconds"] or round(time.monotonic() - started, 1)
     return result
 
 
+def test_outcome(tested: dict, none: bool) -> str:
+    return ("timeout" if tested["timed_out"] else "no tests" if none else
+            "pass" if tested["exit"] == 0 else "fail")
+
+
 def ctest_counts(text: str) -> dict:
-    m = re.search(r"(\d+)% tests passed, (\d+) tests? failed out of (\d+)", text)
+    # "100% tests passed, 0 tests failed out of 5"; CMake 4 leaves out the ones that did not fail.
+    m = re.search(r"\d+% tests passed(?:, (\d+) tests? failed)? out of (\d+)", text)
     if not m:
         m = re.search(r"Testing (\d+) tests?", text)
         return {"total": int(m.group(1))} if m else {}
-    total, failed = int(m.group(3)), int(m.group(2))
+    total, failed = int(m.group(2)), int(m.group(1) or 0)
     return {"passed": total - failed, "total": total}
 
 
@@ -669,16 +685,16 @@ def sweep_one(project: dict, system: str, mud: str, work: Path, out: Path,
         say(f"built in {result['build_s']}s; building again")
         again = run([mud, "build", *release], folder, log, 30 * 60, env)
         result["rebuild_s"] = again["seconds"] if again["exit"] == 0 else None
+        result["rebuild"] = ("timeout" if again["timed_out"] else
+                             "pass" if again["exit"] == 0 else "fail")
 
         if project.get("tests", True):
             say("mud test")
             mark = log.stat().st_size
             tested = run([mud, "test", *release], folder, log, TEST_CAP_S, env)
             text = read(log, mark)
-            outcome = ("timeout" if tested["timed_out"] else
-                       "no tests" if "Testing no tests" in text else
-                       "pass" if tested["exit"] == 0 else "fail")
-            result["test"] = {"result": outcome, "seconds": tested["seconds"], **ctest_counts(text)}
+            result["test"] = {"result": test_outcome(tested, "Testing no tests" in text),
+                              "seconds": tested["seconds"], **ctest_counts(text)}
         else:
             result["test"] = {"result": "skipped"}
 
@@ -744,6 +760,7 @@ def comparison(here: list[dict]) -> list[str]:
     only = [r for r in cmake if not r["bare"]]
     mud = [r for r in compared if r["bare"] and r not in cmake]
     adds = [r for r in compared if r["status"] == "built" and not r["bare"] and r not in cmake]
+    second = [r for r in compared if r.get("rebuild", "pass") != "pass"]
     names = lambda rs: ", ".join(r["name"] for r in rs)
     return [f"Of the {len(cmake)} projects plain CMake builds, `mud build` builds {len(both)}.", "",
             "| | Count | Projects |", "|---|---:|---|",
@@ -753,6 +770,7 @@ def comparison(here: list[dict]) -> list[str]:
             f"| `mud build` after adds, not plain CMake | {len(adds)} | {names(adds)} |",
             f"| neither | {len(compared) - len(cmake) - len(mud) - len(adds)} | "
             f"{names([r for r in compared if r not in cmake and r not in mud and r not in adds])} |",
+            f"| built, and a second `mud build` does not | {len(second)} | {names(second)} |",
             ""]
 
 
@@ -791,6 +809,11 @@ def summary(results: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def test_cell(test: dict) -> str:
+    return test["result"] + (f" {test['passed']}/{test['total']}" if "passed" in test else
+                             f" ({test['total']})" if "total" in test else "")
+
+
 def table(results: list[dict]) -> str:
     rows = ["| Project | Ref | System | Plain CMake | Outcome | Adds | Build | Again | Test | Run "
             "| Class | First error | Plain CMake's error |",
@@ -799,9 +822,10 @@ def table(results: list[dict]) -> str:
     for r in sorted(results, key=lambda r: (r["name"].lower(), order[r["system"]])):
         if r["status"] == "unsupported":
             continue
-        test = r["test"]
-        test_text = test["result"] + (f" {test['passed']}/{test['total']}" if "passed" in test else
-                                      f" ({test['total']})" if "total" in test else "")
+        test_text = test_cell(r["test"])
+        with_cmake = (r.get("control") or {}).get("test")
+        if with_cmake:
+            test_text += f"; plain CMake {test_cell(with_cmake)}"
         run_ = r["run"]
         run_text = run_["result"] + (f" (exit {run_['exit']})" if run_.get("exit") not in (None, 0)
                                      else "")
@@ -812,7 +836,9 @@ def table(results: list[dict]) -> str:
             " ".join(filter(None, (control.get("result"), seconds(control.get("seconds"))))),
             outcome(r), ", ".join(r["adds"]),
             seconds(r["build_s"] if r["status"] == "built" else r["total_s"]),
-            seconds(r["rebuild_s"]), test_text if r["status"] == "built" else "",
+            (seconds(r["rebuild_s"]) or r.get("rebuild", ""))
+            + (f"; plain CMake {seconds(control['rebuild_s'])}" if control.get("rebuild_s") else ""),
+            test_text if r["status"] == "built" else "",
             run_text if r["status"] == "built" else "", cls,
             (r["first_error"] or "")[:300], control.get("first_error", "")[:300])) + " |")
     return "\n".join(rows)

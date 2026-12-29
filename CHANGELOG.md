@@ -16,6 +16,9 @@ Fixed:
 - An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
 - **Moving a library with `mud add`** in an existing CMake project left some projects that did not build, or that built with the header of the machine's copy. The store's headers now come first, what has to move together moves in one `mud add` and goes back in one `mud remove`, and a library that is given with only a plain name is linked by it.
 - **Windows: Ctrl-C ends a build** also while a step pays no heed to it.
+- **Windows: a test that does not find a DLL** of an existing CMake project fails at once in `mud test`. Windows opened a window that waited for an answer.
+- **Projects that use CPM.cmake** are configured once after an edit of a CMake file, not twice.
+- **A zip archive with a symbolic link** is unpacked. GitHub's zip archives of many repositories have one, and `mud` refused them.
 - **A download from a server that sends nothing more** ends after a minute, with what to do. It waited for ever.
 - **Windows: a file in use, or a path that is too long**, is named in the error, with what to do.
 - **A merge conflict in `mud.lock`** is an error that says how to resolve it without losing the pins. It used to say that the file should be deleted.

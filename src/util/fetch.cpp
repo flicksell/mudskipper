@@ -95,6 +95,7 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
 
   // Every entry is checked before anything is written.
   std::vector<Entry> entries;
+  ArchiveLinks links;
   const mz_uint count = mz_zip_reader_get_num_files(&zip);
   for (mz_uint index = 0; index < count; ++index) {
     mz_zip_archive_file_stat stat;
@@ -128,16 +129,25 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
     const unsigned made_on = stat.m_version_made_by >> 8;
     const unsigned unix_mode =
         made_on == made_on_unix || made_on == made_on_darwin ? stat.m_external_attr >> 16 : 0u;
-    if ((unix_mode & file_type_mask) == symbolic_link) {
-      return std::unexpected(
-          unpack_error(archive, "entry " + name +
-                                    " is a symbolic link, which is not supported in zip archives"));
-    }
     std::filesystem::path path;
     try {
       path = std::filesystem::path(name);
     } catch (const std::system_error&) { // on Windows, a name that is not valid UTF-8
       return std::unexpected(unpack_error(archive, "entry " + name + " has a name that is not UTF-8"));
+    }
+    if ((unix_mode & file_type_mask) == symbolic_link) {
+      // Its content is its target.
+      if (stat.m_uncomp_size > longest_archive_name) {
+        return std::unexpected(
+            unpack_error(archive, "entry " + name + " is a symbolic link to a name of " +
+                                      std::to_string(stat.m_uncomp_size) + " bytes"));
+      }
+      std::string target(static_cast<std::size_t>(stat.m_uncomp_size), '\0');
+      if (!mz_zip_reader_extract_to_mem(&zip, index, target.data(), target.size(), 0)) {
+        return std::unexpected(zip_error(archive, zip));
+      }
+      links[path.lexically_normal()] = ArchiveLink{name, std::move(target)};
+      continue;
     }
     // Never writable by group or others, whatever the archive says.
     entries.push_back({index, std::move(path), stat.m_is_directory != 0, unix_mode & 0755});
@@ -173,7 +183,16 @@ Result<void> extract_zip_entries(mz_zip_archive& zip, const std::filesystem::pat
     }
 #endif
   }
-  return {};
+  // Their folders too before the first of them, so that none is made through another.
+  for (const auto& [path, link] : links) {
+    std::filesystem::create_directories(dest_dir / path.parent_path(), error);
+    if (error) {
+      return std::unexpected(
+          unpack_error(archive, "entry " + link.name + " cannot be written: " + os_message(error)));
+    }
+  }
+  return make_archive_links(dest_dir, links).transform_error(
+      [&](const Error& refused) { return unpack_error(archive, refused.message); });
 }
 
 Result<void> extract_zip(const std::filesystem::path& archive,

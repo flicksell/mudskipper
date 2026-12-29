@@ -32,8 +32,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t block_size = 512;
-// No system opens a longer path. Names and links are kept until the end.
-constexpr std::size_t longest_name = 4096;
 
 // How `._<name>` begins, in which macOS' tar packs the extended attributes of `<name>` and which
 // it does not unpack as a file. Nor is it one here: it is no part of what was packed.
@@ -298,6 +296,10 @@ void set_time(const fs::path& file, std::int64_t seconds) {
 #endif
 }
 
+std::unexpected<Error> refused(const std::string& name, const std::string& why) {
+  return fail("entry " + name + " " + why);
+}
+
 class Unpacker {
 public:
   Unpacker(fs::path root, UnpackMeter& meter) : root_(std::move(root)), meter_(meter) {}
@@ -307,7 +309,7 @@ public:
       return counted;
     }
     for (const std::string* name : {&entry.name, &entry.link}) {
-      if (name->size() > longest_name) {
+      if (name->size() > longest_archive_name) {
         return fail("it has a name of " + std::to_string(name->size()) + " bytes");
       }
     }
@@ -353,61 +355,15 @@ public:
       if (fs::remove(root_ / *path, error); error) {
         return refused(entry.name, "cannot be written: " + os_message(error));
       }
-      links_[*path] = Link{entry.name, entry.link};
+      links_[*path] = ArchiveLink{entry.name, entry.link};
       return skip(entry, reader);
     }
     return write_file(entry, *path, reader);
   }
 
-  // Makes the symbolic links. Nothing is written after them.
-  Result<void> finish() {
-    for (const auto& [path, link] : links_) {
-      const fs::path at = root_ / path;
-      std::error_code error;
-      if (fs::exists(fs::symlink_status(at, error))) {
-        return refused(link.name, "is a symbolic link that other entries would be written through");
-      }
-      std::optional<fs::path> target;
-      try {
-        target = fs::path(link.target);
-      } catch (const std::system_error&) {
-        return refused(link.name, "is a symbolic link to a name that is not UTF-8");
-      }
-      const fs::path leads = (path.parent_path() / *target).lexically_normal();
-      if (link.target.empty() || target->has_root_path() || *leads.begin() == "..") {
-        return refused(link.name,
-                       "is a symbolic link to " + link.target + ", outside the destination");
-      }
-#ifdef _WIN32
-      target->make_preferred();
-      if (fs::is_directory(root_ / leads, error)) {
-        fs::create_directory_symlink(*target, at, error);
-      } else {
-        fs::create_symlink(*target, at, error);
-      }
-      if (error && error.value() == 1314) { // ERROR_PRIVILEGE_NOT_HELD: it is left out
-        error.clear();
-      }
-#else
-      fs::create_symlink(*target, at, error);
-#endif
-      if (error) {
-        return refused(link.name, "cannot be written: " + os_message(error));
-      }
-    }
-    return {};
-  }
+  Result<void> finish() { return make_archive_links(root_, links_); }
 
 private:
-  struct Link {
-    std::string name; // the entry's, as the archive has it
-    std::string target;
-  };
-
-  static std::unexpected<Error> refused(const std::string& name, const std::string& why) {
-    return fail("entry " + name + " " + why);
-  }
-
   static Result<void> skip(const Entry& entry, Reader& reader) {
     return reader.content(entry.size, [](std::string_view) -> Result<void> { return {}; });
   }
@@ -480,7 +436,7 @@ private:
     }
     if (const auto link = links_.find(*target); link != links_.end()) {
       // A second name of a symbolic link.
-      Link same{entry.name, link->second.target};
+      ArchiveLink same{entry.name, link->second.target};
       links_[path] = std::move(same);
       return {};
     }
@@ -509,10 +465,48 @@ private:
 
   fs::path root_;
   UnpackMeter& meter_;
-  std::map<fs::path, Link> links_; // the symbolic links to make at the end, by where they go
+  ArchiveLinks links_; // made at the end
 };
 
 } // namespace
+
+Result<void> make_archive_links(const fs::path& root, const ArchiveLinks& links) {
+  for (const auto& [path, link] : links) {
+    const fs::path at = root / path;
+    std::error_code error;
+    if (fs::exists(fs::symlink_status(at, error))) {
+      return refused(link.name, "is a symbolic link that other entries would be written through");
+    }
+    std::optional<fs::path> target;
+    try {
+      target = fs::path(link.target);
+    } catch (const std::system_error&) {
+      return refused(link.name, "is a symbolic link to a name that is not UTF-8");
+    }
+    const fs::path leads = (path.parent_path() / *target).lexically_normal();
+    if (link.target.empty() || target->has_root_path() || *leads.begin() == "..") {
+      return refused(link.name,
+                     "is a symbolic link to " + link.target + ", outside the destination");
+    }
+#ifdef _WIN32
+    target->make_preferred();
+    if (fs::is_directory(root / leads, error)) {
+      fs::create_directory_symlink(*target, at, error);
+    } else {
+      fs::create_symlink(*target, at, error);
+    }
+    if (error && error.value() == 1314) { // ERROR_PRIVILEGE_NOT_HELD: it is left out
+      error.clear();
+    }
+#else
+    fs::create_symlink(*target, at, error);
+#endif
+    if (error) {
+      return refused(link.name, "cannot be written: " + os_message(error));
+    }
+  }
+  return {};
+}
 
 Result<void> untar(const fs::path& archive, const fs::path& root, const UnpackLimits& limits) {
   auto stream = open_decompressed(archive);
