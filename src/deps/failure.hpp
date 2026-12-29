@@ -13,6 +13,10 @@ namespace mud::deps {
 // program its bare name when the toolchain file names no emulator, and the shell then finds none.
 bool foreign_program(std::string_view output, std::string_view build_ninja);
 
+// The first program, by its bare name, that `output` says is not there: the shell did not find it,
+// or Ninja knows no way to make it, which a command of `build_ninja` starts. Empty when none.
+std::string absent_program(std::string_view output, std::string_view build_ninja);
+
 // Whether `output`, what the failed step printed, points at a submodule that was not fetched, and
 // at which of `folders`, the folders of those in the source (relative, with `/`). `roots` are the
 // folders the source was read from, absolute. Read are the messages of the failure: CMake's

@@ -104,16 +104,31 @@ bool foreign_program(std::string_view output, std::string_view build_ninja) {
   if (std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); })) {
     return true;
   }
+  const std::string name = absent_program(output, build_ninja);
+  return !name.empty() && contains(build_ninja, " for EXECUTABLE target " + name + "\n");
+}
+
+std::string absent_program(std::string_view output, std::string_view build_ninja) {
   // "/bin/sh: 1: moc: not found", "/bin/sh: moc: command not found", "sh: line 1: moc: command ...".
   while (!output.empty()) {
     const std::size_t end = std::min(output.find('\n'), output.size());
     std::string_view line = output.substr(0, end);
     output.remove_prefix(std::min(end + 1, output.size()));
+    if (line.ends_with('\r')) {
+      line.remove_suffix(1);
+    }
     // "'moc' is not recognized as an internal or external command,"
     if (const std::size_t at = line.find("' is not recognized as an internal or external command");
         at != npos && line.starts_with('\'')) {
-      return contains(build_ninja, " for EXECUTABLE target " +
-                                       std::string(line.substr(1, at - 1)) + "\n");
+      return std::string(line.substr(1, at - 1));
+    }
+    // "ninja: error: 'sub/moc', needed by 'a.cpp', missing and no known rule to make it"
+    constexpr std::string_view no_rule = "ninja: error: '";
+    if (const std::size_t at = line.find("', needed by '");
+        at != npos && line.starts_with(no_rule)) {
+      const std::string_view file = line.substr(no_rule.size(), at - no_rule.size());
+      const std::string name(file.substr(file.rfind('/') == npos ? 0 : file.rfind('/') + 1));
+      return contains(build_ninja, "&& " + name + " ") ? name : std::string();
     }
     for (const std::string_view ending : {": command not found", ": not found"}) {
       if (!line.ends_with(ending)) {
@@ -121,12 +136,10 @@ bool foreign_program(std::string_view output, std::string_view build_ninja) {
       }
       line.remove_suffix(ending.size());
       const std::size_t space = line.rfind(' ');
-      const std::string_view name = space == npos ? line : line.substr(space + 1);
-      return !name.empty() &&
-             contains(build_ninja, " for EXECUTABLE target " + std::string(name) + "\n");
+      return std::string(space == npos ? line : line.substr(space + 1));
     }
   }
-  return false;
+  return {};
 }
 
 std::optional<std::string> unfetched_submodule(std::string_view output,

@@ -35,6 +35,10 @@ struct BuildOptions {
   // written as that is. Such a build has a folder of its own in .mud (generated-cmake.md, "Files
   // in the project").
   std::optional<std::string> toolchain = {};
+  // Set by the driver alone, for the second build that a build for another system may need: these
+  // programs, by their targets, for this machine, in .mud/host (toolchain.md, "Programs that run
+  // on this machine"). `toolchain` is then empty.
+  std::set<std::string> host_programs = {};
 };
 
 struct BuildResult {
