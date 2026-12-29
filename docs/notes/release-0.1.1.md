@@ -1,6 +1,6 @@
 `mud` is a build and package tool for C and C++ on Linux, macOS and Windows. You name a library, and `mud` fetches its source, builds it with your compiler and has it ready to include. It runs CMake, so it also builds the CMake project you already have, with no file changed.
 
-This version repairs what the first users of 0.1.0 could run into, and adds building for another system and shared libraries. It is still a preview.
+This version fixes faults that a user of 0.1.0 can run into, and adds building for another system and shared libraries. It is still a preview: expect to find more faults, and please report them.
 
 ## Install or upgrade
 
@@ -51,7 +51,7 @@ The programs are not signed. An archive downloaded with a browser is held back b
 
 ## What behaves differently
 
-- **Every library is built once more**, by the first build of each project after the upgrade, which says so in one line. `mud.lock` stays as it is. The old builds stay in the store until you [delete them](https://github.com/flicksell/mudskipper/blob/main/docs/how-it-works.md#free-space).
+- **Every library is built once more.** After the upgrade, the first `dev` and the first `release` build of each project say so in one line, and build what is not in the store yet. `mud.lock` stays as it is. The old builds stay in the store until you [delete them](https://github.com/flicksell/mudskipper/blob/main/docs/how-it-works.md#free-space).
 - **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was.
 - **A version in `mud.toml` no longer means one beyond such a release**: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
 - **A version under `[overrides]` is used as it stands**, also when `mud.lock` has a higher one. If a project had such a line without effect, its next build changes the version of that library, and `mud.lock` with it.

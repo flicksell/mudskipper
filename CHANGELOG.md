@@ -47,7 +47,7 @@ New:
 
 Changed:
 
-- **Every library is built once more** after the upgrade, by the first build of each project, which says so. The old builds stay in the store until you delete them.
+- **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so. The old builds stay in the store until you delete them.
 - **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was. `mud add` does the same for a library that the project has already ([Breaking releases](docs/dependencies.md#breaking-releases)).
 - A version in `mud.toml` no longer means one beyond such a release: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
 - `BUILD_SHARED_LIBS = true` among a library's `options` gives a shared library. It used to build a static one, or end in an error.

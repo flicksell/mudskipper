@@ -144,10 +144,11 @@ git diff HEAD
 
 The version is in one place: `project(mudskipper VERSION x.y.z)` in `CMakeLists.txt`.
 
-1. On `main`: the new version there; an entry in `CHANGELOG.md`; the text of the release in `docs/notes/release-x.y.z.md`, with full addresses for its links; the version in the workflow of `docs/continuous-integration.md`. `tests/e2e/test_release.py` fails until they agree. Wait for CI to pass. (Dry run: `gh workflow run release.yml --ref main`. It does all but the release and keeps the archives as artifacts of the run.)
+1. On `main`: the new version there; an entry in `CHANGELOG.md` (what is under "Unreleased" gets the version as its heading); the text of the release in `docs/notes/release-x.y.z.md`, with full addresses for its links; the version in the workflow of `docs/continuous-integration.md`. `tests/e2e/test_release.py` fails until they agree. Wait for CI to pass. (Dry run: `gh workflow run release.yml --ref main`. It does all but the release and keeps the archives as artifacts of the run.)
 2. Tag that commit and push the tag: `git tag -a vx.y.z -m "mud x.y.z" && git push origin vx.y.z`. The workflow stops at once when the tag is not the version, then builds and tests every archive and makes a **draft** release with the archives, their checksums and that text. It never publishes.
 3. On GitHub, open the draft under Releases, read it, and press Publish. From then on the install scripts install it.
 4. Homebrew and Scoop follow within six hours. To have it at once, and to see that they work: `gh workflow run update.yml --repo flicksell/homebrew-mud` and `gh workflow run update.yml --repo flicksell/scoop-mud`. If one says that the workflow is disabled, `gh workflow enable update.yml --repo <the same>` first.
+5. The winget manifests, so long as they are not proposed: the commands under "Package managers".
 
 A machine that GitHub does not find within 15 minutes cancels its job (`macos-15` was scarce in December 2026), and then no draft is made. `gh run rerun <run> --failed` runs that job and the rest again, with the same archives.
 
