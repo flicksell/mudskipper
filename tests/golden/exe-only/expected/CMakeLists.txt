@@ -32,9 +32,11 @@ if(MSVC AND MUD_PROFILE STREQUAL "dev")
   file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
 #include <crtdbg.h>
 #include <intrin.h>
+#include <io.h>
 #include <signal.h>
 static void __cdecl mud_aborted(int signal_number) {
   (void)signal_number;
+  _write(2, "\n", 1); // after `abort() has been called`, which does not end its line
   __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
 }
 static int __cdecl mud_no_window(void) {

@@ -140,16 +140,16 @@ class WindowsConsole(MudTestCase):
         proj = self.app()
         self.assertOk(self.mud("build", cwd=proj))
         kernel = windows_screen._kernel()
-        for name in ("build.ninja", ".ninja_log", ".ninja_deps"):
+        for name in ("build/dev/build.ninja", "build/dev/.ninja_log", "build/dev/.ninja_deps", "lock"):
             with self.subTest(name):
-                (proj / f"src/{name.strip('.').replace('.', '_')}.cpp").write_text("int more();\n", encoding="utf-8")
-                held = kernel.CreateFileW(str(proj / ".mud/build/dev" / name), 0x80000000, 1, None, 3, 0, None)
+                (proj / f"src/{re.sub('[^a-z]', '_', name)}.cpp").write_text("int more();\n", encoding="utf-8")
+                held = kernel.CreateFileW(str(proj / ".mud" / name), 0x80000000, 1, None, 3, 0, None)
                 try:
                     built = self.mud("build", cwd=proj, timeout=60)
                 finally:
                     kernel.CloseHandle(ctypes.c_void_p(held))
                 self.assertExit(built, 1)
-                self.assertRegex(built.err, rf"error: cannot write .*\\{re.escape(name)}: ", msg=repr(built))
+                self.assertRegex(built.err, rf"error: cannot write .*\\{re.escape(name.split('/')[-1])}: ", msg=repr(built))
                 self.assertIn("  help: a program has it open: ", built.err, msg=repr(built))
                 self.assertOk(self.mud("build", cwd=proj))
 
@@ -193,7 +193,7 @@ class WindowsConsole(MudTestCase):
                 with self.subTest(name, profile=profile):
                     ran = self.mud("run", *profile, "--bin", name, cwd=proj, timeout=300)
                     self.assertNotEqual(ran.code, 0, msg=repr(ran))
-                    self.assertRegex(ran.err, rf"error: `\.mud/build/\w+/bin/{name}(\.exe)?` was ended by {re.escape(by)}\n",
+                    self.assertRegex(ran.err, rf"(?m)^error: `\.mud/build/\w+/bin/{name}(\.exe)?` was ended by {re.escape(by)}\n",
                                      msg=repr(ran))
         tested = self.mud("test", cwd=proj, timeout=300)
         self.assertExit(tested, 1)
