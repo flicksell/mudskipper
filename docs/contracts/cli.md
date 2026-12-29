@@ -189,7 +189,7 @@ mud status
 ### `mud index update`
 
 - Needs no project. Fetches the index from its source now, whatever the age of the local copy, and prints `Updating index from <source>`, then `Finished index at <commit, 10 characters>, <n> libraries`.
-- A failed fetch, or a fetched index that does not load with this `mud`, is an error (exit 1); the copy in use stays.
+- A failed fetch, a fetched index that does not load with this `mud`, or one that needs a newer `mud` ([index.md](index.md), "How the format grows"), is an error (exit 1); the copy in use stays.
 - With `MUD_REGISTRY` set, or `MUD_INDEX=builtin`, there is nothing to fetch: a usage error (exit 2) whose help says which variable to unset.
 - `mud index` without `update`, or with another word, is a usage error.
 
@@ -356,7 +356,7 @@ On stderr, one line, same style as an error message. Hidden by `-q`. A warning n
 | The discovery loop promoted an optional lookup after a failed configure ([interception.md](interception.md)) | The dependency, the package it was given, and that this is a guess |
 | A dependency looked for a package that is in the graph only because another package requires it, and was not given it | Both dependencies and the name to add to `[dependencies]` |
 | An optional cycle was cut | The package built without the other |
-| A refresh of the index failed (outside `mud index update`) | The source's URL and git's reason, or that the fetched index does not load |
+| A refresh of the index failed (outside `mud index update`) | The source's URL and git's reason, or that the fetched index does not load; or, once, that it needs a newer `mud` and how to get it ([index.md](index.md), "How the format grows") |
 | The fetched copy of the index does not load with this `mud` | That the built-in index is used, and why |
 | A `path` dependency is pinned (by a build or `mud add`) whose folder is outside the project's repository ([lockfile.md](lockfile.md), "Source strings") | The dependency, its path, and that `mud.lock` records only the path |
 | The top-level `CMakeLists.txt` of a wrapped project looks a package up, optionally, before `project()` ([wrapped.md](wrapped.md), "Checks before configuring"), at each configure | The file and line, the package, and that it is not found there |

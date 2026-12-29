@@ -20,6 +20,7 @@
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
+#include "util/update.hpp"
 
 namespace mud {
 namespace {
@@ -31,6 +32,7 @@ std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"
 // <home>/index/<key16>: the copies fetched from one source.
 //   current      the name of the folder in use, a commit
 //   attempted    written whenever a refresh is tried; its time says when
+//   newer        written when the newest index needs a newer mud and that was said: note_of
 //   <commit>/    what mud reads of the source's folder at that commit, at its paths
 fs::path source_folder(const fs::path& home, const IndexSource& source) {
   const std::string key = sha256_hex(source.url + "#" + source.branch + ":" + source.dir);
@@ -100,6 +102,26 @@ std::size_t count_libraries(const fs::path& dir) {
     count += fs::is_regular_file(it->path() / library_file, entry_error) ? 1 : 0;
   }
   return count;
+}
+
+// What `newer` holds once it was said that the newest index has format `number`. Another mud says it
+// again, and so does this one of another number.
+std::string note_of(int number) {
+  return std::to_string(number) + " " + MUD_VERSION + "\n";
+}
+
+// The format of the index in `dir`, as fetched. Read before anything else of it, which a newer
+// format may lay out in another way.
+Result<int> format_in(const fs::path& dir) {
+  std::error_code error;
+  if (!fs::exists(dir / format_file, error)) {
+    return 1;
+  }
+  auto text = read_file(dir / format_file);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  return parse_index_format(*text);
 }
 
 std::string random_suffix() {
@@ -230,7 +252,20 @@ bool refresh_due(IndexRefresh when, std::optional<fs::file_time_type> last_attem
   return *last_attempt > now || now - *last_attempt >= index_refresh_interval;
 }
 
-Result<FetchedIndex> update_index() {
+bool newer_index_waits() {
+  const auto source = index_source();
+  const auto home = home_dir();
+  if (!source || !*source || !home) {
+    return false;
+  }
+  const auto note = read_file(source_folder(*home, **source) / "newer");
+  return note && note->ends_with(note_of(0).substr(1));
+}
+
+namespace {
+
+// update_index; `newer` is set to the format of the newest index when this mud does not read it.
+Result<FetchedIndex> fetch_newest(int& newer) {
   auto source = index_source();
   if (!source) {
     return std::unexpected(source.error());
@@ -293,6 +328,17 @@ Result<FetchedIndex> update_index() {
                                   "; the copy in use stays",
                               exit_failure});
   };
+  const auto format = format_in(fetched);
+  if (!format) {
+    return unusable(format.error());
+  }
+  if (*format > index_format) {
+    newer = *format;
+    return fetch_failed(Error{"the newest index needs a newer " + std::string(names::tool) +
+                                  ", and this one goes on with the index it has",
+                              "to update " + std::string(names::tool) + ": " + how_to_update(),
+                              exit_failure});
+  }
   auto files = read_index_dir(fetched, "the fetched index");
   if (!files) {
     return unusable(files.error());
@@ -335,6 +381,7 @@ Result<FetchedIndex> update_index() {
   if (auto written = write_file(folder / "current", *commit + "\n"); !written) {
     return fetch_failed(written.error());
   }
+  fs::remove(folder / "newer", error);
   // Keep the copy that was in use, which a process may be reading still; drop older ones.
   for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
     const std::string name = it->path().filename().string();
@@ -345,6 +392,13 @@ Result<FetchedIndex> update_index() {
     }
   }
   return FetchedIndex{*commit, libraries};
+}
+
+} // namespace
+
+Result<FetchedIndex> update_index() {
+  int newer = 0;
+  return fetch_newest(newer);
 }
 
 bool refresh_index(IndexRefresh when) {
@@ -360,12 +414,23 @@ bool refresh_index(IndexRefresh when) {
   if (!refresh_due(when, modified(folder / "attempted"), fs::file_time_type::clock::now())) {
     return false;
   }
-  auto updated = update_index();
-  if (!updated) {
+  int newer = 0;
+  auto updated = fetch_newest(newer);
+  if (updated) {
+    return true;
+  }
+  if (newer == 0) {
     warning(updated.error().message);
     return false;
   }
-  return true;
+  const auto said = read_file(folder / "newer");
+  if (!said || *said != note_of(newer)) {
+    warning(updated.error().message + "; " + updated.error().help);
+    if (verbosity() != Verbosity::quiet) {
+      (void)write_file(folder / "newer", note_of(newer)); // else it is said again
+    }
+  }
+  return false;
 }
 
 } // namespace mud
