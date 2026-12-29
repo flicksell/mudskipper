@@ -472,7 +472,7 @@ systems = ["linux", "windows"]
 size = "large"
 tests = false
 setup = { linux = [
-  'apt-get install -y -q --no-install-recommends libtbb-dev zlib1g-dev libblosc-dev libboost-iostreams-dev > /dev/null',
+  'apt-get install -y -q --no-install-recommends libtbb-dev zlib1g-dev libblosc-dev libzstd-dev libboost-iostreams-dev > /dev/null',
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
   'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib tbb blosc boost-iostreams',
