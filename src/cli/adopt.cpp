@@ -361,9 +361,17 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
     store = store_libraries(project_root, last->build_dir);
     used = used_packages(root, *last, store, namer);
   }
+  // In either profile: the last configure is one of them.
+  std::set<std::string> built;
+  for (const char* profile : {"dev", "release"}) {
+    for (const StoreLibrary& library : store_libraries(project_root, fs::path(profile))) {
+      built.insert(library.meta.name);
+    }
+  }
   for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (const Dependency& dep : *deps) {
-      if (const LockedPackage* locked = lockfile.find(dep.name)) {
+      const LockedPackage* locked = lockfile.find(dep.name);
+      if (locked != nullptr) {
         if (const std::string systems = built_elsewhere(*locked); !systems.empty()) {
           add_row(rows, seen,
                   {dep.name, "not built here: the index builds it on " + systems + " only", ""});
@@ -371,6 +379,11 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
         }
       }
       const std::string version = "mud store" + version_of(dep.name);
+      const bool in_project = locked != nullptr && (locked->in_tree || !locked->populate.empty());
+      if (!in_project && !built.contains(dep.name)) {
+        add_row(rows, seen, {dep.name, version + ", not built", ""});
+        continue;
+      }
       std::string source = version + ", isolated";
       if (const auto result = taken(dep.name, store, used)) {
         if (!result->machine.empty()) {

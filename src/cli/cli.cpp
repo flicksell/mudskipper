@@ -170,8 +170,18 @@ Result<Args> parse(int argc, char** argv) {
       } else if (std::find(std::begin(commands), std::end(commands), arg) != std::end(commands)) {
         args.command = arg;
       } else {
+        // What other tools call a command of this one.
+        const std::string_view here = arg == "list"        ? "status"
+                                      : arg == "uninstall" ? "remove"
+                                                           : std::string_view();
         return usage_error("unknown command " + ticked(arg),
-                           did_you_mean(arg, commands) + "run " + ticked(tool + " help") +
+                           (here.empty() ? did_you_mean(arg, commands)
+                                         : "use " + ticked(tool + " " + std::string(here) +
+                                                         (arg == "list" ? "" : " <name>")) +
+                                               (arg == "list" ? ", which lists a project's libraries"
+                                                              : "") +
+                                               "; ") +
+                               "run " + ticked(tool + " help") +
                                " to see the commands");
       }
       continue;

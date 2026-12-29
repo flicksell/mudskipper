@@ -35,7 +35,7 @@ RELEASES = {
                          asan="dnf -y -q install libasan libubsan"),
     "fedora-rawhide": Release("fedora:rawhide", "", "", setup="dnf -y -q install gcc-c++ git",
                               clang="dnf -y -q install clang libcxx-devel", asan="dnf -y -q install libasan libubsan"),
-    "amazon-2": Release("amazonlinux:2", "", "", setup="yum -y -q install gcc-c++ git tar gzip", cpp20=False),
+    "amazon-2": Release("amazonlinux:2", "", "", setup="yum -y -q install tar gzip", cpp20=False),
     "void-musl": Release("ghcr.io/void-linux/void-musl-full", "", "",
                          setup="xbps-install -Syu xbps > /dev/null; xbps-install -Syu > /dev/null; "
                                "xbps-install -y base-devel git curl cmake ninja > /dev/null"),
@@ -67,6 +67,14 @@ endif()
 
 def put(path, text):
     return f"cat > '{path}' <<'END'\n{text}END\n"
+ASKS = """cmake_minimum_required(VERSION 3.20)
+project(asks VERSION 1.0 LANGUAGES CXX)
+find_package(Python3 QUIET COMPONENTS Interpreter)
+add_library(asks src/asks.cpp)
+target_compile_definitions(asks PRIVATE PY=$<BOOL:${Python3_FOUND}>)
+install(TARGETS asks EXPORT asksTargets)
+install(EXPORT asksTargets FILE asksConfig.cmake NAMESPACE asks:: DESTINATION lib/cmake/asks)
+"""
 
 
 class Later(Machine):
@@ -79,7 +87,13 @@ class Later(Machine):
             return
         self.run("cat /etc/os-release | head -4; ldd --version 2>&1 | head -2", root=True)
         self.run("mkdir -p /home/user && chown 1000:1000 /home/user", root=True)
-        self.step("bare: mud doctor", "/dist/bin/mud doctor", "fail", code=1, env={"HOME": "/tmp/bare"})
+        _, said = self.step("bare: mud doctor", "/dist/bin/mud doctor", "fail", code=1, env={"HOME": "/tmp/bare"})
+        if self.name == "amazon-2":  # no one of the documented commands is for it
+            self.run("cat /etc/os-release; command -v dnf yum", root=True)
+            advice = [line.strip() for line in run.ADVICE.findall(said)]
+            self.note("its advice is yum's", len(advice) > 1 and all(" yum " in line for line in advice), "; ".join(advice))
+            for line in advice:
+                self.step(f"what it says: {line}", line, root=True)
         if not self.step("a compiler, git and curl", system.setup, root=True)[0]:
             return
         self.run("c++ --version | head -1; git --version; curl --version | head -1; cmake --version; ninja --version")
@@ -192,15 +206,17 @@ class Later(Machine):
         self.step("cpp = 26", "mud new next && cd next && sed -i.bak 's/^cpp = .*/cpp = 26/' mud.toml && mud run; true", r"C\+\+26|Hello")
         if not system.clang:
             return
-        # What tells mud one compiler from another (toolchain.md, "What identifies a compiler").
-        ask = ("{ for l in c c++; do echo | cc -v -x $l -dM -E - 2>&1; done; echo | c++ -x c++ -dM -E -include cstddef -; "
-               "sha256sum $(readlink -f $(command -v cc)) $(readlink -f $(command -v c++)); ls /usr/lib*/pkgconfig /usr/lib/*/pkgconfig "
-               "/usr/share/pkgconfig; } 2>/dev/null | sort > ~/")
-        self.run(ask + "before")
+        # Clang brings Python on the systems that lack it: that is no reason to build a library again
+        # that never asks for one (store.md, "Libraries of the machine").
+        self.run("mkdir -p asks/src && cd asks && " + put("CMakeLists.txt", ASKS) + "echo 'int asks() { return PY; }' > src/asks.cpp")
+        self.step("a library that asks for Python", "cd plain && mud add asks --path ../asks && mud run", "fmt 12")
+        had = self.run("test -x /usr/bin/python3")[0] == 0
         self.run(system.clang, root=True)
+        has = self.run("test -x /usr/bin/python3")[0] == 0
         here = {"cwd": "/home/user/plain"}
-        self.run(ask + "after; diff ~/before ~/after && echo the same")
-        self.step("the default compiler, with Clang beside it", "mud run", "fmt 12", **here)
+        self.step("the default compiler, with Clang beside it", "mud run",
+                  "(?s)Building asks.*fmt 12" if has and not had else "fmt 12", "Building fmt", **here)
+        self.run("mud remove asks", **here)
         self.step("Clang", "CC=clang CXX=clang++ mud run", "(?s)Using Clang .* in place of GNU.*fmt 12", **here)
         self.step("and the default again", "mud run", "(?s)Using GNU .* in place of Clang.*fmt 12", "Building fmt", **here)
         self.step("another compiler first on PATH", "mkdir -p ~/newer && ln -s $(command -v clang) ~/newer/cc && "

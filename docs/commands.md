@@ -164,6 +164,7 @@ Lists each library and where it comes from, as of the last configure. For one th
 | `From` | Meaning |
 |---|---|
 | `mud store <version>, isolated` | Built by `mud` |
+| `mud store <version>, not built` | Added, and not built yet |
 | `FetchContent, built by mud, isolated` | Declared by the project's CMake files, built by `mud` |
 | `FetchContent, built with the project` | Declared by the project's CMake files, pinned by `mud`, built in the project's own build |
 | `vendored: <folder>` | In the project's own tree |

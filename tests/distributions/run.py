@@ -71,6 +71,7 @@ sudo() {
   case $tool in
     apt) apt-get update -qq; DEBIAN_FRONTEND=noninteractive command apt-get -y -qq "$@" ;;
     dnf) command dnf -y -q "$@" ;;
+    yum) command yum -y -q "$@" ;;
     zypper) [ -f /tmp/refreshed ] || command zypper --quiet refresh && : > /tmp/refreshed
             command zypper --non-interactive --quiet --no-refresh "$@" ;;
     pacman) command pacman -Syu --noconfirm --noprogressbar > /dev/null; command pacman --noconfirm --noprogressbar --needed "$@" ;;
@@ -82,7 +83,7 @@ apk() { sudo apk "$@"; }
 """
 
 # A command that mud gives, as far as it is one: up to what ends it in a sentence.
-ADVICE = re.compile(r"(?:sudo (?:apt|dnf|zypper|pacman)|\bapk add)\b[^`;,()\n]*")
+ADVICE = re.compile(r"(?:sudo (?:apt|dnf|yum|zypper|pacman)|\bapk add)\b[^`;,()\n]*")
 
 # Whether the distribution has the package $p, by its package manager.
 EXISTS = {
