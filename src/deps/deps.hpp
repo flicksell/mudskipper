@@ -141,6 +141,10 @@ struct Graph {
   const ResolvedPackage* find(std::string_view name) const; // null when absent
 };
 
+// The name in KeyInput::machine of the interpreter that `mud` chooses (toolchain.md, "Build
+// environment").
+inline constexpr std::string_view python_of_machine = "python";
+
 // What `what`, a name of KeyInput::machine, is on this machine now; empty when it is not there.
 std::string machine_identity(const std::string& what, const std::filesystem::path& home);
 

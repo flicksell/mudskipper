@@ -626,3 +626,22 @@ TEST_CASE("discovery: the platform's libraries a dependency looked for and the m
   CHECK(mud::deps::platform_lacks_help({"xcb-cursor"}, "ID=fedora\n").find(
             "`sudo dnf install 'pkgconfig(xcb-cursor)'`") != std::string::npos);
 }
+
+TEST_CASE("a library uses Python when it looks it up or names it, not when it is given it") {
+  using mud::deps::uses_python;
+  const std::filesystem::path python = "/usr/bin/python3";
+  const std::string given = "Python3_EXECUTABLE:UNINITIALIZED=/usr/bin/python3\n"
+                            "Python_EXECUTABLE:UNINITIALIZED=/usr/bin/python3\n"
+                            "PYTHON_EXECUTABLE:UNINITIALIZED=/usr/bin/python3\n";
+  const std::string ninja = "build a.o: CXX_COMPILER a.cpp\n";
+  CHECK_FALSE(uses_python({}, given, ninja, python));
+  mud::Request lookup;
+  lookup.kind = mud::Request::Kind::find_package;
+  lookup.name = "PythonInterp";
+  CHECK(uses_python({lookup}, given, ninja, python));
+  CHECK(uses_python({lookup}, "", ninja, {})); // it would, if there were one
+  CHECK(uses_python({}, given + "PY:FILEPATH=/usr/bin/python3\r\n", ninja, python));
+  CHECK(uses_python({}, given, ninja + "  COMMAND = /usr/bin/python3 gen.py\n", python));
+  CHECK(uses_python({}, "", "  COMMAND = \"C$:\\My$ Tools\\python.exe\" gen.py\n",
+                    "C:/My Tools/python.exe"));
+}

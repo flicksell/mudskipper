@@ -147,6 +147,8 @@ TEST_CASE("cli: what cannot be understood is a usage error") {
 
   SUBCASE("unknown commands and flags") {
     CHECK(contains(usage_error(temp.path, {"frobnicate"}), "unknown command `frobnicate`"));
+    CHECK(contains(usage_error(temp.path, {"list"}), "did you mean `status`? If not, "));
+    CHECK(contains(usage_error(temp.path, {"uninstall", "fmt"}), "did you mean `remove`? If not, "));
     CHECK(contains(usage_error(temp.path, {"help", "frobnicate"}), "`frobnicate`"));
     CHECK(contains(usage_error(project, {"build", "--frob"}), "unknown flag `--frob`"));
     CHECK(contains(usage_error(project, {"build", "--frob=1"}), "unknown flag `--frob`"));

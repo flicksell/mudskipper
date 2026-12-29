@@ -2342,6 +2342,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
             return std::unexpected(std::move(*wrapped_error));
           }
         }
+        // Before the lookups: the checks that a library's own configuration runs fail for it too.
         if (!wrapped) {
           if (auto standard =
                   missing_standard(result->out + result->err, package.manifest, compiler, tools)) {
@@ -3192,6 +3193,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                       !options.host_programs.empty()},
           compiler, tools);
       if (!graph) {
+        // The project may be edited to ask for another target, because of this very failure, and
+        // only a configure tells: the next build starts from the default, not from this one.
+        if (state.macos_target.erase(profile_name) > 0) {
+          state.configured.erase(profile_name);
+          state.hash.clear();
+          if (auto written = write_state(dir / "state.json", state); !written) {
+            return std::unexpected(written.error());
+          }
+        }
         if (!declared.empty()) {
           auto left = leave_declared(graph.error().message);
           if (!left) {
@@ -3987,6 +3997,21 @@ Result<int> run_built(Command program, const BuildOptions& options) {
   return ran;
 }
 
+// "`src/Main.cpp` is not found by that name, which is in lower case: ", when `src` has such a file.
+std::string main_in_other_case(const fs::path& src) {
+  std::error_code error;
+  for (const fs::directory_entry& entry : fs::directory_iterator(src, error)) {
+    const std::string name = entry.path().filename().string();
+    std::string lower = name;
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (name != lower && (lower == "main.cpp" || lower == "main.cc" || lower == "main.cxx" ||
+                          lower == "main.c")) {
+      return "rename " + ticked("src/" + name) + " to " + ticked("src/" + lower) + ", or ";
+    }
+  }
+  return {};
+}
+
 // build_package, whose error also says how to go back when a library that mud.toml moved to mud
 // may be why.
 Result<BuildResult> build_project(const BuildOptions& options, Project project,
@@ -4100,7 +4125,7 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   std::string name = bin;
   if (executables.empty()) {
     return fail("package " + package_name + " has no executable to run",
-                "add src/main.cpp, or a [[bin]] table in " + std::string(names::manifest),
+                main_in_other_case(options.project_root / "src") + "add src/main.cpp, or a [[bin]] table in " + std::string(names::manifest),
                 exit_usage);
   }
   if (name.empty() && executables.size() > 1) {

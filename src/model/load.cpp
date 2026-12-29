@@ -45,7 +45,11 @@ Result<Package> package_in(const std::filesystem::path& folder, const Manifest& 
         others, [&](const std::string& other) { return file.starts_with(other + "/"); });
   });
   auto package = resolve_package(manifest, files);
-  if (!package || !package->library) return package;
+  if (!package) return package;
+#ifndef __linux__
+  if (auto apart = check_source_case(*package); !apart) return std::unexpected(apart.error());
+#endif
+  if (!package->library) return package;
   for (const std::string& include : package->library->public_includes) {
     std::error_code error;
     if (std::filesystem::is_directory(folder / include, error)) continue;

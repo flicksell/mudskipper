@@ -82,6 +82,8 @@ constexpr std::string_view kRuntimeHeaders[] = {
     "syslog.h", "tar.h", "termio.h", "termios.h", "tgmath.h", "thread_db.h", "threads.h",
     "time.h", "ttyent.h", "uchar.h", "ucontext.h", "ulimit.h", "unistd.h", "utime.h", "utmp.h",
     "utmpx.h", "values.h", "wait.h", "wchar.h", "wctype.h", "wordexp.h", "xlocale.h",
+    // Of glibc before 2.28 (Amazon Linux 2, Ubuntu 18.04).
+    "_G_config.h", "libio.h", "ustat.h",
     // musl's.
     "float.h", "iso646.h", "stdalign.h", "stdarg.h", "stdbool.h", "stddef.h", "stdnoreturn.h",
     "stropts.h",
@@ -648,6 +650,23 @@ void scan_tokens_for_paths(std::string_view text, std::vector<fs::path>& out) {
     std::size_t end = i + root;
     while (end < text.size() && !is_path_end_delimiter(text[end])) {
       ++end;
+    }
+    // A blank may be part of the path, which nothing here quotes: `prefix=/Users/ann lee/.mud` is
+    // not /Users/ann. It is when the folder or file with the blank in its name exists.
+    while (end < text.size() && text[end] == ' ' && end - i > root) {
+      const auto next_end = [&](std::size_t from, bool part) {
+        while (from < text.size() && !is_path_end_delimiter(text[from]) &&
+               !(part && text[from] == '/')) {
+          ++from;
+        }
+        return from;
+      };
+      const std::size_t name = next_end(end + 1, true);
+      if (name == end + 1 ||
+          !exists_non_root_absolute(fs::path(text.substr(i, name - i)))) {
+        break;
+      }
+      end = next_end(name, false);
     }
     if (end - i > root) {
       out.emplace_back(text.substr(i, end - i));
