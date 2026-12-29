@@ -38,7 +38,7 @@ New:
 
 - **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
 - `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
-- A library that runs a program while it is built for another system gets one that is built for this machine.
+- A library that runs a program while it is built for another system gets one that is built for this machine. With a file for this machine's own system, such as one that names another compiler, the library's program runs as it was built with that file.
 - So does a project that runs its own programs while it is built, such as a code generator or a shader compiler: `mud` builds those for this machine as well, and the project needs no change ([Programs your build runs](docs/cross-platform.md#programs-your-build-runs)).
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too.
 - A library with a `PATCH_COMMAND`, or CPM's `PATCHES`, is built from a patched copy of its pinned source. It was left to CMake, or in an isolated build not patched.

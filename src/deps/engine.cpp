@@ -986,7 +986,8 @@ private:
   // Whether VULKAN_SDK is in the key of `build` or of something it is built against.
   bool uses_vulkan_sdk(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
-  // The programs of `build`, for this machine, in the place of those it runs of its own.
+  // The programs of `build`, for this machine, in the place of those it runs of its own: where the
+  // target's run here, those themselves.
   Result<void> give_host_programs(const Build& build);
   // For this machine: makes `wanted_programs_` in the configured `build`, in place of its entry.
   Result<EntryMeta> build_programs(const Build& build);
@@ -2528,7 +2529,7 @@ Result<const ResolvedPackage*> Engine::host_entry(const std::string& name,
 }
 
 Result<void> Engine::give_host_programs(const Build& build) {
-  if (!builds_for_host()) {
+  if (!compiler_.target || (foreign(compiler_) && !builds_for_host())) {
     return {};
   }
   const std::vector<std::string>& emulator = compiler_.target->emulator;
@@ -2546,7 +2547,14 @@ Result<void> Engine::give_host_programs(const Build& build) {
   if (wanted.targets.empty()) {
     return {};
   }
-  if (auto made = ensure_on_host(build.name, build.name, &wanted); !made) {
+  if (!builds_for_host()) {
+    // The target's own run here, and CMake left out where they are.
+    for (auto& [target, file] : own_program_files(build_dir)) {
+      if (wanted.targets.contains(target)) {
+        wanted.made[target] = file;
+      }
+    }
+  } else if (auto made = ensure_on_host(build.name, build.name, &wanted); !made) {
     return std::unexpected(made.error());
   }
   return write_file(build_dir / "build.ninja",
