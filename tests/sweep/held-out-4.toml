@@ -438,17 +438,19 @@ from = "embedded"
 # ---------------------------------------------------------------------------------------------
 # Command-line tools
 [[project]]
+# The option is for vcpkg on Windows, and nothing reads it on Linux.
 name = "nzbget"
 repo = "https://github.com/nzbgetcom/nzbget"
 tag = "v26.3"
 systems = ["linux", "windows"]
 size = "medium"
+options = { VCPKG_TARGET_TRIPLET = "x64-windows-static" }
 setup = { linux = [
   'apt-get install -y -q --no-install-recommends cmake build-essential libncurses-dev libssl-dev libxml2-dev zlib1g-dev libboost-json-dev > /dev/null',
 ], windows = [
   'cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null',
   'cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows-static openssl libxml2 zlib boost-json boost-asio boost-test',
-  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" \"VCPKG_TARGET_TRIPLET=x64-windows-static\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "cli"
 
