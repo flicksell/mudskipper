@@ -39,7 +39,9 @@ RELEASES = {
     "void-musl": Release("ghcr.io/void-linux/void-musl-full", "", "",
                          setup="xbps-install -Syu xbps > /dev/null; xbps-install -Syu > /dev/null; "
                                "xbps-install -y base-devel git curl cmake ninja > /dev/null"),
-    "chimera": Release("chimeralinux/chimera", "", "", setup="apk --no-cache add base-devel clang git curl cmake ninja"),
+    "chimera": Release("chimeralinux/chimera", "", "", setup="apk --no-cache add base-devel clang git curl cmake ninja > /dev/null; "
+                                                                       "apk --no-cache add gtar libarchive-progs > /dev/null; command -v tar || "
+                                                                       "ln -s $(command -v bsdtar || command -v gtar) /usr/bin/tar"),
 }
 
 ISOLATED = r"Finished dev in [\d.]+s, isolated"
@@ -82,7 +84,7 @@ class Later(Machine):
             return
         self.run("c++ --version | head -1; git --version; curl --version | head -1; cmake --version; ninja --version")
         self.step("install mud", "curl -fsSL file:///work/install.sh | sh", "installed mud", env={"MUD_DOWNLOAD_URL": "file:///dist"})
-        self.step("mud doctor", "mud doctor", "ok    compiler", "(?m)^(warn|fail)", code=0 if system.cpp20 else 1)
+        self.step("mud doctor", "mud doctor", "ok    compiler" if system.cpp20 else "older than 8", "(?m)^(warn|fail)" if system.cpp20 else None)
         if not system.cpp20:
             self.old_compiler()
             return
@@ -116,7 +118,7 @@ class Later(Machine):
                   "echo 'int b() { return 2; }' > src/util.cpp && "
                   "echo 'int a(); int b(); int main() { return a() + b() - 3; }' > src/main.cpp && mud run", ISOLATED)
         self.step("a program that crashes", "mud new crash && cd crash && "
-                  "echo 'int main() { int* volatile p = nullptr; return *p; }' > src/main.cpp && mud run", "SIGSEGV|(?i)segmentation", code=139)
+                  "echo 'int main() { int* volatile p = nullptr; return *p; }' > src/main.cpp && mud run", "SIGSEGV", code=139)
 
     def move(self):
         name = "Obst Garten Käse"

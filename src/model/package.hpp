@@ -44,6 +44,11 @@ bool is_reserved_library_name(std::string_view name);
 // Nothing is read from disk, so this is testable with plain lists.
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files);
 
+// For macOS and Windows: an error for two sources of one target whose names differ only in case.
+// CMake takes them for one file there and compiles one of them, without a word, also in a folder
+// that tells them apart.
+Result<void> check_source_case(const Package& package);
+
 // Reads the manifest at the project root, lists its files, and resolves. Without a manifest
 // but with a CMakeLists.txt at the project root: the package of wrapped mode without a manifest
 // (docs/contracts/wrapped.md), named after the folder, with no version, targets or script.

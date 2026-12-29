@@ -729,7 +729,14 @@ std::string disk_help(std::string_view reason) {
                             return reason.find(sign) != std::string_view::npos;
                           });
   if (!home || !refused || reason.find(home->string()) == std::string_view::npos) {
-    return {};
+    // The project's own, which may not be there yet.
+    const std::string own = "/" + std::string(names::project_dir);
+    return refused && (reason.find(own + "/lock: ") != std::string_view::npos ||
+                       reason.find(own + ": ") != std::string_view::npos)
+               ? std::string(names::tool) + " builds in " + std::string(names::project_dir) +
+                     "/ in the project's folder: make that folder and what is in it writable for "
+                     "you, or build a copy of the project"
+               : std::string();
   }
   return std::string(names::tool) + " keeps its files in " + home->string() +
          ": make that folder and what is in it writable for you, or set " +

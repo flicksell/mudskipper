@@ -133,6 +133,13 @@ std::optional<fs::path> named_compiler(const std::string& value, bool arguments)
   return found;
 }
 
+// What to do with a command in CC or CXX, such as `ccache gcc`, where only a program is taken.
+std::string script_help(const std::string& value) {
+  return value.find(' ') != std::string::npos ? "; for a compiler with arguments or behind a launcher, "
+                                       "name a script that runs it"
+                                                : "";
+}
+
 // The compiler for `language`: from the environment when set, else the system's.
 Result<fs::path> locate(const Language& language, bool arguments) {
   if (auto value = get_env(language.variable); value && !value->empty()) {
@@ -149,7 +156,7 @@ Result<fs::path> locate(const Language& language, bool arguments) {
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
                     ", which is not an executable file",
                 "set " + std::string(language.variable) + " to a " + std::string(language.name) +
-                    " compiler, or unset it to use the system's");
+                    " compiler, or unset it to use the system's" + script_help(*value));
   }
   const std::string missing = "no " + std::string(language.name) + " compiler found";
   if (internal::host_os() == Os::macos) {
@@ -629,7 +636,7 @@ Result<std::optional<fs::path>> named_windows_compiler(const Language& language,
     return fail("environment variable " + std::string(language.variable) + " is set to " + *value +
                     ", which is not an executable file",
                 "set " + std::string(language.variable) + " to a " + std::string(language.name) +
-                    " compiler, or unset it to use Visual Studio's");
+                    " compiler, or unset it to use Visual Studio's" + script_help(*value));
   }
   return std::optional<fs::path>();
 }

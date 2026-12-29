@@ -455,6 +455,13 @@ TEST_CASE("detect_compiler reports a CXX or CC that cannot be used") {
     CHECK(compiler.error().message.starts_with(
         "environment variable CC is set to no-such-compiler-anywhere"));
   }
+  SUBCASE("a compiler behind a launcher, as a command") {
+    const fs::path program = script(temp.path / "real", "exit 0");
+    ScopedEnv set_cxx("CXX", "ccache " + program.string());
+    const auto compiler = mud::detect_compiler();
+    REQUIRE_FALSE(compiler.has_value());
+    CHECK(contains(compiler.error().help, "name a script that runs it"));
+  }
   SUBCASE("CXX runs but fails") {
     const fs::path bad = script(temp.path / "g++", "echo 'this is not a compiler' >&2\nexit 3");
     ScopedEnv set_cxx("CXX", bad.string());

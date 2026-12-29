@@ -54,10 +54,11 @@ std::string version_line(const Command& command, std::string_view prefix) {
   return line;
 }
 
-// The oldest version of each compiler that supports C++20, mud's default standard.
+// The oldest version of each compiler that CMake asks for C++20, mud's default standard. GCC 8 and
+// 9 have less of it than 10; docs/compilers.md lists GCC 9 as one that works.
 std::optional<std::string> minimum_version(std::string_view id) {
   static const std::map<std::string, std::string, std::less<>> minimum = {
-      {"AppleClang", "12"}, {"Clang", "10"}, {"GNU", "10"}, {"MSVC", "19.29"}};
+      {"AppleClang", "12"}, {"Clang", "10"}, {"GNU", "8"}, {"MSVC", "19.29"}};
   const auto found = minimum.find(id);
   if (found == minimum.end()) {
     return std::nullopt;

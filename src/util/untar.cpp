@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -426,6 +427,7 @@ private:
     if ((entry.mode & 0111) != 0) {
       no_starts.emplace(); // a program: it may be run as soon as it is unpacked
     }
+    errno = 0;
     std::ofstream out(at, std::ios::binary | std::ios::trunc);
     bool attributes = false;
     std::string_view name = entry.name;
@@ -436,11 +438,13 @@ private:
       return {};
     });
     out.close();
+    const int why = errno; // the system's reason, when the stream has failed
     if (!read) {
       return read;
     }
     if (!out) {
-      return refused(entry.name, "cannot be written to " + at.string());
+      return refused(entry.name, "cannot be written to " + at.string() +
+                                     (why == 0 ? "" : ": " + std::generic_category().message(why)));
     }
     if (attributes) {
       std::error_code error;

@@ -76,6 +76,20 @@ class MacosTarget(MudTestCase):
         self.assertEqual(self.built_for(program), {"12.0"})
         self.assertIn({"12.0"}, self.libraries())
 
+    def test_a_target_that_a_library_does_not_build_for_can_be_changed(self):
+        line = 'set(CMAKE_OSX_DEPLOYMENT_TARGET "{}" CACHE STRING "" FORCE)\n'
+        proj = self.app(line.format("13.0"))
+        self.assertOk(self.mud("build", cwd=proj))
+        lists = proj / "CMakeLists.txt"
+        lists.write_text(CMAKE.format(before=line.format("13,0")), encoding="utf-8")
+        self.assertFailed(self.mud("build", cwd=proj))
+        self.assertFailed(self.mud("build", cwd=proj))  # a second time too, with nothing changed
+        lists.write_text(CMAKE.format(before=line.format("12.0")), encoding="utf-8")
+        built = self.mud("build", cwd=proj)
+        self.assertOk(built)
+        self.assertEqual(self.built_for(proj / ".mud/build/dev/app"), {"12.0"})
+        self.assertIn({"12.0"}, self.libraries())
+
     def test_the_deployment_target_of_the_environment_reaches_the_libraries(self):
         proj = self.app()
         env = self.env()

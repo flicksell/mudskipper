@@ -3090,6 +3090,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                       !options.host_programs.empty()},
           compiler, tools);
       if (!graph) {
+        // The project may be edited to ask for another target, because of this very failure, and
+        // only a configure tells: the next build starts from the default, not from this one.
+        if (state.macos_target.erase(profile_name) > 0) {
+          state.configured.erase(profile_name);
+          state.hash.clear();
+          if (auto written = write_state(dir / "state.json", state); !written) {
+            return std::unexpected(written.error());
+          }
+        }
         if (!declared.empty()) {
           auto left = leave_declared(graph.error().message);
           if (!left) {
@@ -3839,10 +3848,20 @@ Result<int> run_built(Command program, const BuildOptions& options) {
     file += known->second.suffix;
     program.program = file;
   }
-  status("Running", generic_relative(file, options.project_root));
+  const std::string name = generic_relative(file, options.project_root);
+  status("Running", name);
+  // The shell says what ended a program that it starts itself, and nobody that of one mud starts.
+  const auto run_and_say = [&]() -> Result<int> {
+    Ended ended;
+    auto ran = run(program, &ended);
+    if (!ended.by.empty()) {
+      print_error(Error{ticked(name) + " was ended by " + ended.by, {}, exit_failure});
+    }
+    return ran;
+  };
   if (known == state.built_for.end()) {
     detail(display(program));
-    return run(program);
+    return run_and_say();
   }
   const std::vector<std::string>& emulator = known->second.emulator;
   if (!emulator.empty()) {
@@ -3851,7 +3870,7 @@ Result<int> run_built(Command program, const BuildOptions& options) {
     program.program = emulator.front();
   }
   detail(display(program));
-  auto ran = run(program);
+  auto ran = run_and_say();
   if (!ran && emulator.empty()) {
     return fail(ticked(generic_relative(file, options.project_root)) + " is for " +
                     known->second.name + ", and this machine cannot start it",
@@ -3859,6 +3878,21 @@ Result<int> run_built(Command program, const BuildOptions& options) {
                     ticked(known->second.file) + " to a program that runs it here");
   }
   return ran;
+}
+
+// "`src/Main.cpp` is not found by that name, which is in lower case: ", when `src` has such a file.
+std::string main_in_other_case(const fs::path& src) {
+  std::error_code error;
+  for (const fs::directory_entry& entry : fs::directory_iterator(src, error)) {
+    const std::string name = entry.path().filename().string();
+    std::string lower = name;
+    std::ranges::transform(lower, lower.begin(), [](unsigned char c) { return std::tolower(c); });
+    if (name != lower && (lower == "main.cpp" || lower == "main.cc" || lower == "main.cxx" ||
+                          lower == "main.c")) {
+      return "rename " + ticked("src/" + name) + " to " + ticked("src/" + lower) + ", or ";
+    }
+  }
+  return {};
 }
 
 // build_package, whose error also says how to go back when a library that mud.toml moved to mud
@@ -3974,7 +4008,7 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   std::string name = bin;
   if (executables.empty()) {
     return fail("package " + package_name + " has no executable to run",
-                "add src/main.cpp, or a [[bin]] table in " + std::string(names::manifest),
+                main_in_other_case(options.project_root / "src") + "add src/main.cpp, or a [[bin]] table in " + std::string(names::manifest),
                 exit_usage);
   }
   if (name.empty() && executables.size() > 1) {

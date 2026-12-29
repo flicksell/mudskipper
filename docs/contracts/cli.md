@@ -83,7 +83,7 @@ They write:
 
 - With one executable, runs it. `--bin` picks one by name.
 - The program's stdin, stdout and stderr are passed through untouched.
-- `mud run` exits with the program's exit code.
+- `mud run` exits with the program's exit code. On Linux and macOS, one that a signal of its own fault or SIGKILL ended has 128 and the signal's number, and an error line says so: ``error: `.mud/build/dev/bin/app` was ended by SIGSEGV (segmentation fault)``.
 
 ### `mud test`
 

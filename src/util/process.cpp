@@ -552,7 +552,7 @@ Utf8Console::~Utf8Console() {
   utf8_wanted = false;
 }
 
-Result<int> run(const Command& command) {
+Result<int> run(const Command& command, Ended*) {
   // What this process has buffered comes before what the child writes.
   std::fflush(stdout);
   std::fflush(stderr);
@@ -1125,7 +1125,20 @@ private:
   int told_[2] = {-1, -1};
 };
 
-Result<int> wait_for(pid_t pid, const Command& command) {
+std::string fault_name(int signal) {
+  switch (signal) {
+  case SIGSEGV: return "SIGSEGV (segmentation fault)";
+  case SIGBUS: return "SIGBUS (bus error)";
+  case SIGABRT: return "SIGABRT (abort)";
+  case SIGFPE: return "SIGFPE (arithmetic error)";
+  case SIGILL: return "SIGILL (illegal instruction)";
+  case SIGTRAP: return "SIGTRAP (trap)";
+  case SIGKILL: return "SIGKILL (killed)";
+  default: return {};
+  }
+}
+
+Result<int> wait_for(pid_t pid, const Command& command, Ended* ended = nullptr) {
   int status = 0;
   while (waitpid(pid, &status, 0) < 0) {
     if (errno != EINTR) {
@@ -1133,6 +1146,9 @@ Result<int> wait_for(pid_t pid, const Command& command) {
     }
   }
   if (WIFSIGNALED(status)) {
+    if (ended != nullptr) {
+      ended->by = fault_name(WTERMSIG(status));
+    }
     return 128 + WTERMSIG(status);
   }
   return WEXITSTATUS(status);
@@ -1150,7 +1166,7 @@ void end_if_interrupted() {
   raise(SIGINT);
 }
 
-Result<int> run(const Command& command) {
+Result<int> run(const Command& command, Ended* ended) {
   const InterruptGuard guard;
   std::unique_lock starting(start_mutex);
   Keeper keeper;
@@ -1160,7 +1176,7 @@ Result<int> run(const Command& command) {
   if (!pid) {
     return std::unexpected(pid.error());
   }
-  return wait_for(*pid, command);
+  return wait_for(*pid, command, ended);
 }
 
 Result<Captured> capture(const Command& command) {

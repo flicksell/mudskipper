@@ -82,6 +82,8 @@ constexpr std::string_view kRuntimeHeaders[] = {
     "syslog.h", "tar.h", "termio.h", "termios.h", "tgmath.h", "thread_db.h", "threads.h",
     "time.h", "ttyent.h", "uchar.h", "ucontext.h", "ulimit.h", "unistd.h", "utime.h", "utmp.h",
     "utmpx.h", "values.h", "wait.h", "wchar.h", "wctype.h", "wordexp.h", "xlocale.h",
+    // Of glibc before 2.28 (Amazon Linux 2, Ubuntu 18.04).
+    "_G_config.h", "libio.h", "ustat.h",
     // musl's.
     "float.h", "iso646.h", "stdalign.h", "stdarg.h", "stdbool.h", "stddef.h", "stdnoreturn.h",
     "stropts.h",
