@@ -115,7 +115,7 @@ To leave `mud` altogether, delete `mud.toml`, `mud.lock` and `.mud/`. Your CMake
 When a library from the store does not fit the project, the build stops, names the library, and gives this command. That library then stays on the machine, and the others go on coming from the store. The usual reasons:
 
 - **The project needs it as a shared library.** `mud` builds static ones unless you [ask for a shared one](dependencies.md#use-a-shared-library).
-- **The project asks for a version the index does not have**, such as SFML 2. When the index has a version that fits, the error names the command that takes it (`mud add fmt@11.2.0`).
+- **The project asks for a version the index does not have**, such as SFML 2. `mud add` says so at once where it can tell, and changes nothing. When the index has a version that fits, the error names the command that takes it (`mud add fmt@11.2.0`).
 - **A library left on the machine was built against the machine's copy.** The error names the one to move as well.
 - **Building it needs a program** that this machine does not have. The error says how to install it.
 

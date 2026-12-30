@@ -159,6 +159,17 @@ Not one that is a dependency already, nor one that the index does not build on t
 
 Libraries that only link one another do not move together: a libpng of this machine goes on with this machine's zlib when zlib has moved.
 
+### A version that cannot fit, at the add
+
+`mud add <name>` with no version stops before it changes anything when the last configure shows that the library cannot serve the project: a `find_package` of the project's own that this machine answered asks for a version whose first number the index's newest does not have, and the version file of the machine's package compares that number (`PACKAGE_FIND_VERSION_MAJOR`: what CMake writes for `SameMajorVersion` and `SameMinorVersion`). SFML 3 and all it is built against took nine minutes to build before CMake refused it to a project that asks for SFML 2.
+
+| The index | Said |
+|---|---|
+| has no such version | ``the project asks CMake for `SFML` 2, and the index has no version 2 of `sfml` ``; help: ``it can stay on this machine, and other libraries still move to mud; `mud add sfml@3.1.0` adds 3.1.0 all the same`` |
+| has an older one that is | ``the project asks CMake for `fmt` 11, which `fmt` 12.2.1 is not``; help: `mud add fmt@11.2.0` |
+
+A package whose version file takes any newer version, or a Find module, is for the build to judge.
+
 ### When a library that was moved does not fit
 
 A project that built must not be left unable to build with no word of why. The store's copy can differ from the machine's in what it installs, where, and in being static. So **an error of a build after an add always names the way back.** Whatever failed (a dependency's build, the configure, the build), the error's help ends with one of these, after what it says otherwise:

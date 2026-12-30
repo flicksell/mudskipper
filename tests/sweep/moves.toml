@@ -189,20 +189,6 @@ setup = { windows = [
 from = "new"
 
 [[project]]
-name = "forgottenserver"
-repo = "https://github.com/otland/forgottenserver"
-tag = "v1.6"
-systems = ["windows"]
-size = "large"
-tests = false
-setup = { windows = [
-  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && C:/vcpkg/vcpkg install --triplet x64-windows boost-iostreams boost-asio boost-system boost-variant boost-lockfree boost-locale boost-beast boost-json luajit libmariadb pugixml openssl fmt zlib",
-  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
-] }
-from = "server"
-
-[[project]]
 name = "numcpp"
 repo = "https://github.com/dpilger26/NumCpp"
 tag = "Version_2.18.0"
@@ -292,10 +278,14 @@ from = "emulator"
 name = "nemo-speech"
 repo = "https://github.com/NVIDIA/NeMo-Speech.cpp"
 tag = "v0.3.1"
-systems = ["macos"]
+systems = ["windows", "macos"]
 size = "large"
 tests = false
-setup = { macos = [
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --triplet x64-windows-static-md sentencepiece",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/vcpkg/installed/x64-windows-static-md/debug;C:/vcpkg/installed/x64-windows-static-md\" >> \"$SWEEP_ENV\"",
+], macos = [
   "brew install -q sentencepiece abseil",
 ] }
 from = "server"

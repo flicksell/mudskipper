@@ -1272,6 +1272,9 @@ Result<int> execute(const Args& args) {
     std::map<std::string, std::string> why;
     if (workspace == nullptr && !args.git && !args.url && !args.path &&
         fs::is_regular_file(*root / "CMakeLists.txt", fs_ignored)) {
+      if (auto lacking = version_refused(*root, args.positional)) {
+        return std::unexpected(std::move(*lacking));
+      }
       for (const MovesAlong& other : packages_along(*root, args.positional)) {
         AddEntry entry;
         entry.name = other.package;

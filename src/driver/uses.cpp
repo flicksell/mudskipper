@@ -776,6 +776,71 @@ std::vector<MovesAlong> packages_along(const fs::path& project_root,
   return moves_along(last->requests, *namer.map, added, known);
 }
 
+namespace {
+
+// Whether the CMake package of this machine in the folder or file `where` takes no other first
+// number of its version than its own: the version file compares it (CMake writes that for
+// SameMajorVersion and SameMinorVersion, and nothing of the kind for AnyNewerVersion).
+bool strict_about_major(const fs::path& where) {
+  std::error_code error;
+  const fs::path folder = fs::is_directory(where, error) ? where : where.parent_path();
+  for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+    const std::string name = lowered(it->path().filename().string());
+    if ((name.ends_with("configversion.cmake") || name.ends_with("config-version.cmake")) &&
+        read_file(it->path()).value_or("").find("PACKAGE_FIND_VERSION_MAJOR") !=
+            std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+std::optional<Error> version_refused(const fs::path& project_root,
+                                     const std::vector<std::string>& names) {
+  if (const auto own = own_project_dir(project_root); !own || !*own) return std::nullopt;
+  const PackageNamer namer;
+  const auto last = last_configure(project_root, namer);
+  if (!last || !namer.map) return std::nullopt;
+  const auto first = [](std::string_view version) {
+    return std::string(version.substr(0, version.find_first_of(".-+")));
+  };
+  for (const Request& request : last->requests) {
+    if (request.kind != Request::Kind::find_package || !own_lookup(request) || !request.found ||
+        request.answer != Request::Answer::machine || request.version.empty() ||
+        request.where.empty()) {
+      continue;
+    }
+    const auto package = namer.map->package_for_find(request.name, request.names);
+    if (!package || std::ranges::find(names, *package) == names.end()) continue;
+    const auto known = namer.map->versions.find(*package);
+    const std::string asked = first(request.version);
+    if (known == namer.map->versions.end() || known->second.empty() ||
+        first(known->second.back()) == asked || !strict_about_major(request.where)) {
+      continue;
+    }
+    const std::string tool(names::tool);
+    const std::string& newest = known->second.back();
+    const std::string asks = "the project asks CMake for " + ticked(request.name) + " " +
+                             request.version;
+    std::string fits;
+    for (const std::string& version : known->second) { // oldest first
+      if (first(version) == asked) fits = version;
+    }
+    if (!fits.empty()) {
+      return Error{asks + ", which " + ticked(*package) + " " + newest + " is not",
+                   tool + " add " + *package + "@" + fits};
+    }
+    return Error{asks + ", and the index has no version " + asked + " of " + ticked(*package),
+                 "it can stay on this machine, and other libraries still move to " + tool + "; " +
+                     ticked(tool + " add " + *package + "@" + newest) + " adds " + newest +
+                     " all the same",
+                 exit_failure, /*index_lacks=*/true};
+  }
+  return std::nullopt;
+}
+
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer) {
   const std::size_t at = output.find("The INTERFACE_");
   if (at == std::string_view::npos) return {};

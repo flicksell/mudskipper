@@ -258,6 +258,34 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("build", cwd=project, env=env))
         self.assertRegex(self.mud("status", cwd=project, env=env).out, r"(?m)^heron +mud store")
 
+    def test_a_version_the_index_does_not_have_is_known_at_the_add(self):
+        # SimpleNES built SFML 3 and all it needs for nine minutes before it heard. The machine's
+        # package says that it takes its own major version only, as SFML's does.
+        env = self.machine_of({"Gull": "set(Gull_FOUND TRUE)\n",
+                               "Heron": "set(Heron_FOUND TRUE)\n"})
+        folder = self.tmp / "packages" / "lib" / "cmake"
+        strict = ("set(PACKAGE_VERSION 0.4)\nif(PACKAGE_FIND_VERSION_MAJOR STREQUAL \"0\")\n"
+                  "  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n")
+        (folder / "Gull" / "GullConfigVersion.cmake").write_text(strict, encoding="utf-8")
+        (folder / "Heron" / "HeronConfigVersion.cmake").write_text(
+            "set(PACKAGE_VERSION 0.4)\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n", encoding="utf-8")
+        project = self.make_project("early", {
+            "CMakeLists.txt": HEAD + "find_package(Heron 0.4 REQUIRED)\nfind_package(Gull 0.4 REQUIRED)\n"
+                              "add_executable(app main.c)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        refused = self.mud("add", "heron", "gull", cwd=project, env=env)
+        self.assertExit(refused, 1)
+        message, help_line = self.assertErrorFormat(refused, require_help=True)
+        self.assertEqual(message, "error: the project asks CMake for `Gull` 0.4, and the index has no "
+                                  "version 0 of `gull`")
+        self.assertEqual(help_line.strip(), "help: it can stay on this machine, and other libraries still move to "
+                                    "mud; `mud add gull@1.0.0` adds 1.0.0 all the same")
+        self.assertFalse((project / "mud.toml").exists())
+        # One that may take a newer one is for the build to say; and what the user insists on.
+        self.assertOk(self.mud("add", "heron", cwd=project, env=env))
+        self.assertOk(self.mud("add", "gull@1.0.0", cwd=project, env=env))
+
     @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
     def test_a_library_the_project_needs_shared(self):
         env = self.machine("SHARED")
