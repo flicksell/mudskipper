@@ -122,6 +122,17 @@ TEST_CASE("a .mud that holds something of the user's is moved out of the way who
   CHECK(test::get(p.root / "sub" / ".mud.old" / "build" / "world" / "map") == "mine");
 }
 
+#ifdef __APPLE__
+TEST_CASE("what macOS keeps beside a file on an exFAT disk is not somebody's") {
+  Project p;
+  test::put(p.mud / "._lock", "of macOS");
+  test::put(p.mud / "build" / "._dev", "of macOS");
+  const std::string err = test::capture_fd(STDERR_FILENO, [&] { REQUIRE(p.prepare() == ""); });
+  CHECK(err.find("warning") == std::string::npos);
+  CHECK_FALSE(there(p.root / ".mud.old"));
+}
+#endif
+
 TEST_CASE("a link anywhere mud works in .mud is refused, and none is followed") {
   // `ours`: also in a .mud that mud made.
   for (const bool ours : {false, true}) {

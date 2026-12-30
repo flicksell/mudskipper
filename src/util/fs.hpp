@@ -89,6 +89,10 @@ std::optional<std::filesystem::path> find_project_root(
 std::vector<std::string> list_files(const std::filesystem::path& root,
                                     const std::set<std::string>& linked = {});
 
+// Whether `folder` is on a disk mounted with `noexec`, where no file counts as a program. Asked on
+// Linux only: elsewhere false.
+bool lets_no_program_run(const std::filesystem::path& folder);
+
 // `path` relative to `base` with '/' separators on every platform.
 std::string generic_relative(const std::filesystem::path& path, const std::filesystem::path& base);
 

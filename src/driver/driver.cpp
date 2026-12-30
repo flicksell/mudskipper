@@ -1982,9 +1982,14 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     }
   }
 
-  if (wrapped) {
-    std::string& included = generated.files[std::string(wrapped_file)];
-    included = search_first_text(searched_first) + included;
+  // What CMake includes after the project's project(): the generated file, or one of this profile's
+  // own that includes it. Each profile has other builds of the libraries, and a shared file that
+  // names them would configure the project again at every step from one profile to the other.
+  fs::path project_include = dir / "gen" / wrapped_file;
+  std::string first_text = wrapped ? search_first_text(searched_first) : std::string();
+  if (!first_text.empty()) {
+    first_text += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/../gen/" + std::string(wrapped_file) + "\")\n";
+    project_include = dir / "toolchain" / (profile_name + "-first.cmake");
   }
 
   Command configure;
@@ -2076,8 +2081,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     populated_packages.push_back(dep.name);
   }
   if (wrapped && has_manifest(options.project_root)) {
-    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" +
-                             (dir / "gen" / wrapped_file).generic_string());
+    configure.args.push_back("-DCMAKE_PROJECT_INCLUDE=" + project_include.generic_string());
   }
   if (wrapped) {
     configure.args.push_back("-DCMAKE_POLICY_VERSION_MINIMUM=3.5");
@@ -2100,7 +2104,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   for (const std::string& folder : graph_pkgconfig) {
     configure_input += "modules " + folder + '\n';
   }
-  configure_input += modules_stamp + '\n';
+  configure_input += modules_stamp + '\n' + first_text;
   for (const std::string& prefix : host_prefixes) {
     configure_input += "programs of " + prefix + '\n';
   }
@@ -2209,6 +2213,11 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   }
   for (const auto& [name, content] : generated.files) {
     if (auto written = write_file_if_changed(dir / "gen" / name, content); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  if (!first_text.empty()) {
+    if (auto written = write_file_if_changed(project_include, first_text); !written) {
       return std::unexpected(written.error());
     }
   }
@@ -2745,7 +2754,12 @@ bool downloads_outdated(const fs::path& project_root, const fs::path& hook_dir) 
 
 // "AppleClang 21.0.0 with the macOS SDK 27.3".
 std::string toolchain_text(const Compiler& compiler) {
-  return compiler.id + " " + compiler.version +
+  // CMake, which looks with a toolchain file, adds Apple's build number: 21.0.0.21000401 is 21.0.0.
+  std::string version = compiler.version;
+  if (compiler.id == "AppleClang" && std::ranges::count(version, '.') > 2) {
+    version.resize(version.rfind('.'));
+  }
+  return compiler.id + " " + version +
          (this_os() == Os::macos && !compiler.sdk_version.empty()
               ? " with the macOS SDK " + compiler.sdk_version
               : "");
@@ -3161,7 +3175,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       if (built_with != mud_abi && !state.prefixes[profile_name].empty()) {
         status("Using", std::string(names::tool) + " " MUD_VERSION
                         ", which builds libraries in another way than the version before: "
-                        "each is built once more");
+                        "each is built once more, unless it has been already");
       }
       state.store_abi[profile_name] = mud_abi;
       if (const std::string name = toolchain_text(compiler);

@@ -32,4 +32,7 @@ std::optional<std::string> unfetched_submodule(std::string_view output,
                                                const std::vector<std::string>& folders,
                                                const std::vector<std::string>& roots);
 
+// The pkg-config modules that a configure stopped for, by CMake's own list of them.
+std::vector<std::string> missing_modules(std::string_view output);
+
 } // namespace mud::deps

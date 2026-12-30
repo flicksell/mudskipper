@@ -299,6 +299,24 @@ TEST_CASE("an entry appears only when committed, then is read back") {
   CHECK(mud::read_entry(layout, "libpng", key)->has_value());
 }
 
+TEST_CASE("the .pc files of an entry say where it is from where they are") {
+  test::TempDir temp;
+  const Layout layout{temp.path / "home"};
+  const std::string key = mud::build_key(libpng_input());
+  const std::string entry = layout.entry_dir("libpng", key).generic_string();
+  install(layout, "libpng", key, "lib/pkgconfig/libpng.pc",
+          "prefix=" + entry + "\nlibdir=" + entry + "/lib\nName: libpng\nCflags: -I/opt/other\n");
+  install(layout, "libpng", key, "lib/libpng.a");
+  REQUIRE(mud::adopt_stage(layout, "libpng", key).has_value());
+  EntryMeta meta = libpng_meta(key);
+  meta.pkgconfig_dirs = {"lib/pkgconfig"};
+  REQUIRE(mud::commit_entry(layout, meta).has_value());
+  CHECK(test::get(fs::path(entry) / "lib/pkgconfig/libpng.pc") ==
+        "prefix=${pcfiledir}/../..\nlibdir=${pcfiledir}/../../lib\nName: libpng\n"
+        "Cflags: -I/opt/other\n");
+  CHECK(mud::entry_whole(entry)); // the list of files has the sizes of what is there now
+}
+
 TEST_CASE("an entry that was damaged is none, and is removed before it is built again") {
   test::TempDir temp;
   const Layout layout{temp.path / "home"};

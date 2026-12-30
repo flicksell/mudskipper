@@ -490,6 +490,19 @@ class TransitiveAndLockfileTest(MudTestCase):
             lockfile_text([{"name": "basic-leaf", "source": f"git+{leaf_url}?tag=v1#{leaf_rev}"}]),
         )
 
+    def test_a_pinned_commit_that_the_branch_lost(self):
+        url, _ = self.lib_repo("basic-leaf")
+        proj = self.make_project("lost", {"mud.toml": manifest("lost"), "src/main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("add", "basic-leaf", "--git", url, cwd=proj))
+        self._git(self.tmp / "libs" / "basic-leaf", "commit", "--quiet", "--amend", "--message", "again")
+        self.home = self.tmp / "another-machine"  # which has not seen the commit
+        built = self.mud("build", cwd=proj)
+        self.assertEqual(built.code, 2, msg=repr(built))
+        self.assertIn("which cannot be used", built.err)
+        self.assertIn("`mud update basic-leaf` then pins what is there now", built.err)
+        self.assertOk(self.mud("update", "basic-leaf", cwd=proj))
+        self.assertOk(self.mud("build", cwd=proj))
+
 
 SUBS_CMAKE = """cmake_minimum_required(VERSION 3.20)
 project(subs CXX)

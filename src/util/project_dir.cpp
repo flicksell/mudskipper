@@ -245,6 +245,12 @@ Result<void> start_again(const fs::path& project_root) {
       if (collect && is_kept(it->path())) {
         continue;
       }
+#ifdef __APPLE__
+      // What macOS keeps beside a file on a disk that has no place for it (exFAT): it goes with it.
+      if (it->path().filename().string().starts_with("._")) {
+        continue;
+      }
+#endif
       if (!known(it->path().filename().string()) && other.empty()) {
         other = generic_relative(it->path(), project_root);
       }

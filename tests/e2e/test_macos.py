@@ -145,6 +145,41 @@ class MacosTarget(MudTestCase):
         self.assertIn("Using macOS 13.0 for the dependencies of `app`, as for itself", built.err)
         self.assertIn({"13.0"}, self.libraries())
 
+    def test_a_toolchain_file_that_is_added_is_not_another_compiler(self):
+        # CMake, which looks with the file, gives Apple's compiler a longer version than mud does.
+        proj = self.app()
+        self.assertOk(self.mud("build", cwd=proj))
+        (proj / "mac.cmake").write_text("set(CMAKE_SYSTEM_NAME Darwin)\n", encoding="utf-8")
+        text = (proj / "mud.toml").read_text(encoding="utf-8")
+        (proj / "mud.toml").write_text(text.replace("[cmake]\n", '[cmake]\ntoolchain = "mac.cmake"\n'), encoding="utf-8")
+        built = self.mud("build", cwd=proj)
+        self.assertOk(built)
+        self.assertIn("Using the toolchain file", built.err)
+        self.assertNotIn("in place of", built.err)
+
+    def test_an_exfat_disk_holds_a_project_and_not_the_home(self):
+        image, disk = self.tmp / "exfat.dmg", self.tmp / "disk"
+        disk.mkdir()
+        self.tool("hdiutil", "create", "-quiet", "-size", "40m", "-fs", "ExFAT", "-volname", "MUDTEST", str(image))
+        self.tool("hdiutil", "attach", "-quiet", "-nobrowse", "-mountpoint", str(disk), str(image))
+        try:  # and not a cleanup: those run after the folder that holds the disk is removed
+            self.on_exfat(disk)
+        finally:
+            self.tool("hdiutil", "detach", "-quiet", "-force", str(disk))
+
+    def on_exfat(self, disk):
+        self.assertOk(self.mud("new", "app", cwd=disk))
+        built = self.mud("build", cwd=disk / "app")
+        self.assertOk(built)
+        self.assertNotIn("warning:", built.err)
+        self.assertFalse((disk / "app" / ".mud.old").exists())
+        if not (disk / "app" / "._mud.toml").exists():
+            self.skipTest("macOS gives the files of this process no attributes")
+        refused = self.mud("build", cwd=disk / "app", env={**self.env(), "MUD_HOME": str(disk / "home")})
+        self.assertEqual(refused.code, 1, msg=repr(refused))
+        self.assertIn("macOS writes a file of its own (`._<name>`) beside each file on that disk", refused.err)
+        self.assertIn("set MUD_HOME to a folder on a disk with the format APFS", refused.err)
+
     def test_a_build_with_the_toolchain_flag_has_a_target_of_its_own(self):
         proj = self.app('if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)\n'
                         '  set(CMAKE_OSX_DEPLOYMENT_TARGET 13.0 CACHE STRING "" FORCE)\nendif()\n')

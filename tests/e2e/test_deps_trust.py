@@ -472,13 +472,27 @@ class InAContainer(MudTestCase):
                     subprocess.run(["sudo", "-n", "chmod", "-R", "a+rwX", str(self.home)], check=True)
                 res = self.contained("run", cwd=second, user=23456)
                 self.assertExit(res, 1)
-                message, _ = self.assertErrorFormat(res, require_help=writable)
+                message, said = self.assertErrorFormat(res, require_help=writable)
                 self.assertIn(str(self.home), message)
                 if writable:
                     self.assertIn("belongs to another user", message)
+                    self.assertIn("mud's folder is for one user", said)
                 self.assertEqual(res.out, "")
         # The first user is not disturbed.
         self.assertLeaf(self.contained("run", cwd=first, user=12345))
+
+    def test_what_mud_made_with_sudo_can_be_taken_back(self):
+        first, second = self.app("first"), self.app("second")
+        for proj in (first, second):
+            proj.chmod(0o777)
+        self.assertLeaf(self.contained("run", cwd=first, user=0))
+        subprocess.run(["sudo", "-n", "chmod", "-R", "a+rwX", str(self.home)], check=True)
+        res = self.contained("run", cwd=second, user=12345)
+        self.assertExit(res, 1)
+        advice = f"sudo chown -R 12345 {self.home}"
+        self.assertIn(advice, res.err)
+        subprocess.run(["sudo", "-n", *advice.split()[1:]], check=True)
+        self.assertLeaf(self.contained("run", cwd=second, user=12345))
 
     def test_a_folder_on_a_read_only_disk(self):
         """As an image has it that was built with what a project needs."""

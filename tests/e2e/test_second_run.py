@@ -146,3 +146,22 @@ class SecondRun(MudTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TwoProfiles(MudTestCase):
+    def test_going_from_one_profile_to_the_other_configures_nothing(self):
+        url, rev = self.lib_repo("alpha")
+        self.registry({"alpha": {"version": "1.0.0", "git": url, "rev": rev}})
+        project = self.make_project("both", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(both C)\nfind_package(alpha CONFIG REQUIRED)\n"
+                              "add_executable(both main.c)\ntarget_link_libraries(both PRIVATE alpha::alpha)\n",
+            "main.c": '#include "alpha/alpha.h"\nint main(void) { return alpha_value() == 0; }\n'})
+        self.assertOk(self.mud("add", "alpha", cwd=project))
+        self.assertOk(self.mud("build", cwd=project))
+        self.assertOk(self.mud("build", "--release", cwd=project))
+        for command in (("build",), ("build", "--release"), ("run",)):
+            with self.subTest(" ".join(command)):
+                again = self.mud(*command, cwd=project)
+                self.assertOk(again)
+                self.assertNotIn("onfiguring", again.err + again.out, msg=repr(again))
+                self.assertNotIn("Re-running CMake", again.err + again.out, msg=repr(again))

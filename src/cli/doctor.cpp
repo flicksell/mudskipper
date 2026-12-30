@@ -15,10 +15,16 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "index/index.hpp"
 #include "source/source.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/distribution.hpp"
+#include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/log.hpp"
@@ -289,11 +295,31 @@ Check home_check() {
     return {Status::ok, "home", home->string() + " does not exist yet: the first build makes it",
             ""};
   }
+#ifndef _WIN32
+  // What another user made in it stops the first build that needs it, though the folder is writable.
+  for (fs::recursive_directory_iterator it(*home, error), end; !error && it != end;
+       it.increment(error)) {
+    struct stat info {};
+    if (::lstat(it->path().c_str(), &info) == 0 && info.st_uid != ::geteuid()) {
+      return {Status::fail, "home", it->path().string() + " belongs to another user",
+              info.st_uid == 0
+                  ? "a mud that ran with sudo made it: `sudo chown -R " +
+                        std::to_string(::geteuid()) + " " + home->string() + "` makes it yours"
+                  : tool() + "'s folder is for one user: set " + std::string(names::env_home) +
+                        " to a folder of your own"};
+    }
+    if (it.depth() == 1) { // the entries of store/ and src/, not what is in them
+      it.disable_recursion_pending();
+    }
+  }
+#endif
   const std::uintmax_t total = size_on_disk(*home);
-  const std::uintmax_t scratch = size_on_disk(*home / "build");
   return {Status::ok, "home",
-          home->string() + ", writable, " + size_text(total) + " (build/ " +
-              size_text(scratch) + "); deleting its build/, src/ or store/ frees space, and "
+          home->string() + ", writable, " + size_text(total) + " (store/ " +
+              size_text(size_on_disk(*home / "store")) + ", src/ " +
+              size_text(size_on_disk(*home / "src")) + ", tools/ " +
+              size_text(size_on_disk(*home / "tools")) + ", build/ " +
+              size_text(size_on_disk(*home / "build")) + "); deleting its build/, src/ or store/ frees space, and "
               "builds make again what they need",
           ""};
 }
@@ -372,11 +398,24 @@ Check network_check() {
             "curl has no certificates to check a server with: fetching sources and tools needs them",
             install_help_for("ca-certificates", host_os_release())};
   }
+  if (answered && answered->exit_code == 60) {
+    return {Status::warn, "network", "curl does not trust the certificate that github.com shows here",
+            network_help("curl: (60)")};
+  }
   if (!answered || answered->exit_code != 0) {
     return {Status::warn, "network",
             "github.com does not answer: fetching sources and tools needs the network",
             "check the connection or the proxy; a project whose sources are fetched builds "
             "offline"};
+  }
+  // Git has certificates, a proxy and rewritten addresses (url.<base>.insteadOf) of its own.
+  if (git_command({})) {
+    const std::string url(names::default_index.substr(0, names::default_index.find('#')));
+    if (auto listed = resolve_git(GitRequest{url, "", ""}); !listed) {
+      std::string help = network_help(listed.error().message);
+      return {Status::warn, "network", "github.com answers curl, but git " + listed.error().message,
+              help.empty() ? "`git ls-remote " + url + "` shows what is wrong" : std::move(help)};
+    }
   }
   return {Status::ok, "network", "github.com answers", ""};
 }
