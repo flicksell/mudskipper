@@ -53,7 +53,7 @@ def one(job):
             if code != 0:
                 row.update(result=step + " fails", code=code, says=said[-2500:] if step != "link" else said[:5000])
                 if step == "run" and shutil.which("gdb"):
-                    row["trace"] = run(["gdb", "-batch", "-ex", "run", "-ex", "bt 12", "-ex", "x/i $pc", "./main"], folder)[1][-4000:]
+                    row["trace"] = run(["gdb", "-batch", "-ex", "run", "-ex", "bt 12", "-ex", "x/12i $pc-24", "-ex", "info registers", "-ex", "info sharedlibrary", "./main"], folder)[1][-6000:]
                     print(label, code, row["trace"], flush=True)
                 return row
         row.update(result="good", says=said.strip()[-200:])
