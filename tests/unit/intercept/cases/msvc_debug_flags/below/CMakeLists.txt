@@ -1,0 +1,2 @@
+string(APPEND CMAKE_CXX_FLAGS_DEBUG " /RTC1")
+message(STATUS "R below=<${CMAKE_CXX_FLAGS_DEBUG}>")

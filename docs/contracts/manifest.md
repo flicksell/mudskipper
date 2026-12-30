@@ -37,7 +37,7 @@ defines = ["NAME", "NAME=VALUE"]  # private compile definitions
 warnings = "default"            # "none" | "default" | "all". Default "default"
 warnings-as-errors = false
 msvc-runtime = "dll"            # "dll" | "static": the MSVC runtime library of the project and its dependencies. Default "dll"
-debug-dependencies = false      # true: dependencies of a `dev` build have debug information (toolchain.md, "User-facing profiles")
+debug-dependencies = false      # true: dependencies of a `dev` build are built to be debugged (toolchain.md, "User-facing profiles")
 
 [lib]                           # optional. Overrides the library conventions
 type = "static"                 # "static" | "shared" | "header-only"

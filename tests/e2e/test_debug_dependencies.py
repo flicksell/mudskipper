@@ -1,5 +1,6 @@
-"""Libraries are built without debug information unless the project asks for it with `[build]
-debug-dependencies` (docs/contracts/toolchain.md, "User-facing profiles"). Read from the library
+"""How the libraries of each profile are built (docs/contracts/toolchain.md, "User-facing profiles"):
+optimised and without debug information, unless the project asks for `[build] debug-dependencies`,
+and with the classes of their headers as the project's own code has them. Read from the library
 itself, on every system and with every compiler."""
 
 import os
@@ -12,6 +13,9 @@ from mudtest import MudTestCase
 CMAKE = """\
 cmake_minimum_required(VERSION 3.5)
 project(plain CXX)
+if(MSVC) # as libgit2 and assimp do
+  set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /Od /RTC1")
+endif()
 add_library(plain STATIC plain.cpp)
 target_include_directories(plain PUBLIC $<INSTALL_INTERFACE:include>)
 add_executable(tool tool.cpp)
@@ -33,12 +37,15 @@ struct Named { int number; };
 const char* plain() {
   Named named{1};
   (void)named;
-  return ""
+  return "built"
 #ifdef NDEBUG
       " ndebug"
 #endif
 #ifdef __OPTIMIZE__
       " optimised"
+#endif
+#ifdef __MSVC_RUNTIME_CHECKS // cl's /RTC1, which goes with no optimisation only
+      " runtime-checks"
 #endif
 #ifdef _DEBUG
       " debug-runtime"
@@ -48,11 +55,32 @@ const char* plain() {
 #endif
       ;
 }
+int last(const Checked& checked) { return checked.last; }
+std::vector<int> numbers() { return {1, 2, 3}; }
+"""
+# A class that has other members with NDEBUG than without it.
+HEADER = """\
+#pragma once
+#include <vector>
+struct Checked {
+  int first = 1;
+#ifndef NDEBUG
+  int checks[4] = {};
+#endif
+  int last = 7;
+};
+const char* plain();
+int last(const Checked& checked);
+std::vector<int> numbers();
 """
 MAIN = """\
 #include <cstdio>
 #include <plain.hpp>
-int main() { std::printf("%s\\n", plain()); }
+int main() {
+  int sum = 0;
+  for (int number : numbers()) sum += number;
+  std::printf("%s %s\\n", plain(), last(Checked{}) == 7 && sum == 6 ? "same-classes" : "other-classes");
+}
 """
 # The sections of debug information in an object of each system. MSVC's `.debug$S` is in all.
 MARKS = (b".debug_info", b"__debug_info", b".debug$T")
@@ -63,7 +91,7 @@ class DebugDependencies(MudTestCase):
         super().setUp()
         folder = self.tmp / "libs" / "plain"
         folder.mkdir(parents=True)
-        for name, text in {"CMakeLists.txt": CMAKE, "plain.cpp": SOURCE, "plain.hpp": "const char* plain();\n",
+        for name, text in {"CMakeLists.txt": CMAKE, "plain.cpp": SOURCE, "plain.hpp": HEADER,
                            "tool.cpp": '#include "plain.hpp"\nint main() { return plain() == nullptr; }\n'}.items():
             (folder / name).write_text(text, encoding="utf-8")
         self._git(folder, "init", "--quiet")
@@ -71,11 +99,11 @@ class DebugDependencies(MudTestCase):
         self._git(folder, "commit", "--quiet", "--message", "plain")
         self.registry({"plain": {"version": "1.0.0", "git": folder.as_uri(), "rev": self._git(folder, "rev-parse", "HEAD")}})
 
-    def built(self, project, *args, build=""):
+    def built(self, project, *args, build="", library=""):
         """What the library says it was built with, and its one new store entry: whether its
         library holds debug information, and the PDB files its build made."""
         (project / "mud.toml").write_text(
-            f'[package]\nname = "app"\nversion = "0.1.0"\n\n[build]\n{build}\n[dependencies]\nplain = "1.0"\n', encoding="utf-8")
+            f'[package]\nname = "app"\nversion = "0.1.0"\n\n[build]\n{build}\n[dependencies]\n{library or 'plain = "1.0"'}\n', encoding="utf-8")
         before = {entry.path for entry in self.entries("plain")}
         run = self.mud("run", *args, cwd=project)
         self.assertOk(run)
@@ -84,7 +112,8 @@ class DebugDependencies(MudTestCase):
         library = next(path for path in (new[0].path / "lib").iterdir() if path.suffix in (".a", ".lib"))
         self.msvc = library.suffix == ".lib"
         data = library.read_bytes()
-        pdb = (new[0].path / "share" / "pdb.txt").read_text(encoding="utf-8")
+        pdb = new[0].path / "share" / "pdb.txt"
+        pdb = pdb.read_text(encoding="utf-8") if pdb.exists() else ""
         return run.out.split(), any(mark in data for mark in MARKS), pdb
 
     def test_none_unless_asked_for(self):
@@ -93,21 +122,35 @@ class DebugDependencies(MudTestCase):
         self.assertFalse(debug)
         self.assertEqual(pdb, "")
         # All else is as the profile has it.
-        self.assertEqual(words, ["debug-runtime", "dll-runtime"] if self.msvc else ["ndebug", "optimised"])
-        # Asked for: another entry, with it, and where a .pdb file would be lost, in the library.
+        runtime = ["debug-runtime", "dll-runtime"] if self.msvc else []
+        # Optimised, with its assertions and with the project's classes. MSVC has no macro for the first.
+        self.assertEqual(words, ["built", *([] if self.msvc else ["optimised"]), *runtime, "same-classes"])
+        # Asked for: another entry, built as the project's own code is, with the debug information
+        # in the library where a .pdb file would be lost.
         again, debug, _ = self.built(project, build="debug-dependencies = true\n")
         self.assertTrue(debug)
-        self.assertEqual(again, words)
+        self.assertEqual(again, ["built", *(["runtime-checks"] if self.msvc else []), *runtime, "same-classes"])
         # A release build has none either way, and one entry for both.
         words, debug, pdb = self.built(project, "--release", build="debug-dependencies = true\n")
         self.assertFalse(debug)
         self.assertEqual(pdb, "")
         self.assertIn("ndebug", words)
+        self.assertEqual(words[-1], "same-classes")
         count = len(self.entries("plain"))
         manifest = (project / "mud.toml").read_text(encoding="utf-8")
         (project / "mud.toml").write_text(re.sub("debug-dependencies.*\n", "", manifest), encoding="utf-8")
         self.assertOk(self.mud("build", "--release", cwd=project))
         self.assertEqual(len(self.entries("plain")), count)
+
+    def test_a_library_built_by_a_recipe_is_built_the_same_way(self):
+        project = self.make_project("app", {"mud.toml": "", "src/main.cpp": MAIN})
+        recipe = '[dependencies.plain]\nversion = "1.0"\nbuild = "sources"\nsources = { files = ["plain.cpp"], headers = ["plain.hpp"] }\n'
+        words, debug, _ = self.built(project, library=recipe)
+        self.assertFalse(debug)
+        self.assertEqual(words, ["built", *(["debug-runtime", "dll-runtime"] if self.msvc else ["optimised"]), "same-classes"])
+        words, _, _ = self.built(project, "--release", library=recipe)
+        self.assertIn("ndebug", words)
+        self.assertEqual(words[-1], "same-classes")
 
     @unittest.skipUnless(os.name == "nt", "the MSVC runtime library")
     def test_a_library_that_asks_for_an_old_cmake_gets_the_static_runtime(self):
@@ -115,7 +158,7 @@ class DebugDependencies(MudTestCase):
         words, debug, _ = self.built(project, build='msvc-runtime = "static"\n')
         if not self.msvc:
             self.skipTest("the compiler has no MSVC runtime library")
-        self.assertEqual(words, ["debug-runtime"])
+        self.assertEqual(words, ["built", "debug-runtime", "same-classes"])
         self.assertFalse(debug)
 
 

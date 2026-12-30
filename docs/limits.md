@@ -6,7 +6,8 @@ What `mud` does not do. Where another page says more, it is linked.
 
 - **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
 - **Libraries are static unless you ask.** [Asking for a shared one](dependencies.md#use-a-shared-library) works for libraries with a CMake build of their own. Those built by a recipe (`autotools`, `meson`, `sources`, `commands`) and `mud` libraries are static only.
-- **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release).
+- **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release). That is for all libraries at once, and they are then not optimised.
+- **A library's own flags stay.** One whose CMake files give its targets `/Od` in a debug build is not optimised in the `dev` profile on Windows.
 - **One version of a library in a build.** All parts of a project use the same one.
 - **Not every version is in the index.** `mud info <name>` lists those of a library. For another, give its [git tag](dependencies.md#add-a-library-from-somewhere-else).
 - **Breaking releases are told by their numbers.** `mud update` [stops before one](dependencies.md#breaking-releases), but a release that breaks code without saying so in its version is taken like any other.

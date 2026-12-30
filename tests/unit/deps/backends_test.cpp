@@ -397,17 +397,18 @@ TEST_CASE("backends: profile flags") {
   mud::Profile profile;
   profile.os = mud::Os::macos;
   profile.build_type = "RelWithDebInfo";
+  profile.debug_info = false;
   profile.cpp = 20;
   profile.compiler.sysroot = "/sdk";
   profile.macos_deployment_target = "14.0";
   profile.sanitizers = {"undefined", "address"};
   const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
   CHECK(flags.cflags ==
-        "-O2 -g -DNDEBUG -fPIC -fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
+        "-O2 -fPIC -fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
   CHECK(flags.cxxflags == flags.cflags + " -std=c++20");
   CHECK(flags.ldflags == "-fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
-  profile.debug_info = false;
-  CHECK(mud::deps::profile_flags(profile).cflags.starts_with("-O2 -DNDEBUG -fPIC"));
+  profile.build_type = "Release";
+  CHECK(mud::deps::profile_flags(profile).cflags.starts_with("-O3 -DNDEBUG -fPIC"));
 
   mud::Profile linux_profile;
   linux_profile.os = mud::Os::linux_os;
@@ -448,7 +449,7 @@ TEST_CASE("backends: profile flags for cl") {
   CHECK(flags.cxxflags == "/Z7 /Ob0 /Od /RTC1 /MDd /EHsc /std:c++20");
   CHECK(flags.ldflags.empty());
   profile.debug_info = false;
-  CHECK(mud::deps::profile_flags(profile).cflags == "/Ob0 /Od /RTC1 /MDd");
+  CHECK(mud::deps::profile_flags(profile).cflags == "/O2 /Ob2 /MDd");
 
   profile.build_type = "Release";
   profile.msvc_runtime = "MT";

@@ -96,6 +96,11 @@ TEST_CASE("make_profile follows the build-type table") {
   const auto build_type = [&](const mud::Compiler& compiler, ProfileName name, bool dependency) {
     return mud::make_profile(compiler, tools, name, 23, dependency).build_type;
   };
+  const auto for_debugging = [&](const mud::Compiler& compiler, ProfileName name) {
+    return mud::make_profile(compiler, tools, name, 23, true, {}, true).build_type;
+  };
+  CHECK(for_debugging(gnu_style, ProfileName::dev) == "Debug");
+  CHECK(for_debugging(gnu_style, ProfileName::release) == "Release");
 
   CHECK(build_type(gnu_style, ProfileName::dev, false) == "Debug");
   CHECK(build_type(gnu_style, ProfileName::dev, true) == "RelWithDebInfo");
@@ -133,27 +138,33 @@ TEST_CASE("a dependency has debug information only when the project asks, in dev
   }
 }
 
-TEST_CASE("toolchain_file: debug information of a dependency") {
+TEST_CASE("toolchain_file: a dependency of a dev build is optimised, with its assertions") {
   Profile gnu = linux_profile();
   const std::string release = mud::toolchain_file(gnu);
   gnu.debug_info = false;
   CHECK(mud::toolchain_file(gnu) == release);
   gnu.build_type = "RelWithDebInfo";
-  const std::string line = "set(CMAKE_CXX_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
-  CHECK(contains(mud::toolchain_file(gnu), line));
+  CHECK(contains(mud::toolchain_file(gnu),
+                 "set(CMAKE_CXX_FLAGS_RELWITHDEBINFO \"-O2\" CACHE STRING \"\")\n"));
+  gnu.build_type = "Debug";
   gnu.debug_info = true;
-  CHECK_FALSE(contains(mud::toolchain_file(gnu), "RELWITHDEBINFO"));
+  CHECK_FALSE(contains(mud::toolchain_file(gnu), "_FLAGS_"));
 
   Profile msvc = windows_profile();
   CHECK_FALSE(contains(mud::toolchain_file(msvc), "DEBUG_INFORMATION"));
+  CHECK_FALSE(contains(mud::toolchain_file(msvc), "_FLAGS_DEBUG"));
   msvc.debug_info = false;
   CHECK(contains(mud::toolchain_file(msvc), "set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT \"\")\n"));
   CHECK(contains(mud::toolchain_file(msvc),
                  "set(CMAKE_EXE_LINKER_FLAGS_DEBUG \"/INCREMENTAL:NO\" CACHE STRING \"\")\n"));
+  for (const std::string language : {"C", "CXX"}) {
+    CHECK(contains(mud::toolchain_file(msvc),
+                   "set(CMAKE_" + language + "_FLAGS_DEBUG \"/O2 /Ob2\" CACHE STRING \"\")\n"));
+  }
   msvc.debug_info = true;
   CHECK(contains(mud::toolchain_file(msvc),
                  "set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT \"Embedded\")\n"));
-  CHECK_FALSE(contains(mud::toolchain_file(msvc), "LINKER_FLAGS"));
+  CHECK_FALSE(contains(mud::toolchain_file(msvc), "_FLAGS_DEBUG"));
 }
 
 TEST_CASE("make_profile describes this machine") {
