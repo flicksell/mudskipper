@@ -20,6 +20,31 @@ std::string_view to_string(Os os);
 std::string_view to_string(Arch arch);
 std::string_view to_string(ProfileName name); // "dev" | "release"
 
+// What a build system other than CMake has to be told of a target, as CMake resolved it
+// (backends.md, "For another system").
+struct TargetCommands {
+  // What CMake gives each compiler for every source file, whatever the build type: the target, the
+  // sysroot, the processor, and the flags of the toolchain file.
+  std::vector<std::string> cc;
+  std::vector<std::string> cxx;
+  std::vector<std::string> link_program; // the linker's flags, for a program
+  std::vector<std::string> link_shared;  // and for a shared library
+  std::map<std::string, std::vector<std::string>> build_types; // "C_DEBUG" -> its flags
+  std::map<std::string, std::string> tools; // "AR", "RANLIB", "STRIP", ... -> the program
+  std::string triple;    // as the C compiler says it: "aarch64-linux-gnu"
+  std::string processor; // in mud's words: "arm64", "x86_64", "x86"; else CMAKE_SYSTEM_PROCESSOR
+  bool big_endian = false;
+  // The target's programs are not this machine's: another system or processor, or a sysroot.
+  bool crosses = false;
+  std::size_t processors = 1; // of CMAKE_OSX_ARCHITECTURES: more in a universal binary
+  // mud's own compiler, for the programs that a build runs on this machine, with what it is given.
+  // Empty when this machine has none.
+  std::vector<std::string> own_cc;
+  std::vector<std::string> own_cxx;
+  std::string own_triple;
+  std::string own_id; // the hashes of the two files
+};
+
 // What a toolchain file that names a target says of it (toolchain.md, "A toolchain file that
 // names a target"): a system, a processor or a compiler other than those of this machine.
 struct ToolchainTarget {
@@ -49,6 +74,7 @@ struct ToolchainTarget {
   std::map<std::string, std::string> options;
   std::map<std::string, std::string> files; // it and what it includes -> SHA-256
   std::map<std::string, std::string> facts; // what CMake reported, for the build key
+  TargetCommands commands; // not in the profile's key: a recipe that uses it has it in its own
 };
 
 struct Compiler {

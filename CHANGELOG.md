@@ -4,12 +4,21 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
+Fixed:
+
+- When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+
+New:
+
+- **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
+- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
+
 Changed:
 
 - **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
 - **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
-- Every library is built once more by the first build.
+- Each library is built once more, because `mud` builds some of them in another way than before.
 
 ## 0.1.1
 

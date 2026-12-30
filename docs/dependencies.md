@@ -154,7 +154,8 @@ To take such a program to another machine, take the library along. On Windows, c
 
 Not every library can be a shared one:
 
-- A library that is built by a recipe, such as `openssl` or `libusb`, or that is a `mud` project, is static only.
+- A library with a configure script or a Meson build (`autotools` and `meson` recipes), such as `libffi` or `pixman`, can be a shared one on Linux and macOS. On Windows it is static only.
+- A library that is built by commands of its own, such as `openssl` or `ffmpeg`, or that is a `mud` project, is static only.
 - Some libraries have no shared build. `mud` stops and says so.
 - On Windows, some libraries export nothing from their DLL. Add `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true` to the `options`.
 - A project with `msvc-runtime = "static"` cannot use one.

@@ -1,7 +1,7 @@
 name: Cross
 
-# Builds for a system other than the runner's, with a toolchain file, from Linux and from Windows:
-# tests/e2e/test_cross.py, once for each case. Started by hand; docs/notes/cross-building.md says
+# Builds for a system other than the runner's, with a toolchain file, from Linux and from Windows, and
+# shared libraries that recipes build: tests/e2e/test_cross.py, once for each case. Started by hand; docs/notes/cross-building.md says
 # what is covered.
 
 on:
@@ -44,7 +44,7 @@ jobs:
     name: ${{ matrix.cases }} from ${{ matrix.os }}
     needs: mud
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +53,8 @@ jobs:
           - { cases: emscripten android, os: ubuntu-24.04 }
           - { cases: emscripten, os: windows-2025 }
           - { cases: android windows-arm64, os: windows-2025 }
+          - { cases: shared, os: ubuntu-24.04 }
+          - { cases: shared, os: windows-2025 }
     env:
       MUD_TEST_CROSS: ${{ matrix.cases }}
       MUD_TEST_NETWORK: "1"
@@ -79,6 +81,13 @@ jobs:
           qemu-aarch64 --version
           ls /proc/sys/fs/binfmt_misc
 
+      # For the recipes; make and m4 are on the runners.
+      - name: Meson
+        if: runner.os != 'Windows'
+        run: |
+          pipx install meson==1.9.1
+          meson --version
+
       - name: Emscripten
         if: contains(matrix.cases, 'emscripten')
         run: |
@@ -103,3 +112,30 @@ jobs:
           mud=mud-bin/mud python=python3
           if [ "$RUNNER_OS" = Windows ]; then mud=mud-bin/mud.exe python=python; fi
           "$python" tests/e2e/run.py --mud "$mud" --file test_cross.py
+          if [ "$MUD_TEST_CROSS" = shared ]; then
+            "$python" tests/e2e/run.py --mud "$mud" --file test_shared_libraries.py
+            "$python" tests/e2e/run.py --mud "$mud" --file test_toolchain_target.py
+          fi
+
+  # A job of its own, so that the others do not wait for a Mac.
+  macos:
+    name: shared from macos-15
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      MUD_TEST_CROSS: shared
+      MUD_TEST_NETWORK: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-mud
+      - name: Meson
+        run: |
+          pipx install meson==1.9.1
+          meson --version
+      - name: Build shared libraries
+        run: |
+          for file in test_cross.py test_shared_libraries.py test_toolchain_target.py; do
+            python3 tests/e2e/run.py --mud build/mud --file "$file"
+          done

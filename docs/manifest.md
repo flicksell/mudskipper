@@ -253,9 +253,11 @@ args = ["--without-readline"]
 
 With Meson, every optional feature is off until an argument turns it on (`-Dpng=enabled`). `autotools` needs a Unix shell, so on Windows the library needs another recipe.
 
+On Linux and macOS, `options = { BUILD_SHARED_LIBS = true }` builds [a shared library](dependencies.md#use-a-shared-library) instead. With a toolchain file, both recipes build [for another system](cross-platform.md#build-for-another-system).
+
 ### `commands` recipe
 
-Required with `build = "commands"`. No recipe of this kind, nor `autotools` or `meson`, can be combined with `options`, `vendor` or a `deps` outside the `commands` table.
+Required with `build = "commands"`. No recipe of this kind, nor `autotools` or `meson`, can be combined with `vendor`, a `deps` outside the `commands` table, or `options` other than `BUILD_SHARED_LIBS`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|

@@ -5,7 +5,7 @@ What `mud` does not do. Where another page says more, it is linked.
 ## Libraries
 
 - **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
-- **Libraries are static unless you ask.** [Asking for a shared one](dependencies.md#use-a-shared-library) works for libraries with a CMake build of their own. Those built by a recipe (`autotools`, `meson`, `sources`, `commands`) and `mud` libraries are static only.
+- **Libraries are static unless you ask.** [Asking for a shared one](dependencies.md#use-a-shared-library) works for libraries with a CMake build of their own or a `sources` recipe and, on Linux and macOS, for those with an `autotools` or `meson` recipe. Libraries with a `commands` recipe and `mud` libraries are static only.
 - **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release). That is for all libraries at once, and they are then not optimised.
 - **A library's own flags stay.** One whose CMake files give its targets `/Od` in a debug build is not optimised in the `dev` profile on Windows.
 - **One version of a library in a build.** All parts of a project use the same one.
@@ -20,7 +20,7 @@ What `mud` does not do. Where another page says more, it is linked.
 
 ## Compilers and systems
 
-- **Building for another system** needs a [CMake toolchain file](cross-platform.md#build-for-another-system). A Mac program [for both processors](platforms.md#programs-for-apple-silicon-and-intel) needs none. Libraries with a build system of their own, such as `openssl` and `ffmpeg`, are refused. A program that your project [builds and then runs](cross-platform.md#programs-your-build-runs) while it is built is built for this machine too, and for that every library of the project is; one that runs while CMake configures is not.
+- **Building for another system** needs a [CMake toolchain file](cross-platform.md#build-for-another-system). A Mac program [for both processors](platforms.md#programs-for-apple-silicon-and-intel) needs none. Libraries with a build system all their own, such as `openssl` and `ffmpeg`, are refused; those with a configure script made by autoconf, or with a Meson build, are not. A program that your project [builds and then runs](cross-platform.md#programs-your-build-runs) while it is built is built for this machine too, and for that every library of the project is; one that runs while CMake configures is not.
 - **C and C++ only.** Other sources, such as Objective-C or assembly, are added in `build.cmake`.
 - **No C++20 modules in a `mud.toml` project.** Module files are not picked up, and scanning for modules is off.
 - **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist.
