@@ -376,9 +376,9 @@ def editors(report):
         s.run("Get-ChildItem -Name .mud\\build\\dev\\bin")
         program = ".mud\\build\\dev\\bin\\traced.exe"
 
-        def debug(program, **expected):
+        def debug(program, steps="g; kn; p; dv; g; kn", **expected):
             if cdb:
-                s.run(f"& '{cdb}' -lines -c 'l+*; bm traced!total; bm traced!crc32; g; kn; p; dv; g; kn; q' {program}",
+                s.run(f"& '{cdb}' -lines -c 'l+*; bm traced!total; bm traced!crc32; {steps}; q' {program}",
                       code="any", timeout=120, **expected)
 
         debug(program, has=["parts.cpp", "count = 0n9"], lacks=["crc32.c "])
@@ -391,7 +391,7 @@ def editors(report):
         s.note("a release build in the debugger")
         s.run("mud build --release")
         s.run("Get-ChildItem -Name .mud\\build\\release\\bin")
-        debug(".mud\\build\\release\\bin\\traced.exe")
+        debug(".mud\\build\\release\\bin\\traced.exe", "g")  # which has no symbols to stop at
         s.note("the program is held in the debugger while it is built again")
         if cdb:
             held = subprocess.Popen([str(cdb), str(s.cwd / program)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
@@ -808,7 +808,7 @@ def several(report):
         t.cd("elsewhere")
         t.run("mud run", code=1, has=["is on a network share"])
         t.env["MUD_HOME"] = "S:" + str(work / "share")[2:] + "\\home"
-        t.run("mud run", has=["Hello from elsewhere!"])
+        t.run("mud run", has=["Hello from elsewhere!"], slow=400)  # CMake's files, over the network
         t.run("mud add zlib")
         t.run("mud build")
 

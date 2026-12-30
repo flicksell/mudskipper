@@ -67,7 +67,7 @@ robocopy "$env:LOCALAPPDATA\mud" D:\mud /E /MOVE
 [Environment]::SetEnvironmentVariable('MUD_HOME', 'D:\mud', 'User')
 ```
 
-Then open a new terminal. The folder has to be on a disk of this machine or have a drive letter: a path such as `\\server\share\mud` does not work.
+Then open a new terminal. Keep the folder on a disk of this machine. A network drive with a letter works, but slowly, since the folder holds thousands of small files; a path such as `\\server\share\mud` does not work.
 
 ## How a library is built
 
