@@ -37,9 +37,7 @@ class System:
     window: bool = True  # install the documented packages for windows; else those mud asks for
     more: str = ""  # documented for the packages that mud's advice may name
     lacks: tuple = ()  # what mud's advice can name and no repository of the system has
-    # Where the distribution's Meson is too old for the library: what the documents say then, for
-    # root and for the user.
-    new_meson: tuple = ()
+    old_meson: str = ""  # installs the distribution's Meson, where that is too old for the library
 
 
 DEB = "sudo apt install zlib1g-dev libexpat1-dev pkg-config"
@@ -50,14 +48,14 @@ SYSTEMS = {
     "debian": System("debian:stable", "Debian", DEB, read_only=True,
                      ccache="/usr/lib/ccache", ccache_line="sudo apt install ccache"),
     "debian-old": System("debian:oldstable", "Debian", DEB, window=False,
-                         new_meson=("sudo apt install pipx", "pipx install meson")),
+                         old_meson="sudo apt install meson"),
     "arch": System("archlinux:latest", "Arch", "sudo pacman -S --needed zlib expat pkgconf",
                    ccache="/usr/lib/ccache/bin", ccache_line="sudo pacman -S ccache"),
     "opensuse": System("opensuse/tumbleweed", "openSUSE",
                        "sudo zypper install zlib-devel libexpat-devel pkgconf-pkg-config"),
     "rocky": System("rockylinux:9", "Rocky", RPM,
                     more="sudo dnf install dnf-plugins-core && sudo dnf config-manager --set-enabled crb",
-                    lacks=("mercurial",), new_meson=("sudo dnf install python3-pip", "pip3 install --user --upgrade meson")),
+                    lacks=("mercurial",), old_meson="sudo dnf install meson"),
     "alpine": System("alpine:latest", "Alpine", "apk add zlib-dev expat-dev pkgconf"),
     "nix": System("nixos/nix", "NixOS", "", window=False),
     "gcc-image": System("gcc:latest", "", DEB, line="sudo apt install git curl"),
@@ -259,11 +257,10 @@ class Machine:
         self.project("with-fmt", "fmt", FMT, r"fmt \d+")
         if not self.nix:  # docs/platforms.md: these do not work there
             self.project("autotools", "libev", EV, r"libev \d+", follow=True)
-            if system.new_meson:
+            if system.old_meson:
+                self.run(system.old_meson, root=True)
                 self.step("meson: the distribution's is too old", "rm -rf old && mud new old && cd old && "
-                          "mud add pixman && mud build", "or newer, and .*meson is", follow=True, code=1)
-                self.run(system.new_meson[0], root=True)
-                self.run(system.new_meson[1])
+                          "mud add pixman && mud build", "Using meson .* from the index.*meson is .*, older than", follow=True)
             self.project("meson", "pixman", PIXMAN, r"pixman \d+", follow=True)
             if system.window:
                 self.step("the documented line for windows", documented(system.row or "Debian", 1), root=True)
