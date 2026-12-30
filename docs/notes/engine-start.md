@@ -64,7 +64,7 @@ HLSL: `glslang` compiles it to SPIR-V for Vulkan. For Direct3D you need `dxc`, w
   | A physics step (Jolt) | 0.95 ms | 0.41 ms |
   | Packing a texture (KTX) | 0.27 s | 0.21 s |
 
-  On Linux the two are the same. The rest of the difference on Windows is the checks of the debug runtime and of the libraries.
+  On Linux the two are nearly the same. The rest of the difference on Windows is the checks of the debug runtime and of the libraries.
 - **To step into a library** set `debug-dependencies = true` in `[build]`. All libraries are then built without optimization.
 - **Sanitizers** in `build.cmake` reach your code only.
 
