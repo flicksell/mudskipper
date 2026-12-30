@@ -2064,6 +2064,7 @@ TEST_CASE("a library's own debug flags do not undo the optimisation of a depende
     CHECK(printed(run, "below=</O2 /Ob2>"));
     CHECK(printed(run, "cxx=</O2 /Ob2  /Zi>"));
     CHECK(printed(run, "chosen=</O1 /Zi>"));
+    CHECK(printed(run, "checks=<>"));
   }
   SUBCASE("left alone with debug-dependencies, and in the project itself") {
     args.push_back("-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded");
@@ -2076,6 +2077,7 @@ TEST_CASE("a library's own debug flags do not undo the optimisation of a depende
     INFO(run.output);
     REQUIRE(run.exit_code == 0);
     CHECK(printed(run, "cxx=</Od /Ob0 /RTCsu /Zi>"));
+    CHECK(printed(run, "checks=<$<$<CONFIG:Debug>:StackFrameErrorCheck>>"));
   }
 }
 

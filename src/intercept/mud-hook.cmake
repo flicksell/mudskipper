@@ -225,9 +225,6 @@ if(NOT MUD_PROJECT AND NOT "${CMAKE_MSVC_RUNTIME_LIBRARY}" STREQUAL "")
         set_property(TARGET ${targets} PROPERTY MSVC_RUNTIME_LIBRARY "${runtime}")
         if(debug_set)
           set_property(TARGET ${targets} PROPERTY MSVC_DEBUG_INFORMATION_FORMAT "${debug}")
-          if(debug STREQUAL "") # optimised, and /RTC1 does not go with /O2
-            set_property(TARGET ${targets} PROPERTY MSVC_RUNTIME_CHECKS "")
-          endif()
         endif()
       endif()
     endforeach()
@@ -261,6 +258,14 @@ if(NOT MUD_PROJECT AND CMAKE_BUILD_TYPE STREQUAL "Debug"
     variable_watch(CMAKE_${_mud_language}_FLAGS_DEBUG _mud_keep_optimised)
   endforeach()
   unset(_mud_language)
+  # Under policy CMP0184 (SDL) CMake adds /RTC1 itself, to the targets it makes for `import std` too,
+  # which have no properties of a library's. It adds none to any target when its default is empty.
+  macro(_mud_no_runtime_checks variable access)
+    if("${access}" STREQUAL "MODIFIED_ACCESS")
+      set(${variable} "")
+    endif()
+  endmacro()
+  variable_watch(CMAKE_MSVC_RUNTIME_CHECKS_DEFAULT _mud_no_runtime_checks)
 endif()
 
 # --- Find modules included by name -------------------------------------------------------------

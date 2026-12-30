@@ -661,7 +661,8 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
     text += "set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)\n";
     if (!*profile.debug_info) {
       // CMake's /RTC1 for a library that asks for CMake 4 (CMP0184), apart from the build type's
-      // flags: the compiler refuses it beside /O2.
+      // flags: the compiler refuses it beside /O2. This is for the projects of try_compile, which
+      // the hook does not see; it does the same for the library.
       text += "set(CMAKE_MSVC_RUNTIME_CHECKS \"\")\n";
     }
     if (!*profile.debug_info) {
