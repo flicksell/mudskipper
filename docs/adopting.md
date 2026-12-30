@@ -227,6 +227,58 @@ from-machine = ["fmt", "nlohmann_json"]
 
 `mud add fmt` then moves `fmt` alone. A file that also sets a compiler or a system is one that [says what to build for](cross-platform.md#build-for-another-system).
 
+### On Windows, with vcpkg
+
+A project that is built with `CMAKE_TOOLCHAIN_FILE` naming vcpkg's file needs nothing else: keep the variable set, run `mud build`, and move the libraries one at a time. This is [Exiv2](https://github.com/Exiv2/exiv2), with its libraries from vcpkg:
+
+```mud
+$ mud build
+...
+       Using 5 packages from this machine: mud status lists them, mud init records them
+$ mud status
+Package     From                        To move it to mud
+Python3     the platform
+Iconv       the platform: not found
+Filesystem  this machine, not isolated  not in the index: mud add <name> --git <url>
+ZLIB        vcpkg, not isolated         mud add zlib
+Brotli      vcpkg, not isolated         mud add brotli
+EXPAT       vcpkg, not isolated         mud add expat
+inih        vcpkg, not isolated         mud add inih
+$ mud add zlib
+$ mud build
+```
+
+- vcpkg goes on installing what your `vcpkg.json` names. Take a library out of it once it has moved.
+- vcpkg's libraries are DLLs unless your triplet says otherwise; `mud`'s are static, and are linked into your program. What a static library needs of Windows is linked with it.
+- A library that has moved is built for the same MSVC runtime as your project, in the debug and the release form.
+- A project that defines a library's DLL macros itself, such as `BOOST_PROGRAM_OPTIONS_DYN_LINK`, needs [the shared library](dependencies.md#use-a-shared-library). The error says so.
+
+### On macOS, with Homebrew
+
+`mud` finds what Homebrew has installed as `cmake` does, and what the macOS SDK brings, such as zlib. Each library moves on its own. Here is a program that uses libpng, zlib and zstd:
+
+```mud
+$ mud status
+Package    From                                                                                     To move it to mud
+PkgConfig  the platform
+PNG        this machine: /opt/homebrew/Cellar/libpng/1.6.58, not isolated                           mud add libpng
+ZLIB       this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr, not isolated  mud add zlib
+libzstd    pkg-config: /opt/homebrew/Cellar/zstd/1.5.7_1, not isolated                              mud add zstd
+$ mud add libpng
+$ mud build
+$ mud status
+Package    From                                                         To move it to mud
+libpng     mud store 1.6.59, isolated
+PkgConfig  the platform
+libzstd    pkg-config: /opt/homebrew/Cellar/zstd/1.5.7_1, not isolated  mud add zstd
+```
+
+`mud`'s libpng is built against `mud`'s zlib, and the program takes that one too: ZLIB is off the list with it.
+
+- A library that Homebrew does not link into its prefix, such as `openssl@3` or `qt@5`, is found when `CMAKE_PREFIX_PATH` names it, as with `cmake`.
+- The frameworks a static library needs are linked with it. You do not list them.
+- `brew upgrade` no longer changes a library that has moved: `mud.lock` pins it.
+
 ## Downloads during the configure
 
 An isolated configure has no network. A `file(DOWNLOAD)` into the build folder works when it gives a hash (`EXPECTED_HASH`): `mud` fetches the file once, checks it and hands it to CMake. Without a hash, the download is stopped, and if the configure then fails, the error names the URL and the line. Look for an option of the project that turns the download off, set it under `[cmake] options`, and `mud add` the library it was for.
