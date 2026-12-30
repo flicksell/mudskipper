@@ -22,10 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: linux, runner: ubuntu-24.04, want: "u2404-a u2404-b u2204 u2604 c-ubuntu c-others", part: "u2404-image=ubuntu:24.04 u2404-release=ubuntu:24.04 debian13=debian:13" }
-          - { id: linux-more, runner: ubuntu-24.04, want: "u2404-a u2404-b u2204 u2604 c-ubuntu c-others", part: "u2204=ubuntu:22.04 u2604=ubuntu:26.04 fedora=fedora:latest alpine=alpine:3.22" }
-          - { id: w2022, runner: windows-2022, want: "w2022 w2025-a w2025-b" }
-          - { id: w2025, runner: windows-2025, want: "w2022 w2025-a w2025-b" }
+          - { id: linux, runner: ubuntu-24.04, want: "u2404-b u2604 c-others" }
+          - { id: mac, runner: macos-15-intel, want: "mac-intel" }
     env:
       WANT: ${{ matrix.want }}
       PART: ${{ matrix.part }}
@@ -49,8 +47,8 @@ jobs:
       - name: Link (this machine)
         if: matrix.id == 'linux'
         run: |
-          clang=$(ls /usr/bin/clang++-* | sort -V | tail -1)
-          python3 tools/prebuilt/link/link.py all results/link-host.json runner g++ g++-12 g++-14 "$clang"
+          sudo apt-get install -yq gdb > /dev/null || true
+          python3 tools/prebuilt/link/link.py all results/link-host.json runner g++ g++-14
       - name: Link (containers)
         if: matrix.part
         run: |

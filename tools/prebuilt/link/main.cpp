@@ -30,6 +30,7 @@
 
 static int failures = 0;
 static void check(const char* what, bool good) {
+  std::cout << what << std::endl;
   if (!good) {
     ++failures;
     std::cout << "WRONG " << what << "\n";

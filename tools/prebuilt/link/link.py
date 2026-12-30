@@ -3,6 +3,7 @@ Usage: link.py <folder of labels> <out.json> <name of this machine> [compiler ..
 import concurrent.futures
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -50,7 +51,10 @@ def one(job):
             if step == "link" and said.strip():
                 row["link_says"] = said[:3000]
             if code != 0:
-                row.update(result=step + " fails", says=said[-2500:] if step != "link" else said[:5000])
+                row.update(result=step + " fails", code=code, says=said[-2500:] if step != "link" else said[:5000])
+                if step == "run" and shutil.which("gdb"):
+                    row["trace"] = run(["gdb", "-batch", "-ex", "run", "-ex", "bt 12", "-ex", "x/i $pc", "./main"], folder)[1][-4000:]
+                    print(label, code, row["trace"], flush=True)
                 return row
         row.update(result="good", says=said.strip()[-200:])
     return row
