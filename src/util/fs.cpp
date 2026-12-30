@@ -798,7 +798,12 @@ std::string disk_help(std::string_view reason) {
   if (!home || !refused || !names(home->string())) {
     // The project's own, which may not be there yet.
     const std::string own = "/" + std::string(names::project_dir);
-    return refused && (reason.find(own + "/lock: ") != std::string_view::npos ||
+    const auto has = [&](std::string_view sign) { return reason.find(sign) != std::string_view::npos; };
+    // Below it, what cannot be written for its rights: a part that a mud with sudo made. Not a
+    // program there that cannot be run.
+    const bool below = has(own + "/") && (has("Permission denied") || has("Read-only file system")) &&
+                       (has("cannot write ") || has("cannot create ") || has("cannot remove "));
+    return refused && (below || reason.find(own + "/lock: ") != std::string_view::npos ||
                        reason.find(own + ": ") != std::string_view::npos)
                ? std::string(names::tool) + " builds in " + std::string(names::project_dir) +
                      "/ in the project's folder: make that folder and what is in it writable for "

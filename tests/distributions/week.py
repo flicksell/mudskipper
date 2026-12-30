@@ -262,7 +262,7 @@ class Week(Machine):
         self.of(1002, "a shared home: bob", f"mkdir -p ~/s && cd ~/s && {make}", "MUD_HOME", MUD_HOME="/srv/shared", code=1)
         self.of(1002, "a shared home: mud doctor", "mud doctor", "for one user", MUD_HOME="/srv/shared", code=1)
         self.run("chmod -R g+w /srv/shared", root=True)
-        self.of(1002, "a shared home, writable: bob", "cd ~/s/app && mud run", "for one user", MUD_HOME="/srv/shared", code=1)
+        self.of(1002, "a shared home, writable: bob", "cd ~/s/app && mud add fmt && mud run", "for one user", MUD_HOME="/srv/shared", code=1)
         self.of(1001, "a home that is not the group's: ada", f"mkdir -p ~/n && cd ~/n && {make}", r"fmt \d+", MUD_HOME="/srv/plain")
         self.of(1002, "a home that is not the group's: bob", f"mkdir -p ~/n && cd ~/n && {make}", "MUD_HOME", code=1, MUD_HOME="/srv/plain")
         self.of(1001, "one project folder: ada", f"umask 002; cd /srv/proj && {make} && git init -q . && ls -la .mud", r"fmt \d+")
