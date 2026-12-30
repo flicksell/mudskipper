@@ -40,8 +40,8 @@ std::string help_topic_list();
 // "commands".
 std::string build_kind(const Settings& settings);
 
-// `mud search [<text>]` and `mud info <name>[@<version>]`, printing on stdout. Return the exit code.
-Result<int> search_command(std::string_view text);
+// `mud search [<word>...]` and `mud info <name>[@<version>]`, printing on stdout. Return the exit code.
+Result<int> search_command(const std::vector<std::string>& words);
 Result<int> info_command(std::string_view name, const std::filesystem::path& cwd);
 
 // `mud tree [--why <name>]` for the project at `root`, which has a mud.toml unless it is a

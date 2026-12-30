@@ -460,10 +460,10 @@ std::string usage(std::string_view command) {
            "when a check is not `ok`. Exits with 1 when building is not possible.\n";
   }
   if (command == "search") {
-    return "Usage: " + tool + " search [<text>]\n\n"
-           "Lists the libraries of the index whose name, CMake package names or repository\n"
-           "URL contain <text>, case ignored; every library without it. One line each: name,\n"
-           "version, how it is built, and its source.\n";
+    return "Usage: " + tool + " search [<word>...]\n\n"
+           "Lists the libraries of the index that have every <word> in their name, description,\n"
+           "CMake package names or repository, case ignored; every library without one. One\n"
+           "line each: name, version, how it is built, and what it is.\n";
   }
   if (command == "info") {
     return "Usage: " + tool + " info <name>[@<version>]\n\n"
@@ -494,7 +494,7 @@ std::string usage(std::string_view command) {
          "  update [<name>...]  Resolve dependencies again and rewrite " + lockfile_name + "\n"
          "  status              List the dependencies and where each comes from\n"
          "  tree                Show the dependency graph of the last build\n"
-         "  search [<text>]     Look for a library in the index\n"
+         "  search [<word>...]  Look for a library in the index\n"
          "  info <name>         Show a library of the index, and what the project pins\n"
          "  doctor              Check what building needs on this machine\n"
          "  completions <shell> Print a completion script for bash, zsh, fish or powershell\n"
@@ -923,10 +923,10 @@ Result<int> execute(const Args& args) {
   }
 
   const std::size_t accepted =
-      command == "test" || command == "add" || command == "remove" || command == "update"
+      command == "test" || command == "add" || command == "remove" || command == "update" ||
+              command == "search"
           ? args.positional.max_size()
-          : command == "new" || command == "help" ||
-                    command == "search" || command == "info" || command == "completions" ||
+          : command == "new" || command == "help" || command == "info" || command == "completions" ||
                     command == "index"
                 ? 1
                 : 0;
@@ -1089,7 +1089,7 @@ Result<int> execute(const Args& args) {
                        "choose one of bash, zsh, fish and powershell");
   }
   if (command == "search") {
-    return cli::search_command(args.positional.empty() ? "" : args.positional.front());
+    return cli::search_command(args.positional);
   }
   if (command == "info") {
     if (args.positional.empty()) {

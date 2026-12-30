@@ -19,7 +19,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | [`mud update`](#mud-update) | Resolve libraries again and rewrite `mud.lock` |
 | [`mud status`](#mud-status) | List the libraries and where each comes from |
 | [`mud tree`](#mud-tree) | Show which library needs which |
-| [`mud search <text>`](#mud-search) | Search the index |
+| [`mud search <word>...`](#mud-search) | Search the index |
 | [`mud info <name>`](#mud-info) | Show a library of the index |
 | [`mud index update`](#mud-index-update) | Fetch the newest index |
 | [`mud doctor`](#mud-doctor) | Check the machine |
@@ -186,10 +186,10 @@ Shows the graph of the last build. `--why` prints every path from the project to
 ### `mud search`
 
 ```text
-mud search [<text>]
+mud search [<word>...]
 ```
 
-Lists the libraries whose name, CMake package name or repository URL contains `<text>`, or all of them: name, version, how it is built, source.
+Lists the libraries that have every `<word>` in their name, description, CMake package names or repository, or all libraries: name, version, how it is built, and what it is. `mud search http server` finds what has both words.
 
 ### `mud info`
 
