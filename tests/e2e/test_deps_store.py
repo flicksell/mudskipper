@@ -93,6 +93,7 @@ class StoreSharingAndKeysTest(MudTestCase):
         path.write_text(json.dumps({**state, "mud_abi": {"dev": 1}, "hash": ""}), encoding="utf-8")
         self.assertNotIn(said, self.mud("build", cwd=plain).err)
 
+    @unittest.skipIf(os.name == "nt", "a library's build finds no pkg-config on Windows")
     def test_a_home_that_was_moved(self):
         # A library that asks pkg-config for another one gets it from where the store is now. A
         # folder that is gone would leave its header to the machine's copy, without a word.
