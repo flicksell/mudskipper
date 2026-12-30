@@ -375,6 +375,29 @@ class MoveOver(MudTestCase):
                 self.assertEqual(ran.out, "66\n", msg=repr(ran))
                 self.assertRunsAgain(project, "66\n")
 
+    def test_a_library_that_names_another_by_its_shared_target(self):
+        """libtiff after libjpeg-turbo: its package links libjpeg-turbo::jpeg, which the static
+        libjpeg-turbo calls ...::jpeg-static, and looks nothing up."""
+        index = {}
+        for name in ("stilt", "wader"):
+            url, rev = self.lib_repo("mv-" + name, tag="v1")
+            index[name] = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}
+        self.registry(index)
+        for name, manifest in (("open", 'from-machine = ["*"]\n'), ("isolated", "")):
+            with self.subTest(name):
+                project = self.make_project(name, {
+                    "CMakeLists.txt": HEAD + "find_package(stilt)\nfind_package(wader REQUIRED)\n" +
+                                      APP + "target_link_libraries(app PRIVATE wader::wader)\n",
+                    "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n[cmake]\n'
+                                'root = "CMakeLists.txt"\n' + manifest,
+                    "main.cpp": "#include <wader.h>\n#include <cstdio>\n"
+                                "int main() { std::printf(\"%d\\n\", wader_origin()); }\n"})
+                self.assertOk(self.mud("add", "stilt", "wader", cwd=project))
+                ran = self.mud("run", cwd=project)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "66\n", msg=repr(ran))
+                self.assertRunsAgain(project, "66\n")
+
     def test_found_and_not_linked(self):
         """A package looked up for what is not a library: a program, a file."""
         for name, main, row in (

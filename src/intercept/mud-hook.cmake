@@ -2432,9 +2432,7 @@ function(_mud_find_end name)
     if(MUD_PROJECT AND library_module AND targets)
       _mud_link_needs(${targets})
     endif()
-    if(NOT MUD_OPEN)
-      _mud_define_linked_short_names(${targets})
-    endif()
+    _mud_define_linked_short_names(${targets})
     # What a Find module of the project's own makes is the project's to say.
     if(MUD_PROJECT AND NOT library_module)
       _mud_name_target_files(${pkg} ${targets})
@@ -3026,8 +3024,11 @@ endfunction()
 # Defines the short names that the link interfaces of the imported targets in ARGN use and that
 # are not targets. A library that took a store package through FetchContent and linked a short
 # name installs a package that links it under that name, since no ALIAS stands behind it; it is
-# defined again for a project that loads the package.
+# defined again for a project that loads the package. So is an alias with `::`, as part of what the
+# package links: libtiff's links libjpeg-turbo::jpeg, where the store has ...::jpeg-static. In an
+# open configure those alone: a plain name may be one of the project's.
 function(_mud_define_linked_short_names)
+  get_property(open GLOBAL PROPERTY _MUD_STATE_MUD_OPEN)
   _mud_store_short_names(shorts reals)
   if(NOT shorts)
     return()
@@ -3041,8 +3042,13 @@ function(_mud_define_linked_short_names)
       while(item MATCHES "^\\$<LINK_ONLY:(.*)>$")
         set(item "${CMAKE_MATCH_1}")
       endwhile()
-      if(NOT item MATCHES "^[A-Za-z0-9_.+-]+$" OR TARGET "${item}")
+      if(NOT item MATCHES "^[A-Za-z0-9_.+:-]+$" OR TARGET "${item}" OR
+          (open AND NOT item MATCHES "::"))
         continue()
+      endif()
+      set(follow "")
+      if(item MATCHES "::")
+        set(follow FOLLOW)
       endif()
       # Never the target that links the name: a library's own Find module answered from the
       # store makes `ns::x` link the plain `x` it found (curl's CURL::zstd links `zstd`), and
@@ -3053,7 +3059,7 @@ function(_mud_define_linked_short_names)
         list(GET shorts ${i} short)
         list(GET reals ${i} real)
         if(short STREQUAL item AND NOT real STREQUAL target AND TARGET "${real}")
-          _mud_short_name("${item}" "${real}")
+          _mud_short_name("${item}" "${real}" ${follow})
           break()
         endif()
       endforeach()
