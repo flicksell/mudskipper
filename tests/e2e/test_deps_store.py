@@ -65,7 +65,7 @@ class StoreSharingAndKeysTest(MudTestCase):
         url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
         dep = f'\n[dependencies]\nbasic-leaf = {{ git = "{url}", tag = "v1" }}\n'
         proj = self.make_project("upgraded", {"mud.toml": manifest(rest=dep), "src/main.cpp": LEAF_MAIN})
-        said = "each is built once more"
+        said = "are built once more"
         first = self.mud("build", cwd=proj)
         self.assertOk(first)
         self.assertNotIn(said, first.err)
@@ -76,7 +76,7 @@ class StoreSharingAndKeysTest(MudTestCase):
         res = self.mud("build", cwd=proj)
         self.assertOk(res)
         self.assertRegex(res.err, r"(?m)^ +Using mud \S+, which builds libraries in another way than "
-                                  r"the version before: each is built once more$")
+                                  r"the version before: those it has not built yet are built once more$")
         self.assertNotIn(said, self.mud("build", cwd=proj).err)
         # Each profile has its own libraries.
         self.assertOk(self.mud("build", "--release", cwd=proj))

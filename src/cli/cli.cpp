@@ -675,6 +675,30 @@ std::string wrapped_manifest_text(std::string_view name,
   return list.empty() ? text : text + "options = { " + list + " }\n";
 }
 
+// What to do when one of `names` is no library of the index but a member of a workspace above
+// `project`, which the project itself is not in; else empty.
+std::string member_outside(const fs::path& project, const std::vector<std::string>& names) {
+  for (fs::path folder = project.parent_path(); folder.has_relative_path(); folder = folder.parent_path()) {
+    if (!present(folder / manifest_name)) {
+      continue;
+    }
+    const auto workspace = load_workspace(folder);
+    if (!workspace) {
+      return {};
+    }
+    for (const std::string& name : names) {
+      if (workspace->find(name) != nullptr) {
+        return ticked(name) + " is a member of the workspace in " + folder.string() +
+               ", and this project is not: add " +
+               ticked(project.lexically_relative(folder).generic_string()) + " to `members` in " +
+               (folder / manifest_name).string();
+      }
+    }
+    return {};
+  }
+  return {};
+}
+
 // The first line of `new` and `init`. A mud.toml that is there already is kept as it is.
 void say_creating(const fs::path& folder, const std::string& what) {
   if (present(folder / manifest_name)) {
@@ -1259,7 +1283,12 @@ Result<int> execute(const Args& args) {
     }
     auto added = add_dependencies(request);
     if (!added) {
-      return std::unexpected(added.error());
+      Error lacking = added.error();
+      if (const auto outside = member_outside(*root, args.positional);
+          lacking.index_lacks && workspace == nullptr && !outside.empty()) {
+        lacking.help = outside;
+      }
+      return std::unexpected(std::move(lacking));
     }
     if (added->created_manifest) {
       status("Creating", wrapped_manifest_label(wrapped_name));

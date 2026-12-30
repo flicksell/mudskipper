@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
+#include <initializer_list>
 #include <utility>
 
 #include "util/log.hpp"
@@ -106,6 +107,36 @@ std::string in_use_help(std::string_view output) {
       file = file.substr(0, file.rfind("': "));
       return held_file_help(file.substr(file.find_last_of("\\/") + 1));
     }
+  }
+  return {};
+}
+
+std::string damaged_library_help(std::string_view output, const std::filesystem::path& store) {
+  // CVTRES : fatal error CVT1107: 'C:\...\store\fmt-0123\lib\fmtd.lib' is corrupt
+  // C:\...\store\fmt-0123\lib\fmtd.lib : fatal error LNK1136: invalid or corrupt file
+  // /usr/bin/ld: /.../store/fmt-0123/lib/libfmt.a: file format not recognized
+  // ld: archive member '/' not a mach-o file in '/.../store/fmt-0123/lib/libfmt.a'
+  std::string folder = store.generic_string() + "/";
+  while (!output.empty()) {
+    std::string line(output.substr(0, output.find('\n')));
+    output.remove_prefix(std::min(line.size() + 1, output.size()));
+    const bool says = std::ranges::any_of(
+        std::initializer_list<std::string_view>{"is corrupt", "corrupt file", "file format not recognized",
+                                                "file truncated", "not a mach-o file", "unknown file type",
+                                                "malformed archive", "truncated or malformed"},
+        [&](std::string_view sign) { return line.find(sign) != std::string::npos; });
+    if (!says) {
+      continue;
+    }
+    std::ranges::replace(line, '\\', '/');
+    const std::size_t at = line.find(folder);
+    if (at == std::string::npos) {
+      continue;
+    }
+    const std::string rest = line.substr(at + folder.size());
+    const std::filesystem::path entry = store / rest.substr(0, rest.find('/'));
+    return "a library in the store is damaged: delete " + entry.string() +
+           " and build again, which makes it anew; on a build server, delete its cache";
   }
   return {};
 }
@@ -269,6 +300,7 @@ void BuildOutput::line(std::string_view text) {
   if (step) {
     start();
     const std::string name = short_step(plain, options_.root);
+    regenerates_ = name.find("] Re-running CMake") != std::string::npos;
     if (options_.terminal) {
       printer_.finish();
       step_ = name;
@@ -295,6 +327,9 @@ void BuildOutput::line(std::string_view text) {
     own("FAILED: " + short_step(what, options_.root));
     command_next_ = true;
     return;
+  }
+  if (regenerates_ && plain.starts_with("-- ")) {
+    return; // CMake's progress, which is not shown of a configure that mud starts either
   }
   show(text);
 }

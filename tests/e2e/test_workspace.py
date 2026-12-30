@@ -537,6 +537,11 @@ class Errors(WorkspaceTestCase):
         self.assertExit(stray, 2)
         _, help_line = self.assertErrorFormat(stray, require_help=True)
         self.assertIn("its members: one", help_line)
+        # The name of a member means that member, and only in its workspace.
+        outside = self.mud("add", "one", cwd=root / "two")
+        self.assertExit(outside, 2)
+        self.assertIn("`one` is a member of the workspace in ", outside.err)
+        self.assertIn("add `two` to `members` in ", outside.err)
         # A name that is near one is guessed, as a command or a flag is.
         self.assertIn("did you mean `one`? If not, ", self.mud("run", "-p", "onr", cwd=root).err)
         self.assertIn("did you mean `--package`?", self.mud("run", "--pakage", "one", cwd=root).err)

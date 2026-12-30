@@ -1,6 +1,7 @@
 // What a user sees of Ninja's output. Rules: docs/contracts/cli.md, "Output".
 #pragma once
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -56,6 +57,7 @@ private:
   std::string command_;  // of the failed step at hand, until it is known whether it printed
   bool command_next_ = false;
   bool configure_ = false; // the failed step at hand is CMake's own run
+  bool regenerates_ = false; // the step shown last is CMake's run because a file it read has changed
   bool after_step_ = false; // Ninja has not ended the line of its last step
   bool open_line_ = false;  // the last thing written has not ended its line
 };
@@ -63,6 +65,11 @@ private:
 // What to do about a program, a DLL, a library or an object file that a step could not write, because
 // it still runs or is open elsewhere; empty when `output` says no such thing.
 std::string in_use_help(std::string_view output);
+
+// What to do about a library in an entry of the store at `store` that the linker says is damaged; empty
+// when `output` says no such thing. An entry whose files are gone or have another size is built again
+// before it comes to that.
+std::string damaged_library_help(std::string_view output, const std::filesystem::path& store);
 
 // "test `parse` was ended by an access violation (0xC0000005)", for each test of `junit`, CTest's
 // record of a run on Windows, that Windows ended. CTest names such an end by its number, or as

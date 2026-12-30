@@ -137,7 +137,11 @@ class InterruptedTest(MudTestCase):
         def empty_header(entry):
             next(entry.rglob("basic_leaf.hpp")).write_text("")
 
-        for damage in (empty_metadata, lose_library, empty_header):
+        def lose_list_and_header(entry):
+            (entry / ".mud-files").unlink()
+            next(entry.rglob("basic_leaf.hpp")).unlink()
+
+        for damage in (empty_metadata, lose_library, empty_header, lose_list_and_header):
             for new_project in (False, True):
                 with self.subTest(damage=damage.__name__, new_project=new_project):
                     damage(self.entries("basic-leaf")[0].path)
@@ -149,6 +153,19 @@ class InterruptedTest(MudTestCase):
                     ran = self.assertRuns(proj)
                     self.assertIn("the store's build of `basic-leaf` is damaged and is built again",
                                   ran.err, msg=repr(ran))
+
+    def test_a_library_that_was_changed_and_kept_its_size_is_named(self):
+        proj = self.leaf_project()
+        self.assertRuns(proj)
+        entry = self.entries("basic-leaf")[0].path
+        (library,) = [path for path in entry.rglob("*basic-leaf.*") if path.suffix in (".a", ".lib")]
+        library.write_bytes(b"\0" * library.stat().st_size)
+        self.assertOk(self.mud("clean", cwd=proj))
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertIn(f"a library in the store is damaged: delete {entry} and build again", failed.err)
+        shutil.rmtree(entry)
+        self.assertRuns(proj)
 
     def test_a_damaged_source_is_fetched_again(self):
         proj = self.leaf_project()
