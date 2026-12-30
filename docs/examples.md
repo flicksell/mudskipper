@@ -22,7 +22,7 @@ Each folder has a `README.md` that says what to look at.
 | [drogon-api](../examples/drogon-api/) | A JSON endpoint in a larger web framework | `drogon` |
 | [game-loop](../examples/game-loop/) | A window, a fixed time step and a ball that bounces | `sdl3` |
 | [imgui-app](../examples/imgui-app/) | A settings window in an immediate-mode interface | `imgui`, `glfw` |
-| [engine-start](../examples/engine-start/) | Every part of a game engine started once, without a screen: window, Vulkan, shaders, assets, physics, sound | `sdl3`, `volk`, `vk-bootstrap`, `glslang`, `joltphysics`, `ktx`, `imgui` and more |
+| [engine-start](../examples/engine-start/) | Every part of a game engine started once, without a screen: window, Vulkan, shaders, assets, physics, sound | `sdl3`, `volk`, `vk-bootstrap`, `shaderc`, `joltphysics`, `ktx`, `imgui` and more |
 | [sqlite-notes](../examples/sqlite-notes/) | Notes kept in a database file | `sqlite3` |
 | [protobuf-messages](../examples/protobuf-messages/) | Messages whose C++ is generated from a `.proto` file | `protobuf` |
 

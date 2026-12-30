@@ -3,6 +3,7 @@
 #include <exception>
 #include <string>
 
+#include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <tracy/Tracy.hpp>
 
@@ -35,8 +36,10 @@ int run() {
   if (gpu) {
     const bool works = gpu->upload(std::as_bytes(std::span(floor.mesh.vertices))) && gpu->accepts(mesh_vertex_shader) &&
                        gpu->accepts(mesh_fragment_shader);
-    spdlog::info("Vulkan: {}, buffer and shaders {}", gpu->name(), works ? "work" : "FAIL");
-    if (!works) return 1;
+    spdlog::info("Vulkan: {}, buffer and shaders {}, {}", gpu->name(), works ? "work" : "FAIL",
+                 gpu->validated ? fmt::format("{} mistakes found by the validation layer", gpu->mistakes.load())
+                                : "not validated");
+    if (!works || gpu->mistakes != 0) return 1;
   } else {
     spdlog::warn("Vulkan: {}", what);
   }

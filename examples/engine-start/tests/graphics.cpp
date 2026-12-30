@@ -13,6 +13,21 @@ int main() {
     CHECK(gpu->upload(std::as_bytes(mesh_vertex_shader)));
     CHECK(gpu->accepts(mesh_vertex_shader));
     CHECK(gpu->accepts(mesh_fragment_shader));
+    CHECK(gpu->mistakes == 0);
+    if (gpu->validated) {
+      // The layer finds a buffer without a size, which Vulkan does not allow.
+      std::printf("a mistake on purpose, for the validation layer:\n");
+      VkBufferCreateInfo info{};
+      info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+      info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+      VkBuffer buffer = VK_NULL_HANDLE;
+      if (vkCreateBuffer(gpu->device.device, &info, nullptr, &buffer) == VK_SUCCESS) {
+        vkDestroyBuffer(gpu->device.device, buffer, nullptr);
+      }
+      CHECK(gpu->mistakes > 0);
+    } else {
+      std::printf("without the validation layer\n");
+    }
   } else {
     std::printf("%s\n", what.c_str());
     CHECK(!what.empty());

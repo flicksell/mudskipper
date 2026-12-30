@@ -6,16 +6,37 @@
 
 #include "gpu.hpp"
 
+#include <cstdio>
+
+#include "vulkan_files.hpp"
+
+static VKAPI_ATTR VkBool32 VKAPI_CALL on_mistake(VkDebugUtilsMessageSeverityFlagBitsEXT,
+                                                 VkDebugUtilsMessageTypeFlagsEXT,
+                                                 const VkDebugUtilsMessengerCallbackDataEXT* data, void* mistakes) {
+  std::fprintf(stderr, "%s\n", data->pMessage);
+  ++*static_cast<std::atomic<int>*>(mistakes);
+  return VK_FALSE;
+}
+
 std::unique_ptr<Gpu> Gpu::open(std::string& why) {
+  name_vulkan_files();
   if (volkInitialize() != VK_SUCCESS) {
     why = "no Vulkan driver (the Vulkan loader is not installed)";
     return nullptr;
   }
   std::unique_ptr<Gpu> gpu(new Gpu);
+  const auto system = vkb::SystemInfo::get_system_info(vkGetInstanceProcAddr);
+#ifndef NDEBUG
+  gpu->validated = system && system->validation_layers_available;
+#endif
   const auto instance = vkb::InstanceBuilder(vkGetInstanceProcAddr)
                             .set_app_name("engine-start")
                             .require_api_version(1, 3)
                             .set_headless()
+                            .request_validation_layers(gpu->validated)
+                            .set_debug_messenger_severity(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+                            .set_debug_callback(on_mistake)
+                            .set_debug_callback_user_data_pointer(&gpu->mistakes)
                             .build();
   if (!instance) {
     why = "no Vulkan driver (" + instance.error().message() + ")";
