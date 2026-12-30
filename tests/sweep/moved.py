@@ -11,7 +11,8 @@ the last by name. Each is tried on its own, in the clone without the other's mud
 
 With --every: all of them, and those the project declares with FetchContent, one after another by
 name, as someone moves a project over. Each stays moved while the next one is tried; one that stops
-is taken back. After each step the project's tests and program run (when they did before the first).
+is taken back, but first what its error says is done: another `mud add`, or the library built as a
+shared one. After each step the project's tests and program run (when they did before the first).
 At the end the last is taken back, then all the others, with a build after each.
 
 After an add whose build stops, what the message leaves the user: whether its help names `mud
@@ -260,6 +261,23 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
             return "its program does not run"
         return ""
 
+    def advised(text: str) -> str:
+        """Does what the error says goes on, and says what that was."""
+        shared = re.search(r"needs `([^`]+)` as a shared library: set", text)
+        if shared:
+            file = folder / "mud.toml"
+            old = file.read_text(encoding="utf-8")
+            new = re.sub(rf'^{re.escape(shared.group(1))} = ("[^"]*")$',
+                         rf"{shared.group(1)} = {{ version = \1, options = {{ BUILD_SHARED_LIBS = true }} }}",
+                         old, flags=re.M)
+            file.write_text(new, encoding="utf-8")
+            return f"{shared.group(1)} shared" if new != old else ""
+        for package in sweep.ADD_HELP.findall(text)[-1:]:
+            if package not in dependencies() and sweep.run(
+                    [mud, "add", package], folder, log, 600, env)["exit"] == 0:
+                return f"mud add {package}"
+        return ""
+
     def dependencies() -> list[str]:
         file = folder / "mud.toml"
         if not file.exists():
@@ -301,6 +319,15 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
             continue
         trial["along"] = sorted(set(dependencies()) - had - {package})
         ok, text = built()
+        trial["advice"] = []
+        while not ok and len(trial["advice"]) < 3:
+            trial["stopped"] = (sweep.mud_error(text)[0] + "; help: " + sweep.mud_error(text)[1])[:900]
+            done = advised(text)
+            if not done or done in trial["advice"]:
+                break
+            say(f"as the error says: {done}")
+            trial["advice"].append(done)
+            ok, text = built()
         trial["seconds"] = round(time.monotonic() - started)
         trial["warnings"] = re.findall(r"^warning: (.*is in mud\.toml.*)$", text, re.M)
         if ok:
@@ -325,8 +352,10 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
         if trial["builds"]:
             moved.append(package)
             continue
-        removed = sweep.run([mud, "remove", package], folder, log, 600, env)
-        trial["back"] = removed["exit"] == 0 and built()[0]
+        added = [d for d in dependencies() if d not in had and d != package]
+        removed = [sweep.run([mud, "remove", name], folder, log, 600, env)["exit"]
+                   for name in [package, *added] if name in dependencies()]
+        trial["back"] = not any(removed) and built()[0]
         if not trial["back"]:
             result["note"] = f"does not build again without {package}"
             break
@@ -387,12 +416,13 @@ def moves_table(results: list[dict]) -> str:
                 lines.append(f"| {r['name']} | {said} | - | - | - | {r['count']} | - | - | "
                              f"{sweep.cell(r['note'] or 'nothing to move')} |")
             for t in r["trials"]:
-                says = t["error"] or "; ".join(t["warnings"]) or " ".join(t["row"].split())
+                says = t["error"] or (t.get("stopped") if t.get("advice") else "") or "; ".join(t["warnings"]) or " ".join(t["row"].split())
                 name = f"`{t['package']}`" + "".join(f" +`{a}`" for a in t.get("along", []))
                 lines.append(
                     f"| {r['name']} | {said} | {name}{' (declared)' if t.get('declared') else ''} | "
-                    f"{'yes' if t['builds'] else 'no'} | {verdict(t)} | "
-                    f"{t['count'] if t['count'] is not None else '-'} | "
+                    f"{'yes' if t['builds'] else 'no'}"
+                    f"{', after ' + ', '.join(t['advice']) if t.get('advice') else ''} | "
+                    f"{verdict(t)} | {t['count'] if t['count'] is not None else '-'} | "
                     f"{'-' if t['builds'] or t['back'] is None else 'yes' if t['back'] else 'no'} | "
                     f"{t.get('seconds', '')} | {sweep.cell(says)} |")
             for b in r.get("back", []):
