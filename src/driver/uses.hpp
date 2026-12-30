@@ -36,6 +36,10 @@ struct PackageNamer {
 // pcre2; `libsixel` libsixel and sixel; `gtk+-3.0` gtk+-3.0, gtk+ and gtk.
 std::vector<std::string> candidates(std::string_view name);
 
+// `foo` of FOO_LIBRARY, FOO_INCLUDE_DIR and the like, the result variables Find modules use; the
+// whole name in lower case otherwise.
+std::string variable_base(std::string_view variable);
+
 // The name a linker takes for a library file: libz.so.1, libz.a, libz.1.dylib and z.lib give `z`.
 // Nothing for a file that is no library.
 std::optional<std::string> library_stem(const std::filesystem::path& file);

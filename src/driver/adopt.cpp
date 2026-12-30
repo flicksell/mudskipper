@@ -308,6 +308,34 @@ void include_misses(std::vector<MissingLookup>& missing, const fs::path& build_d
   finish();
 }
 
+// The variables of CMake's error about what is linked or included and was not found ("The following
+// variables are used in this project, but they are set to NOTFOUND", then each at the start of a
+// line). A Find module that the project asks for in another spelling than its own lets a REQUIRED
+// lookup through: find_package(freetype), where CMake's module says Freetype_FOUND.
+void notfound_variables(std::vector<MissingLookup>& missing, std::string_view output) {
+  bool listed = false;
+  for (const std::string_view line : lines_of(output)) {
+    if (line.find("but they are set to NOTFOUND") != std::string_view::npos) {
+      listed = true;
+      continue;
+    }
+    if (!listed || line.starts_with(' ') || line.starts_with("Please set them")) continue;
+    std::string_view variable = line.substr(0, line.find_first_of(" \r"));
+    if (variable.empty()) {
+      listed = false;
+      continue;
+    }
+    const bool library = lowered(variable).find("_inc") == std::string::npos;
+    const auto kind = library ? MissingLookup::Kind::library : MissingLookup::Kind::path;
+    if (std::ranges::any_of(missing, [&](const MissingLookup& m) {
+          return m.name == variable || lowered(m.name) == variable_base(variable);
+        })) {
+      continue;
+    }
+    missing.push_back({kind, std::string(variable), {variable_base(variable)}, true, {}, false});
+  }
+}
+
 // Sets `package` of each lookup the index answers, and drops those neither the index nor a
 // [cmake] line can, and those of a package the build has already.
 void name_packages(std::vector<MissingLookup>& missing, const std::set<std::string>& dependencies,
@@ -455,6 +483,7 @@ std::vector<MissingLookup> missing_among(const fs::path& build_dir,
   const bool open = read_found_packages(hook_dir).open;
   pkg_config_misses(missing, output, found_modules(build_dir));
   include_misses(missing, build_dir);
+  notfound_variables(missing, output);
   name_packages(missing, dependencies, output, namer);
   for (MissingLookup& lookup : missing) lookup.open = open;
   return likely_first(std::move(missing));

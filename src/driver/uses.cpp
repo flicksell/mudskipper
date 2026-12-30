@@ -73,6 +73,20 @@ std::vector<std::string> candidates(std::string_view name) {
   return out;
 }
 
+std::string variable_base(std::string_view variable) {
+  const std::string name = lowered(variable);
+  for (const std::string_view suffix :
+       {"_library_release", "_library_debug", "_libraries", "_library", "_libs", "_lib",
+        "_include_directories", "_include_directory", "_include_dirs", "_include_dir",
+        "_include_path", "_includes", "_include", "_incdir", "_inc", "_headers", "_header",
+        "_root_dir", "_root", "_dir", "_path"}) {
+    if (name.ends_with(suffix) && name.size() > suffix.size()) {
+      return name.substr(0, name.size() - suffix.size());
+    }
+  }
+  return name;
+}
+
 namespace {
 
 // The one index package of `packages`, else nothing.
@@ -341,22 +355,6 @@ std::vector<StoreLibrary> store_libraries(const fs::path& project_root, const fs
 // --- What a build uses -------------------------------------------------------------------------
 
 namespace {
-
-// `foo` of FOO_LIBRARY, FOO_INCLUDE_DIR and the like, the result variables Find modules use; the
-// whole name in lower case otherwise.
-std::string variable_base(const std::string& variable) {
-  const std::string name = lowered(variable);
-  for (const std::string_view suffix :
-       {"_library_release", "_library_debug", "_libraries", "_library", "_libs", "_lib",
-        "_include_directories", "_include_directory", "_include_dirs", "_include_dir",
-        "_include_path", "_includes", "_include", "_incdir", "_inc", "_headers", "_header",
-        "_root_dir", "_root", "_dir", "_path"}) {
-    if (name.ends_with(suffix) && name.size() > suffix.size()) {
-      return name.substr(0, name.size() - suffix.size());
-    }
-  }
-  return name;
-}
 
 // Libraries of the C library and the compiler: a store library of the same name is another.
 bool of_the_system(const std::string& stem) {
