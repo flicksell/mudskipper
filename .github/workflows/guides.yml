@@ -64,10 +64,6 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           python3 tests/guides/play.py --mud build/mud --out transcripts $PAGES
-      - name: Explore
-        if: runner.os == 'Windows' && matrix.part == 'Systems'
-        shell: pwsh
-        run: python tests/guides/explore.py build/mud.exe
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
       - name: Play the pages (Windows)
         if: runner.os == 'Windows'
