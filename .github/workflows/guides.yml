@@ -5,9 +5,6 @@ name: Guides
 # Started by hand, before a release and after a page was rewritten. The pages that need no network
 # are in every run of the CI too (tests/e2e/test_guides.py).
 on:
-  push:
-    branches: [guides-to-the-letter]
-    paths: [tests/guides/try]
   workflow_dispatch:
     inputs:
       only:

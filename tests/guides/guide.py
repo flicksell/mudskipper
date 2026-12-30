@@ -355,7 +355,7 @@ class Guide:
         self.git(folder, "add", "--all")
         self.git(folder, "commit", "-q", "--allow-empty", "-m", "A change")
         if tag:
-            self.git(folder, "tag", tag)
+            self.git(folder, "tag", "--force", tag)
         return folder
 
     def archive(self, name, files, programs=()):
