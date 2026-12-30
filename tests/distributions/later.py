@@ -147,8 +147,9 @@ class Later(Machine):
         self.step("a library less", "cd orchard && mud remove nlohmann-json && mud build", "mud add nlohmann-json", code=1)
         self.step("and back", "cd orchard && mud add nlohmann-json && mud build", "Finished")
         self.run("echo 'int main() {}' > /tmp/flag.cpp && c++ -std=c++20 -o /tmp/flag /tmp/flag.cpp")
-        self.step("a library with a configure script", "mud new loop && cd loop && mud add libev && " + put("src/main.cpp", LIBEV) +
-                  "mud run", r"libev \d")
+        if self.run("command -v make")[0] == 0:  # Chimera has none of that name
+            self.step("a library with a configure script", "mud new loop && cd loop && mud add libev && " +
+                      put("src/main.cpp", LIBEV) + "mud run", r"libev \d")
         self.step("two files that differ in case", "mud new cases && cd cases && echo 'int a() { return 1; }' > src/Util.cpp && "
                   "echo 'int b() { return 2; }' > src/util.cpp && "
                   "echo 'int a(); int b(); int main() { return a() + b() - 3; }' > src/main.cpp && mud run", ISOLATED)
