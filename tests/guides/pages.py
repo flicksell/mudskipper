@@ -1173,7 +1173,8 @@ def example(name):
                     (folder / file).unlink()
                 guide.play()
             else:
-                guide.play()
+                # On Windows curl uses the system's TLS, as the page says further down.
+                guide.play(only=lambda line: not WINDOWS or not line.startswith("TLS from "))
     return play
 
 

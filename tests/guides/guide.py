@@ -52,6 +52,7 @@ RULES = [
     # Hashes and commits.
     (re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{10,64}\b"), "<hash>"),
     # Times.
+    (re.compile(r"\b\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+"), "<date>"),
     (re.compile(r"\b\d+(?:\.\d+)?(?= ?s(?:ec)?\b)"), "<time>"),
     # Versions, as 1.4 or 12.2.1, and as the number that a header gives.
     (re.compile(r"(?<![\w.])(v?)\d+(?:\.\d+)+\b|\b\d{5,}\b"), r"\1<version>"),
