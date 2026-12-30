@@ -15,6 +15,9 @@
 #else
 #include <unistd.h>
 #endif
+#ifdef __linux__
+#include <sys/statvfs.h>
+#endif
 
 #include "toolchain/internal.hpp"
 #include "util/distribution.hpp"
@@ -161,6 +164,16 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
     return std::unexpected(extracted.error());
   }
   if (!is_executable_file(unpacked / archive.executable)) {
+#ifdef __linux__
+    // On a disk mounted with `noexec`, no file counts as a program.
+    struct statvfs disk {};
+    if (fs::exists(unpacked / archive.executable) && ::statvfs(unpacked.c_str(), &disk) == 0 &&
+        (disk.f_flag & ST_NOEXEC) != 0) {
+      return fail("no program may run on the disk of " + staging.parent_path().parent_path().string() +
+                      ", which is mounted with `noexec`",
+                  "set " + std::string(names::env_home) + " to a folder on another disk");
+    }
+#endif
     return fail(archive.url + " does not contain " + archive.executable + " as an executable file");
   }
   if (const std::string failure = start_failure(unpacked / archive.executable); !failure.empty()) {

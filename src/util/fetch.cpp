@@ -458,6 +458,7 @@ std::string network_help(std::string_view reason) {
   }
   for (const std::string_view sign :
        {"SSL certificate problem", "certificate verification failed", "certificate verify failed",
+        "certificate signer not trusted",
         "curl: (60)"}) {
     if (reason.find(sign) != std::string_view::npos) {
       return "this machine does not trust the certificate it was shown: on a network that puts its "

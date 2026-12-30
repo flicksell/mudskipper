@@ -1010,7 +1010,9 @@ TEST_CASE("network_help says what to do when the server or a proxy says no") {
         "unable to access 'https://x/': SSL certificate problem: self signed certificate in "
         "certificate chain",
         "unable to access 'https://x/': server certificate verification failed. CAfile: "
-        "/etc/ssl/certs/ca-certificates.crt CRLfile: none"}) {
+        "/etc/ssl/certs/ca-certificates.crt CRLfile: none",
+        "unable to access 'https://x/': server verification failed: certificate signer not "
+        "trusted. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)"}) {
     CAPTURE(reason);
     const std::string help = mud::network_help(reason);
     CHECK(help.find("CURL_CA_BUNDLE") != std::string::npos);
