@@ -3,6 +3,8 @@ description = "INI file parser in C"
 licence = "BSD-3-Clause"
 categories = ["Text and formats"]
 git = "https://github.com/benhoyt/inih"
+# Releases are counted, r62 and r63, and add to the API.
+breaks-at = 0
 
 build = "sources"
 

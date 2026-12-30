@@ -1,0 +1,6 @@
+[package]
+name = "corpus-vulkan-validationlayers"
+version = "0.1.0"
+
+[cmake]
+root = "CMakeLists.txt"

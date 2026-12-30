@@ -2,6 +2,8 @@ name = "lua"
 description = "The Lua scripting language, for embedding"
 licence = "MIT"
 categories = ["Scripting"]
+# 5.4 and 5.5 are different versions of the language and its API; the third number is a bug fix.
+breaks-at = 2
 
 repositories = ["https://github.com/lua/lua"]
 

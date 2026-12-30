@@ -5,6 +5,8 @@ licence = "MIT"
 categories = ["User interface", "Game development"]
 documentation = "https://github.com/ocornut/imgui/wiki"
 git = "https://github.com/ocornut/imgui"
+# The changelog of 1.91, 1.92 and 1.93 each lists breaking changes.
+breaks-at = 2
 
 build = "sources"
 

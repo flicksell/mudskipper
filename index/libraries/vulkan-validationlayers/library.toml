@@ -1,0 +1,11 @@
+name = "vulkan-validationlayers"
+description = "Checks that a program uses Vulkan as it may: VK_LAYER_KHRONOS_validation"
+licence = "Apache-2.0"
+categories = ["Graphics", "Testing"]
+install-first = { apt = "libx11-dev libxrandr-dev libwayland-dev", dnf = "libX11-devel libXrandr-devel wayland-devel", pacman = "libx11 libxrandr wayland" }
+git = "https://github.com/KhronosGroup/Vulkan-ValidationLayers"
+
+find = ["VulkanValidationLayers"]
+deps = ["vulkan-headers", "vulkan-utility-libraries", "spirv-headers", "spirv-tools"]
+# It is a shared library only, which the loader loads. UPDATE_DEPS downloads what `deps` names.
+options = { BUILD_SHARED_LIBS = true, UPDATE_DEPS = false }

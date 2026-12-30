@@ -1,0 +1,12 @@
+name = "gperf"
+description = "Makes a perfect hash function for a set of words: a program that other libraries' builds run"
+licence = "GPL-3.0-or-later"
+categories = ["Utilities"]
+homepage = "https://www.gnu.org/software/gperf/"
+
+systems = ["linux", "macos"]
+
+build = "autotools"
+
+[commands]
+install = [["make", "-C", "src", "install", "DESTDIR={destdir}"]]

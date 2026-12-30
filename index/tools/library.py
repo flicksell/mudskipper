@@ -27,8 +27,8 @@ FIRST_YEAR = 1990
 SYSTEMS = ("linux", "macos", "windows")
 UNSET = {"unset": True}
 # Libraries that upstream releases as one and that build with each other at one version only: the one
-# that stands for all, and what the address of each begins with.
-TOGETHER = {"qt": "https://github.com/qt/"}
+# that stands for all, and the key of source or version that tells them, with what it begins with.
+TOGETHER = {"qt": ("git", "https://github.com/qt/"), "vulkan-headers": ("tag", "vulkan-sdk-")}
 
 
 class BadIndex(Exception):
@@ -199,8 +199,8 @@ def load_index(root: Path) -> dict[str, Library]:
 
 def together(index: dict[str, Library], name: str) -> list[str]:
     """The libraries that are released with this one, itself among them, the one that stands for all first."""
-    for head, address in TOGETHER.items():
-        members = [n for n, one in index.items() if str(one.newest.entry.get("git", "")).startswith(address)]
+    for head, (key, start) in TOGETHER.items():
+        members = [n for n, one in index.items() if str(one.newest.entry.get(key, "")).startswith(start)]
         if name in members:
             return sorted(members, key=lambda n: (n != head, n))
     return [name]

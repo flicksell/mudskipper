@@ -1,0 +1,15 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+       %void = OpTypeVoid
+   %function = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+    %pointer = OpTypePointer Function %int
+        %one = OpConstant %int 1
+       %main = OpFunction %void None %function
+      %label = OpLabel
+     %unused = OpVariable %pointer Function
+               OpStore %unused %one
+               OpReturn
+               OpFunctionEnd
