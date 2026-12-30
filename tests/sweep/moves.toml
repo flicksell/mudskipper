@@ -180,10 +180,12 @@ tag = "v0.5.8"
 systems = ["windows"]
 size = "large"
 tests = false
+# It links SDL2::SDL2-static with Visual C++.
+options = { VCPKG_TARGET_TRIPLET = "x64-windows-static-md" }
 run = ["--bin", "openrct2-cli", "--", "--version"]
 setup = { windows = [
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows sdl2 freetype libpng libzip zlib zstd curl openssl nlohmann-json speexdsp libflac libogg libvorbis icu",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows-static-md sdl2 freetype libpng libzip zlib zstd curl openssl nlohmann-json speexdsp libflac libogg libvorbis icu",
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "new"
