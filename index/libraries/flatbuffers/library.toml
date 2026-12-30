@@ -3,3 +3,5 @@ description = "Data format read in place, with a schema compiler (FlatBuffers)"
 licence = "Apache-2.0"
 categories = ["Serialization"]
 git = "https://github.com/google/flatbuffers"
+# Code that flatc generated refuses to compile with any other release.
+breaks-at = 3

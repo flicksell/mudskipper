@@ -690,4 +690,8 @@ TEST_CASE("disk_help says what to do about a full disk and a per-user folder tha
   CHECK(mud::disk_help("cannot write /elsewhere/x: Permission denied") == "");
   CHECK(mud::disk_help("configuring failed, see " + inside + "/build/x.log") == "");
   CHECK(mud::disk_help("cannot read " + inside + "/x: it is a folder") == "");
+  // A part of the project's own folder that belongs to root, after a mud that ran with sudo.
+  CHECK(mud::disk_help("cannot write /p/.mud/build/release/.mud-hook/state.cmake: Permission denied")
+            .find("writable for you") != std::string::npos);
+  CHECK(mud::disk_help("cannot run /p/.mud/build/dev/bin/app: Permission denied") == "");
 }

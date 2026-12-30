@@ -161,6 +161,11 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
     return std::unexpected(extracted.error());
   }
   if (!is_executable_file(unpacked / archive.executable)) {
+    if (fs::exists(unpacked / archive.executable) && lets_no_program_run(unpacked)) {
+      return fail("no program may run on the disk of " + staging.parent_path().parent_path().string() +
+                      ", which is mounted with `noexec`",
+                  "set " + std::string(names::env_home) + " to a folder on another disk");
+    }
     return fail(archive.url + " does not contain " + archive.executable + " as an executable file");
   }
   if (const std::string failure = start_failure(unpacked / archive.executable); !failure.empty()) {

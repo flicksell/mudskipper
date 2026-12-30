@@ -161,7 +161,7 @@ TEST_CASE("build key: every input is in it; the resolution id leaves out what co
       {"settings", [](KeyInput& in) { in.settings.subdir = "cmake"; }},
       {"options", [](KeyInput& in) { in.options["PNG_SHARED"] = "ON"; }},
       {"vendor", [](KeyInput& in) { in.vendor["fmt"] = "git+u#c"; }},
-      {"tools", [](KeyInput& in) { in.tools["perl"] = "/usr/bin/perl sha256:01"; }},
+      {"tools", [](KeyInput& in) { in.tools["perl"] = "sha256:01"; }},
       {"generated", [](KeyInput& in) { in.generated["CMakeLists.txt"] = "<hash>"; }},
       {"profile", [](KeyInput& in) { in.profile = "other"; }},
   };
@@ -244,7 +244,7 @@ TEST_CASE("build key: the object as the contract gives it") {
   CHECK(mud::build_key_json(input) ==
         R"({"deps":{"zlib":"<zlib's build key>"},"generated":{},)"
         R"("given":{"zlib":{"targets":["ZLIB::ZLIB"]}},)"
-        R"("machine":{"/usr/lib/libm.so":"sha256:0123456789abcdef"},"mud_abi":16,"name":"libpng",)"
+        R"("machine":{"/usr/lib/libm.so":"sha256:0123456789abcdef"},"mud_abi":18,"name":"libpng",)"
         R"("options":{"BUILD_SHARED_LIBS":"OFF","PNG_SHARED":"OFF"},"profile":"<profile key>",)"
         R"("settings":{"aliases":{},"build":"cmake","components":[],"deps":[],"find":["PNG"],)"
         R"("find_variables":{},"module_only":[],"subdir":""},)"
@@ -301,6 +301,22 @@ TEST_CASE("build key: lists without an order, and what changes nothing") {
   KeyInput gone = plain;
   gone.machine["/usr/lib/libX11.so"] = "";
   CHECK(mud::build_key(gone) == mud::build_key(plain));
+}
+
+TEST_CASE("tool_identity: the same program in another folder is the same tool") {
+  test::TempDir temp;
+  const fs::path one = temp.path / "one/ninja";
+  const fs::path two = temp.path / "two/ninja";
+  test::put(one, "1.13");
+  test::put(two, "1.13");
+  CHECK(mud::tool_identity(one) == mud::file_identity(one));
+  CHECK(mud::tool_identity(two) == mud::tool_identity(one));
+  test::put(two, "1.14");
+  CHECK(mud::tool_identity(two) != mud::tool_identity(one));
+  // Nothing but their paths tells these apart.
+  fs::remove(one);
+  fs::remove(two);
+  CHECK(mud::tool_identity(two) != mud::tool_identity(one));
 }
 
 TEST_CASE("file_identity: changes with the content, and when the file goes") {

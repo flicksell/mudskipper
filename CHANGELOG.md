@@ -6,6 +6,20 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
+- **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
+- A private archive is fetched with the login in `~/.netrc`. It could not be fetched at all.
+- When a server answers 401, 403 or 429, the error says what to do. A failure of git over ssh says what ssh said, such as `Permission denied (publickey)`.
+- When a library asks `pkg-config` for a library that its entry does not name, the error gives the `deps` line to add.
+- `mud` no longer warns that a project takes SQLite and others from this machine too when only CMake's own search module asked `pkg-config` for a hint.
+- When the commit in `mud.lock` is gone, the error names `mud update <name>`. It used to say that a part of `mud.lock` should be deleted.
+- `mud doctor` prints what takes the space in `mud`'s folder.
+- An existing CMake project with libraries of `mud` is not configured again each time you go from `mud build` to `mud build --release` or back.
+- After `sudo mud build`, the error about libraries that belong to another user gives the command that makes them yours. In a folder that several people share, it says that each needs one of their own, and `mud doctor` finds both.
+- **Linux:** a program that cannot be started from a disk that lets no program run (`noexec`) gets an error that says so.
+- **Linux:** with `MUD_HOME` on a disk that lets no program run (`noexec`), the error says so. It said that the archive of CMake holds no program.
+- **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
+- **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
 
 New:
@@ -18,7 +32,8 @@ Changed:
 - **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
 - **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
-- Each library is built once more, because `mud` builds some of them in another way than before.
+- **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so.
+- The documentation says how to upgrade and uninstall `mud`, and what stays behind.
 
 ## 0.1.1
 

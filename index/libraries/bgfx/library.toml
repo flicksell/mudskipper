@@ -3,3 +3,5 @@ description = "Rendering library over Direct3D, Metal, OpenGL and Vulkan"
 licence = "BSD-2-Clause"
 categories = ["Graphics"]
 git = "https://github.com/bkaradzic/bgfx.cmake"
+# The second number is BGFX_API_VERSION, which rises when the API changes.
+breaks-at = 2

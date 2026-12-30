@@ -1,0 +1,8 @@
+%{
+#include <cstring>
+%}
+struct Colour { const char* name; int value; };
+%%
+red, 1
+green, 2
+blue, 3

@@ -151,4 +151,9 @@ std::string file_identity(const std::filesystem::path& path) {
   return hash ? "sha256:" + short_key(*hash) : "unreadable";
 }
 
+std::string tool_identity(const std::filesystem::path& path) {
+  std::string identity = file_identity(path);
+  return identity.starts_with("sha256:") ? identity : path.generic_string() + " " + identity;
+}
+
 } // namespace mud

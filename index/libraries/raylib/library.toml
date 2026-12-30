@@ -3,3 +3,5 @@ description = "Windows, input, 2D and 3D drawing and sound for games, in C"
 licence = "Zlib"
 categories = ["Game development", "Graphics"]
 git = "https://github.com/raysan5/raylib"
+# 6.2 changed the parameters of functions that 6.0 had.
+breaks-at = 2

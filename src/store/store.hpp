@@ -67,7 +67,7 @@ struct Layout {
 
 // Bumped whenever a change to mud alters how dependencies are built, or what the key says. Part
 // of every key, so every dependency is built anew once.
-inline constexpr int mud_abi = 16;
+inline constexpr int mud_abi = 18;
 
 // Everything that can change what one build of one dependency produces (store.md, "Build key",
 // lists it all, and what is left out). The engine builds from these values and from nothing else;
@@ -79,7 +79,7 @@ struct KeyInput {
   Settings settings;
   std::map<std::string, std::string> options; // every option passed: defaults and settings
   std::map<std::string, std::string> vendor;  // FetchContent name -> source_identity
-  // `commands`: each tool -> where it was found and the hash of its file.
+  // `commands`: each tool -> what its file is (tool_identity).
   std::map<std::string, std::string> tools;
   // The files of a build that mud writes (`sources`, a mud project) -> the SHA-256 of their text,
   // which names what the build links of its dependencies.
@@ -116,6 +116,11 @@ std::string resolution_id(const KeyInput& input);
 // What a file on the machine is: `sha256:<first 16>` of its content (that of what a link leads
 // to), `folder`, or empty when it is not there. Its program, if it is one, is never run.
 std::string file_identity(const std::filesystem::path& path);
+
+// What a tool of a `commands` recipe is: the identity of its file, whatever folder that is in,
+// which may be the user's own (mud's Ninja is in the per-user folder). With its path only when
+// the file cannot be read, and nothing else tells it from another.
+std::string tool_identity(const std::filesystem::path& path);
 
 // ---------------------------------------------------------------------------- metadata
 
