@@ -343,7 +343,8 @@ Result<std::filesystem::path> home_dir() {
 }
 
 bool on_share(const std::filesystem::path& path) {
-  const std::string text = path.generic_string();
+  std::string text = path.string(); // as written: generic_string() may make one slash of two
+  std::ranges::replace(text, '\\', '/');
   return text.size() > 2 && text.starts_with("//") && text[2] != '?' && text[2] != '.';
 }
 

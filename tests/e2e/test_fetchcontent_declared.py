@@ -319,7 +319,7 @@ class FetchContentDeclared(DeclaredTestCase):
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
         self.assertEqual(again.out, "base=202\n", msg=repr(again))
-        self.assertEqual(again.err.count("Configuring"), 1, msg=repr(again))
+        self.assertEqual(again.err.count(" Configuring ") + again.err.count("Re-running CMake"), 1, msg=repr(again))
 
         # mud.lock is in step with mud.toml: removing nothing, keeping the declared entry.
         self.assertExit(self.mud("remove", "my_base", cwd=proj), 2)
@@ -391,7 +391,7 @@ class FetchContentDeclared(DeclaredTestCase):
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
         self.assertEqual(again.out, "base=101\n", msg=repr(again))
-        self.assertIn("Configuring", again.err, msg=repr(again))
+        self.assertIn("Re-running CMake", again.err, msg=repr(again))
         self.assertNothingTaken(again)
         self.assertIn("ix-base", _lock_entries(lock))
 

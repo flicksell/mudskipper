@@ -143,10 +143,10 @@ TEST_CASE("the linker of Visual C++: its command is not shown, and a program tha
   CHECK(mud::in_use_help("LINK : fatal error LNK1104: cannot open file 'zlib.lib'\n").empty());
 }
 
-TEST_CASE("CMake's progress is not shown when Ninja has it configure again, and its warnings are") {
-  CHECK(shown("[0/1] Re-running CMake...\n-- Configuring done (0.0s)\nCMake Warning at CMakeLists.txt:3\n"
-              "-- Generating done (0.0s)\n[1/1] Building CXX object a.o\n-- printed by a step\n") ==
-        "BUILDING\n[0/1] Re-running CMake...\nCMake Warning at CMakeLists.txt:3\n"
+TEST_CASE("CMake's last lines are not shown when Ninja has it configure again, and all others are") {
+  CHECK(shown("[0/1] Re-running CMake...\n-- With tests\n-- Configuring done (0.0s)\nCMake Warning at CMakeLists.txt:3\n"
+              "-- Generating done (0.0s)\n-- Build files have been written to: /a/b\n[1/1] Building CXX object a.o\n-- printed by a step\n") ==
+        "BUILDING\n[0/1] Re-running CMake...\n-- With tests\nCMake Warning at CMakeLists.txt:3\n"
         "[1/1] Building CXX object a.o\n-- printed by a step\n");
 }
 

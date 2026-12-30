@@ -15,7 +15,7 @@ Fixed:
 - A server that stops sending while git fetches is given up on after one minute, not three.
 - `mud add` in a folder that its workspace does not list says to add it to `members`. `mud update <name>@<version>` for a library from git says what to change in `mud.toml`.
 - The first build after an upgrade no longer says that every library is built again when some are there already.
-- The lines `-- Configuring done` no longer appear in a build that CMake configures again by itself.
+- The lines `-- Configuring done` and `-- Generating done` no longer appear in a build that CMake configures again by itself.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
 
 New:

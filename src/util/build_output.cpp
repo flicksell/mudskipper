@@ -328,8 +328,9 @@ void BuildOutput::line(std::string_view text) {
     command_next_ = true;
     return;
   }
-  if (regenerates_ && plain.starts_with("-- ")) {
-    return; // CMake's progress, which is not shown of a configure that mud starts either
+  if (regenerates_ && (plain.starts_with("-- Configuring done") || plain.starts_with("-- Generating done") ||
+                       plain.starts_with("-- Build files have been written to: "))) {
+    return; // that it went well, which the build going on says; what the project says is shown
   }
   show(text);
 }
