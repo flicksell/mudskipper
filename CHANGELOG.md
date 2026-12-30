@@ -2,6 +2,21 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+Fixed:
+
+- When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+
+New:
+
+- **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
+- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
+
+Changed:
+
+- Each library is built once more, because `mud` builds some of them in another way than before.
+
 ## 0.1.1
 
 Fixed:

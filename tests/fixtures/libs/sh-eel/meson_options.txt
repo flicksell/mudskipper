@@ -1,0 +1,1 @@
+option('otter', type: 'feature', value: 'auto')
