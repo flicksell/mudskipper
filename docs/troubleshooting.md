@@ -226,7 +226,7 @@ error: `fmt`: tag `99.9` not found in https://github.com/fmtlib/fmt
 
 **Cause:** the tag was moved, the branch was rewritten, or somebody edited `mud.lock`.
 
-**Fix:** find out which. Then `mud update <name>` pins what the repository has now.
+**Fix:** find out which. Then `mud update <name>` pins what is there now.
 
 ### A URL with a password
 
@@ -254,6 +254,23 @@ error: `zlib`: cannot download https://example.com/zlib.tar.gz: curl: (28) Opera
 **Cause:** the connection was lost, or the server sent nothing for a minute. Nothing of the half download is kept.
 
 **Fix:** run the command again. Behind a proxy, set `HTTPS_PROXY`.
+
+### A certificate is not trusted
+
+```text
+error: `zlib`: cannot fetch https://github.com/madler/zlib: unable to access 'https://github.com/madler/zlib/': SSL certificate problem: self signed certificate in certificate chain
+  help: this machine does not trust the certificate it was shown: on a network that puts its own in place of the server's, set CURL_CA_BUNDLE to the file with that network's certificate, and run `git config --global http.sslCAInfo <file>` for git
+```
+
+**Cause:** the network of a company or a school reads encrypted traffic, and shows a certificate of its own for every server. `mud` downloads with `curl` and with `git`, and each has its own list of certificates.
+
+**Fix:** ask for the file with that certificate (`.pem` or `.crt`) and give it to both, as `help` says. On Linux you can add it to the system instead, which both read: on Debian and Ubuntu, copy it to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. `mud doctor` then says `github.com answers`.
+
+### The server refuses
+
+**Message:** `The requested URL returned error: 403`, `401` or `429`
+
+**Fix:** 429 means too many requests: wait some minutes. 401 and 403 mean that the server wants a [login](dependencies.md#private-repositories), or that a proxy does not let you through.
 
 ### `checksum mismatch`
 

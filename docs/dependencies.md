@@ -238,3 +238,9 @@ When `mud.lock` pins every library and their sources are fetched, `mud build` ne
 ```sh
 git config --global url."https://<token>@git.example.com/".insteadOf "https://git.example.com/"
 ```
+
+An archive (`url`) that needs a login is fetched with the one in your `~/.netrc`:
+
+```text
+machine files.example.com login ada password <token>
+```

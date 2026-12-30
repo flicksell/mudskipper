@@ -100,7 +100,7 @@ Look for an option such as `MYLIB_INSTALL`. When there is none, describe the lib
 
 **A folder of it is empty.** The library uses git submodules. Name those it needs with `submodules = ["third_party/foo"]`, or use `submodules = true` for all.
 
-**It uses another library that `mud` does not notice.** Name it with `deps = ["openblas"]`.
+**It uses another library that `mud` does not notice**, for example one that it asks `pkg-config` for. Name it with `deps = ["openblas"]`.
 
 All settings are in the [manifest reference](manifest.md#settings).
 

@@ -68,7 +68,7 @@ main() {
   # that does not run here never takes the place of one that does.
   new=$dir/.mud-install.$$
   trap 'rm -rf "$tmp" "$new"' EXIT
-  cp "$tmp/unpacked/mud" "$new"
+  cp -p "$tmp/unpacked/mud" "$new" # with its date, which `mud doctor` reads
   chmod 755 "$new"
   version=$("$new" --version) || fail "the mud in $archive does not run on this machine"
   before=

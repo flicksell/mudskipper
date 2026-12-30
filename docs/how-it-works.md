@@ -50,7 +50,11 @@ A library that is a folder on your machine (`path`) has the names, sizes and tim
 chmod -R u+w ~/.mud/src && rm -rf ~/.mud/src
 ```
 
-`mud doctor` prints the size of the folder.
+`mud doctor` prints the size of the folder and of its parts.
+
+### Move the folder
+
+To keep the folder on another disk, move it and set [`MUD_HOME`](environment.md) to the new place, in the start-up file of your shell. Nothing is downloaded or built again. A program with a [shared library](dependencies.md#use-a-shared-library) starts again after the next `mud build`. On macOS the disk has to have the format APFS; exFAT does not work, but a project may be on such a disk.
 
 ## How a library is built
 

@@ -2,6 +2,26 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+Fixed:
+
+- **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
+- **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
+- A private archive is fetched with the login in `~/.netrc`. It could not be fetched at all.
+- When a server answers 401, 403 or 429, the error says what to do. A failure of git over ssh says what ssh said, such as `Permission denied (publickey)`.
+- When a library asks `pkg-config` for a library that its entry does not name, the error gives the `deps` line to add.
+- `mud` no longer warns that a project takes SQLite and others from this machine too when only CMake's own search module asked `pkg-config` for a hint.
+- When the commit in `mud.lock` is gone, the error names `mud update <name>`. It used to say that a part of `mud.lock` should be deleted.
+- `mud doctor` prints what takes the space in `mud`'s folder.
+- **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
+- **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
+
+Changed:
+
+- **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so.
+- The documentation says how to upgrade and uninstall `mud`, and what stays behind.
+
 ## 0.1.1
 
 Fixed:
