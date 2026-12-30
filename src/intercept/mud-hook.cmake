@@ -1064,8 +1064,9 @@ function(_mud_finish out answer found)
   set(${out} "${own}" PARENT_SCOPE)
 endfunction()
 
-# The pkg-config modules that a store entry's own config file finds (fluidsynth's asks for dbus-1)
-# are that library's lookups and not the project's. FindPkgConfig keeps each found module as a
+# The pkg-config modules that a store entry's own config file finds (fluidsynth's asks for dbus-1),
+# or CMake's Find module that is given the entry (FindSQLite3 asks for sqlite3, for a hint), are that
+# library's lookups and not the project's. FindPkgConfig keeps each found module as a
 # cache entry, which does not say who asked, so the cache also holds `<prefix>=<module>=<package>`
 # of each in MUD_LIBRARY_MODULES, for as long (driver/adopt.cpp, found_modules). `out` is
 # `<prefix>=<module>=` of every module in the cache.
@@ -1941,7 +1942,7 @@ function(_mud_find_begin name)
     list(GET MUD_NAME_PKG ${k} pkg)
     set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_PKG ${pkg})
     _mud_store_lookup(lookup args module own_module "${name}" ${k} ${ARGN})
-    if(MUD_PROJECT AND NOT module)
+    if(MUD_PROJECT AND NOT own_module)
       _mud_cached_modules(modules)
       set_property(GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULES "${modules}")
     endif()
@@ -2200,7 +2201,7 @@ function(_mud_find_end name)
     list(GET MUD_NAME_PKG ${k} pkg)
     set(copy "the store's copy of ${MUD_PKG_${pkg}_NAME}")
     get_property(module GLOBAL PROPERTY _MUD_FRAME_${depth}_MODULE)
-    if(MUD_PROJECT AND NOT module)
+    if(MUD_PROJECT AND NOT library_module)
       _mud_note_library_modules(${depth} ${pkg})
     endif()
     if(found)
