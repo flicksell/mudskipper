@@ -4,6 +4,9 @@ name: Journeys
 # a tool, a server, a game, a library and so on, from `mud new` to a build from nothing. Started by
 # hand before a release. The transcripts are the artifacts: read them, they show more than the checks ask.
 on:
+  push: # until the workflow is on main, where it can be started by hand
+    branches: [ordinary]
+    paths: [.github/workflows/journeys.yml]
   workflow_dispatch:
     inputs:
       only:
