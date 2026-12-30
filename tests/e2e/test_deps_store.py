@@ -76,7 +76,7 @@ class StoreSharingAndKeysTest(MudTestCase):
         res = self.mud("build", cwd=proj)
         self.assertOk(res)
         self.assertRegex(res.err, r"(?m)^ +Using mud \S+, which builds libraries in another way than "
-                                  r"the version before: each is built once more$")
+                                  r"the version before: each is built once more, unless it has been already$")
         self.assertNotIn(said, self.mud("build", cwd=proj).err)
         # Each profile has its own libraries.
         self.assertOk(self.mud("build", "--release", cwd=proj))

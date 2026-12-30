@@ -208,15 +208,15 @@ Everything else in the manifest means what it means in native mode. `[cmake].opt
 ```
 .mud/gen/mud-targets.cmake   always, in wrapped mode
 .mud/gen/mud-deps.cmake      when the manifest has dependencies, as in native mode
+.mud/toolchain/<profile>-first.cmake   in an open build with dependencies
 ```
 
 There is no `.mud/gen/CMakeLists.txt`. `gen` stays a pure function; the rules for generated text in [generated-cmake.md](generated-cmake.md) (header line, no absolute paths, quoting, order) apply.
 
 ### `mud-targets.cmake`
 
-Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of every `project()` call. In this order:
+Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of every `project()` call. In an open build with dependencies that variable names `<profile>-first.cmake` instead, which the driver writes: the lines that put the dependencies' folders first in the compiler's and the linker's flags ("Where a package comes from"), which run after every `project()` call, and then the `include` of this file. They name store paths, which differ between the profiles: in a shared file they would configure the project again at every step from `dev` to `release` and back. In this file, in this order:
 
-0. In an open build with dependencies, the lines that put the dependencies' folders first in the compiler's and the linker's flags ("Where a package comes from"), which run after every `project()` call. The driver writes them before the rest: they name store paths.
 1. Header line.
 2. A guard: `return()` unless `PROJECT_IS_TOP_LEVEL`, and `return()` when the global property `MUD_WRAPPED_INCLUDED` is set; then it is set. The rest therefore runs once, after the first `project()` call of the top-level `CMakeLists.txt`.
 3. `MUD_PROJECT_DIR`, computed as in native mode.
