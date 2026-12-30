@@ -128,8 +128,8 @@ struct Profile {
   Compiler compiler;
   int cpp = 20;
   std::string build_type; // "Debug" | "Release" | "RelWithDebInfo"
-  // A dependency's: whether it is compiled with debug information, which its build type alone does
-  // not say. Not set for the project, whose build type does.
+  // A dependency's: whether it is compiled to be debugged, with debug information and without
+  // optimisation (`[build] debug-dependencies`). Not set for the project.
   std::optional<bool> debug_info = {};
   std::string link = "static";
   std::vector<std::string> sanitizers; // sorted
@@ -249,6 +249,10 @@ target_environment(const std::vector<std::filesystem::path>& compilers);
 Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName name, int cpp,
                      bool for_dependency, const MsvcRuntime& runtime = {},
                      bool debug_dependencies = false, const MacosTarget& macos = {});
+
+// The compiler flags of a dependency's build type: optimisation, debug information and NDEBUG
+// (toolchain.md, "User-facing profiles").
+std::vector<std::string> build_type_flags(const Profile& profile);
 
 // Canonical JSON (sorted keys, no whitespace) and its SHA-256.
 std::string profile_json(const Profile& profile);

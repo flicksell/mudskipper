@@ -126,6 +126,12 @@ A library also finds the optional libraries that your project names. Drogon look
 
 Other settings pick the CMake targets to link (`targets`), another C++ standard for one library (`cpp`), or settings for one system ([Cross-platform settings](cross-platform.md)). The [manifest reference](manifest.md#settings) lists all of them.
 
+### Debug and release
+
+In a debug build (`mud build`), your own code is built for debugging and the libraries are built optimised, on every system. So a game with a physics library, or a tool that decodes images, stays fast enough to work on. Checks inside a library (`assert`) are on, as in your own code, so a wrong call stops where it is made. With `--release` everything is optimised and the checks are off.
+
+Libraries have no debug information, and a debugger steps over their functions. To step into them, set [`debug-dependencies = true`](manifest.md#build) under `[build]`: every library is then built once more, for debugging and without optimisation. More in [Dev and release](new-project.md#dev-and-release).
+
 ## Use a shared library
 
 `mud` builds static libraries. For a shared one (`.so`, `.dylib` or `.dll`), set CMake's own option for it on the library:

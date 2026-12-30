@@ -109,15 +109,15 @@ Each kind of table replaces the automatic search for its own kind: with one `[[b
 | | `mud build` | `mud build --release` |
 |---|---|---|
 | Your code | No optimisation, debug information | Optimised |
-| Libraries, macOS and Linux | Optimised | Optimised |
-| Libraries, Windows with MSVC | No optimisation, debug runtime | Optimised |
+| Libraries | Optimised | Optimised |
+| `assert`, in your code and in libraries | On | Off |
 | Folder | `.mud/build/dev/` | `.mud/build/release/` |
 
-MSVC cannot link debug and release code together, so there a library is always built for the same runtime as your own code.
+With MSVC, code for the debug runtime and code for the release runtime cannot be linked together, so there a library is always built for the same runtime as your own code. In a debug build that is the debug runtime, whose containers (`std::vector`, `std::map`) check every access: a library that uses them a lot is slower than in a release build, though it is optimised.
 
 On every system the two are separate builds of each library, side by side in the [store](how-it-works.md#the-store), the folder in which `mud` keeps what it has built. So the first `mud build --release` builds the libraries once more, and after that you can go from one to the other without waiting.
 
-Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for it in `mud.toml`; every library is then built once more:
+Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for libraries that are built as your own code is, with debug information and without optimisation; every library is then built once more:
 
 ```toml
 [build]

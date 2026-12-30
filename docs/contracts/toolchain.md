@@ -88,7 +88,7 @@ The profile is the set of facts that decide whether two compiled libraries can b
 - Fields that do not apply to the platform are omitted.
 - `target` is there only when the project's toolchain file names one ("A toolchain file that names a target" below). `os` and `arch` stay those of the machine that builds; the compilers are the target's.
 - The **profile key** is the SHA-256 of this object serialised as JSON with sorted keys and no whitespace.
-- `debug_info` is in a dependency's profile only ("User-facing profiles").
+- `debug_info` is in a dependency's profile only: whether it is built to be debugged ("User-facing profiles").
 - `macos_architectures` is in a dependency's profile only, and only when the project is built for something else than this machine's architecture alone ("macOS target").
 - `cpp` is the root project's `package.cpp`. Dependencies are built with the same standard by default, because some libraries change their ABI with the standard. A dependency can override it with its `cpp` setting.
 - `macros` and `file` tell apart two compilers that report the same id and version; see "What identifies a compiler" below.
@@ -117,17 +117,26 @@ The key holds what changes the binaries a compiler makes, and nothing that only 
 
 ### User-facing profiles
 
-| `mud` profile | Flag | Project build type | Dependency build type with MSVC | Dependency build type elsewhere |
+| `mud` profile | Flag | Project | Dependencies with MSVC | Dependencies elsewhere |
 |---|---|---|---|---|
-| `dev` | default | `Debug` | `Debug` | `RelWithDebInfo` |
+| `dev` | default | `Debug` | `Debug`, with `/O2 /Ob2` | `RelWithDebInfo`, with `-O2` |
+| `dev` with `debug-dependencies` | default | `Debug` | `Debug` | `Debug` |
 | `release` | `--release` | `Release` | `Release` | `Release` |
 
-Debug and release are not link-compatible with MSVC, so dependencies must match there. Elsewhere, optimised dependencies make a first debug build faster and debug sessions usable.
+**The dependencies of a `dev` build are optimised**, on every system: the user debugs their own code, and a game whose physics runs without optimisation cannot be worked on. On a Windows machine of GitHub's, a Jolt step of 512 boxes takes 0.95 ms so, 11.4 ms in a plain `Debug` build and 0.41 ms in `release`; packing a texture of 512x512 with KTX takes 0.27 s, 4.4 s and 0.21 s. The compiler works longer for it: the two libraries together took 116 s to build there, and 55 s without optimisation.
 
-**Dependencies have no debug information**, in either profile and on every system. It is most of what a large library takes on disk (in CI on Linux, protobuf's build took 3.6 GiB at its peak and left 1.4 GiB in the per-user folder; without it, 0.3 and 0.2 GiB), and few users step into a library. All else about the build type stays: its optimisation, `NDEBUG`, the MSVC runtime library.
+**They are compiled as the project's own code is in all that decides whether the two fit together:**
 
-- `[build] debug-dependencies = true` in the project's `mud.toml` ([manifest.md](manifest.md)) builds them with it in `dev`. In a workspace one member that asks is enough: all share one set of libraries. A `release` build has none either way. `debug_info` in the profile says which, so the two are two entries.
-- `RelWithDebInfo`: the toolchain file gives CMake that build type's flags without `-g` (`CMAKE_<LANG>_FLAGS_RELWITHDEBINFO`, `-O2 -DNDEBUG`), as cache entries, which CMake's own do not replace. With `debug-dependencies` they are CMake's.
+- **No `NDEBUG`**, in place of the `-DNDEBUG` of CMake's `RelWithDebInfo`. The project's `Debug` code has none, and a header that both compile may give a class other members by it (`#ifndef NDEBUG`), or an inline function another body: a program linked with such a library reads the wrong member. So a library's assertions are on in `dev`, which also tells the user of a wrong call, and off in `release`, where both sides have `NDEBUG`. A library that defines `NDEBUG` for itself keeps it (mimalloc does in every build type but `Debug`, and its headers do not read it).
+- **The debug runtime with MSVC** ("MSVC runtime library" below). `/MDd` defines `_DEBUG`, and with it `_ITERATOR_DEBUG_LEVEL` is 2: the containers of the standard library have other members and check each access. Both values are written into every object, and the linker refuses two objects that differ (`LNK2038`). The optimisation is no part of that: `/O2` goes with `/MDd`. `/RTC1` does not go with `/O2` (error D8016) and is left out: CMake has it among the flags of the build type, and under policy CMP0184, for a library that asks for CMake 4 (SDL), in flags of its own. The toolchain file sets `CMAKE_MSVC_RUNTIME_CHECKS` to nothing for the checks of a configure (`try_compile`), and the hook keeps `CMAKE_MSVC_RUNTIME_CHECKS_DEFAULT` empty, without which CMake adds none to any target, those it makes for `import std` included. Containers stay slower than in `release` for their checks.
+
+**Why the build type differs by system.** With MSVC it is `Debug`, because a library's CMake files choose by the build type what goes with the debug runtime (`$<CONFIG:Debug>`: its own `_DEBUG`, the runtime of an `ExternalProject`, the name of the `.lib`). Elsewhere there is no such runtime, and `RelWithDebInfo` keeps away what a library adds to its `Debug` build: KTX adds `-O0` to its targets.
+
+**Dependencies have no debug information**, in either profile and on every system. It is most of what a large library takes on disk (in CI on Linux, protobuf's build took 3.6 GiB at its peak and left 1.4 GiB in the per-user folder; without it, 0.3 and 0.2 GiB), and few users step into a library.
+
+- `[build] debug-dependencies = true` in the project's `mud.toml` ([manifest.md](manifest.md)) is for the user who does: in `dev` every dependency is then CMake's `Debug` build, with debug information and without optimisation. In a workspace one member that asks is enough: all share one set of libraries. A `release` build is the same either way. `debug_info` in the profile says which, so the two are two entries.
+- The toolchain file gives CMake the flags of the build type (`CMAKE_<LANG>_FLAGS_RELWITHDEBINFO`, or `CMAKE_C_FLAGS_DEBUG` and `CMAKE_CXX_FLAGS_DEBUG` with MSVC) as cache entries, which CMake's own do not replace. `build_type_flags` (`toolchain/toolchain.hpp`) holds them, for recipes too.
+- With MSVC, what a library adds to these two variables to turn the optimisation off (assimp `/Od`, libgit2 `/Od /RTC1`) is taken out by the hook when the library sets them, in every directory. What it sets elsewhere, as a compile option of a target, stays and wins.
 - `Debug` with MSVC: `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT` is empty, and `Embedded` (`/Z7`) with `debug-dependencies`, since the `.pdb` file of `/Zi` stays in the build folder, which is deleted. Programs are linked with `/INCREMENTAL:NO` in place of `/debug /INCREMENTAL`, so that no build makes a `.pdb` file. A library that installs one all the same (glew) finds it optional: before the install, `mud` puts `OPTIONAL` into each call of the build's `cmake_install.cmake` files that names a `.pdb` file. The hook gives each target this format as it does the runtime.
 - The variables work only with the policies CMP0141 and CMP0091 set to `NEW`. A library that asks for an older CMake sets neither, and its `cmake_minimum_required` comes before the toolchain file is read: so the defaults for both (`CMAKE_POLICY_DEFAULT_CMP0141`, `CMAKE_POLICY_DEFAULT_CMP0091`) are on the configure's command line with MSVC, besides in the toolchain file for the builds that a build starts.
 - `sources` and `commands` recipes get the same flags ([backends.md](backends.md)). What a library or a recipe writes into its own flags stays: OpenSSL's own build for Visual C++ always compiles with `/Zi`.
