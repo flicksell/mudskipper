@@ -11,8 +11,8 @@ the last by name. Each is tried on its own, in the clone without the other's mud
 
 With --every: all of them, and those the project declares with FetchContent, one after another by
 name, as someone moves a project over. Each stays moved while the next one is tried; one that stops
-is taken back, but first what its error says is done: another `mud add`, or the library built as a
-shared one. After each step the project's tests and program run (when they did before the first).
+is taken back, but first what its error says is done: another `mud add`, Meson installed,
+or the library built as a shared one. After each step the project's tests and program run (when they did before the first).
 At the end the last is taken back, then all the others, with a build after each.
 
 After an add whose build stops, what the message leaves the user: whether its help names `mud
@@ -273,6 +273,11 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
                          old, flags=re.M)
             file.write_text(new, encoding="utf-8")
             return f"{shared.group(1)} shared" if new != old else ""
+        if re.search(r"needs `meson`[^,]*, (which is not installed|and )", text):
+            pip = [sys.executable, "-m", "pip", "install", "-q", "meson"]
+            done = sweep.run(pip, folder, log, 600, env)["exit"] == 0 or sweep.run(
+                [*pip, "--break-system-packages"], folder, log, 600, env)["exit"] == 0
+            return "installing meson" if done else ""
         for package in sweep.ADD_HELP.findall(text)[-1:]:
             if package not in dependencies() and sweep.run(
                     [mud, "add", package], folder, log, 600, env)["exit"] == 0:
