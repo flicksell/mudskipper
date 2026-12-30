@@ -21,6 +21,9 @@ Fixed:
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+- **Compilers that know C++20 by its working name only**, such as the GCC 9 of Ubuntu 20.04, build libraries with a configure script or a Meson build, such as `libev`, in a C++20 project. They were given `-std=c++20`, which they refuse.
+- **Windows:** a library may use the DIA SDK that comes with Visual Studio. It was refused as one that takes something from the machine.
+- When a library needs Python and this machine has none, the error says how to install it. It said that `Python3` is neither a dependency nor in the index.
 
 New:
 

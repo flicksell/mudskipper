@@ -373,7 +373,9 @@ Used by the leak checks ([interception.md](interception.md)). A path is under a 
 | | macOS | Linux | Windows |
 |---|---|---|---|
 | **The compiler's own folders** | The parent of the folder that holds each compiler, with symbolic links resolved (`/Library/Developer/CommandLineTools/usr`, or the toolchain folder inside Xcode), never including `/usr`, `/lib`, `/lib32`, `/lib64`, any ignored prefix, or any platform root; and the folders the compilers list as searched for `#include <...>` when identified with `-v`, except the `include` folder of one of those (`/usr/local/include`) and its multiarch folder, and the SDK's | The same (a distribution's compiler under `/usr` and a compiler under an ignored prefix add no compiler root of the first kind, but GCC in `/usr/local` adds its `/usr/local/lib/gcc/<triple>/<version>/include` and `/usr/local/include/c++/<version>`) | The MSVC toolset (`VCToolsInstallDir` of the captured environment) and its redistributable runtime (`VCToolsRedistDir`, which `InstallRequiredSystemLibraries` caches as `MSVC_REDIST_DIR`), and for a compiler outside it (`clang-cl`) the parent of its folder |
-| **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix | The Windows SDK (`WindowsSdkDir`), `SystemRoot`, and every folder in the captured `INCLUDE`, `LIB` and `LIBPATH` that is not under the toolset or an earlier root |
+| **Platform roots** | The SDK path | `/usr`, `/lib`, `/lib32` and `/lib64`, except what is under an ignored prefix | The Windows SDK (`WindowsSdkDir`), `SystemRoot`, Visual Studio's DIA SDK (`DIA SDK` in `VSINSTALLDIR`), and every folder in the captured `INCLUDE`, `LIB` and `LIBPATH` that is not under the toolset or an earlier root |
+
+**The DIA SDK** reads and writes `.pdb` files (LLVM and DXC use it). It comes with Visual Studio's C++ tools, in the folder of the install that the compiler is from, so a machine that has the one has the other. `vcvarsall.bat` puts it in no search path: a library that uses it looks for it there. The rest of Visual Studio's folder stays the machine's.
 
 ## Configure command
 

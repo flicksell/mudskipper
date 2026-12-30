@@ -31,6 +31,7 @@
 #include "util/hash.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/text.hpp"
 
 namespace mud {
 namespace {
@@ -369,6 +370,57 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
   }
   profile.cmake_version = tools.cmake_version;
   return profile;
+}
+
+Result<std::string> cxx_standard_flag(const Compiler& compiler, int cpp, const Tools& tools) {
+  // CMake's own modules say it, by the compiler's id and version. They compare the compiler's
+  // default standard, which is of no matter here, and ask for the version of cl.exe that clang-cl
+  // stands in for only to tell those before Visual Studio 2015.
+  constexpr std::string_view script = R"cmake(cmake_minimum_required(VERSION 3.20)
+set(CMAKE_CXX_STANDARD_COMPUTED_DEFAULT 14)
+set(CMAKE_CXX_EXTENSIONS_COMPUTED_DEFAULT ON)
+set(CMAKE_CXX_SIMULATE_VERSION 19.30)
+include("Compiler/${CMAKE_CXX_COMPILER_ID}-CXX" OPTIONAL)
+foreach(standard 26 23 20 17 14 11)
+  if(NOT standard GREATER MUD_CPP AND DEFINED CMAKE_CXX${standard}_STANDARD_COMPILE_OPTION)
+    message(STATUS "mud-standard=${CMAKE_CXX${standard}_STANDARD_COMPILE_OPTION}")
+    return()
+  endif()
+endforeach()
+message(STATUS "mud-standard=")
+)cmake";
+  auto home = home_dir();
+  if (!home) {
+    return std::unexpected(home.error());
+  }
+  const fs::path file = *home / "toolchain" / "cxx-standard.cmake";
+  if (auto written = write_file_if_changed(file, script); !written) {
+    return std::unexpected(written.error());
+  }
+  Command command;
+  command.program = tools.cmake;
+  command.base_env = build_environment();
+  command.args = {"-DCMAKE_CXX_COMPILER_ID=" + compiler.id,
+                  "-DCMAKE_CXX_COMPILER_VERSION=" + compiler.version,
+                  std::string("-DCMAKE_CXX_COMPILER_FRONTEND_VARIANT=") +
+                      (compiler.frontend == "msvc" ? "MSVC" : "GNU"),
+                  std::string("-DCMAKE_CXX_SIMULATE_ID=") +
+                      (compiler.stdlib == "msvc" && compiler.id != "MSVC" ? "MSVC" : ""),
+                  "-DMUD_CPP=" + std::to_string(cpp),
+                  "-P",
+                  file.generic_string()};
+  const auto printed = capture(command);
+  if (!printed) {
+    return std::unexpected(printed.error());
+  }
+  constexpr std::string_view mark = "-- mud-standard=";
+  for (const std::string_view line : lines_of(printed->out)) {
+    if (printed->exit_code == 0 && line.starts_with(mark)) {
+      return std::string(line.substr(mark.size(), line.find('\r') - mark.size()));
+    }
+  }
+  return fail(tools.cmake.string() + " does not say how " + compiler.id + " " + compiler.version +
+              " is told to compile C++" + std::to_string(cpp) + ": " + printed->err);
 }
 
 std::string profile_json(const Profile& profile) {
@@ -948,12 +1000,13 @@ bool under_any(const fs::path& path, const std::vector<fs::path>& roots) {
 
 std::vector<fs::path> internal::platform_roots_for(Os os, const Compiler& compiler) {
   if (os == Os::windows) {
-    // The Windows SDK, the system folder, and every folder the compiler's environment makes it
-    // search (INCLUDE, LIB, LIBPATH) that is not the compiler's own.
+    // The Windows SDK, the system folder, Visual Studio's DIA SDK, and every folder the compiler's
+    // environment makes it search (INCLUDE, LIB, LIBPATH) that is not the compiler's own.
     const std::vector<fs::path> own = compiler_roots_for(os, compiler);
     std::vector<fs::path> roots;
     add_root(roots, environment_value(compiler, "WindowsSdkDir"));
     add_root(roots, environment_value(compiler, "SystemRoot"));
+    add_root(roots, dia_sdk(compiler));
     for (const std::string_view variable : {"INCLUDE", "LIB", "LIBPATH"}) {
       const std::string list = environment_value(compiler, variable);
       std::size_t begin = 0;
@@ -1046,6 +1099,12 @@ std::vector<fs::path> internal::compiler_roots_for(Os os, const Compiler& compil
     }
   }
   return roots;
+}
+
+fs::path dia_sdk(const Compiler& compiler) {
+  // vcvarsall.bat names the install, and puts the SDK's folders in no variable.
+  const std::string studio = environment_value(compiler, "VSINSTALLDIR");
+  return studio.empty() ? fs::path() : fs::path(studio) / "DIA SDK";
 }
 
 std::vector<fs::path> compiler_roots(const Compiler& compiler) {

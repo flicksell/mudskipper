@@ -1066,6 +1066,7 @@ private:
                                            const std::vector<Request>& requests) const;
   std::vector<std::string> lacks(const Build& build) const;
   std::string machine_identity(const std::string& what);
+  Result<std::string> standard_flag(const Profile& profile);
   void record_resolution(const std::string& record_id, deps::Resolution resolution) const;
   Result<const ResolvedPackage*> finish(const Build& build, EntryMeta meta);
   // What run() does before it pins and builds: chooses the versions, by `lockfile`, and makes the
@@ -1146,6 +1147,7 @@ private:
   std::vector<std::string> stack_; // packages being resolved, outermost first
   std::set<std::string> building_tools_; // the index's, for recipes: none is needed to build itself
   std::map<std::string, std::string> machine_; // machine_identity's answers
+  std::map<int, std::string> standard_flags_;  // standard_flag's, by the C++ standard
   // Set when a step of the build at hand failed because it writes into its read-only source,
   // and cleared by whoever starts the build again in a copy.
   bool copy_wanted_ = false;
@@ -1798,8 +1800,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     if (const deps::BuildSystem system = deps::build_system(*settings.commands);
         compiler_.target && system != deps::BuildSystem::other) {
+      const auto standard = standard_flag(profile);
+      if (!standard) {
+        return std::unexpected(standard.error());
+      }
       const deps::CompilerFlags flags =
-          deps::profile_flags(profile, asks_for_shared(settings));
+          deps::profile_flags(profile, *standard, asks_for_shared(settings));
       input.generated["target"] =
           sha256_hex(deps::aim(system, profile, flags, flags.ldflags, {}, {}).identity);
     }
@@ -3091,12 +3097,18 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
     taken.insert(std::move(file));
   }
   // Elsewhere the platform is an SDK, which the profile names; it names a sysroot by its path
-  // alone.
-  if (platform_ || foreign(compiler_)) {
+  // alone. Of Visual Studio it names the compiler, which an update can leave as it was, and not
+  // the DIA SDK beside it.
+  const fs::path dia = dia_sdk(compiler_);
+  const bool whole = platform_ || foreign(compiler_);
+  if (whole || !dia.empty()) {
     const std::string cache =
         read_file(layout_.build_dir(build.name, build.key) / "CMakeCache.txt").value_or("");
     Roots roots = leak_roots(build);
     roots.sdks.clear(); // in the key by its variable
+    if (!whole) {
+      roots.platform = {dia};
+    }
     for (const PathNote& note : check_cache(cache, roots).system_paths) {
       taken.insert(note.path);
     }
@@ -3124,6 +3136,19 @@ std::string Engine::machine_identity(const std::string& what) {
     return known->second;
   }
   return machine_.emplace(what, mud::machine_identity(what, layout_.home)).first->second;
+}
+
+// Asked once in a run for each C++ standard.
+Result<std::string> Engine::standard_flag(const Profile& profile) {
+  const auto known = standard_flags_.find(profile.cpp);
+  if (known != standard_flags_.end()) {
+    return known->second;
+  }
+  auto flag = cxx_standard_flag(compiler_, profile.cpp, tools_);
+  if (flag) {
+    standard_flags_.emplace(profile.cpp, *flag);
+  }
+  return flag;
 }
 
 Roots Engine::leak_roots(const Build& build) const {
@@ -3286,7 +3311,11 @@ Result<EntryMeta> Engine::build_commands(const Build& build) {
   }
   (*env)["PATH"] = bin.string() + ":" + (*env)["PATH"];
 #endif
-  deps::CompilerFlags flags = deps::profile_flags(build.profile, shared_build);
+  const auto standard = standard_flag(build.profile);
+  if (!standard) {
+    return std::unexpected(standard.error());
+  }
+  deps::CompilerFlags flags = deps::profile_flags(build.profile, *standard, shared_build);
   if (compiler_.target && system == deps::BuildSystem::other) {
     flags.ldflags.clear(); // CMake's build, which has them from the toolchain file
   }

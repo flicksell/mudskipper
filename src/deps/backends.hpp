@@ -62,9 +62,11 @@ struct CompilerFlags {
   std::string ldflags;
 };
 
-// The flags of backends.md, "Flags". For a target, those of its build type: what says which target it
+// The flags of backends.md, "Flags". `standard` is that of the profile's C++ standard
+// (cxx_standard_flag), or empty. For a target, those of its build type: what says which target it
 // is goes with the compiler (aim).
-CompilerFlags profile_flags(const Profile& profile, bool shared = false);
+CompilerFlags profile_flags(const Profile& profile, const std::string& standard,
+                            bool shared = false);
 
 // The build system that a `commands` recipe configures, which mud knows how to ask for another
 // system and for a shared library: `sh {source}/configure`, as `autotools` has it, or `meson setup`.

@@ -1,5 +1,6 @@
 """End-to-end interception tests: build environment isolation, decoys, and leak checks."""
 
+import json
 import shutil
 import subprocess
 import sys
@@ -207,6 +208,30 @@ class InterceptIsolationAndLeaks(MudTestCase):
         self.assertIn("`ix-leak-header`", err, msg=repr(failed))
         self.assertIn(str(decoy / "include" / "ix_decoy_only.hpp"), err, msg=repr(failed))
         self.assertEqual(_entry_metas(self.entries("ix-leak-header")), [])
+
+    @unittest.skipUnless(sys.platform == "win32", "the DIA SDK is Visual Studio's")
+    def test_the_dia_sdk_is_the_platforms(self):
+        """DXC: its headers and its library come with Visual Studio, and are in the build key."""
+        url, rev = self.lib_repo("ix-dia-sdk")
+        self.registry({})
+        proj = self.make_project(
+            "dia-proj",
+            {
+                "mud.toml": (
+                    '[package]\nname = "dia-proj"\nversion = "0.1.0"\n\n[dependencies]\n'
+                    f"ix-dia-sdk = {{ git = {_toml_str(url)}, rev = {_toml_str(rev)} }}\n"
+                ),
+                "src/main.cpp": '#include "ix_dia_sdk.hpp"\n'
+                "int main() { return ix_dia_sdk_has_source() ? 0 : 1; }\n",
+            },
+        )
+        self.assertOk(self.mud("run", cwd=proj))
+        [meta] = _entry_metas(self.entries("ix-dia-sdk"))
+        self.assertTrue(any(note["path"].endswith("/diaguids.lib") for note in meta["system_paths"]), msg=repr(meta))
+        # What the key asks the machine for.
+        records = [json.loads(file.read_text(encoding="utf-8")) for file in (self.home / "resolved").glob("ix-dia-sdk-*.json")]
+        self.assertEqual(len(records), 1, msg=repr(records))
+        self.assertTrue(any(name.endswith("/diaguids.lib") for name in records[0][0]["machine"]), msg=repr(records))
 
     def test_a_program_of_a_library_may_link_the_machine(self):
         """Nothing that a consumer links comes from there: it is a note in the entry's record."""

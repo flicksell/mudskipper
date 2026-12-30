@@ -37,6 +37,16 @@ const char* const cross_report = "named-system=Linux\n"
                                  "roots=;/usr/aarch64-linux-gnu;/usr/include;/usr/lib/../lib;/;"
                                  "/usr/lib/gcc-cross/aarch64-linux-gnu/13/include\n";
 
+mud::Compiler compiler_of(const char* id, const char* version, const char* frontend = "gnu",
+                          const char* stdlib = "libstdc++") {
+  mud::Compiler compiler;
+  compiler.id = id;
+  compiler.version = version;
+  compiler.frontend = frontend;
+  compiler.stdlib = stdlib;
+  return compiler;
+}
+
 ToolchainTarget cross() {
   ToolchainTarget target = mud::internal::parse_target(
       cross_report, "#define __aarch64__ 1\n", Os::linux_os, Arch::x86_64);
@@ -61,6 +71,37 @@ Profile profile_for(const ToolchainTarget& target) {
 }
 
 } // namespace
+
+TEST_CASE("the flag of a C++ standard is CMake's for the compiler and its version") {
+  test::TempDir temp;
+  const test::ScopedEnv home("MUD_HOME", temp.path.string());
+  mud::Tools tools;
+  tools.cmake = MUD_TEST_CMAKE;
+  const auto flag = [&](const mud::Compiler& compiler, int cpp) {
+    const auto found = mud::cxx_standard_flag(compiler, cpp, tools);
+    return found ? *found : "error: " + found.error().message;
+  };
+  // Ubuntu 20.04's GCC knows C++20 by its working name alone.
+  CHECK(flag(compiler_of("GNU", "9.4.0"), 20) == "-std=c++2a");
+  CHECK(flag(compiler_of("GNU", "9.4.0"), 17) == "-std=c++17");
+  CHECK(flag(compiler_of("GNU", "13.2.0"), 20) == "-std=c++20");
+  CHECK(flag(compiler_of("GNU", "13.2.0"), 11) == "-std=c++11");
+  CHECK(flag(compiler_of("Clang", "10.0.0"), 20) == "-std=c++2a");
+  CHECK(flag(compiler_of("Clang", "18.1.3"), 23) == "-std=c++23");
+  CHECK(flag(compiler_of("AppleClang", "12.0.5"), 20) == "-std=c++2a");
+  CHECK(flag(compiler_of("AppleClang", "17.0.0"), 20) == "-std=c++20");
+  const mud::Compiler cl = compiler_of("MSVC", "19.44.35211", "msvc", "msvc");
+  CHECK(flag(cl, 11).empty());
+  CHECK(flag(cl, 17) == "-std:c++17");
+  CHECK(flag(cl, 20) == "-std:c++20");
+  CHECK(flag(cl, 23) == "-std:c++latest");
+  CHECK(flag(compiler_of("Clang", "19.1.0", "msvc", "msvc"), 20) == "-std:c++20");
+  // A standard newer than all it knows is the newest, as with CMAKE_CXX_STANDARD.
+  CHECK(flag(compiler_of("GNU", "9.4.0"), 23) == "-std=c++2a");
+  CHECK(flag(compiler_of("Unheard", "1.0"), 20).empty());
+  tools.cmake = temp.path / "no-cmake";
+  CHECK(flag(cl, 20).starts_with("error: "));
+}
 
 TEST_CASE("target: what CMake reported of a cross compiler") {
   const ToolchainTarget target = cross();

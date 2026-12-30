@@ -229,6 +229,16 @@ std::vector<MissingPart> missing_parts(const std::vector<const Request*>& reques
   return parts;
 }
 
+bool needs_python(const Request& request) {
+  return request.kind == Request::Kind::find_package &&
+         request.answer == Request::Answer::not_found &&
+         (request.name == "Python3" || request.name == "Python" ||
+          request.name == "PythonInterp") &&
+         std::ranges::none_of(request.components, [](const std::string& component) {
+           return component.starts_with("Development"); // which an interpreter alone does not bring
+         });
+}
+
 Result<PassDecision> decide_pass(const PassInput& input) {
   PassDecision decision;
   std::set<std::string> added;
@@ -309,6 +319,13 @@ Result<PassDecision> decide_pass(const PassInput& input) {
       continue;
     }
     if (request.required) {
+      if (!package && needs_python(request)) {
+        if (!decision.missing_tool) {
+          decision.missing_tool = request.name;
+        }
+        decision.record.push_back(std::move(record));
+        continue;
+      }
       if (!package) {
         return std::unexpected(unmapped_error(input.self, lookup));
       }

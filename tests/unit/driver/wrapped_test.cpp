@@ -426,6 +426,12 @@ TEST_CASE("wrapped: diagnose_configure_failure explains missing find_package and
   const auto runs = diagnose_configure_failure("app", {python}, map, mud::Os::linux_os, "ID=ubuntu\n");
   REQUIRE(runs);
   CHECK(runs->help.starts_with("sudo apt install python3;"));
+  // Without an interpreter its names are not on the tool allowlist.
+  python.answer = mud::Request::Answer::not_found;
+  const auto lacks = diagnose_configure_failure("app", {python}, map, mud::Os::linux_os, "ID=arch\n");
+  REQUIRE(lacks);
+  CHECK(lacks->message.starts_with("`app` needs `python3`"));
+  CHECK(lacks->help.starts_with("sudo pacman -S python;"));
   const auto gettext = diagnose_configure_failure(
       "app", {make_find("Gettext", true, mud::Request::Answer::tool)}, map, mud::Os::linux_os,
       "ID=ubuntu\n");

@@ -65,6 +65,14 @@ endif()
 """
 
 
+# A library built by its configure script, which tries the C++ compiler with the flag of the project's
+# C++20: GCC 9 knows it as -std=c++2a alone.
+LIBEV = """#include <cstdio>
+#include <ev.h>
+int main() { std::printf("libev %d\\n", ev_version_major()); }
+"""
+
+
 def put(path, text):
     return f"cat > '{path}' <<'END'\n{text}END\n"
 ASKS = """cmake_minimum_required(VERSION 3.20)
@@ -74,6 +82,15 @@ add_library(asks src/asks.cpp)
 target_compile_definitions(asks PRIVATE PY=$<BOOL:${Python3_FOUND}>)
 install(TARGETS asks EXPORT asksTargets)
 install(EXPORT asksTargets FILE asksConfig.cmake NAMESPACE asks:: DESTINATION lib/cmake/asks)
+"""
+
+
+NEEDS = """cmake_minimum_required(VERSION 3.20)
+project(needs LANGUAGES CXX)
+find_package(Python3 REQUIRED)
+add_library(needs needs.cpp)
+install(TARGETS needs EXPORT needsConfig)
+install(EXPORT needsConfig NAMESPACE needs:: DESTINATION lib/cmake/needs)
 """
 
 
@@ -129,6 +146,9 @@ class Later(Machine):
         self.step("mud update", "cd orchard && mud update", "Updating nothing")
         self.step("a library less", "cd orchard && mud remove nlohmann-json && mud build", "mud add nlohmann-json", code=1)
         self.step("and back", "cd orchard && mud add nlohmann-json && mud build", "Finished")
+        self.run("echo 'int main() {}' > /tmp/flag.cpp && c++ -std=c++20 -o /tmp/flag /tmp/flag.cpp")
+        self.step("a library with a configure script", "mud new loop && cd loop && mud add libev && " + put("src/main.cpp", LIBEV) +
+                  "mud run", r"libev \d")
         self.step("two files that differ in case", "mud new cases && cd cases && echo 'int a() { return 1; }' > src/Util.cpp && "
                   "echo 'int b() { return 2; }' > src/util.cpp && "
                   "echo 'int a(); int b(); int main() { return a() + b() - 3; }' > src/main.cpp && mud run", ISOLATED)
@@ -211,6 +231,10 @@ class Later(Machine):
         self.run("mkdir -p asks/src && cd asks && " + put("CMakeLists.txt", ASKS) + "echo 'int asks() { return PY; }' > src/asks.cpp")
         self.step("a library that asks for Python", "cd plain && mud add asks --path ../asks && mud run", "fmt 12")
         had = self.run("test -x /usr/bin/python3")[0] == 0
+        if not had:
+            self.run("mkdir -p needs && cd needs && echo 'int needs() { return 0; }' > needs.cpp && " + put("CMakeLists.txt", NEEDS))
+            self.step("a library that needs Python", "mud new nopython && cd nopython && mud add needs --path ../needs && mud build",
+                      r"(?s)`needs` needs `python3`, which is not installed.*install .?python3", code=1)
         self.run(system.clang, root=True)
         has = self.run("test -x /usr/bin/python3")[0] == 0
         here = {"cwd": "/home/user/plain"}
