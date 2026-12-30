@@ -335,6 +335,47 @@ class MoveOver(MudTestCase):
                     self.assertNotIn("Configuring", again.err, msg=repr(again))
                     self.assertIn("isolated", self.rows(project, env)["finch"])
 
+    def test_what_a_static_library_needs(self):
+        """The machine's finch is shared and has its tern inside. The store's is static: a project
+        that finds the file by its name, or makes a target of it, links what finch needs too."""
+        url, rev = self.lib_repo("mv-finch", tag="v1")
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "tag": "v1",
+                                               "rev": rev}})
+        find = "find_library(FINCH_LIBRARY finch REQUIRED)\nfind_path(FINCH_INCLUDE_DIR finch.h)\n"
+        module = find + (
+            "include(FindPackageHandleStandardArgs)\n"
+            "find_package_handle_standard_args(Finch DEFAULT_MSG FINCH_LIBRARY)\n"
+            "add_library(Own::finch UNKNOWN IMPORTED)\n"
+            "set_target_properties(Own::finch PROPERTIES IMPORTED_LOCATION ${FINCH_LIBRARY}\n"
+            "  INTERFACE_INCLUDE_DIRECTORIES ${FINCH_INCLUDE_DIR})\n")
+        own = "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+        ways = {
+            "file": find + APP + "target_link_libraries(app PRIVATE ${FINCH_LIBRARY})\n"
+                    "target_include_directories(app PRIVATE ${FINCH_INCLUDE_DIR})\n",
+            "through": find + APP + "add_library(part STATIC part.cpp)\n"
+                       "target_link_libraries(part PUBLIC debug ${FINCH_LIBRARY}\n"
+                       "  optimized ${FINCH_LIBRARY})\n"
+                       "target_include_directories(part PUBLIC ${FINCH_INCLUDE_DIR})\n"
+                       "target_link_libraries(app PRIVATE part)\n",
+            "module": own + "find_package(Finch REQUIRED)\n" + APP +
+                      "target_link_libraries(app PRIVATE Own::finch)\n",
+            "folder": own + "add_subdirectory(inner)\n",
+        }
+        main = ("#include <finch.h>\n#include <cstdio>\n"
+                "int main() { std::printf(\"%d\\n\", finch_origin()); }\n")
+        for name, cmake in ways.items():
+            with self.subTest(name):
+                project = self.make_project(name, {
+                    "CMakeLists.txt": HEAD + cmake, "main.cpp": main, "part.cpp": "int part;\n",
+                    "FindFinch.cmake": module, "inner/main.cpp": main,
+                    "inner/CMakeLists.txt": "find_package(Finch REQUIRED)\n" + APP +
+                                            "target_link_libraries(app PRIVATE Own::finch)\n"})
+                self.assertOk(self.mud("add", "finch", cwd=project))
+                ran = self.mud("run", cwd=project)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "66\n", msg=repr(ran))
+                self.assertRunsAgain(project, "66\n")
+
     def test_found_and_not_linked(self):
         """A package looked up for what is not a library: a program, a file."""
         for name, main, row in (
