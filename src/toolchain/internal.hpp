@@ -140,6 +140,10 @@ Result<CCompilerInfo> parse_c_compiler_macros(std::string_view macros);
 // system's folders and the user's own, and nothing that could steer a build.
 std::map<std::string, std::string> windows_base_environment();
 
+// Windows. `environment`, which an earlier run of vcvarsall.bat left, with every variable of
+// windows_base_environment() but PATH as it is now: the user, and where temporary files go.
+std::map<std::string, std::string> for_this_user(std::map<std::string, std::string> environment);
+
 // Windows. The Visual Studio install that vswhere reports first in its JSON output.
 struct VisualStudio {
   std::filesystem::path path; // installationPath

@@ -504,7 +504,8 @@ std::string msvc_environment_id(const internal::VisualStudio& studio, const std:
 
 // The environment of `studio` (with `toolset`, when not empty) that builds for `target`, from
 // <home>/toolchain/msvc-<id>.json when an earlier run captured it, else captured now and saved
-// there.
+// there. What it says of the user is of this run: that one may have been another user's, or have
+// had another folder for temporary files, which the compiler cannot do without.
 Result<std::map<std::string, std::string>> msvc_environment(const internal::VisualStudio& studio,
                                                             const std::string& toolset,
                                                             const std::string& target) {
@@ -513,7 +514,7 @@ Result<std::map<std::string, std::string>> msvc_environment(const internal::Visu
     return std::unexpected(cache.error());
   }
   if (auto kept = read_msvc_environment(*cache)) {
-    return std::move(*kept);
+    return internal::for_this_user(std::move(*kept));
   }
   auto environment = capture_vcvars(studio, toolset, target);
   if (!environment) {
@@ -921,6 +922,16 @@ std::map<std::string, std::string> internal::windows_base_environment() {
   environment["PATH"] = system_folders() + ";" + powershell_folder();
   // vcvarsall.bat otherwise starts a telemetry program on every run.
   environment["VSCMD_SKIP_SENDTELEMETRY"] = "1";
+  return environment;
+}
+
+std::map<std::string, std::string>
+internal::for_this_user(std::map<std::string, std::string> environment) {
+  auto own = windows_base_environment();
+  own.erase("PATH");
+  for (auto& [name, value] : own) {
+    environment[name] = std::move(value);
+  }
   return environment;
 }
 
