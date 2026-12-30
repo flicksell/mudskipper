@@ -797,19 +797,18 @@ bool strict_about_major(const fs::path& where) {
 
 } // namespace
 
-std::optional<Error> version_refused(const fs::path& project_root,
-                                     const std::vector<std::string>& names) {
-  if (const auto own = own_project_dir(project_root); !own || !*own) return std::nullopt;
+VersionAsked version_asked(const fs::path& project_root, const std::vector<std::string>& names) {
+  VersionAsked out;
+  if (const auto own = own_project_dir(project_root); !own || !*own) return out;
   const PackageNamer namer;
   const auto last = last_configure(project_root, namer);
-  if (!last || !namer.map) return std::nullopt;
+  if (!last || !namer.map) return out;
   const auto first = [](std::string_view version) {
     return std::string(version.substr(0, version.find_first_of(".-+")));
   };
   for (const Request& request : last->requests) {
     if (request.kind != Request::Kind::find_package || !own_lookup(request) || !request.found ||
-        request.answer != Request::Answer::machine || request.version.empty() ||
-        request.where.empty()) {
+        request.answer != Request::Answer::machine || request.version.empty()) {
       continue;
     }
     const auto package = namer.map->package_for_find(request.name, request.names);
@@ -817,10 +816,22 @@ std::optional<Error> version_refused(const fs::path& project_root,
     const auto known = namer.map->versions.find(*package);
     const std::string asked = first(request.version);
     if (known == namer.map->versions.end() || known->second.empty() ||
-        first(known->second.back()) == asked || !strict_about_major(request.where)) {
+        first(known->second.back()) == asked) {
       continue;
     }
     const std::string tool(names::tool);
+    const std::string module = "Find" + request.name + ".cmake";
+    if (std::ranges::any_of(project_cmake_files(project_root), [&](const fs::path& file) {
+          return file.filename() == module;
+        })) {
+      out.doubts.push_back("the project asks CMake for " + ticked(request.name) + " " +
+                           request.version + ", and " + tool + " has " + *package + " " +
+                           known->second.back() + ": whether its own " + module +
+                           " takes that shows only when all is built; " +
+                           ticked(tool + " remove " + *package) + " undoes the add");
+      continue;
+    }
+    if (request.where.empty() || !strict_about_major(request.where)) continue;
     const std::string& newest = known->second.back();
     const std::string asks = "the project asks CMake for " + ticked(request.name) + " " +
                              request.version;
@@ -829,16 +840,18 @@ std::optional<Error> version_refused(const fs::path& project_root,
       if (first(version) == asked) fits = version;
     }
     if (!fits.empty()) {
-      return Error{asks + ", which " + ticked(*package) + " " + newest + " is not",
+      out.refused = Error{asks + ", which " + ticked(*package) + " " + newest + " is not",
                    tool + " add " + *package + "@" + fits};
+      return out;
     }
-    return Error{asks + ", and the index has no version " + asked + " of " + ticked(*package),
+    out.refused = Error{asks + ", and the index has no version " + asked + " of " + ticked(*package),
                  "it can stay on this machine, and other libraries still move to " + tool + "; " +
                      ticked(tool + " add " + *package + "@" + newest) + " adds " + newest +
                      " all the same",
                  exit_failure, /*index_lacks=*/true};
+    return out;
   }
-  return std::nullopt;
+  return out;
 }
 
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer) {

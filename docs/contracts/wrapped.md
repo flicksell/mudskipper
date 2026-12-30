@@ -170,7 +170,9 @@ Libraries that only link one another do not move together: a libpng of this mach
 | has no such version | ``the project asks CMake for `SFML` 2, and the index has no version 2 of `sfml` ``; help: ``it can stay on this machine, and other libraries still move to mud; `mud add sfml@3.1.0` adds 3.1.0 all the same`` |
 | has an older one that is | ``the project asks CMake for `fmt` 11, which `fmt` 12.2.1 is not``; help: `mud add fmt@11.2.0` |
 
-A package whose version file takes any newer version, or a Find module, is for the build to judge.
+When a Find module of the project's own answered the lookup, as SimpleNES' `FindSFML.cmake`, nothing says what it takes. The add goes through, with ``warning: the project asks CMake for `SFML` 2, and mud has sfml 3.1.0: whether its own FindSFML.cmake takes that shows only when all is built; `mud remove sfml` undoes the add``.
+
+A package whose version file takes any newer version, or a Find module of CMake's, is for the build to judge.
 
 ### When a library that was moved does not fit
 

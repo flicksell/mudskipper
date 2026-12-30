@@ -134,13 +134,20 @@ std::vector<MovesAlong> moves_along(const std::vector<Request>& requests, const 
 std::vector<MovesAlong> packages_along(const std::filesystem::path& project_root,
                                        const std::vector<std::string>& names);
 
-// Why one of `names`, which a `mud add` is about to move, cannot serve the project, known before
-// anything is built: the project asks for another first number of its version (SFML 2, where the
-// index has 3), and the library's package says that it takes its own only, as this machine's copy
-// shows. Not for a name with a version ("fmt@11.2.0"): that one the user chose. From the last
-// configure; empty when there is none.
-std::optional<Error> version_refused(const std::filesystem::path& project_root,
-                                     const std::vector<std::string>& names);
+// What a `mud add` of `names` can say of the version the project asks for before anything is built:
+// the project asks for another first number of its version (SFML 2, where the index has 3).
+struct VersionAsked {
+  // The library's package takes its own first number only, as this machine's copy shows: the add
+  // stops.
+  std::optional<Error> refused;
+  // A Find module of the project's own decides, which nothing tells: a warning each.
+  std::vector<std::string> doubts;
+};
+
+// Not for a name with a version ("fmt@11.2.0"): that one the user chose. From the last configure;
+// empty when there is none.
+VersionAsked version_asked(const std::filesystem::path& project_root,
+                           const std::vector<std::string>& names);
 
 // The help for a configure that stops because a package of this machine was made for this machine's
 // copy of a library that is now the store's ("The INTERFACE_SDL2_SHARED property of

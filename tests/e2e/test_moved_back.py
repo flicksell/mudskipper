@@ -286,6 +286,23 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("add", "heron", cwd=project, env=env))
         self.assertOk(self.mud("add", "gull@1.0.0", cwd=project, env=env))
 
+    def test_a_version_that_the_projects_own_module_judges(self):
+        # As SimpleNES, which brings a FindSFML.cmake: mud cannot know what it takes.
+        env = self.machine()
+        project = self.make_project("doubt", {
+            "CMakeLists.txt": HEAD + "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(Gull 0.4 REQUIRED)\nadd_executable(app main.c)\n"
+                              "target_include_directories(app PRIVATE ${GULL_INCLUDE_DIR})\n"
+                              "target_link_libraries(app PRIVATE ${GULL_LIBRARIES})\n",
+            "FindGull.cmake": FIND_GULL, "main.c": GULL_MAIN})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        added = self.mud("add", "gull", cwd=project, env=env)
+        self.assertOk(added)
+        self.assertIn("warning: the project asks CMake for `Gull` 0.4, and mud has gull 1.0.0: whether "
+                      "its own FindGull.cmake takes that shows only when all is built; `mud remove gull` "
+                      "undoes the add", added.err)
+        self.assertOk(self.mud("build", cwd=project, env=env))
+
     @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
     def test_a_library_the_project_needs_shared(self):
         env = self.machine("SHARED")
