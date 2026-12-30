@@ -26,7 +26,6 @@ jobs:
           - { id: linux-more, runner: ubuntu-24.04, want: "u2404-a u2404-b u2204 u2604 c-ubuntu c-others", part: "u2204=ubuntu:22.04 u2604=ubuntu:26.04 fedora=fedora:latest alpine=alpine:3.22" }
           - { id: w2022, runner: windows-2022, want: "w2022 w2025-a w2025-b" }
           - { id: w2025, runner: windows-2025, want: "w2022 w2025-a w2025-b" }
-          - { id: mac, runner: macos-15-intel, want: "mac-intel" }
     env:
       WANT: ${{ matrix.want }}
       PART: ${{ matrix.part }}
