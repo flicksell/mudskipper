@@ -1,0 +1,23 @@
+name = "meson"
+description = "The Meson build system: a program that other libraries' builds run"
+licence = "Apache-2.0"
+categories = ["Utilities"]
+git = "https://github.com/mesonbuild/meson"
+homepage = "https://mesonbuild.com"
+
+systems = ["linux", "macos"]
+
+# 1.11 is the last line for Python 3.7, 3.8 and 3.9, which Ubuntu 20.04, Debian 11 and RHEL 9 have: its
+# release notes say so. 1.12 needs 3.10.
+breaks-at = 2
+
+build = "commands"
+
+# One file, which the python3 of the machine runs. The first command says what an older one lacks.
+[commands]
+tools = ["python3", "sh"]
+build = [
+  ["python3", "-c", "import sys; sys.exit(sys.version_info < (3, 7) and 'Meson needs Python 3.7 or newer')"],
+  ["python3", "{source}/packaging/create_zipapp.py", "--outfile", "meson", "{source}"],
+]
+install = [["sh", "-ec", "mkdir -p '{destdir}{prefix}/bin' && cp meson '{destdir}{prefix}/bin/meson' && chmod 755 '{destdir}{prefix}/bin/meson'"]]

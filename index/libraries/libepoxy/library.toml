@@ -3,6 +3,7 @@ description = "Loader of OpenGL, GLX, EGL and WGL functions"
 licence = "MIT"
 categories = ["Graphics"]
 git = "https://github.com/anholt/libepoxy"
+install-first = { apt = "libx11-dev libegl-dev", dnf = "libX11-devel mesa-libEGL-devel", pacman = "libx11 libglvnd" }
 
 find = ["epoxy"]
 

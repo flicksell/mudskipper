@@ -66,6 +66,7 @@ dr_libs 2026.11.27 include=dr_flac.h,dr_mp3.h,dr_wav.h
 draco 1.5.9 pc=draco include=draco
 drogon 1.9.14 include=drogon
 duktape 2.7.0 include=duk_config.h,duktape.h
+dxc 1.10.2611 include=clang-c,dxc
 eabase 2.9.12 include=EABase
 earcut 3.2.5 include=mapbox
 eastl 3.27.1 include=EASTL
@@ -373,8 +374,10 @@ vk-bootstrap 1.4.370 include=VkBootstrap.h,VkBootstrapDispatch.h,VkBootstrapFeat
 vk-bootstrap 1.4.372 include=VkBootstrap.h,VkBootstrapDispatch.h,VkBootstrapFeatureChain.h,VkBootstrapFeatureChain.inl
 volk 1.4.370.0 include=volk.c,volk.h
 vulkan-headers 1.4.370.0 include=vk_video,vulkan
+vulkan-loader 1.4.370.0 pc=vulkan
 vulkan-memory-allocator 3.5.0 include=vk_mem_alloc.h
 vulkan-utility-libraries 1.4.370.0 include=vulkan
+vulkan-validationlayers 1.4.370.0
 wavpack 5.9.0 pc=wavpack include=wavpack
 wolfssl 5.9.6 pc=wolfssl include=wolfssl
 wren 0.4.0 include=wren.h,wren.hpp

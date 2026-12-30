@@ -20,7 +20,9 @@
     "52387293393": {"date": "2026-12-28T22:28:57Z", "repository": "flicksell/mudskipper-index", "commit": "01dd8c65f702a61f2477c2d79b6e4babec102a55", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52535052658": {"date": "2026-12-29T14:25:17Z", "repository": "flicksell/mudskipper-index", "commit": "9aac45a4eb3985b0b55eb79fe205e6eddfa4b3b0", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52747262248": {"date": "2026-12-30T12:39:37Z", "repository": "flicksell/mudskipper-index", "commit": "594efd73b915bb1e3692c6bbc10d8986fd068170", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "52758967678": {"date": "2026-12-30T13:59:58Z", "repository": "flicksell/mudskipper-index", "commit": "8ad1ea956942a458256b883b4626dec2af00b07d", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "52758967678": {"date": "2026-12-30T13:59:58Z", "repository": "flicksell/mudskipper-index", "commit": "8ad1ea956942a458256b883b4626dec2af00b07d", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52776498620": {"date": "2026-12-30T16:09:54Z", "repository": "flicksell/mudskipper-index", "commit": "24828089c61d7da3d03df5964b4310504ddcf0ba", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52776465978": {"date": "2026-12-30T16:18:47Z", "repository": "flicksell/mudskipper-index", "commit": "1970618da5b48a11bfc799f0f8b1842fdf6654d4", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -456,6 +458,12 @@
         "linux": {"result": "pass", "run": "52150500888", "of": "f9cafc91c878", "seconds": 7.9, "targets": ["duktape::duktape"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "f9cafc91c878", "seconds": 10.2, "targets": ["duktape::duktape"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "52150518388", "of": "f9cafc91c878", "seconds": 6.9, "targets": ["duktape::duktape"], "disk_gib": [0.0, 0.0]}
+      }
+    },
+    "dxc": {
+      "1.10.2611": {
+        "linux": {"result": "pass", "run": "52776498620", "of": "04ab80168462", "seconds": 898.7, "disk_gib": [0.9, 0.5], "not_found": ["LibXml2", "MetalIRConverter"], "tools": ["ld.gold"], "system": ["libdl.a", "librt.a"]},
+        "macos": {"result": "pass", "run": "52776498620", "of": "04ab80168462", "seconds": 690.7, "disk_gib": [0.7, 0.6], "not_found": ["LibXml2", "MetalIRConverter"], "tools": ["ld"], "system": ["libdl.tbd"]}
       }
     },
     "eabase": {
@@ -2584,6 +2592,12 @@
         "windows": {"result": "pass", "run": "52150518388", "of": "26572d04f6ca", "seconds": 7.6, "targets": ["Vulkan::Headers"], "disk_gib": [0.1, 0.1]}
       }
     },
+    "vulkan-loader": {
+      "1.4.370.0": {
+        "linux": {"result": "pass", "run": "52776465978", "of": "9f51f9137d58", "deps": ["vulkan-headers"], "seconds": 13.4, "targets": ["Vulkan::Loader"], "built": ["vulkan-headers", "vulkan-loader"], "disk_gib": [0.3, 0.3], "tools": ["git"], "system": ["libX11.so", "libXrandr.so", "libxcb.so"]},
+        "windows": {"result": "pass", "run": "52776465978", "of": "9f51f9137d58", "deps": ["vulkan-headers"], "seconds": 37.8, "targets": ["Vulkan::Loader"], "built": ["vulkan-headers", "vulkan-loader"], "disk_gib": [0.3, 0.3], "tools": ["git"]}
+      }
+    },
     "vulkan-memory-allocator": {
       "3.5.0": {
         "linux": {"result": "pass", "run": "52150500888", "of": "3ccc45f36957", "seconds": 2.2, "targets": ["GPUOpen::VulkanMemoryAllocator"], "disk_gib": [0.0, 0.0]},
@@ -2596,6 +2610,12 @@
         "linux": {"result": "pass", "run": "52150500888", "of": "4456cc6e81c7", "deps": ["vulkan-headers"], "seconds": 17.0, "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "4456cc6e81c7", "deps": ["vulkan-headers"], "seconds": 43.0, "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "52150518388", "of": "4456cc6e81c7", "deps": ["vulkan-headers"], "seconds": 15.3, "disk_gib": [0.1, 0.0]}
+      }
+    },
+    "vulkan-validationlayers": {
+      "1.4.370.0": {
+        "linux": {"result": "pass", "run": "52776465978", "of": "40688c438c4c", "deps": ["spirv-headers", "spirv-tools", "vulkan-headers", "vulkan-utility-libraries"], "seconds": 571.4, "targets": ["Vulkan::ValidationLayers"], "built": ["spirv-headers", "spirv-tools", "vulkan-utility-libraries", "vulkan-validationlayers"], "disk_gib": [0.7, 0.2], "not_found": ["phmap"], "system": ["libX11.so", "libXrandr.so", "libwayland-client.so", "libxcb.so"]},
+        "windows": {"result": "pass", "run": "52776465978", "of": "40688c438c4c", "deps": ["spirv-headers", "spirv-tools", "vulkan-headers", "vulkan-utility-libraries"], "seconds": 409.4, "targets": ["Vulkan::ValidationLayers"], "built": ["spirv-headers", "spirv-tools", "vulkan-utility-libraries", "vulkan-validationlayers"], "disk_gib": [2.0, 0.4], "not_found": ["mimalloc", "phmap"]}
       }
     },
     "wavpack": {
