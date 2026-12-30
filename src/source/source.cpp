@@ -236,7 +236,9 @@ bool is_unreachable_git_error(std::string_view stderr_text) {
       return true;
     }
   }
-  return false;
+  // Nor does another way of asking help where the network or the server fails, and each would wait
+  // as long again.
+  return !network_help(stderr_text).empty();
 }
 
 // Makes the repository at `dir` check out the same bytes on every machine: the committed ones, but

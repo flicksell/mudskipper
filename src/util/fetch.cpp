@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <fstream>
+#include <initializer_list>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -442,6 +443,31 @@ std::uintmax_t content_length(std::string_view headers) {
 }
 
 std::string network_help(std::string_view reason) {
+  const auto says = [&](std::initializer_list<std::string_view> signs) {
+    return std::ranges::any_of(
+        signs, [&](std::string_view sign) { return reason.find(sign) != std::string_view::npos; });
+  };
+  if (says({"returned error: 407", "response 407", "Proxy Authentication Required"})) {
+    return "the proxy asks for a name and a password: set HTTPS_PROXY to "
+           "http://<name>:<password>@<proxy>:<port>, with a character such as @ or % in them "
+           "written as %40 or %25";
+  }
+  if (says({"returned error: 429", "returned error: 403"})) {
+    return "the server refuses for now, as GitHub does after many requests from one address: wait "
+           "some minutes and try again; if it stays so, check that you may read that address";
+  }
+  if (says({"SEC_E_UNTRUSTED_ROOT", "unable to get local issuer certificate",
+            "self-signed certificate", "self signed certificate"})) {
+    std::string help = "the certificate is of an authority that this machine does not trust: when a "
+                       "proxy of your company replaces certificates, install the company's authority";
+#ifdef _WIN32
+    if (reason.find("curl: (") == std::string_view::npos) {
+      help += ", and have git use the authorities of Windows: git config --global http.sslBackend "
+              "schannel";
+    }
+#endif
+    return help;
+  }
   for (const std::string_view sign :
        {"Could not resolve host", "Couldn't resolve host", "Failed to connect", "Couldn't connect",
         "Could not connect", "Connection timed out", "Operation timed out", "Connection refused",
@@ -460,12 +486,31 @@ std::string network_help(std::string_view reason) {
        // curl's numbers, since its words change between versions: a part of the file only, too slow
        // or silent, no answer, and a connection that failed while it was read. Then git's words.
        {"curl: (18)", "curl: (28)", "curl: (52)", "curl: (56)", "early EOF",
-        "unexpected disconnect", "Operation too slow", "Connection reset"}) {
+        "unexpected disconnect", "Operation too slow", "Connection reset", "Connection was reset",
+        "curl: (16)", "curl 18 ", "curl 56 ", "curl 92 "}) {
     if (reason.find(sign) != std::string_view::npos) {
       return "the connection broke off: check the network connection and try again";
     }
   }
   return {};
+}
+
+Result<Captured> capture_curl(Command curl) {
+  auto done = capture(curl);
+  // 0x80092012 and 0x80092013: the certificate names no list of revoked ones, as that of a
+  // company's proxy, or the list cannot be had. Windows' curl stops at both, where browsers and git
+  // go on, as this option does. A curl older than it (7.70) says so, and its first answer counts.
+  if (done && done->exit_code != 0 &&
+      (done->err.find("0x80092012") != std::string::npos ||
+       done->err.find("0x80092013") != std::string::npos)) {
+    curl.args.insert(curl.args.begin(), "--ssl-revoke-best-effort");
+    auto again = capture(curl);
+    constexpr int unknown_option = 2;
+    if (again && again->exit_code != unknown_option) {
+      return again;
+    }
+  }
+  return done;
 }
 
 Result<void> download(const std::string& url, const std::filesystem::path& dest) {
@@ -503,7 +548,7 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
                temporary.string(), "--url",         url};
   auto fetched = [&] {
     const DownloadProgress shown(url, temporary, curl);
-    return capture(curl);
+    return capture_curl(curl);
   }();
 
   std::string reason;

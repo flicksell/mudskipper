@@ -242,7 +242,7 @@ ok    network   github.com answers
 | `perl` (Windows) | `perl` on `PATH`, which OpenSSL's build and other `commands` recipes run there ([backends.md](backends.md)) | Never: missing is `warn`, with `winget install StrawberryPerl.StrawberryPerl` |
 | `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | A file cannot be written in it, or, before it exists, in the folder it would be made in |
 | `index` | The index, loaded as every command loads it: where it comes from (the copy fetched from `MUD_INDEX`'s source with its commit, built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (when it was fetched, the `mud` binary's, or the newest file's in that folder). Nothing is fetched | It does not load. A fetched copy that does not load, in whose place the built-in index answers, is `warn` |
-| `network` | Whether `https://github.com` answers `curl` within 5 seconds | Never: no answer is `warn` |
+| `network` | Whether `https://github.com` answers `curl` within 5 seconds, and what `curl` says when it does not | Never: no answer is `warn` |
 
 - Nothing is written but a probe file in the per-user folder, or in the nearest folder above it that exists, which is deleted at once, and what compiler detection caches there under `toolchain/` ([toolchain.md](toolchain.md)); the `home` check looks at the folder before that. Nothing is downloaded or built. No project is needed.
 - When a check fails, the last line is the error ``building is not possible until the checks marked `fail` are fixed`` on stderr, and the exit code is 1. Otherwise it is 0, `warn` included.
@@ -342,7 +342,7 @@ error: <message>
 The message is one line, starts lower-case and has no trailing full stop. The help line is omitted when there is nothing useful to say. A suggestion ("did you mean `warnings`?") goes on the help line: for a mistyped key, command, flag, help topic or dependency, the known name within two edits of it.
 
 - `mud.toml` is named from the current folder when it is in it or below (`mud.toml:7: ...`), else by its whole path.
-- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection; if you use a proxy, check HTTPS_PROXY too`, unless the error has another.
+- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection; if you use a proxy, check HTTPS_PROXY too`, unless the error has another. A proxy that asks for a password (407), a server that refuses for now (403, 429), a certificate that is not trusted and a connection that broke off each have a help of their own (`network_help` in `src/util/fetch.cpp`). On Windows a `curl` that fails because no list of revoked certificates can be had is run once more with `--ssl-revoke-best-effort`, which is how git asks.
 - When a native package does not build because a header or a library is not found, and a library of the index has it that is no dependency yet, the help is ``` `fmt/format.h` belongs to `fmt`: mud add fmt ```.
 
 ### Warnings

@@ -19,6 +19,7 @@
 #include "source/source.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/distribution.hpp"
+#include "util/fetch.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/log.hpp"
@@ -366,17 +367,21 @@ Check network_check() {
   Command command;
   command.program = *curl;
   command.args = {"-sSI", "--max-time", "5", "https://github.com"};
-  auto answered = capture(command);
+  auto answered = capture_curl(command);
   if (answered && answered->exit_code == 77) { // no certificates to check any server with
     return {Status::warn, "network",
             "curl has no certificates to check a server with: fetching sources and tools needs them",
             install_help_for("ca-certificates", host_os_release())};
   }
   if (!answered || answered->exit_code != 0) {
+    const std::string reason =
+        answered ? answered->err.substr(0, answered->err.find_first_of("\r\n")) : std::string();
+    const std::string help = network_help(reason);
     return {Status::warn, "network",
-            "github.com does not answer: fetching sources and tools needs the network",
-            "check the connection or the proxy; a project whose sources are fetched builds "
-            "offline"};
+            "github.com does not answer: fetching sources and tools needs the network" +
+                (reason.empty() ? std::string() : " (" + reason + ")"),
+            (help.empty() ? "check the connection; if you use a proxy, check HTTPS_PROXY too" : help) +
+                "; a project whose sources are fetched builds offline"};
   }
   return {Status::ok, "network", "github.com answers", ""};
 }

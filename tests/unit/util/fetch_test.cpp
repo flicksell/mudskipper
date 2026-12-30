@@ -1003,12 +1003,36 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
   }
 }
 
+TEST_CASE("network_help knows what a proxy, a server and a certificate refuse") {
+  for (const char* reason : {"curl: (22) The requested URL returned error: 407",
+                             "curl: (56) CONNECT tunnel failed, response 407",
+                             "unable to access 'https://x/': CONNECT tunnel failed, response 407"}) {
+    CAPTURE(reason);
+    CHECK(mud::network_help(reason).find("http://<name>:<password>@<proxy>:<port>") != std::string::npos);
+  }
+  for (const char* reason : {"curl: (22) The requested URL returned error: 429",
+                             "unable to access 'https://x/': The requested URL returned error: 403"}) {
+    CAPTURE(reason);
+    CHECK(mud::network_help(reason).find("wait some minutes") != std::string::npos);
+  }
+  for (const char* reason :
+       {"curl: (60) schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - The certificate chain was issued by an "
+        "authority that is not trusted",
+        "curl: (60) SSL certificate problem: unable to get local issuer certificate",
+        "unable to access 'https://x/': SSL certificate problem: self-signed certificate in certificate chain"}) {
+    CAPTURE(reason);
+    CHECK(mud::network_help(reason).find("install the company's authority") != std::string::npos);
+  }
+}
+
 TEST_CASE("network_help knows a connection that broke off, in the words of every curl") {
   for (const char* reason :
        {"curl: (18) transfer closed with 430 bytes remaining to read",
         "curl: (18) end of response with 423 bytes missing",
         "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 60 seconds",
-        "curl: (56) Recv failure: Connection reset by peer", "fatal: early EOF"}) {
+        "curl: (56) Recv failure: Connection reset by peer", "fatal: early EOF",
+        "curl: (16) Error in the HTTP2 framing layer",
+        "RPC failed; curl 56 Recv failure: Connection was reset"}) {
     CAPTURE(reason);
     CHECK(mud::network_help(reason).find("broke off") != std::string::npos);
   }
