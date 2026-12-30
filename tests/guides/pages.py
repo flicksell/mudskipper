@@ -955,6 +955,23 @@ def known_header(guide, block):
         guide.expect("mud build")
 
 
+@entry("`LNK1104` for a library that is there")
+def letters(guide, block):
+    if not WINDOWS:
+        return guide.leave("for Windows")
+    libs.tinymath(guide)
+    guide.new("mud new large", where="Meine Übungen")
+    guide.write("src/main.cpp", libs.TINYMATH_MAIN)
+    guide.append("mud.toml", '[[bin]]\nname = "large"\nmain = "src/main.cpp"\nsources = ["parts/*.cpp"]\n')
+    for at in range(120):
+        guide.write(f"parts/a_source_with_a_long_name_{at}.cpp", f"int f{at}() {{ return {at}; }}\n")
+    guide.env["MUD_HOME"] = str(guide.root / "José" / "mud")
+    guide.expect("mud add tinymath --git https://example.com/tinymath.git")
+    guide.message("LINK : fatal error LNK1104: cannot open file", guide.expect("mud build", code=1))
+    guide.env["MUD_HOME"] = str(guide.root / "plain")
+    guide.expect("mud run", has="42")
+
+
 @entry("`was ended by`")
 def ended(guide, block):
     if ("access violation" in block.text) != WINDOWS:
@@ -1148,6 +1165,9 @@ LARGE = {f"examples/{name}/README.md" for name in
          ("drogon-api", "engine-start", "game-loop", "http-client", "imgui-app", "protobuf-messages")}
 
 
+# A line of an example's page that is another elsewhere, as the page says: whether this is the
+# system that it shows, and what is in the line.
+OF_ONE_SYSTEM = {"http-client": (not WINDOWS, "TLS from "), "engine-start": (WINDOWS, "Direct3D: ")}
 NO_LIBRARIES = {"cpp23", "generated-source", "two-tools"}
 
 
@@ -1173,8 +1193,8 @@ def example(name):
                     (folder / file).unlink()
                 guide.play()
             else:
-                # On Windows curl uses the system's TLS, as the page says further down.
-                guide.play(only=lambda line: not WINDOWS or not line.startswith("TLS from "))
+                system, part = OF_ONE_SYSTEM.get(name, (True, None))
+                guide.play(only=lambda line: system or part not in line)
     return play
 
 

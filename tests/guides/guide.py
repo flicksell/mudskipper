@@ -50,7 +50,7 @@ RULES = [
     # The index grows.
     (re.compile(r"\b\d+(?= libraries, as old as)"), "<count>"),
     # Hashes and commits.
-    (re.compile(r"\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{10,64}\b"), "<hash>"),
+    (re.compile(r"\b[0-9a-f]{10,64}\b"), "<hash>"),
     # Times.
     (re.compile(r"\b\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+"), "<date>"),
     (re.compile(r"\b\d+(?:\.\d+)?(?= ?s(?:ec)?\b)"), "<time>"),
@@ -74,9 +74,9 @@ def plain(text):
     for pattern, by in RULES:
         text = pattern.sub(by, text)
     if WINDOWS:  # a source of mud's own for each program, as docs/getting-started.md says
-        own = len(re.findall(r"^\[\*/.*mud-no-window", text, re.M))
-        text = re.sub(r"^\[\*/.*mud-no-window.*\n", "", text, flags=re.M)
-        text = re.sub(r"^\[\*/(\d+)\]", lambda step: f"[*/{int(step[1]) - own}]", text, flags=re.M)
+        for of in set(re.findall(r"^\[\*/(\d+)\] .*mud-no-window", text, re.M)):
+            text, own = re.subn(rf"^\[\*/{of}\] .*mud-no-window.*\n", "", text, flags=re.M)
+            text = re.sub(rf"^\[\*/{of}\]", f"[*/{int(of) - own}]", text, flags=re.M)
     # What runs side by side ends in any order.
     lines, together = [], []
     for line in [*text.split("\n"), None]:
@@ -132,7 +132,7 @@ class Guide:
         self.work.mkdir()
         self.cwd = self.work
         self.env = {name: value for name, value in os.environ.items()
-                    if not re.match(r"MUD_|PSModulePath$|CC$|CXX$|C(XX)?FLAGS$|CMAKE_|GIT_", name)}
+                    if not re.match(r"MUD_|PSModulePath$|CC$|CXX$|C(XX)?FLAGS$|CMAKE_|GIT_", name, re.I)}
         # A new user: nothing in the home folder but git's settings.
         self.env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
                         NO_COLOR="1", PATH=str(self.mud.parent) + os.pathsep + os.environ["PATH"])

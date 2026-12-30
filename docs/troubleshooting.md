@@ -429,6 +429,14 @@ error: building `p1` failed
 
 **Fix:** set [`msvc-runtime`](manifest.md#build) for the whole project. In a CMake project, give all targets that link libraries the same runtime.
 
+### `LNK1104` for a library that is there
+
+``LINK : fatal error LNK1104: cannot open file``, and then the path of a library in `mud`'s folder. A letter such as the `é` of `C:\Users\José` can look wrong in it.
+
+**Cause:** on Windows, a long link command goes into a file, in which the linker does not read such letters as they were written. It happens in larger projects, when the name of the user, and so the path of `mud`'s folder, has one.
+
+**Fix:** set `MUD_HOME` to a folder whose path has plain English letters only, such as `C:\mud`. The project's own folder can have any letters.
+
 ### `was ended by`
 
 ```text
