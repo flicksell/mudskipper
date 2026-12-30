@@ -9,6 +9,7 @@ import ssl
 import struct
 import subprocess
 import threading
+import urllib.request
 from pathlib import Path
 
 # What mud and the install script ask for. Named one by one: the machine of the CI talks to other
@@ -55,7 +56,7 @@ class Authority:
 
 
 class Proxy:
-    """An HTTP proxy for https. What it does with a connection can be changed while it runs:
+    """An HTTP proxy. What it does with a connection can be changed while it runs:
 
     authority  replaces the certificates of the servers with those of this one
     password   `name:password` it asks for
@@ -102,6 +103,17 @@ class Proxy:
             told += part
         return told.decode("latin-1")
 
+    @staticmethod
+    def fetch(client, url):
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=20) as given:
+                content = given.read()
+            status = "200 OK"
+        except OSError:
+            status, content = "502 Bad Gateway", b""
+        client.sendall(f"HTTP/1.1 {status}\r\nContent-Length: {len(content)}\r\nConnection: close\r\n\r\n".encode()
+                       + content)
+
     def serve(self, client):
         with contextlib.suppress(OSError), client:
             head = self.head(client)
@@ -116,8 +128,8 @@ class Proxy:
                                    b'Proxy-Authenticate: Basic realm="Contoso"\r\nContent-Length: 0\r\n'
                                    b"Connection: close\r\n\r\n")
                     return
-            if method != "CONNECT":
-                client.sendall(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            if method != "CONNECT":  # http, as for the lists of revoked certificates
+                self.fetch(client, target)
                 return
             host, port = target.rsplit(":", 1)
             if self.answer:

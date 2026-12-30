@@ -139,6 +139,7 @@ class Session:
         self.env = {**new_window(), **variables}
         self.file = report.out / f"{report.title} - {name}.txt"
         self.start = time.monotonic()
+        self.older = False  # an older mud, whose lines are not held to NEVER and MIXED
         self.say(f"===== {name}: {shell}, user {os.environ.get('USERNAME')}, in {self.cwd}")
         for variable, value in variables.items():
             self.say(f"      {variable}={value}")
@@ -171,12 +172,12 @@ class Session:
         for part in lacks:
             if part in shown.text:
                 self.problem(line, f"says `{part}`")
-        for what, pattern in NEVER.items():
+        for what, pattern in ({} if self.older else NEVER).items():
             found = pattern.search(shown.text)
             if found:
                 self.problem(line, f"{what}: {shown.text[max(0, found.start() - 30):found.end() + 30]!r}")
         for text in shown.text.splitlines():
-            if MIXED.search(text) and "/showIncludes" not in text:
+            if MIXED.search(text) and "/showIncludes" not in text and not self.older:
                 self.problem(line, f"a path with both slashes: {text.strip()[:200]}")
                 break
         if shown.seconds > slow:

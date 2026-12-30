@@ -134,6 +134,7 @@ def a_day(s, said):
 def upgrade(report):
     work = home() / "work"
     s = Session(report, "100 the first version", "PowerShell", work, MUD_DOWNLOAD_URL=OLD_ARCHIVE)
+    s.older = True
     git_user(s)
     shown = s.run(f"irm {OLD_SCRIPT} | iex", has=[f"installed mud {OLD}"])
     told = re.search(r"^ +(\[Environment\]::SetEnvironmentVariable.*)$", shown.text, re.M)
@@ -146,6 +147,7 @@ def upgrade(report):
 
     def upgrading(report):
         s = Session(report, "101 the upgrade", "PowerShell", work)
+        s.older = True
         s.run("mud new server")
         s.cd("server")
         s.write("src/main.cpp", '#include <chrono>\n#include <iostream>\n#include <thread>\n\nint main() {\n'
@@ -158,6 +160,7 @@ def upgrade(report):
         s.run(f"irm {SERVER}/install.ps1 | iex", code="any")
         s.run("mud --version")
         s.end("mud run", served, has=["serving"])
+        s.older = False
         s.note("it has ended")
         s.run(f"irm {SERVER}/install.ps1 | iex", has=["installed mud"])
         s.run("Get-ChildItem -Name $env:USERPROFILE\\.local\\bin")
@@ -195,6 +198,7 @@ def upgrade(report):
     def colleague_with_the_old_one(report):
         s = Session(report, "104 a colleague with the first version", "PowerShell", home() / "colleague",
                     MUD_DOWNLOAD_URL=OLD_ARCHIVE, MUD_INSTALL_DIR=str(home() / "old-mud"))
+        s.older = True
         s.run(f"irm {OLD_SCRIPT} | iex", has=[f"installed mud {OLD}"])
         old_path = f"{home() / 'old-mud'};{s.env['PATH']}"
         s.env = {**new_window(), "PATH": old_path, "MUD_HOME": str(home() / "home-colleague")}
@@ -223,6 +227,7 @@ def upgrade(report):
         commit(s, "fmt as a DLL")
         s = Session(report, "106 the colleague gets it", "PowerShell", home() / "colleague" / "notes",
                     MUD_HOME=str(home() / "home-colleague"))
+        s.older = True
         s.env["PATH"] = old_path
         s.run(f"git pull -q '{work}\\notes' HEAD")
         s.run("mud run", code="any")
@@ -234,11 +239,13 @@ def upgrade(report):
         for turn in range(2):
             s.note(f"the first version, for the {turn + 1}. time")
             s.env["PATH"] = f"{home() / 'old-mud'};{new_path}"
+            s.older = True
             s.run("mud run", has=["packed with zlib"])
             s.run("mud test", has=["100% tests passed"])
             s.run("mud run", has=["packed with zlib"], lacks=["Building", "Configuring"])
             s.note("the new one")
             s.env["PATH"] = new_path
+            s.older = False
             s.run("mud run", has=["packed with zlib"])
             s.run("mud run", has=["packed with zlib"], lacks=["Building", "Configuring"])
             s.run("mud status")
@@ -264,7 +271,6 @@ def tool(name):
 def editors(report):
     install(report)
     clangd = tool("clangd.exe")
-    lldb = tool("lldb.exe")
     cdb = next(iter(Path("C:/Program Files (x86)/Windows Kits/10/Debuggers/x64").glob("cdb.exe")), None)
 
     def code(report):
@@ -356,7 +362,7 @@ def editors(report):
 
     def debuggers(report):
         s = Session(report, "112 debuggers", "PowerShell", home() / "debug")
-        s.note(f"cdb: {cdb}, lldb: {lldb}")
+        s.note(f"cdb: {cdb}")
         s.run("mud new traced")
         s.cd("traced")
         s.run("mud add fmt zlib")
@@ -370,20 +376,17 @@ def editors(report):
         s.run("Get-ChildItem -Name .mud\\build\\dev\\bin")
         program = ".mud\\build\\dev\\bin\\traced.exe"
 
-        def debug(program, own=(), theirs=()):
+        def debug(program, **expected):
             if cdb:
-                s.run(f"& '{cdb}' -lines -c 'l+*; bp traced!total; g; kn; dv; gu; x traced!crc32*; "
-                      f"bm traced!crc32; g; kn; q' {program}", code="any", timeout=120, has=own, lacks=theirs)
-            if lldb:
-                s.run(f"& '{lldb}' -b -o 'b total' -o run -o bt -o 'frame variable' -o 'b crc32' -o c -o bt -- {program}",
-                      code="any", timeout=120)
+                s.run(f"& '{cdb}' -lines -c 'l+*; bm traced!total; bm traced!crc32; g; kn; p; dv; g; kn; q' {program}",
+                      code="any", timeout=120, **expected)
 
-        debug(program, own=["parts.cpp", "count = 0n9"])
+        debug(program, has=["parts.cpp", "count = 0n9"], lacks=["crc32.c "])
         s.note("a user steps into a library and sees no source: is it said why, and what to do?")
         s.run("mud help --all | Select-String -Context 0,2 'debug'")
         s.run("mud build --help")
         s.run("Add-Content mud.toml \"`n[build]`ndebug-dependencies = true\"; mud build")
-        debug(program, own=["parts.cpp", "crc32.c"])
+        debug(program, has=["parts.cpp", "crc32.c "])
         s.run("mud run", has=["total"])
         s.note("a release build in the debugger")
         s.run("mud build --release")
@@ -445,8 +448,8 @@ def proxies(report):
             used(s)
             s.shell = "PowerShell"
             del s.env["MUD_DOWNLOAD_URL"], s.env["MUD_INSTALL_DIR"]
-            s.run("mud doctor")
-            first(s, "hello", code="any")
+            s.run("mud doctor", has=["HTTPS_PROXY", "Could not resolve host"])
+            first(s, "hello", code=1, has=["HTTPS_PROXY"])
             s.note("as the message says: HTTPS_PROXY")
             s.env["HTTPS_PROXY"] = proxy.url
             s.run("mud doctor", has=["github.com answers"])
@@ -475,9 +478,9 @@ def proxies(report):
             proxy.password = "ada:pass%word"
             s.env["HTTPS_PROXY"] = proxy.url
             s.env["MUD_HOME"] = str(s.cwd.parent / "home-3")
-            s.run("mud doctor")
-            s.run("mud update", code="any")
-            s.run("mud build", code="any")
+            s.run("mud doctor", has=["<name>:<password>"])
+            s.run("mud update")
+            s.run("mud build", code=1, has=["<name>:<password>"])
             s.env["HTTPS_PROXY"] = proxy.url.replace("//", "//ada:pass%25word@")
             s.run("mud doctor", has=["github.com answers"])
             s.run("mud run", has=["hello from fmt"], lacks=["pass%25word"])
@@ -492,20 +495,21 @@ def proxies(report):
         s.run("git config --show-origin --get-all http.sslBackend", code="any")
         with no_servers():
             s.note("the machine does not know the company's authority yet")
-            s.run("mud doctor")
-            first(s, "hello", code="any")
+            s.run("mud doctor", has=["install the company's authority"])
+            first(s, "hello", code=1, has=["install the company's authority"])
             s.note("the company puts it into the machine's store, where the browser finds it")
             subprocess.run(["certutil", "-addstore", "-f", "Root", str(authority.certificate)], check=True,
                            stdout=subprocess.DEVNULL)
-            s.run("mud doctor")
-            s.run("mud update", code="any")
-            s.run("mud run", code="any")
+            s.run("mud doctor", has=["github.com answers"])
+            s.run("mud update", lacks=["warning"])
+            s.run("mud run", has=["hello from fmt"])
             used(s)
-            s.note("what a search on the web says: git config --global http.sslBackend schannel")
+            s.note("git with certificates of its own, as Git for Windows can be installed")
+            s.run("git config --global http.sslBackend openssl")
+            s.run("mud add zlib")
+            s.run("mud build", code=1, has=["git config --global http.sslBackend schannel"])
             s.run("git config --global http.sslBackend schannel")
-            s.run("mud doctor")
-            s.run("mud update", code="any")
-            s.run("mud run", code="any", has=["hello from fmt"])
+            s.run("mud run", has=["hello from fmt"])
             used(s)
             s.run("git config --global --unset http.sslBackend")
         proxy.authority = None
@@ -521,7 +525,7 @@ def proxies(report):
                   "Set-Content $env:USERPROFILE\\_curlrc 'ssl-no-revoke'")
             proxy.answer = status
             s.run("mud doctor")
-            first(s, "hello", code=1)
+            first(s, "hello", code=1, has=["wait some minutes"])
             s.run("mud index update", code="any")
             proxy.answer = None
             s.note("GitHub answers again")
@@ -530,8 +534,8 @@ def proxies(report):
             s.note("and not again")
             s.run("mud run", has=["hello from fmt"])
             s.run("mud add zlib")
-            s.run("mud build", code=1)
-            s.run("mud update", code="any")
+            s.run("mud build", code=1, has=["wait some minutes"])
+            s.run("mud update")
             s.run("mud add tinymath --git https://github.com/flicksell/tinymath --tag v1", code="any")
             s.run("mud add tinymath --url https://github.com/flicksell/tinymath/archive/v1.tar.gz", code="any")
             used(s)
@@ -627,13 +631,12 @@ def proxies(report):
         s.note("while the source of a library is fetched")
         s.run("mud add spdlog sqlite3")
         proxy.cut = 60_000
-        s.run("mud build", code=1)
-        used(s)
-        s.run("mud build", code=1)
-        used(s)
+        for _ in range(2):
+            s.run("mud build", code=1, has=["the connection broke off"])
+            used(s)
         s.note("the server sends nothing more, and the line stays open")
         proxy.cut, proxy.stall = None, 60_000
-        s.run("mud build", code=1, slow=200)
+        s.run("mud build", code=1, has=["the connection broke off"])
         used(s)
         proxy.stall = None
         s.run("mud run", has=["hello from fmt"])
@@ -701,7 +704,7 @@ def several(report):
         s.run("mud run -p editor", has=["the engine says 8"])
         s.run("mud new server")
         s.cd("server")
-        s.run("mud add engine", code="any")
+        s.run("mud add engine", code=2, has=["add `server` to `members`"])
         s.run("mud add fmt")
         s.run("mud run", code="any")
         s.cd("..")
@@ -760,8 +763,8 @@ def several(report):
         s.run("mud add units --git file:///C:/first-hour/units.git --tag v0.1.0")
         s.run("mud run", has=["sum 5"])
         s.run("mud update units", code="any")
-        s.run("mud update units@v0.2.0", code="any")
-        s.run("mud update units@0.2.0", code="any")
+        s.run("mud update units@v0.2.0", code=2, has=["change its `tag`"])
+        s.run("mud update units@0.2.0", code=2, has=["change its `tag`"])
         s.run("mud run", code="any")
         edit(s, "mud.toml", "v0.1.0", "v0.2.0")
         s.run("mud run", has=["sum 500"])
@@ -784,25 +787,30 @@ def several(report):
         s = Session(report, "132 a share of the network", "PowerShell", share)
         s.run("mud new hello")
         s.cd("hello")
-        s.run("mud run", has=["Hello from hello!"])
+        advice = ["`net use S: \\\\localhost\\c$`", "pushd"]
+        s.run("mud run", code=1, has=advice, lacks=["CMake Error"])
         s.run("mud add fmt")
         s.write("src/main.cpp", FMT_MAIN)
         s.write("tests/adds.cpp", "int main() { return 0; }\n")
-        s.run("mud run", has=["hello from fmt"])
-        s.run("mud test", has=["100% tests passed"])
-        s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
-        s.run("mud build --release")
-        s.run("mud status")
+        s.run("mud test", code=1, has=advice)
+        s.run("mud status", code="any")
         s.run("mud clean")
         s.note("from cmd.exe, which has no such current folder")
         t = Session(report, "132 a share of the network", "cmd.exe", home())
-        t.run(f"mud -C {share}\\hello run", has=["hello from fmt"])
+        t.run(f"mud -C {share}\\hello run", code=1, has=advice)
         t.run(f"pushd {share}\\hello && mud run", has=["hello from fmt"])
         t.run(f"net use S: {share[:14]} >nul && S: && cd {str(work / 'share')[2:]}\\hello && mud run", has=["hello from fmt"])
         s.note("MUD_HOME on the share")
         s.env["MUD_HOME"] = share + "\\home"
-        s.run("mud doctor", code="any")
-        s.run("mud run", code="any", has=["hello from fmt"])
+        s.run("mud doctor", code=1, has=["is on a network share"])
+        t.env["MUD_HOME"] = share + "\\home"
+        t.run("mud new elsewhere")
+        t.cd("elsewhere")
+        t.run("mud run", code=1, has=["is on a network share"])
+        t.env["MUD_HOME"] = "S:" + str(work / "share")[2:] + "\\home"
+        t.run("mud run", has=["Hello from elsewhere!"])
+        t.run("mud add zlib")
+        t.run("mud build")
 
         s = Session(report, "133 a drive of subst", "PowerShell", work / "deep" / "folder with a name")
         s.run(f"subst W: '{s.cwd}'")
@@ -854,8 +862,8 @@ def colleague(report):
     s.run("mud run", has=["hello from fmt"], lacks=["Building", "Configuring"])
     s.run("mud add zlib")
     s.run("mud build")
-    s.run("mud test", code="any")
-    s.run("mud clean", code="any")
+    s.run("mud test")
+    s.run("mud clean")
     s.run("mud run", has=["hello from fmt"])
     s.run("Get-ChildItem -Force -Name")
     s.cwd = home() / "own"
@@ -890,6 +898,12 @@ def several_again(report):
 # ---------------------------------------------------------------- the store after a week
 
 
+def commands_of(page, heading):
+    """The lines for PowerShell below `heading` of a page."""
+    text = (REPO / page).read_text(encoding="utf-8").split(heading + "\n")[1].split("\n#")[0]
+    return re.search(r"^```powershell\n(.*?)^```$", text, re.M | re.S)[1].splitlines()
+
+
 def housekeeping(report):
     install(report)
     work = home() / "week"
@@ -899,6 +913,7 @@ def housekeeping(report):
 
     def after_a_week(report):
         s = Session(report, "140 a week of projects", "PowerShell", work)
+        git_user(s)
         s.run("mud doctor")
         make_notes(s)
         s.cd("..")
@@ -912,7 +927,7 @@ def housekeeping(report):
         s.run("mud build --release")
         s.note("an older version of fmt was tried, and is not used any more")
         s.run("mud update fmt@11.2.0", code="any")
-        s.run("mud remove fmt; mud add fmt@11.1.4; mud run", has=["hello from fmt"])
+        s.run("mud remove fmt; mud add fmt@11.2.0; mud run", has=["hello from fmt"])
         s.run("mud remove fmt; mud add fmt; mud run", has=["hello from fmt"])
         s.note("what takes the space?")
         s.run("mud doctor")
@@ -928,10 +943,9 @@ def housekeeping(report):
 
     def free_space(report):
         s = Session(report, "141 free space, as the page says", "PowerShell", work / "notes")
+        said = commands_of("docs/how-it-works.md", "### Free space")[0]
         for folder in ("build", "src", "store"):
-            s.run(f"Remove-Item -Recurse $env:LOCALAPPDATA\\mud\\{folder}", code="any")
-            if (store / folder).exists():
-                s.run(f"Remove-Item -Recurse -Force $env:LOCALAPPDATA\\mud\\{folder}")
+            s.run(said.replace("\\src", f"\\{folder}"))
             s.run("mud run", has=["a note"])
             s.run("mud status")
         s.run("mud doctor")
@@ -952,11 +966,11 @@ def housekeeping(report):
         s.run("mud build --release")
         s.run("mud -C ../hello build")
         s.run("mud -C ../packed build")
-        s.run(f"Move-Item $env:LOCALAPPDATA\\mud {drive}\\mud", code="any")
+        moving, setting = commands_of("docs/how-it-works.md", "### Move it to another disk")
+        s.run(moving.replace("D:", drive) + " | Select-Object -Last 12", code="any")
         if store.exists():
-            s.note("PowerShell does not move a folder to another drive: robocopy does")
-            s.run(f"robocopy $env:LOCALAPPDATA\\mud {drive}\\mud /E /MOVE /NFL /NDL /NJH /NP; if ($LASTEXITCODE -lt 8) {{ exit 0 }}")
-        s.run(f"[Environment]::SetEnvironmentVariable('MUD_HOME', '{drive}\\mud', 'User')")
+            s.problem(moving, f"leaves {store} there")
+        s.run(setting.replace("D:", drive))
         s.env["MUD_HOME"] = f"{drive}\\mud"
         s.note("a new window")
         s.run("mud doctor", has=[f"{drive}\\mud"])
@@ -990,10 +1004,12 @@ def housekeeping(report):
             s.run("mud doctor", code="any")
             s.run("mud new hello")
             s.cd("hello")
-            s.run("mud add fmt", code="any")
+            wrong = value[0] in '"~%' or value.startswith("Z:")
+            told = ["MUD_HOME"] if wrong else ["hello from fmt"]
+            s.run("mud add fmt", code=1 if wrong else 0)
             s.write("src/main.cpp", FMT_MAIN)
-            s.run("mud run", code="any")
-            s.run("dir /b /a .. .")
+            s.run("mud run", code=1 if wrong else 0, has=told)
+            s.run("dir /b /a .. .", lacks=["~", "%LOCALAPPDATA%"])
 
     def uninstall(report):
         s = Session(report, "143 uninstall", "PowerShell", work / "hello", MUD_DOWNLOAD_URL=SERVER)
@@ -1027,8 +1043,9 @@ def housekeeping(report):
         s.run("scoop update; scoop update mud")
         s.run("scoop uninstall mud")
         s.run("mud --version", code="any")
-        s.run("Test-Path $env:LOCALAPPDATA\\mud; Get-ChildItem ~\\scoop\\apps -Name")
-        s.run("Get-ChildItem $env:LOCALAPPDATA\\mud -Name")
+        s.note("what docs/getting-started.md says is left, and how it goes")
+        s.run('Remove-Item -Recurse -Force "$env:LOCALAPPDATA\\mud"')
+        s.run("Test-Path $env:LOCALAPPDATA\\mud; Get-ChildItem ~\\scoop\\apps -Name", has=["False"])
 
     chapters(report, after_a_week, free_space, move, uninstall, scoop)
 
@@ -1077,9 +1094,9 @@ class Server:
                 kept.update(hashlib.sha256(path.read_bytes()).digest())
         return kept.hexdigest()[:16]
 
-    def run(self, title, damage=None, expected=None):
+    def run(self, title, damage=None, expected=None, has=()):
         """One run. `damage(folder of mud)` is done to what the cache gave back. `expected`: the exit
-        code of the steps by name, when not 0; a step that fails ends the run."""
+        code of the steps by name, when not 0, which say each of `has`; a step that fails ends the run."""
         self.number += 1
         if self.folder.exists():
             subprocess.run(["cmd.exe", "/c", "rmdir", "/s", "/q", str(self.folder)], check=False)
@@ -1111,6 +1128,9 @@ class Server:
                 wanted = (expected or {}).get(step["name"], 0)
                 if (shown.code != 0) != (wanted != 0):
                     s.problem(step["name"], f"exit {shown.code}")
+                for part in has if wanted else ():
+                    if part not in shown.text:
+                        s.problem(step["name"], f"does not say `{part}`")
                 s.env["PATH"] = ";".join([*path_file.read_text(encoding="utf-8-sig").split("\n")[::-1], os.environ["PATH"]]).strip(";")
                 if shown.code != 0:
                     return False
@@ -1152,7 +1172,7 @@ def pipeline(report):
     s.run("mud add spdlog")
     edit(s, "src/main.cpp", "#include <cstdio>", "#include <cstdio>\n#include <spdlog/spdlog.h>")
     commit(s, "Add spdlog")
-    server.run("with a library that brings another, or finds one that is there", expected=None)
+    server.run("with a library that brings another, or finds one that is there")
     s.run("mud build")
     s.run("git status --short")
     s.run("mud add libpng")
@@ -1207,7 +1227,9 @@ def pipeline(report):
     for damage in (library_gone, library_cut, library_changed, header_emptied, tools_cut, notes_emptied, half_of_it,
                    store_without_the_rest):
         try:
-            server.run(f"with a damaged cache: {damage.__name__.replace('_', ' ')}", damage)
+            unseen = damage is library_changed  # it has the size it had
+            server.run(f"with a damaged cache: {damage.__name__.replace('_', ' ')}", damage,
+                       {"Test": 1} if unseen else None, ["a library in the store is damaged: delete "])
         except Exception:
             report.problems.append(f"{damage.__name__} stopped:\n{traceback.format_exc()}")
 
