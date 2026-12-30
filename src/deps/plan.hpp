@@ -435,10 +435,15 @@ struct PassDecision {
   // A required lookup of a system-allowlist package that the machine does not have: the CMake
   // name. The configure failure is then this, not a generic one.
   std::optional<std::string> missing_system;
-  // The same for a build tool, when the configure failed.
+  // The same for a build tool, when the configure failed, and for Python on a machine without it.
   std::optional<std::string> missing_tool;
   std::vector<RecordedLookup> record;
 };
+
+// Whether `request` is a lookup of the Python interpreter that was not answered. Python is a build
+// tool like the others, but its names are on the tool allowlist only on a machine that has one
+// (interception.md, "Allowlists").
+bool needs_python(const Request& request);
 
 // What one pass of the loop does with the request log (interception.md, "The discovery
 // loop", steps 3 and 4, and "Cycles"). Errors: a required lookup that maps to nothing, one

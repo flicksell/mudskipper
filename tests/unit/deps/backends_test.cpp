@@ -412,19 +412,19 @@ TEST_CASE("backends: profile flags") {
   profile.compiler.sysroot = "/sdk";
   profile.macos_deployment_target = "14.0";
   profile.sanitizers = {"undefined", "address"};
-  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile, "-std=c++2a");
   CHECK(flags.cflags ==
         "-O2 -fPIC -fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
-  CHECK(flags.cxxflags == flags.cflags + " -std=c++20");
+  CHECK(flags.cxxflags == flags.cflags + " -std=c++2a");
   CHECK(flags.ldflags == "-fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
   profile.build_type = "Release";
-  CHECK(mud::deps::profile_flags(profile).cflags.starts_with("-O3 -DNDEBUG -fPIC"));
+  CHECK(mud::deps::profile_flags(profile, "-std=c++20").cflags.starts_with("-O3 -DNDEBUG -fPIC"));
 
   mud::Profile linux_profile;
   linux_profile.os = mud::Os::linux_os;
   linux_profile.build_type = "Debug";
-  CHECK(mud::deps::profile_flags(linux_profile).cflags == "-g -fPIC");
-  CHECK(mud::deps::profile_flags(linux_profile).ldflags.empty());
+  CHECK(mud::deps::profile_flags(linux_profile, "-std=c++20").cflags == "-g -fPIC");
+  CHECK(mud::deps::profile_flags(linux_profile, "-std=c++20").ldflags.empty());
 }
 
 namespace {
@@ -477,11 +477,14 @@ CommandsRecipe recipe_of(const std::string& build) {
 TEST_CASE("backends: a configure script for another system") {
   using mud::deps::BuildSystem;
   const Profile profile = cross_profile();
-  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile, "-std=c++20");
   CHECK(flags.cflags == "-O2 -fPIC");
   CHECK(flags.cxxflags == "-O2 -fPIC"); // the toolchain file chose the standard
   CHECK(flags.ldflags == "-Wl,--gc-sections");
-  CHECK(mud::deps::profile_flags(profile, true).ldflags == "-Wl,-z,defs");
+  CHECK(mud::deps::profile_flags(profile, "-std=c++20", true).ldflags == "-Wl,-z,defs");
+  Profile without = profile;
+  without.compiler.target->commands.cxx = {"--sysroot=/an sdk"};
+  CHECK(mud::deps::profile_flags(without, "-std=c++2a").cxxflags == "-O2 -fPIC -std=c++2a");
   const mud::deps::Aim aim =
       mud::deps::aim(BuildSystem::autoconf, profile, flags, "-L/store/z/lib " + flags.ldflags, {}, {});
   CHECK(aim.args == std::vector<std::string>{"--host=aarch64-linux-gnu", "--build=x86_64-linux-gnu"});
@@ -506,7 +509,7 @@ TEST_CASE("backends: a configure script for another system") {
 TEST_CASE("backends: a Meson build for another system") {
   using mud::deps::BuildSystem;
   const Profile profile = cross_profile();
-  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile, "-std=c++20");
   const mud::deps::Aim aim = mud::deps::aim(BuildSystem::meson, profile, flags,
                                             "-L\"/a home/z/lib\" -Wl,--gc-sections", "/b/target.ini", "/h/pkg-config");
   CHECK(aim.args == std::vector<std::string>{"--cross-file=/b/target.ini"});
@@ -585,24 +588,24 @@ TEST_CASE("backends: profile flags for cl") {
   profile.build_type = "Debug";
   profile.cpp = 20;
   profile.msvc_runtime = "MDd";
-  mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile);
+  mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile, "-std:c++20");
   CHECK(flags.cflags == "/Z7 /Ob0 /Od /RTC1 /MDd");
-  CHECK(flags.cxxflags == "/Z7 /Ob0 /Od /RTC1 /MDd /EHsc /std:c++20");
+  CHECK(flags.cxxflags == "/Z7 /Ob0 /Od /RTC1 /MDd /EHsc -std:c++20");
   CHECK(flags.ldflags.empty());
   profile.debug_info = false;
-  CHECK(mud::deps::profile_flags(profile).cflags == "/O2 /Ob2 /MDd");
+  CHECK(mud::deps::profile_flags(profile, "-std=c++20").cflags == "/O2 /Ob2 /MDd");
 
   profile.build_type = "Release";
   profile.msvc_runtime = "MT";
   profile.cpp = 23;
   profile.sanitizers = {"address"};
-  flags = mud::deps::profile_flags(profile);
+  flags = mud::deps::profile_flags(profile, "-std:c++latest");
   CHECK(flags.cflags == "/O2 /Ob2 /DNDEBUG /MT /fsanitize=address");
-  CHECK(flags.cxxflags == flags.cflags + " /EHsc /std:c++latest");
+  CHECK(flags.cxxflags == flags.cflags + " /EHsc -std:c++latest");
   CHECK(flags.ldflags.empty());
 
-  profile.cpp = 11;
-  CHECK(mud::deps::profile_flags(profile).cxxflags.ends_with("/std:c++14"));
+  // cl has no flag for C++11.
+  CHECK(mud::deps::profile_flags(profile, "").cxxflags.ends_with(" /EHsc"));
 }
 
 TEST_CASE("backends: index and manifest read the same tables") {
@@ -810,6 +813,13 @@ TEST_CASE("backends: the help for a missing tool names an install that the searc
   CHECK(tool_install_help("make", Os::linux_os, "ID=alpine\n", "") == "apk add make");
   CHECK(tool_install_help("make", Os::linux_os, "ID=nixos\nHOME_URL=\"https://a/search\"\n", "") ==
         "install `make` with your system's package manager");
+  // Python, by each system's name for it.
+  CHECK(tool_install_help("python3", Os::linux_os, "ID=ubuntu\n", "") == "sudo apt install python3");
+  CHECK(tool_install_help("python3", Os::linux_os, "ID=arch\n", "") == "sudo pacman -S python");
+  CHECK(tool_install_help("python", Os::windows, "", "").starts_with(
+      "install Python from https://www.python.org/downloads/windows"));
+  CHECK(mud::deps::dependency_tool_help("python3", Os::macos, "").find("xcode-select --install") !=
+        std::string::npos);
   // Windows: winget and choco, flex and bison from WinFlexBison (thrift), gperf (TDLib), nasm,
   // gettext; Perl from winget, nmake from Visual Studio's C++ tools.
   for (const std::string_view tool : {"flex", "bison"}) {

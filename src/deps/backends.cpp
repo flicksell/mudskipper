@@ -474,7 +474,7 @@ std::string spaced(const std::vector<std::string>& words) {
 }
 
 // backends.md, "Flags", for cl and clang-cl.
-CompilerFlags msvc_flags(const Profile& profile) {
+CompilerFlags msvc_flags(const Profile& profile, const std::string& standard) {
   std::vector<std::string> common = build_type_flags(profile);
   if (profile.msvc_runtime) {
     common.push_back("/" + *profile.msvc_runtime);
@@ -488,13 +488,13 @@ CompilerFlags msvc_flags(const Profile& profile) {
     }
     common.push_back(flag);
   }
-  // cl knows C++14 at the oldest and names the newest c++latest.
-  const std::string standard = profile.cpp <= 14   ? "c++14"
-                               : profile.cpp >= 23 ? "c++latest"
-                                                   : "c++" + std::to_string(profile.cpp);
   CompilerFlags flags;
   flags.cflags = spaced(common);
-  flags.cxxflags = spaced(common) + (common.empty() ? "" : " ") + "/EHsc /std:" + standard;
+  common.emplace_back("/EHsc");
+  if (!standard.empty()) {
+    common.push_back(standard);
+  }
+  flags.cxxflags = spaced(common);
   return flags;
 }
 
@@ -518,7 +518,7 @@ std::string quoted(const std::vector<std::string>& words) {
 
 // The flags of the build type as CMake has them for the target, whose toolchain file may set its
 // own.
-CompilerFlags target_flags(const Profile& profile, bool shared) {
+CompilerFlags target_flags(const Profile& profile, const std::string& standard, bool shared) {
   const TargetCommands& commands = profile.compiler.target->commands;
   std::string type = profile.build_type;
   std::ranges::transform(type, type.begin(), [](char c) {
@@ -544,10 +544,10 @@ CompilerFlags target_flags(const Profile& profile, bool shared) {
   CompilerFlags flags;
   flags.cflags = quoted(flags_of("C_"));
   std::vector<std::string> cxx = flags_of("CXX_");
-  if (std::ranges::none_of(commands.cxx, [](const std::string& flag) {
+  if (!standard.empty() && std::ranges::none_of(commands.cxx, [](const std::string& flag) {
         return flag.starts_with("-std=");
       })) {
-    cxx.push_back("-std=c++" + std::to_string(profile.cpp));
+    cxx.push_back(standard);
   }
   flags.cxxflags = quoted(cxx);
   flags.ldflags = quoted(shared ? commands.link_shared : commands.link_program);
@@ -818,12 +818,12 @@ std::string with_optional_pdb(std::string_view script) {
   }
 }
 
-CompilerFlags profile_flags(const Profile& profile, bool shared) {
+CompilerFlags profile_flags(const Profile& profile, const std::string& standard, bool shared) {
   if (profile.compiler.frontend == "msvc") {
-    return msvc_flags(profile);
+    return msvc_flags(profile, standard);
   }
   if (profile.compiler.target) {
-    return target_flags(profile, shared);
+    return target_flags(profile, standard, shared);
   }
   std::vector<std::string> common = build_type_flags(profile);
   common.emplace_back("-fPIC");
@@ -851,7 +851,7 @@ CompilerFlags profile_flags(const Profile& profile, bool shared) {
   }
   CompilerFlags flags;
   flags.cflags = spaced(common);
-  flags.cxxflags = flags.cflags + " -std=c++" + std::to_string(profile.cpp);
+  flags.cxxflags = flags.cflags + (standard.empty() ? "" : " " + standard);
   flags.ldflags = spaced(link);
   return flags;
 }
@@ -923,12 +923,16 @@ constexpr ToolPackage tool_packages[] = {
      {"pkg-config", "pkgconf-pkg-config", "pkgconf-pkg-config", "pkgconf", "pkgconf"},
      "pkgconf", ""},
     {"autoreconf", {"autoconf", "autoconf", "autoconf", "autoconf", "autoconf"}, "autoconf", ""},
+    {"python3", {"", "", "", "python", ""}, "", ""},
+    {"python", {}, "",
+     "install Python from https://www.python.org/downloads/windows, or with choco install python, "
+     "then open a new terminal so that it is on PATH"},
     {"python3-dev", {"", "python3-devel", "python3-devel", "python", ""}, "", ""},
 };
 
 // The programs the Xcode command line tools put in /usr/bin, which a configure finds on macOS.
 constexpr std::string_view xcode_tools[] = {"bison", "flex", "gperf", "m4",    "make",
-                                            "git",   "perl", "patch", "tclsh", "wish"};
+                                            "git",   "perl", "patch", "tclsh", "wish", "python3"};
 
 } // namespace
 

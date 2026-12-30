@@ -915,7 +915,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                      ", a system package that is not installed",
                  deps::system_install_help(failed->name, os_release), exit_failure};
   }
-  if (failed->answer == Request::Answer::tool) {
+  if (failed->answer == Request::Answer::tool || deps::needs_python(*failed)) {
     // The program the tool's Find module looks for.
     const std::string program = tool_program(failed->name, os);
     // With parts asked for, the program may be there and a part missing (Doxygen's `dot`).

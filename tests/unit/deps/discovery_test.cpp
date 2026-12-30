@@ -440,6 +440,24 @@ TEST_CASE("tools: a required tool the machine lacks is named, not a generic fail
   CHECK_FALSE(mud::deps::decide_pass(pass("lib", {doxygen}, true))->missing_tool);
 }
 
+TEST_CASE("tools: a required Python is named on a machine without one") {
+  // SPIRV-Tools. Its names are on the allowlist only where there is a Python, so the lookup is
+  // answered as that of a library is.
+  for (const char* name : {"Python3", "Python", "PythonInterp"}) {
+    CAPTURE(name);
+    const auto decision =
+        mud::deps::decide_pass(pass("spirv-tools", {find(name, true, Answer::not_found)}, true));
+    REQUIRE(decision);
+    CHECK(decision->missing_tool == name);
+  }
+  CHECK_FALSE(
+      mud::deps::decide_pass(pass("lib", {find("Python3", false, Answer::not_found)}))->missing_tool);
+  // An interpreter does not bring the development files.
+  Lookup embeds = find("Python3", true, Answer::not_found);
+  embeds.request.components = {"Interpreter", "Development.Module"};
+  CHECK_FALSE(mud::deps::decide_pass(pass("lib", {embeds}, true)));
+}
+
 TEST_CASE("system: a required system package the machine lacks is named, not a generic failure") {
   Lookup x11 = find("X11", true, Answer::system);
   x11.request.found = false;

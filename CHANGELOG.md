@@ -30,6 +30,9 @@ Fixed:
 - The lines `-- Configuring done` and `-- Generating done` no longer appear in a build that CMake configures again by itself.
 - When `mud` takes Meson or `gperf` from the index and this machine cannot build or run that one, the error is about the machine's own again, with how to install it, and says why the index's is no use.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+- **Compilers that know C++20 by its working name only**, such as the GCC 9 of Ubuntu 20.04, build libraries with a configure script or a Meson build, such as `libev`, in a C++20 project. They were given `-std=c++20`, which they refuse.
+- **Windows:** a library may use the DIA SDK that comes with Visual Studio. It was refused as one that takes something from the machine.
+- When a library needs Python and this machine has none, the error says how to install it. It said that `Python3` is neither a dependency nor in the index.
 - **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
 - An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.
 - The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.

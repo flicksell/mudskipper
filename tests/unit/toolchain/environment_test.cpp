@@ -183,6 +183,17 @@ TEST_CASE("platform_roots returns the SDK on macOS and the base folders on Linux
   CHECK(platform_roots_for(Os::windows, compiler).empty());
 }
 
+TEST_CASE("platform_roots on Windows has the DIA SDK of the compiler's Visual Studio, and no more of it") {
+  Compiler msvc;
+  msvc.environment = {{"VSINSTALLDIR", "/mud-no-such-vs/"},
+                      {"VCToolsInstallDir", "/mud-no-such-vs/VC/Tools/MSVC/14.52/"},
+                      {"WindowsSdkDir", "/mud-no-such-kits/10/"},
+                      {"INCLUDE", "/mud-no-such-vs/VC/Tools/MSVC/14.52/include"}};
+  CHECK(platform_roots_for(Os::windows, msvc) ==
+        std::vector<fs::path>{"/mud-no-such-kits/10", "/mud-no-such-vs/DIA SDK"});
+  CHECK(mud::dia_sdk(Compiler{}).empty());
+}
+
 TEST_CASE("compiler_roots resolves symlinks and omits Linux platform roots") {
   SUBCASE("the root is two levels above the compiler") {
     Compiler clt;

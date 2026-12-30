@@ -52,7 +52,7 @@ macOS has no Vulkan of its own; `moltenvk` puts it on top of Metal. Neither the 
 
 HLSL: `shaderc` compiles it to SPIR-V for Vulkan. DXIL, which Direct3D 12 takes, is made by `dxc` alone:
 
-- **On Windows,** use the one of the Windows SDK from `build.cmake`, or a newer [release](https://github.com/microsoft/DirectXShaderCompiler/releases). `mud` leaves the index's out there: its build needs a part of Visual Studio, the DIA SDK, that `mud` does not let a library use yet.
+- **On Windows,** use the one of the Windows SDK from `build.cmake`, or a newer [release](https://github.com/microsoft/DirectXShaderCompiler/releases). The index does not offer its own there yet.
 - **On Linux,** `mud add dxc` builds it, as a program (`COMMAND dxc::dxc`) and a library. It is a fork of LLVM, so the first build takes about 20 minutes on a machine with 4 processors. The example leaves it out for that reason. The index offers it on macOS too, where nobody has built it yet.
 
 ## Shaders

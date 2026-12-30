@@ -250,6 +250,12 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
                      bool for_dependency, const MsvcRuntime& runtime = {},
                      bool debug_dependencies = false, const MacosTarget& macos = {});
 
+// The flag with which `compiler` compiles C++ as the standard `cpp`, as the CMake of `tools` has it
+// for that compiler and version (backends.md, "The flag of a C++ standard"): `-std=c++2a` for 20
+// with GCC 9. The newest standard it has a flag for when that is an older one. Empty when it needs
+// none.
+Result<std::string> cxx_standard_flag(const Compiler& compiler, int cpp, const Tools& tools);
+
 // The compiler flags of a dependency's build type: optimisation, debug information and NDEBUG
 // (toolchain.md, "User-facing profiles").
 std::vector<std::string> build_type_flags(const Profile& profile);
@@ -312,5 +318,9 @@ std::map<std::string, std::string> nested_cmake_environment(
 // toolchain.md, "Roots".
 std::vector<std::filesystem::path> compiler_roots(const Compiler& compiler);
 std::vector<std::filesystem::path> platform_roots(const Compiler& compiler);
+
+// Windows: Visual Studio's DIA SDK, one of the platform roots. Empty elsewhere and without Visual
+// Studio.
+std::filesystem::path dia_sdk(const Compiler& compiler);
 
 } // namespace mud
