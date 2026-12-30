@@ -5,6 +5,8 @@ licence = "BSL-1.0"
 categories = ["Utilities"]
 homepage = "https://www.boost.org"
 documentation = "https://www.boost.org/libraries/"
+# Releases such as 1.87 remove deprecated functions and change others.
+breaks-at = 2
 
 targets = ["Boost::filesystem"]
 # The store's Boost is static. Its version files refuse a static library when this is OFF, as a

@@ -3,6 +3,8 @@ description = "Text shaping: turns Unicode text and a font into positioned glyph
 licence = "MIT-Modern-Variant"
 categories = ["Text and formats", "Graphics"]
 git = "https://github.com/harfbuzz/harfbuzz"
+# Upstream does not change its API incompatibly, "even across major version number jumps".
+breaks-at = 0
 
 repositories = ["https://github.com/behdad/harfbuzz"]
 

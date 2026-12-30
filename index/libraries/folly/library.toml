@@ -3,6 +3,8 @@ description = "Meta's C++ library: futures, containers, strings and I/O"
 licence = "Apache-2.0"
 categories = ["Utilities", "Concurrency"]
 git = "https://github.com/facebook/folly"
+# A weekly snapshot, whose README gives no guarantee of compatibility from one commit to the next.
+breaks-at = 4
 
 repositories = ["https://github.com/meta/folly"]
 
