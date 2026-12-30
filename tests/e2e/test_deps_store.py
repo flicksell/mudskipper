@@ -65,7 +65,7 @@ class StoreSharingAndKeysTest(MudTestCase):
         url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
         dep = f'\n[dependencies]\nbasic-leaf = {{ git = "{url}", tag = "v1" }}\n'
         proj = self.make_project("upgraded", {"mud.toml": manifest(rest=dep), "src/main.cpp": LEAF_MAIN})
-        said = "are built once more"
+        said = "each is built once more"
         first = self.mud("build", cwd=proj)
         self.assertOk(first)
         self.assertNotIn(said, first.err)
