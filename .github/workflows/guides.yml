@@ -69,6 +69,22 @@ jobs:
           New-Item -ItemType Directory -Force D:\g | Out-Null
           python tests/guides/play.py --mud build/mud.exe --out transcripts --scratch D:\g $env:PAGES.Split(" ")
           exit $LASTEXITCODE
+
+      # The table of docs/platforms.md: each distribution with its own line of it, in a container.
+      # A program for all of them is linked as distributions.yml links it.
+      - name: The install lines
+        if: ${{ !cancelled() && runner.os == 'Linux' && contains(env.PAGES, 'docs/platforms.md') }}
+        run: |
+          mkdir -p dist/bin
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -euc '
+            apk add --no-cache build-base cmake samurai linux-headers > /dev/null
+            cmake -S . -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_MAKE_PROGRAM="$(command -v samu)" \
+              -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,-z,stack-size=8388608" > /dev/null
+            cmake --build /tmp/build --target mud > /dev/null
+            cp /tmp/build/mud dist/bin/mud'
+          tar -czf dist/mud-x86_64-unknown-linux-musl.tar.gz -C dist/bin mud
+          (cd dist && sha256sum mud-x86_64-unknown-linux-musl.tar.gz > mud-x86_64-unknown-linux-musl.tar.gz.sha256)
+          python3 tests/distributions/run.py --dist dist --out transcripts/distributions fedora debian rocky arch opensuse alpine nix
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
