@@ -16,6 +16,16 @@ Fixed:
 - `mud add` in a folder that its workspace does not list says to add it to `members`. `mud update <name>@<version>` for a library from git says what to change in `mud.toml`.
 - The first build after an upgrade no longer says that every library is built again when some are there already.
 - The lines `-- Configuring done` no longer appear in a build that CMake configures again by itself.
+- When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+
+New:
+
+- **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
+- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
+
+Changed:
+
+- Each library is built once more, because `mud` builds some of them in another way than before.
 
 New in the documentation: [Behind a proxy](docs/troubleshooting.md#behind-a-proxy), [uninstalling](docs/getting-started.md#uninstall), [moving `mud`'s folder](docs/how-it-works.md#move-it-to-another-disk), [a damaged cache](docs/continuous-integration.md#when-the-cache-is-damaged), and [the setup for VS Code's C/C++ extension and Visual Studio](docs/new-project.md#editor-setup).
 

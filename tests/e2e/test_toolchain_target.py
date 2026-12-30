@@ -8,6 +8,7 @@ And the build of its own that `--toolchain` gives each file (generated-cmake.md,
 project")."""
 
 import platform
+import shutil
 import subprocess
 import sys
 import unittest
@@ -193,20 +194,80 @@ add_executable""")
 
     def test_a_library_with_its_own_build_system_is_refused(self):
         url, rev = self.lib_repo("be-commands")
-        self.registry({"be-commands": {
-            "version": "1.0.0", "git": url, "rev": rev, "build": "commands",
-            "commands": {"tools": ["sh", "make"], "configure": [["sh", "{source}/configure"]],
-                         "build": [["make"]], "install": [["make", "install"]]}}})
+        recipe = {"tools": ["sh", "make"], "configure": [["make", "-f", "{source}/Makefile"]],
+                  "build": [["make"]], "install": [["make", "install"]]}
+        entry = {"version": "1.0.0", "git": url, "rev": rev, "build": "commands"}
+        self.registry({"be-commands": {**entry, "commands": recipe}})
         proj = self.app('toolchain = "target.cmake"\n')
         (proj / "mud.toml").write_text(
             manifest('root = "CMakeLists.txt"\ntoolchain = "target.cmake"\n', 'be-commands = "1"'),
             encoding="utf-8")
+        def refused():
+            failed = self.mud("build", cwd=proj)
+            self.assertExit(failed, 1)
+            self.assertErrorFormat(failed, require_help=True)
+            self.assertIn("`be-commands` is built by its own build system, which mud cannot aim at "
+                          f"{NAME} yet", failed.err)
+        refused()
+        self.assertEqual(list((self.home / "src").glob("be-commands-*")), [])
+        # A `configure` by hand, as FFmpeg's, does not take the options of autoconf's.
+        recipe["configure"] = [["sh", "{source}/configure"]]
+        self.registry({"be-commands": {**entry, "commands": recipe}})
+        refused()
+
+    def recipe_app(self, name, target, build="autotools", emulator="", **recipe):
+        """A project whose library a recipe for a build system of its own builds."""
+        lib = {"autotools": "newt", "meson": "eel"}[build]
+        if not hasattr(self, "_libs"):
+            self._libs = {}
+        if lib not in self._libs:
+            self._libs[lib] = self.lib_repo(f"sh-{lib}")
+        url, rev = self._libs[lib]
+        self.registry({lib: {"version": "1.0.5", "git": url, "rev": rev, "build": build, **recipe}})
+        return self.make_project(name, {
+            "mud.toml": manifest('toolchain = "target.cmake"\n', f'{lib} = "1"'),
+            "target.cmake": target,
+            "src/main.cpp": f'#include <cstdio>\n#include <{lib}.h>\nint main() {{ std::printf("' + (
+                '%d %d %s\\n", newt_flavour(), newt_measured(), newt_processor()' if lib == "newt"
+                else '%d\\n", eel_flavour()') + "); }\n"})
+
+    @unittest.skipIf(sys.platform == "win32", "a configure script needs a Unix shell")
+    def test_an_autotools_recipe(self):
+        flavour = 'set(CMAKE_C_FLAGS_INIT "-DNEWT_FLAVOUR=%s")\n'
+        plain = TOOLCHAIN.replace('include("${CMAKE_CURRENT_LIST_DIR}/flags.cmake")\n', "")
+        self.runs(self.recipe_app("app", plain + flavour % 7), f"7 0 {ARCH}")
+        self.runs(self.recipe_app("again", plain + flavour % 7), f"7 0 {ARCH}")
+        self.assertEqual(len(self.entries("newt")), 1)
+        self.runs(self.recipe_app("other", plain + flavour % 8), f"8 0 {ARCH}")
+        self.assertEqual(len(self.entries("newt")), 2)
+
+    @unittest.skipIf(sys.platform == "win32" or not shutil.which("meson"), "needs Meson, and Linux or macOS")
+    def test_a_meson_recipe(self):
+        plain = TOOLCHAIN.replace('include("${CMAKE_CURRENT_LIST_DIR}/flags.cmake")\n', "")
+        self.runs(self.recipe_app("app", plain + 'set(CMAKE_C_FLAGS_INIT "-DEEL_FLAVOUR=7")\n', "meson"), "7")
+
+    @unittest.skipUnless(SYSTEM == "Darwin" and ARCH == "arm64", "needs a Mac with Apple silicon")
+    def test_recipes_for_the_other_processor_of_a_mac(self):
+        target = ('set(CMAKE_OSX_ARCHITECTURES x86_64)\n'
+                  'set(CMAKE_C_FLAGS_INIT "-DNEWT_FLAVOUR=7 -DEEL_FLAVOUR=7")\n')
+        emulator = 'set(CMAKE_CROSSCOMPILING_EMULATOR "/usr/bin/arch;-x86_64")\n'
+        self.runs(self.recipe_app("app", target), "7 0 x86_64")
+        measures = {"commands": {"args": ["--with-measure"]}}
+        proj = self.recipe_app("measures", target, **measures)
         failed = self.mud("build", cwd=proj)
         self.assertExit(failed, 1)
         self.assertErrorFormat(failed, require_help=True)
-        self.assertIn("`be-commands` is built by its own build system, which mud cannot aim at "
-                      f"{NAME} yet", failed.err)
-        self.assertEqual(list((self.home / "src").glob("be-commands-*")), [])
+        self.assertIn("its configure runs a program that it has just built, for macOS x86_64, which this machine "
+                      "cannot start: set CMAKE_CROSSCOMPILING_EMULATOR in ", failed.err)
+        self.runs(self.recipe_app("measured", target + emulator, **measures), "7 7 x86_64")
+        if shutil.which("meson"):
+            proj = self.recipe_app("meson", target, "meson")
+            self.runs(proj, "7")
+        proj = self.recipe_app("two", 'set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64")\n')
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("can aim at one processor only", failed.err)
 
     @unittest.skipUnless(SYSTEM == "Darwin" and ARCH == "arm64", "needs a Mac with Apple silicon")
     def test_the_other_processor_of_a_mac(self):

@@ -77,6 +77,8 @@ TEST_CASE("target: what CMake reported of a cross compiler") {
   CHECK(target.platform ==
         std::vector<fs::path>{"/usr/aarch64-linux-gnu",
                               "/usr/lib/gcc-cross/aarch64-linux-gnu/13/include"});
+  CHECK(target.commands.crosses);
+  CHECK(target.commands.processor == "arm64");
   mud::Compiler compiler;
   compiler.target = target;
   CHECK(mud::platform_roots(compiler) == target.platform);
@@ -123,6 +125,10 @@ TEST_CASE("target: whether it is this machine's system") {
       mud::internal::parse_target("system=Darwin\n", x64, Os::macos, Arch::arm64);
   CHECK(mac.name == "macOS x86_64");
   CHECK(mac.own_compiler);
+  CHECK(mac.commands.crosses); // which its programs are for all the same
+  CHECK(mud::internal::canonical_triple("arm64-apple-darwin27.2.0", "arm64") == "aarch64-apple-darwin27.2.0");
+  CHECK(mud::internal::canonical_triple("x86_64-linux-gnu", "x86") == "i686-linux-gnu"); // gcc -m32
+  CHECK_FALSE(mud::internal::parse_target("system=Linux\n", x64, Os::linux_os, Arch::x86_64).commands.crosses);
   CHECK(mud::system_of(mac) == "macos");
   const ToolchainTarget wasm = mud::internal::parse_target(
       "named-system=Emscripten\nsystem=Emscripten\nprocessor=x86\nshared=FALSE\n",

@@ -166,6 +166,8 @@ TEST_CASE("metadata round trip") {
 TEST_CASE("metadata round trip of unresolved .pc requirements, written only where there are any") {
   EntryMeta meta = libpng_meta(std::string(64, 'e'));
   CHECK(mud::meta_json(meta).find("unresolved_requires") == std::string::npos);
+  CHECK(mud::meta_json(meta).find("static_only") == std::string::npos);
+  meta.static_only = true;
   meta.unresolved_requires = {{"lib/pkgconfig/grpc++.pc", "openssl"}};
   const std::string text = mud::meta_json(meta);
   CHECK(text.find(R"("module": "openssl")") != std::string::npos);

@@ -255,10 +255,12 @@ std::string check_subdir(std::string_view subdir);
 std::string_view define_problem(std::string_view define);
 
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
-// a known `build`, the recipe it needs and no other, no `options` or `vendor` with `commands`,
+// a known `build`, the recipe it needs and no other, no `vendor` with `commands` and no `options` but
+// `shared_option`, which an index entry (`in_index`) may not have either: mud 0.1.1 refuses an index
+// with one (index.md, "How the format grows"),
 // globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`
 // that check_subdir accepts. Returns what is wrong, or an empty string.
-std::string check_build_settings(const Settings& settings);
+std::string check_build_settings(const Settings& settings, bool in_index = false);
 
 // The placeholders of one argument of a `commands` recipe, in order, without braces
 // (`{deps.zlib}` gives "deps.zlib"). `{{` and `}}` are literal braces. Fails on an unmatched

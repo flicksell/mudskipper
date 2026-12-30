@@ -179,7 +179,8 @@ It works in the same way in a project with its own `CMakeLists.txt`.
 - **A project without a `mud.toml`** uses the file that the environment variable `CMAKE_TOOLCHAIN_FILE` names, and `mud init` writes it down.
 - **`mud run` and `mud test`** start programs through `CMAKE_CROSSCOMPILING_EMULATOR`, when the file sets it: `set(CMAKE_CROSSCOMPILING_EMULATOR "qemu-aarch64;-L;/usr/aarch64-linux-gnu")`.
 - **Libraries that run a program while they are built**, as those that generate code do, get one that runs here: `mud` builds it for this machine first, with this machine's compiler. The same goes for a program of a library that your own CMake runs, such as `protoc`, and for [programs of your project](#programs-your-build-runs).
-- **Libraries with a build system of their own**, such as `openssl` and `ffmpeg`, are refused.
+- **Libraries with a configure script or a Meson build** (`autotools` and `meson` recipes), such as `libffi`, `libusb` and `pixman`, are built for the other system with the same file. A few configure scripts have to run a program that they built: set `CMAKE_CROSSCOMPILING_EMULATOR` for those, as above.
+- **Libraries with a build system all their own**, such as `openssl`, `ffmpeg` and `luajit`, are refused. `icu` stops too: its build needs one for this machine beside it.
 
 A file that sets a compiler for this system, and no other system, works in the same way.
 

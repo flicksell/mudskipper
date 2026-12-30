@@ -67,7 +67,7 @@ struct Layout {
 
 // Bumped whenever a change to mud alters how dependencies are built, or what the key says. Part
 // of every key, so every dependency is built anew once.
-inline constexpr int mud_abi = 14;
+inline constexpr int mud_abi = 15;
 
 // Everything that can change what one build of one dependency produces (store.md, "Build key",
 // lists it all, and what is left out). The engine builds from these values and from nothing else;
@@ -206,6 +206,9 @@ struct EntryMeta {
   // Libraries of the platform its configure looked for and this machine lacks ("xcb-cursor").
   std::vector<std::string> platform_lacks = {};
   std::optional<GeneratedPackage> generated = {}; // set when mud wrote the entry's package
+  // mud cannot build it as a shared library, whatever its options (interception.md, "Shared
+  // libraries"): nobody is told to ask for one.
+  bool static_only = false;
 
   bool operator==(const EntryMeta&) const = default;
 };
