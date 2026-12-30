@@ -29,6 +29,7 @@
 #if defined(__linux__)
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <sys/statvfs.h>
 #include <sys/ioctl.h>
 #endif
 #ifndef _WIN32
@@ -807,6 +808,15 @@ std::string disk_help(std::string_view reason) {
   return std::string(names::tool) + " keeps its files in " + home->string() +
          ": make that folder and what is in it writable for you, or set " +
          std::string(names::env_home) + " to another folder";
+}
+
+bool lets_no_program_run([[maybe_unused]] const std::filesystem::path& folder) {
+#ifdef __linux__
+  struct statvfs disk {};
+  return ::statvfs(folder.c_str(), &disk) == 0 && (disk.f_flag & ST_NOEXEC) != 0;
+#else
+  return false;
+#endif
 }
 
 Result<std::string> file_list(const std::filesystem::path& root) {
