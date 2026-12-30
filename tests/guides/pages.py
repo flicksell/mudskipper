@@ -1193,6 +1193,11 @@ def example(name):
                     (folder / file).unlink()
                 guide.play()
             else:
+                if name == "http-client" and "fmtlib/fmt" in block.text:
+                    out, _ = guide.run("mud run -- fmtlib/fmt")
+                    if "rate limit exceeded" in out:
+                        guide.leave("GitHub answers no more questions from this machine's address")
+                        continue
                 system, part = OF_ONE_SYSTEM.get(name, (True, None))
                 guide.play(only=lambda line: system or part not in line)
     return play
