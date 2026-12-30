@@ -35,6 +35,7 @@ std::unique_ptr<Gpu> Gpu::open(std::string& why) {
                             .set_headless()
                             .request_validation_layers(gpu->validated)
                             .set_debug_messenger_severity(VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+                            .set_debug_messenger_type(VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT)
                             .set_debug_callback(on_mistake)
                             .set_debug_callback_user_data_pointer(&gpu->mistakes)
                             .build();
