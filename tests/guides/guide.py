@@ -121,6 +121,7 @@ class Guide:
         self.offline, self.small = offline, small
         self.text = (REPO / page).read_text(encoding="utf-8")
         self.blocks = code_blocks(self.text)
+        self.block = self.blocks[0]  # the one being played
         self.fate = {}  # the line of a block -> "played", or why it is not
         self.problems = []  # (heading, line, what the page says, what happened)
         self.log = []
