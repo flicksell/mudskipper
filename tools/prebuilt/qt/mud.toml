@@ -1,7 +1,0 @@
-[package]
-name = "qtapp"
-version = "0.1.0"
-cpp = 20
-
-[dependencies]
-qt = "6.12.1"
