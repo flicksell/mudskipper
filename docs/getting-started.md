@@ -64,6 +64,26 @@ ok    network   github.com answers
 
 A line that starts with `warn` or `fail` says what to install.
 
+### Upgrade and uninstall
+
+Run the script again to upgrade, or `brew upgrade mud` or `scoop update mud`. Your projects and `mud.lock` stay as they are. A new version may build every library once more, and says so.
+
+To uninstall, remove the program and [`mud`'s folder](how-it-works.md#the-store), which holds the libraries and tools of all projects. No package manager removes that folder. On macOS and Linux:
+
+```sh
+chmod -R u+w ~/.mud && rm -rf ~/.mud
+rm ~/.local/bin/mud         # or: brew uninstall mud
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud"
+Remove-Item "$env:USERPROFILE\.local\bin\mud.exe"    # or: scoop uninstall mud
+```
+
+What is left are the `.mud/` folders in your projects, which `mud clean` empties.
+
 ## Create a project
 
 ```mud

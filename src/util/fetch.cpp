@@ -457,6 +457,32 @@ std::string network_help(std::string_view reason) {
     }
   }
   for (const std::string_view sign :
+       {"SSL certificate problem", "certificate verification failed", "certificate verify failed",
+        "certificate signer not trusted",
+        "curl: (60)"}) {
+    if (reason.find(sign) != std::string_view::npos) {
+      return "this machine does not trust the certificate it was shown: on a network that puts its "
+             "own in place of the server's, set CURL_CA_BUNDLE to the file with that network's "
+             "certificate, and run `git config --global http.sslCAInfo <file>` for git";
+    }
+  }
+  // "returned error: 429" of curl and git, "CONNECT tunnel failed, response 403" of a proxy.
+  const auto answered = [&](std::string_view status) {
+    return reason.find("error: " + std::string(status)) != std::string_view::npos ||
+           reason.find("response " + std::string(status)) != std::string_view::npos;
+  };
+  if (answered("429")) {
+    return "the server has had too many requests from here: try again later";
+  }
+  if (answered("401")) {
+    return "the server wants a login: put it into ~/.netrc, or for a git repository into git's "
+           "credential helper";
+  }
+  if (answered("403")) {
+    return "the server or a proxy refuses this: check the address, whether it needs a login, and "
+           "HTTPS_PROXY";
+  }
+  for (const std::string_view sign :
        // curl's numbers, since its words change between versions: a part of the file only, too slow
        // or silent, no answer, and a connection that failed while it was read. Then git's words.
        {"curl: (18)", "curl: (28)", "curl: (52)", "curl: (56)", "early EOF",
@@ -498,7 +524,9 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   curl.program = "curl";
   // Fail on HTTP errors, print nothing but errors, follow redirects. A server that does not answer,
   // or sends nothing more, is given up on: a slow one may take as long as it needs.
-  curl.args = {"-fsSL",        "--connect-timeout", "30",         "--speed-limit",
+  // The user's ~/.netrc holds the logins for private servers, as it does for git.
+  curl.args = {"-fsSL",        "--netrc-optional",
+               "--connect-timeout", "30",         "--speed-limit",
                "1",            "--speed-time",      "60",         "--output",
                temporary.string(), "--url",         url};
   auto fetched = [&] {

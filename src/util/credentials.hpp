@@ -17,6 +17,6 @@ bool has_credentials(std::string_view url);
 // The help for a URL refused because of them.
 inline constexpr const char* credentials_help =
     "leave them out of the URL: git asks its credential helpers, and `git config "
-    "url.<base>.insteadOf` can add them on this machine";
+    "url.<base>.insteadOf` can add them on this machine; for an archive, put them into ~/.netrc";
 
 } // namespace mud

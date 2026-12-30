@@ -200,4 +200,23 @@ std::optional<std::string> unfetched_submodule(std::string_view output,
   return std::nullopt;
 }
 
+std::vector<std::string> missing_modules(std::string_view output) {
+  std::vector<std::string> modules;
+  bool listed = false;
+  while (!output.empty()) {
+    std::string_view line = output.substr(0, output.find('\n'));
+    output.remove_prefix(std::min(line.size() + 1, output.size()));
+    line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
+    if (contains(line, "required packages were not found:")) {
+      listed = true;
+    } else if (listed && line.starts_with("- ")) {
+      line.remove_prefix(2);
+      modules.emplace_back(line.substr(0, line.find_first_of("<>=! \r")));
+    } else if (listed && line.find_first_not_of('\r') != npos) {
+      listed = false;
+    }
+  }
+  return modules;
+}
+
 } // namespace mud::deps

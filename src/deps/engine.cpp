@@ -888,6 +888,20 @@ private:
                : "; it needs packages of the system, so if they are not installed: " +
                      install_command(distribution, packages->second);
   }
+  // For a library that asks pkg-config for libraries of the index, which no hook sees.
+  std::string asked_by_module(std::string_view name, std::string_view output) const {
+    std::string libraries;
+    for (const std::string& module : deps::missing_modules(output)) {
+      const std::vector<std::string> packages = packages_installing_module(load_installs(), module);
+      const std::string package = packages.size() == 1 ? packages.front() : module;
+      if (package != name && available_.find(package) != nullptr) {
+        libraries += (libraries.empty() ? "\"" : ", \"") + package + "\"";
+      }
+    }
+    return libraries.empty() ? std::string()
+                             : "; it asks pkg-config for a library, which its entry has to name: "
+                               "deps = [" + libraries + "]";
+  }
   void warn_once(const std::string& message) {
     if (said_.insert(message).second) {
       warning(message);
@@ -1791,7 +1805,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
   }
   for (const auto& [tool, path] : build.tools) {
-    input.tools[tool] = path.generic_string() + " " + file_identity(path);
+    input.tools[tool] = tool_identity(path);
   }
   // Trimming (interception.md): a `sources` build and a mud project's generated build have none
   // of the library's options, and a `commands` build no configure.
@@ -2423,6 +2437,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
         return fail("configuring " + ticked(name) + " failed",
                     failure_help(log, *configured, source->dir, private_source_dir(build),
                                  build.pin, compiler_) +
+                        asked_by_module(name, configured->out + configured->err) +
                         needed_first(name));
       }
       return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
@@ -4013,8 +4028,12 @@ Result<void> Engine::check_pin(const LockedPackage& locked) const {
                 !error.help.empty() ? error.help
                 : !unreachable.empty()
                     ? unreachable
-                    : "delete the entry of " + ticked(locked.name) + " from " +
-                          std::string(names::lockfile) + ": the next build pins it again",
+                : locked.declared
+                    ? "delete the entry of " + ticked(locked.name) + " from " +
+                          std::string(names::lockfile) + ": the next build pins it again"
+                    : "somebody moved it there, or changed " + std::string(names::lockfile) +
+                          ": find out which; `" + std::string(names::tool) + " update " +
+                          locked.name + "` then pins what is there now",
                 error.exit_code);
   };
   progress("Checking the pin of " + locked.name + " with " + locked.source.url);

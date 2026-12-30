@@ -1034,7 +1034,11 @@ Result<pid_t> spawn(const Command& command, int told_fd, int out_fd = -1, int er
     if (!cwd.empty()) {
       message += " in " + cwd;
     }
-    return fail(message + ": " + error_text(code));
+    const bool disk = code == EACCES && lets_no_program_run(program.parent_path());
+    return fail(message + ": " + error_text(code),
+                disk ? "no program may run on that disk, which is mounted with `noexec`: use a folder "
+                       "on another"
+                     : "");
   }
   return pid;
 }

@@ -128,7 +128,7 @@ The copy's folder is searched before the store's: in an isolated build too, whos
 The count of the `Using` line, `mud status` and the check of the dependencies all follow one rule: **the path of what was found or linked decides, not the command that found it.** A file inside a store entry of the build is the store's. One inside the project or inside the build folder of this build is the project's. Everything else is the machine's: `/usr`, Homebrew, vcpkg's and Conan's folders, wherever they are, and a build folder of another build.
 
 - **One package, one row.** Lookups are one package when they are answered by the same store entry, when the index gives them the same package (`find_package(OpenSSL)`, module `openssl`, `OPENSSL_SSL_LIBRARY`), or else when their names are the same but for case and the endings of result variables (`FOO_LIBRARY`, `FOO_INCLUDE_DIR`). Files from two places are named in the one row.
-- **What a library's own package looks up is the library's**, not the project's, and is no row and in no count: a `find_package` nested in its config file, and a pkg-config module that file or a Find module of the package asks for (fluidsynth's asks for `dbus-1` and `libpipewire-0.3`). FindPkgConfig's cache entries do not say who asked, so the hook notes the modules that are new when a config file of the store has been read, as `<prefix>=<module>=<package>` in the cache variable `MUD_LIBRARY_MODULES`, which lasts as long as those entries. A module that the project asks for too, under a prefix of its own, is the project's.
+- **What a library's own package looks up is the library's**, not the project's, and is no row and in no count: a `find_package` nested in its config file, and a pkg-config module that file, a Find module of the package or CMake's own Find module for it asks for (fluidsynth's asks for `dbus-1` and `libpipewire-0.3`, `FindSQLite3` for `sqlite3`, as a hint). FindPkgConfig's cache entries do not say who asked, so the hook notes the modules that are new when a config file of the store, or such a module, has been read, as `<prefix>=<module>=<package>` in the cache variable `MUD_LIBRARY_MODULES`, which lasts as long as those entries. A module that the project asks for too, under a prefix of its own, is the project's.
 - **Did the project take it?** After every build with `[dependencies]`, `mud` looks for each in what the last configure found, in what `build.ninja` compiles and links with, and in Ninja's log of the headers read. The lookup of all dependencies that `mud` adds to the configure itself does not count. A part of a split library that the project names as a component does ([interception.md](interception.md), "A library split over several packages"): with `find_package(Qt6 COMPONENTS LinguistTools)` it uses `qttools`, though no target links it.
 
 | Found | Said |
@@ -209,15 +209,15 @@ Everything else in the manifest means what it means in native mode. `[cmake].opt
 ```
 .mud/gen/mud-targets.cmake   always, in wrapped mode
 .mud/gen/mud-deps.cmake      when the manifest has dependencies, as in native mode
+.mud/toolchain/<profile>-first.cmake   in an open build with dependencies
 ```
 
 There is no `.mud/gen/CMakeLists.txt`. `gen` stays a pure function; the rules for generated text in [generated-cmake.md](generated-cmake.md) (header line, no absolute paths, quoting, order) apply.
 
 ### `mud-targets.cmake`
 
-Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of every `project()` call. In this order:
+Included through `CMAKE_PROJECT_INCLUDE`, which CMake includes at the end of every `project()` call. In an open build with dependencies that variable names `<profile>-first.cmake` instead, which the driver writes: the lines that put the dependencies' folders first in the compiler's and the linker's flags ("Where a package comes from"), which run after every `project()` call, and then the `include` of this file. They name store paths, which differ between the profiles: in a shared file they would configure the project again at every step from `dev` to `release` and back. In this file, in this order:
 
-0. In an open build with dependencies, the lines that put the dependencies' folders first in the compiler's and the linker's flags ("Where a package comes from"), which run after every `project()` call. The driver writes them before the rest: they name store paths.
 1. Header line.
 2. A guard: `return()` unless `PROJECT_IS_TOP_LEVEL`, and `return()` when the global property `MUD_WRAPPED_INCLUDED` is set; then it is set. The rest therefore runs once, after the first `project()` call of the top-level `CMakeLists.txt`.
 3. `MUD_PROJECT_DIR`, computed as in native mode.

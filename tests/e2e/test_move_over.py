@@ -601,6 +601,37 @@ class MoveOver(MudTestCase):
 
     @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
     @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
+    def test_the_hint_of_a_find_module_of_cmake_is_not_the_projects(self):
+        # CMake's FindSQLite3 asks pkg-config for sqlite3, and then looks where the store is.
+        source = self.make_project("libs/sqlite", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(sqlite C)\n"
+                              "add_library(sqlite3 STATIC s.c)\ninstall(TARGETS sqlite3 EXPORT s)\n"
+                              "install(FILES sqlite3.h DESTINATION include)\n"
+                              "install(EXPORT s FILE sqlite3-config.cmake NAMESPACE SQLite:: DESTINATION lib/cmake/sqlite3)\n",
+            "s.c": "int sqlite3_origin(void) { return 3; }\n",
+            "sqlite3.h": '#define SQLITE_VERSION "3.50.0"\n#ifdef __cplusplus\nextern "C"\n#endif\nint sqlite3_origin(void);\n'})
+        self._git(source, "init", "--quiet")
+        self._git(source, "add", "--all")
+        self._git(source, "commit", "--quiet", "--message", "sqlite")
+        self.registry({**self.index, "sqlite3": {
+            "version": "3.50.0", "git": source.as_uri(), "rev": self._git(source, "rev-parse", "HEAD"),
+            "find": ["SQLite3"], "module-only": ["SQLite3"]}})
+        env = self.machine()
+        (self.prefix / "lib" / "pkgconfig" / "sqlite3.pc").write_text(
+            PC.format(prefix=self.prefix.as_posix(), name="sqlite3", version="3.40.0", library="sqlite3"), encoding="utf-8")
+        project = self.make_project("base", {
+            "CMakeLists.txt": HEAD + "find_package(SQLite3 REQUIRED)\n" + APP + "target_link_libraries(app PRIVATE SQLite::SQLite3)\n",
+            "main.cpp": "#include <sqlite3.h>\nint main() { return sqlite3_origin() - 3; }\n"})
+        self.assertOk(self.mud("add", "sqlite3", cwd=project, env=env))
+        built = self.mud("run", cwd=project, env=env)
+        self.assertOk(built)
+        cache = (project / ".mud" / "build" / "dev" / "CMakeCache.txt").read_text(encoding="utf-8")
+        self.assertIn("PC_SQLite3_MODULE_NAME:INTERNAL=sqlite3", cache)
+        self.assertNotIn("warning:", built.err, msg=repr(built))
+        self.assertIn("Using no library from this machine", built.err, msg=repr(built))
+
+    @unittest.skipIf(os.name == "nt", "the pkg-config lookups of these tests are not run on Windows")
+    @unittest.skipUnless(has_pkg_config(), "needs pkg-config")
     def test_what_a_librarys_own_package_looks_up_is_the_librarys(self):
         # As fluidsynth's config file, whose find modules ask pkg-config for dbus-1.
         source = self.tmp / "libs" / "synth"

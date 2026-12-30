@@ -1065,7 +1065,7 @@ TEST_CASE("cli: doctor prints one line per check, and fails only when building c
   CHECK(contains(outcome.out, "ok    cmake     "));
   CHECK(contains(outcome.out, ", from MUD_CMAKE, "));
   CHECK(contains(outcome.out, "ok    home      "));
-  CHECK(contains(outcome.out, ", writable, 2.0 KB (build/ 2.0 KB); "));
+  CHECK(contains(outcome.out, ", writable, 2.0 KB (store/ 0 bytes, src/ 0 bytes, tools/ 0 bytes, build/ 2.0 KB); "));
   CHECK(contains(outcome.out, "ok    index     built into mud, "));
   // Nothing was downloaded or left behind but what compiler detection caches.
   CHECK(test::names_in(temp.path / "home") == std::vector<std::string>{"build", "toolchain"});

@@ -97,6 +97,25 @@ A built library is used again only when its compiler, options, source and depend
 
 Libraries that open windows or play sound need the system's development packages on Linux. Install them before the test step, as in [Cross-platform settings](cross-platform.md#libraries-that-come-from-the-system).
 
+## In a container image
+
+Build in one stage, with `mud`'s folder in a cache mount, and copy the program into the next. After an edit, only your own code is compiled again:
+
+```dockerfile
+FROM debian:stable AS build
+RUN apt-get update && apt-get install -y build-essential git curl
+RUN curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | MUD_INSTALL_DIR=/usr/local/bin sh
+WORKDIR /src
+COPY . .
+RUN --mount=type=cache,target=/root/.mud mud build --release
+
+FROM debian:stable-slim
+COPY --from=build /src/.mud/build/release/bin/hello /hello
+CMD ["/hello"]
+```
+
+Put `.mud/` into `.dockerignore`. When a container builds in a folder of your machine, as a development container does, run it as your own user (`docker run -u $(id -u):$(id -g) -e HOME=/tmp ...`). Else `.mud/` belongs to root, and `mud` outside the container says that it cannot write there.
+
 ## Tokens for private repositories
 
 Do not put a token into `mud.toml`. Let git add it on the runner, from a secret:

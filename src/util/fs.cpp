@@ -24,10 +24,12 @@
 #if defined(__APPLE__)
 #include <sys/attr.h>
 #include <sys/clonefile.h>
+#include <sys/mount.h>
 #endif
 #if defined(__linux__)
 #include <fcntl.h>
 #include <linux/fs.h>
+#include <sys/statvfs.h>
 #include <sys/ioctl.h>
 #endif
 #ifndef _WIN32
@@ -286,6 +288,33 @@ std::filesystem::path case_on_disk(const std::filesystem::path& path) {
 #endif
 }
 
+#ifdef __APPLE__
+namespace {
+
+// Whether macOS keeps the attributes of a file in `folder`, or where it will be, in a second file
+// beside it, as on exFAT. It gives a file such attributes by itself, but not to every program's.
+bool writes_companions(std::filesystem::path folder) {
+  std::error_code error;
+  while (!std::filesystem::exists(folder, error) && folder.has_relative_path()) {
+    folder = folder.parent_path();
+  }
+  struct statfs disk {};
+  if (::statfs(folder.c_str(), &disk) != 0 || std::string_view(disk.f_fstypename) == "apfs" ||
+      std::string_view(disk.f_fstypename) == "hfs") {
+    return false;
+  }
+  const std::string name = "mud-probe-" + std::to_string(::getpid());
+  if (!write_file(folder / name, "")) {
+    return false;
+  }
+  const bool written = std::filesystem::exists(folder / ("._" + name), error);
+  std::filesystem::remove(folder / name, error);
+  return written;
+}
+
+} // namespace
+#endif
+
 Result<std::filesystem::path> home_dir() {
 #ifdef _WIN32
   const std::string_view parent_variable = "LOCALAPPDATA";
@@ -318,6 +347,15 @@ Result<std::filesystem::path> home_dir() {
          (normal.filename().empty() || normal.filename() == ".")) {
     normal = normal.parent_path(); // "/a/b/" or "/a/b/." -> "/a/b"
   }
+#ifdef __APPLE__
+  if (static const bool companions = writes_companions(normal); companions) {
+    return fail(std::string(names::tool) + " cannot keep its files in " + normal.string() +
+                    ": macOS writes a file of its own (`._<name>`) beside each file on that disk, "
+                    "and CMake reads those too",
+                "set " + std::string(names::env_home) +
+                    " to a folder on a disk with the format APFS; a project may stay where it is");
+  }
+#endif
   return normal;
 }
 
@@ -760,7 +798,12 @@ std::string disk_help(std::string_view reason) {
   if (!home || !refused || !names(home->string())) {
     // The project's own, which may not be there yet.
     const std::string own = "/" + std::string(names::project_dir);
-    return refused && (reason.find(own + "/lock: ") != std::string_view::npos ||
+    const auto has = [&](std::string_view sign) { return reason.find(sign) != std::string_view::npos; };
+    // Below it, what cannot be written for its rights: a part that a mud with sudo made. Not a
+    // program there that cannot be run.
+    const bool below = has(own + "/") && (has("Permission denied") || has("Read-only file system")) &&
+                       (has("cannot write ") || has("cannot create ") || has("cannot remove "));
+    return refused && (below || reason.find(own + "/lock: ") != std::string_view::npos ||
                        reason.find(own + ": ") != std::string_view::npos)
                ? std::string(names::tool) + " builds in " + std::string(names::project_dir) +
                      "/ in the project's folder: make that folder and what is in it writable for "
@@ -770,6 +813,15 @@ std::string disk_help(std::string_view reason) {
   return std::string(names::tool) + " keeps its files in " + home->string() +
          ": make that folder and what is in it writable for you, or set " +
          std::string(names::env_home) + " to another folder";
+}
+
+bool lets_no_program_run([[maybe_unused]] const std::filesystem::path& folder) {
+#ifdef __linux__
+  struct statvfs disk {};
+  return ::statvfs(folder.c_str(), &disk) == 0 && (disk.f_flag & ST_NOEXEC) != 0;
+#else
+  return false;
+#endif
 }
 
 Result<std::string> file_list(const std::filesystem::path& root) {

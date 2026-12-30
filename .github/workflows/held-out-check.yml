@@ -66,13 +66,11 @@ jobs:
       - shell: bash
         env: { GROUP: "${{ matrix.group.projects }}" }
         # The container of sweep-system.yml, one for each project: what a setup installs stays in it.
-        # libvncserver has Ubuntu's Meson, which glib finds old. The index is the one in mud, with the
-        # tools of tests/sweep/index-tools.
+        # libvncserver has Ubuntu's Meson, which glib finds old. The index is the one in mud.
         run: |
           chmod +x mud-bin/mud
           status=0
           cp -r index moved-index
-          cp -r tests/sweep/index-tools/libraries moved-index/
           for PROJECT in $GROUP; do
           case "$PROJECT" in libvncserver) TOOLS=meson ;; *) TOOLS= ;; esac
           export PROJECT TOOLS
