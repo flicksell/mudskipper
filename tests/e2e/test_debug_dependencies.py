@@ -89,9 +89,13 @@ MARKS = (b".debug_info", b"__debug_info", b".debug$T")
 class DebugDependencies(MudTestCase):
     def setUp(self):
         super().setUp()
-        folder = self.tmp / "libs" / "plain"
+        self.publish("plain", CMAKE)
+
+    def publish(self, repository, cmake):
+        """Makes `cmake` and the sources the library `plain` of the index."""
+        folder = self.tmp / "libs" / repository
         folder.mkdir(parents=True)
-        for name, text in {"CMakeLists.txt": CMAKE, "plain.cpp": SOURCE, "plain.hpp": HEADER,
+        for name, text in {"CMakeLists.txt": cmake, "plain.cpp": SOURCE, "plain.hpp": HEADER,
                            "tool.cpp": '#include "plain.hpp"\nint main() { return plain() == nullptr; }\n'}.items():
             (folder / name).write_text(text, encoding="utf-8")
         self._git(folder, "init", "--quiet")
@@ -141,6 +145,17 @@ class DebugDependencies(MudTestCase):
         (project / "mud.toml").write_text(re.sub("debug-dependencies.*\n", "", manifest), encoding="utf-8")
         self.assertOk(self.mud("build", "--release", cwd=project))
         self.assertEqual(len(self.entries("plain")), count)
+
+    def test_a_library_that_asks_for_a_new_cmake(self):
+        # As SDL: under the policies of CMake 4, /RTC1 is not among the build type's flags.
+        self.publish("newer", CMAKE.replace("VERSION 3.5", "VERSION 3.5...4.0"))
+        project = self.make_project("app", {"mud.toml": "", "src/main.cpp": MAIN})
+        words, debug, _ = self.built(project)
+        self.assertFalse(debug)
+        self.assertEqual(words, ["built", *(["debug-runtime", "dll-runtime"] if self.msvc else ["optimised"]), "same-classes"])
+        words, debug, _ = self.built(project, build="debug-dependencies = true\n")
+        self.assertTrue(debug)
+        self.assertEqual("runtime-checks" in words, self.msvc)
 
     def test_a_library_built_by_a_recipe_is_built_the_same_way(self):
         project = self.make_project("app", {"mud.toml": "", "src/main.cpp": MAIN})

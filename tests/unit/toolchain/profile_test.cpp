@@ -161,7 +161,9 @@ TEST_CASE("toolchain_file: a dependency of a dev build is optimised, with its as
     CHECK(contains(mud::toolchain_file(msvc),
                    "set(CMAKE_" + language + "_FLAGS_DEBUG \"/O2 /Ob2\" CACHE STRING \"\")\n"));
   }
+  CHECK(contains(mud::toolchain_file(msvc), "set(CMAKE_MSVC_RUNTIME_CHECKS \"\")\n"));
   msvc.debug_info = true;
+  CHECK_FALSE(contains(mud::toolchain_file(msvc), "RUNTIME_CHECKS"));
   CHECK(contains(mud::toolchain_file(msvc),
                  "set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT \"Embedded\")\n"));
   CHECK_FALSE(contains(mud::toolchain_file(msvc), "_FLAGS_DEBUG"));

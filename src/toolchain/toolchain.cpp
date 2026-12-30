@@ -660,6 +660,11 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
             (*profile.debug_info ? "Embedded" : "") + "\")\n";
     text += "set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)\n";
     if (!*profile.debug_info) {
+      // CMake's /RTC1 for a library that asks for CMake 4 (CMP0184), apart from the build type's
+      // flags: the compiler refuses it beside /O2.
+      text += "set(CMAKE_MSVC_RUNTIME_CHECKS \"\")\n";
+    }
+    if (!*profile.debug_info) {
       // CMake's for this build type are /debug, which writes a .pdb file for each program, and the
       // incremental linking that goes with it.
       const std::string flag =
