@@ -347,6 +347,76 @@ class MovedBack(MudTestCase):
         self.assertExit(failed, 1)
         self.assertIn("this is 1.4.1", failed.err)
 
+    @unittest.skipIf(os.name == "nt", "the tools are shell scripts")
+    def test_a_tool_of_the_index_that_this_machine_cannot_use(self):
+        """It is as if the index had none: what is said is about the machine's own, and why not this."""
+        def script(path, text):
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            path.chmod(0o755)
+
+        script(self.tmp / "old" / "meson", "#!/bin/sh\necho 1.3.2\n")
+        interpreter = self.tmp / "python" / "python3"
+        interpreter.parent.mkdir()
+        interpreter.symlink_to("/bin/sh")
+        works = 'if [ "$1" = --version ]; then echo 1.5.0; exit; fi\necho this is of the index >&2; exit 3\n'
+        tool = self.make_project("tools", {
+            "old-python": "#!/bin/sh\n\necho 'Works only with python 3.10+.'\necho 'You have 3.9'\nexit 1\n",
+            "python": f"#!{interpreter}\n{works}", "older": "#!/bin/sh\necho 1.3.9\n"})
+        self._git(tool, "init", "-q", "-b", "main")
+        self._git(tool, "add", "-A")
+        self._git(tool, "commit", "-q", "-m", "tools")
+        rev = self.lib_commit("mv-heron", {
+            "meson.build": "project('ibis', 'c', meson_version : '>= 1.4.0')\n"})
+
+        libraries = {name: {**self.known[of], "find": [], "build": "commands", "commands": {
+            "tools": [needs], "build": [[needs, "setup"]], "install": [[needs, "install"]]}}
+            for name, of, needs in (("ibis", "heron", "meson"), ("kiwi", "gull", "grinder"))}
+        libraries["ibis"]["rev"] = rev
+
+        def index(name, program, build="true"):
+            """The two libraries, one that needs Meson 1.4.0 and one any grinder, and one of these."""
+            place = "{destdir}{prefix}/bin"
+            self.registry({**libraries, name: {
+                "version": "1.5.0", "git": tool.as_uri(), "rev": self._git(tool, "rev-parse", "HEAD").strip(),
+                "build": "commands", "commands": {
+                    "tools": ["sh"], "build": [["sh", "-c", build]],
+                    "install": [["sh", "-c", f"mkdir -p {place} && cp {{source}}/{program} {place}/{name} && "
+                                             f"chmod +x {place}/{name}"]]}}})
+
+        env = self.env()
+        env["PATH"] = os.pathsep.join([str(self.tmp / "old"), "/usr/bin", "/bin"])
+        projects = {}
+
+        def says(library, message, unusable):
+            if library not in projects:
+                projects[library] = self.make_project(f"of-{library}", {
+                    "CMakeLists.txt": HEAD + "add_executable(app main.c)\n",
+                    "main.c": "int main(void) { return 0; }\n"})
+                self.assertOk(self.mud("add", library, cwd=projects[library]))
+            failed = self.mud("build", cwd=projects[library], env=env)
+            self.assertExit(failed, 1)
+            said, help_line = self.assertErrorFormat(failed, require_help=True)
+            self.assertRegex(said, message + "; the index's `.*` cannot be used here: " + unusable + "$")
+            self.assertRegex(help_line, "(?i)install")
+
+        machine = "`ibis` needs `meson` 1.4.0 or newer, and .*/meson is 1.3.2"
+        index("meson", "python", build="exit 1")
+        says("ibis", machine, "building `meson` failed: `sh -c .*` exited with 1")
+        index("meson", "old-python")
+        says("ibis", machine, r"Works only with python 3\.10\+")
+        index("meson", "older")
+        says("ibis", machine, "it is 1.3.9")
+        index("grinder", "old-python")
+        says("kiwi", "`kiwi` needs `grinder`, which is not installed", r"Works only with python 3\.10\+")
+        # One that worked, until the program that runs it was removed.
+        index("meson", "python")
+        failed = self.mud("build", cwd=projects["ibis"], env=env)
+        self.assertExit(failed, 1)
+        self.assertIn("this is of the index", failed.err)
+        interpreter.unlink()
+        says("ibis", machine, ".*(python3|No such file).*")
+
     def test_a_projects_own_library_is_not_the_machines(self):
         # As fineftp-server: its samples look its library up, and a module of its own answers.
         project = self.make_project("own", {

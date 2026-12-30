@@ -28,6 +28,7 @@ Fixed:
 - A server that stops sending while git fetches is given up on after one minute, not three.
 - `mud add` in a folder that its workspace does not list says to add it to `members`. `mud update <name>@<version>` for a library from git says what to change in `mud.toml`.
 - The lines `-- Configuring done` and `-- Generating done` no longer appear in a build that CMake configures again by itself.
+- When `mud` takes Meson or `gperf` from the index and this machine cannot build or run that one, the error is about the machine's own again, with how to install it, and says why the index's is no use.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
 - **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
 - An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.

@@ -63,8 +63,9 @@ Some libraries of the index are built by programs you install yourself:
 | Library | Needs |
 |---|---|
 | `openssl`, `libpq` | Perl. On Windows, Strawberry Perl: `winget install StrawberryPerl.StrawberryPerl` |
-| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel`; on Windows also `fontconfig` and `libpq` | Meson, from your package manager. When that is too old, as on Debian 12 and RHEL 9, `pipx install meson` or `pip3 install --user --upgrade meson` |
-| `fontconfig` | `gperf` |
+| `cairo`, `glib`, `libepoxy`, `pixman`; on macOS and Linux also `libsixel` | On macOS and Linux, Python 3.7 or newer as `python3`: when you have no Meson, or one that is too old, as on Debian 12 and RHEL 9, `mud` builds one for itself. On Windows, Meson: `pip install meson` |
+| `fontconfig` | On macOS and Linux nothing: `mud` builds `gperf` for itself when you have none. On Windows, `gperf` and Meson |
+| `libpq` on Windows | Meson |
 | `ffmpeg` | `nasm` |
 | `gmp` | `m4` |
 

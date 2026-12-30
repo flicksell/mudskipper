@@ -424,17 +424,27 @@ constexpr char path_separator = ';'; // of PATH
 constexpr char path_separator = ':'; // of PATH
 #endif
 
+// The version that `meson --version` answered with, or empty.
+std::string version_said(const Captured& answer) {
+  return answer.exit_code == 0 ? answer.out.substr(0, answer.out.find_first_not_of("0123456789."))
+                               : std::string();
+}
+
+struct IndexTool {
+  fs::path program; // of the index's package of the tool's name; empty when there is none to use
+  std::string why;  // it has one that this machine cannot use: which, and the reason
+};
+
 // backends.md, "Running", step 1: each tool of a `commands` recipe, looked for in the build
 // environment's PATH (on Windows Visual Studio's, which holds nmake) and then in the user's;
 // `own` holds mud's CMake and Ninja, for a machine without them, and the Python it chose. A Meson
 // older than the library's own meson.build, in `source`, asks for is passed over. What the machine
-// lacks `from_index` may give: the program of the index's package of the tool's name, when there
-// is one, at the least version given (empty: any); an empty path when there is none.
+// lacks `from_index` may give, at the least version given (empty: any).
 Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
                                                    const std::vector<std::string>& tools,
                                                    const Compiler& compiler, const Tools& own,
                                                    const fs::path& source,
-                                                   const std::function<Result<fs::path>(
+                                                   const std::function<IndexTool(
                                                        const std::string&, const std::string&,
                                                        const std::string&)>& from_index) {
   const std::string paths[] = {build_environment(compiler)["PATH"],
@@ -473,10 +483,7 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
           ask.program = *program;
           ask.args = {"--version"};
           const auto answer = capture(ask);
-          const std::string version =
-              answer && answer->exit_code == 0
-                  ? answer->out.substr(0, answer->out.find_first_not_of("0123456789."))
-                  : std::string();
+          const std::string version = answer ? version_said(*answer) : std::string();
           if (!version.empty() && compare_versions(version, needed) < 0) {
             if (old.empty()) {
               old = program->string() + " is " + version;
@@ -491,19 +498,20 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
     if (!found.contains(tool) && (tool == "cmake" || tool == "ninja")) {
       found[tool] = tool == "cmake" ? own.cmake : own.ninja;
     }
+    std::string tried; // what came of the index's, when that has one
     if (!found.contains(tool)) {
-      auto built = from_index(tool, needed, old);
-      if (!built) {
-        return std::unexpected(built.error());
-      }
-      if (!built->empty()) {
-        found[tool] = std::move(*built);
+      IndexTool built = from_index(tool, needed, old);
+      if (!built.program.empty()) {
+        found[tool] = std::move(built.program);
         continue;
+      }
+      if (!built.why.empty()) {
+        tried = "; " + built.why;
       }
     }
     if (!found.contains(tool) && !needed.empty()) {
       return fail(ticked(name) + " needs " + ticked(tool) + " " + needed + " or newer" +
-                      (old.empty() ? ", which is not installed" : ", and " + old),
+                      (old.empty() ? ", which is not installed" : ", and " + old) + tried,
                   deps::new_meson_help(needed, current_os(), host_os_release(), !old.empty()));
     }
     if (!found.contains(tool)) {
@@ -511,7 +519,7 @@ Result<std::map<std::string, fs::path>> find_tools(std::string_view name,
       if (!passed_over.empty()) {
         help = passed_over.string() + " is an MSYS or Cygwin program, not a Windows one; " + help;
       }
-      return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed",
+      return fail(ticked(name) + " needs " + ticked(tool) + ", which is not installed" + tried,
                   std::move(help));
     }
   }
@@ -1055,9 +1063,10 @@ private:
   Result<EntryMeta> build_commands(const Build& build);
   // The program of the index's package `tool`, built for this machine, which has none that the
   // recipe of `name` can use (`old`, "/usr/bin/meson is 1.3.2", when it has an older one than the
-  // `needed`). Empty when the index has no such package.
-  Result<fs::path> tool_from_index(const std::string& name, const std::string& tool,
-                                   const std::string& needed, const std::string& old);
+  // `needed`). One that cannot be built here, or does not run, is no error: the library's build goes
+  // on as without it.
+  IndexTool tool_from_index(const std::string& name, const std::string& tool,
+                            const std::string& needed, const std::string& old);
   Result<EntryMeta> inspect_entry(const Build& build, const std::map<std::string, std::string>& env,
                                   const Roots& roots, CacheFindings findings,
                                   std::map<std::string, std::string> nested_machine = {});
@@ -3182,27 +3191,57 @@ bool Engine::uses_vulkan_sdk(const Build& build) const {
          });
 }
 
-Result<fs::path> Engine::tool_from_index(const std::string& name, const std::string& tool,
-                                         const std::string& needed, const std::string& old) {
+IndexTool Engine::tool_from_index(const std::string& name, const std::string& tool,
+                                  const std::string& needed, const std::string& old) {
   const IndexEntry* entry = index_.find(tool);
   if (entry == nullptr ||
       (!entry->systems.empty() &&
        std::ranges::find(entry->systems, host_system()) == entry->systems.end())) {
-    return fs::path();
+    return {};
   }
   if ((!needed.empty() && compare_versions(entry->version, needed) < 0) ||
       !building_tools_.insert(tool).second) {
-    return fs::path();
+    return {};
   }
   status("Using", tool + " " + entry->version + " from the index, which building " + ticked(name) +
                       " needs: " +
                       (old.empty() ? "this machine has none" : old + ", older than " + needed));
+  const auto unusable = [&](std::string_view reason) {
+    const std::size_t begin = std::min(reason.find_first_not_of(" \r\n"), reason.size());
+    std::string line(reason.substr(begin, reason.find_first_of("\r\n", begin) - begin));
+    line.erase(line.find_last_not_of(" .") + 1);
+    return IndexTool{{}, "the index's " + ticked(tool) + " cannot be used here: " + line};
+  };
   auto package = ensure(tool);
   building_tools_.erase(tool);
   if (!package) {
-    return std::unexpected(package.error());
+    return unusable(package.error().message);
   }
-  return find_program(tool, ((*package)->prefix / "bin").string()).value_or(fs::path());
+  auto program = find_program(tool, ((*package)->prefix / "bin").string());
+  if (!program) {
+    return unusable("it installs no program of that name");
+  }
+  // Built is not enough: a script needs its interpreter, at a version that it takes, where the
+  // recipe's commands look for it.
+  Command ask;
+  ask.program = *program;
+  ask.args = {"--version"};
+  ask.base_env = build_environment(compiler_);
+  const auto answer = capture(ask);
+  if (!answer) {
+    return unusable(answer.error().message);
+  }
+  if (answer->exit_code != 0) {
+    const std::string said = answer->err + "\n" + answer->out;
+    return unusable(said.find_first_not_of(" \r\n") != std::string::npos
+                        ? said
+                        : "`" + tool + " --version` exited with " + std::to_string(answer->exit_code));
+  }
+  if (const std::string version = needed.empty() ? "" : version_said(*answer);
+      !version.empty() && compare_versions(version, needed) < 0) { // mud.lock pins an older one
+    return unusable("it is " + version);
+  }
+  return {std::move(*program), {}};
 }
 
 // backends.md, "Running": the recipe's commands in the build folder, the install staged.
