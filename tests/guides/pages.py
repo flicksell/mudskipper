@@ -317,7 +317,7 @@ def failing_library(guide, block):
 @page("docs/adding-libraries.md", network=False)
 def adding_libraries(guide):
     files = libs.tinymath(guide)
-    guide.archive("tinymath-1.0.0", files)
+    guide.archive("tinyjson-1.0.0", libs.cmake_library("tinyjson"))
     recipe = ""
     for block in guide:
         heading = block.heading
@@ -330,17 +330,13 @@ def adding_libraries(guide):
                 guide.wrote()
                 guide.told("mud update")
         elif heading == "From an archive":
-            guide.new()
-            guide.write("src/main.cpp", libs.TINYMATH_MAIN)
             guide.play()
+            guide.write("src/main.cpp", libs.TINYMATH_MAIN.replace("tinymath", "tinyjson"))
             guide.expect("mud run", has="42")
         elif heading == "From a folder":
             if block.lang == "mud":
-                guide.new(where="beside")
-                guide.cwd = guide.cwd.parent
                 for path, text in libs.cmake_library("shapes").items():
-                    guide.write(f"shapes/{path}", text)
-                guide.run("cd hello")
+                    guide.write(f"../shapes/{path}", text)
                 guide.play()
             else:
                 guide.wrote()
@@ -465,28 +461,23 @@ def adopting(guide):
 def workspaces(guide):
     for block in guide:
         heading = block.heading
-        if heading == "Set one up" and block.lang == "text":
-            guide.new(None, "repo")
-            guide.told("mud new greet --lib")
-            guide.run("mkdir apps")
-            guide.run("cd apps")
-            guide.told("mud new app")
-            guide.run("cd ..")
-            guide.write("greet/include/greet/greet.hpp", "#pragma once\nint add(int a, int b);\n")
-            guide.write("greet/src/greet.cpp", "#include <greet/greet.hpp>\nint add(int a, int b) { return a + b; }\n")
-            guide.write("greet/tests/add.cpp", "#include <greet/greet.hpp>\nint main() { return add(2, 3) == 5 ? 0 : 1; }\n")
-            guide.write("apps/app/src/main.cpp", '#include <cstdio>\n#include <greet/greet.hpp>\nint main() { std::printf("%d\\n", add(2, 3)); }\n')
-            guide.played()
-            for path in re.findall(r"^( *)([\w./-]+)", block.text, re.M):
-                if path[1].count("/") and path[1].endswith("pp") and not list(guide.cwd.rglob(path[1].split("/")[-1])):
-                    guide.problem(path[1], "`mud new` does not make this file")
+        if heading == "Set one up" and block.lang == "mud":
+            manifest = next(block.text for block in guide.blocks if block.lang == "toml")
+            tree = next(block.text for block in guide.blocks if block.lang == "text")
+            guide.play()
+            guide.write("mud.toml", manifest)
+            # The page's tree, by the last part of each line.
+            for name in re.findall(r"^ *(?:[\w-]+/)*([\w.-]+)", tree, re.M):
+                if name != "repo" and not [path for path in guide.cwd.rglob(name)]:
+                    guide.problem(name, "`mud new` does not make this")
         elif heading == "Set one up":
-            guide.write("mud.toml", block.text)
-            guide.played()
+            guide.played()  # written and compared at the transcript below them
         elif heading == "Use one member in another":
-            guide.play() if block.lang == "mud" else guide.wrote()
+            if block.lang == "cpp":
+                guide.write("src/main.cpp")
+            else:
+                guide.play() if block.lang == "mud" else guide.wrote()
         elif heading == "Build, run and test":
-            guide.run("cd ../..")
             guide.play()
             guide.told("mud test", has="100% tests passed out of 1")
             guide.expect("mud test -p greet")

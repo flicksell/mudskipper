@@ -97,7 +97,7 @@ Everything `mud` generates goes into `.mud/`, but for `compile_commands.json`, w
 
 ## Add a library
 
-`mud search <text>` looks a library up in the index, and `mud add` adds it, or several at once:
+`mud search <text>` looks a library up in the [index](index.md#five-words-you-will-meet), the list of libraries that `mud` knows by name, and `mud add` adds it, or several at once:
 
 ```mud
 $ mud add fmt

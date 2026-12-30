@@ -287,10 +287,10 @@ class Guide:
         self.write(name, (self.cwd / name).read_text(encoding="utf-8") + "\n" + text)
 
     def wrote(self, name="mud.toml"):
-        """The page shows what is in a file that mud wrote: all of it, or a part."""
+        """The page shows what is in a file that mud wrote: all of it, or the lines it is about."""
         self.played()
         text = (self.cwd / name).read_text(encoding="utf-8").replace(self.url, "https://example.com")
-        if not quoted(self.block.text, text):
+        if not quoted(self.block.text.replace("\n", f"\n{ANY}\n"), text):
             self.problem(f"{name} has\n{self.block.text.rstrip()}", f"it has\n{text}")
 
     def named(self):

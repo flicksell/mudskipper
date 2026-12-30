@@ -28,8 +28,8 @@ Use `--branch <name>` or `--rev <40-character commit>` in place of `--tag`, or n
 ## From an archive
 
 ```mud
-$ mud add tinymath --url https://example.com/tinymath-1.0.0.tar.gz
-      Adding tinymath to dependencies
+$ mud add tinyjson --url https://example.com/tinyjson-1.0.0.tar.gz
+      Adding tinyjson to dependencies
 ```
 
 `mud` downloads the archive once and writes its SHA-256 into `mud.toml`; pass `--sha256 <hash>` to give the hash yourself. Zip files and tar files work, plain or compressed with gzip, bzip2, xz or zstd. A single folder at the top of the archive is stripped.

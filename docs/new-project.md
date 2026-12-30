@@ -126,7 +126,7 @@ debug-dependencies = true
 
 ## Custom CMake: `build.cmake`
 
-For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist:
+For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist. This one belongs to a program called `tool`: it writes the version of the package into a copy of `src/version.cpp.in`, and turns a sanitizer on in the `dev` profile:
 
 ```cmake
 configure_file("${MUD_PROJECT_DIR}/src/version.cpp.in" "${CMAKE_BINARY_DIR}/version.cpp" @ONLY)
@@ -168,7 +168,7 @@ A header-only library is an `INTERFACE` target, which takes no `PRIVATE` setting
 
 ### Programs that come with a library
 
-Some libraries bring a program that generates code: `protobuf` has `protoc`, `glslang` a compiler for shaders. `mud` builds it with the library, and its CMake target is a command you can run during the build:
+Some libraries bring a program that generates code: `protobuf` has `protoc`, `glslang` a compiler for shaders. `mud` builds it with the library, and its CMake target is a command you can run during the build. Here `tool` has `glslang` in its `[dependencies]` and a shader in `shaders/mesh.vert`:
 
 ```cmake
 add_custom_command(

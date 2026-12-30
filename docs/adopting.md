@@ -121,7 +121,7 @@ When a library from the store does not fit the project, the build stops, names t
 
 ## 4. Isolate the build
 
-When the last line says `no library from this machine`, delete the `from-machine` line, as the line above it says. From then on nothing can come from the machine again but the compiler and the platform:
+When the last line of a build says `no library from this machine`, as in step 2, delete the `from-machine` line from `mud.toml`, as the line above it says. After step 3, run `mud add zlib` again first. From then on nothing can come from the machine again but the compiler and the platform:
 
 ```mud
 $ mud build
@@ -149,7 +149,7 @@ What each state takes from where:
 
 ## Start isolated instead
 
-`mud init` configures the project once and lists what it found, so that the build is isolated from everything else at once:
+In place of steps 2 to 4, you can isolate the build from the start. In a project that has no `mud.toml` yet, `mud init` configures it once and lists what it found, and the build is isolated from everything else:
 
 ```mud
 $ mud init
