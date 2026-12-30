@@ -139,6 +139,12 @@ std::vector<MovesAlong> packages_along(const std::filesystem::path& project_root
 // "SDL2_mixer::SDL2_mixer" does not agree"), else empty.
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer);
 
+// What to say when CMake stops at a target that the project links and that the package of
+// `dependencies` it belongs to does not have: libevent::openssl of a libevent built without OpenSSL.
+// Empty when `output` says nothing of the kind.
+std::string missing_target_help(std::string_view output, const PackageNamer& namer,
+                                const std::set<std::string>& dependencies);
+
 // "7 packages from this machine and 2 files its configure downloads, with no hash"; empty for
 // nothing.
 std::string machine_use_text(std::size_t packages, std::size_t downloads);

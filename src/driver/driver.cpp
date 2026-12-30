@@ -2474,6 +2474,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       if (help.empty() && open && !graph.packages.empty()) {
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
       }
+      if (help.empty() && !graph.packages.empty()) {
+        help = missing_target_help(result->out + result->err, PackageNamer{},
+                                   dependency_names(package.manifest));
+      }
       if (help.empty()) {
         help = refused_version_help(configured_requests(build_dir), graph);
       }

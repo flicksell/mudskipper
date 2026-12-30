@@ -803,6 +803,25 @@ std::string mixed_copies_help(std::string_view output, const PackageNamer& namer
   return help;
 }
 
+std::string missing_target_help(std::string_view output, const PackageNamer& namer,
+                                const std::set<std::string>& dependencies) {
+  // "Target "app" links to:", an empty line, the target, an empty line, "but the target was not
+  // found." The lines are indented.
+  const std::size_t end = output.find("but the target was not found");
+  if (end == std::string_view::npos || !namer.map) return {};
+  std::string_view before = output.substr(0, end);
+  while (!before.empty() && std::isspace(static_cast<unsigned char>(before.back()))) {
+    before.remove_suffix(1);
+  }
+  const std::string_view target = before.substr(before.find_last_of(" \t\n") + 1);
+  const std::size_t colons = target.find("::");
+  if (colons == std::string_view::npos) return {};
+  const auto package = namer.package_for(target.substr(0, colons), MissingLookup::Kind::find_package);
+  if (!package || !dependencies.contains(*package)) return {};
+  return "the project links " + ticked(target) + ", which " + std::string(names::tool) + "'s " +
+         ticked(*package) + " does not have";
+}
+
 std::string machine_use_text(std::size_t packages, std::size_t downloads) {
   std::string text;
   if (packages > 0) {
