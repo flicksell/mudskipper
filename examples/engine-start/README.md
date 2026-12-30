@@ -2,6 +2,12 @@
 
 The first week of a game engine: a window, Vulkan, shaders, assets, physics, sound and tools, each from its own library and each used once. Direct3D 12 joins on Windows.
 
+On Linux, SDL needs the headers of the window system to build. On Debian and Ubuntu:
+
+```sh
+sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
+```
+
 `mud run` starts every part, runs two seconds of a ball that falls, says what each part found and stops. It opens no window, and a machine without a graphics card, a screen or a sound card passes too. On a Windows machine without a graphics card:
 
 ```mud
@@ -19,12 +25,6 @@ $ mud run
 ```
 
 `mud test` checks the parts one by one.
-
-On Linux, SDL needs the headers of the window system to build. On Debian and Ubuntu:
-
-```sh
-sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
-```
 
 | Part | Files | Libraries |
 |---|---|---|

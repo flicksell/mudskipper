@@ -82,6 +82,8 @@ $ mud run
 Hello from hello!
 ```
 
+On Windows the program is `hello.exe`, and there is one step more: `mud-no-window.cpp`, a small file of `mud`'s own. With it, a program that fails ends with its message and opens no window.
+
 `mud` uses a CMake and a Ninja of its own, downloaded the first time it builds anything. `isolated` says that the build took nothing from your machine but the compiler and the system's own libraries, so it does not depend on what else is installed. [Projects with their own CMake files](adopting.md) can also take libraries from the machine, and their last line then says so.
 
 `mud new` made these files:

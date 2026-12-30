@@ -115,12 +115,12 @@ sqlite3 = "3"
 
 [dependencies.drogon]
 version = "1"
-options = { BUILD_ORM = true, BUILD_SQLITE = true }
+options = { BUILD_ORM = true, BUILD_SQLITE = true, BUILD_MYSQL = false }
 ```
 
 Your `options` are merged with those of the index entry, and yours win. Changing one builds the library again under the new settings; the old build stays in the store for projects that use it.
 
-A library also finds the optional libraries that your project names. Drogon looks SQLite up as optional, so it gets SQLite because `sqlite3` is in `[dependencies]` here.
+A library also finds the optional libraries that your project names. Drogon looks SQLite up as optional, so it gets SQLite because `sqlite3` is in `[dependencies]` here. It looks for MySQL in a way that `mud` cannot answer: on a machine that has MySQL installed, the build would stop and name what it found there. So the option for it is off here.
 
 `mud` turns off a library's shared build and its own tests, examples, benchmarks, documentation and command-line tools. `mud build -v` shows what it turned off. To keep one of them, set its option to `true`; to keep them all, set `trim = false`.
 

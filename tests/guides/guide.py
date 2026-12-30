@@ -39,7 +39,7 @@ RULES = [
     (re.compile(r"\x1b\[[0-9;]*m|[ \t\r]+$", re.M), ""),
     # The pages show a Mac's names of files. On Windows an object is .obj, a program .exe, a static
     # library x.lib, and Ninja writes paths with a backslash.
-    *([(re.compile(r"(?<=[\w.])\\(?=[\w.])"), "/"),
+    *([(re.compile(r"(?<=[\w.:;~#&)])\\(?=[\w.])"), "/"),
        (re.compile(r"\.obj\b"), ".o"),
        (re.compile(r"\blib/(?!lib)([\w-]+)\.lib\b"), r"lib/lib\1.a"),
        (re.compile(r"(\bbin/[\w-]+|CXX executable [\w-]+|CXX shared library [\w-]+)\.exe\b"), r"\1")] if WINDOWS else []),
@@ -72,6 +72,10 @@ SIDE_BY_SIDE = re.compile(r"\[\*/| Downloading ")
 def plain(text):
     for pattern, by in RULES:
         text = pattern.sub(by, text)
+    if WINDOWS:  # a source of mud's own for each program, as docs/getting-started.md says
+        own = len(re.findall(r"^\[\*/.*mud-no-window", text, re.M))
+        text = re.sub(r"^\[\*/.*mud-no-window.*\n", "", text, flags=re.M)
+        text = re.sub(r"^\[\*/(\d+)\]", lambda step: f"[*/{int(step[1]) - own}]", text, flags=re.M)
     # What runs side by side ends in any order.
     lines, together = [], []
     for line in [*text.split("\n"), None]:
@@ -127,7 +131,7 @@ class Guide:
         self.work.mkdir()
         self.cwd = self.work
         self.env = {name: value for name, value in os.environ.items()
-                    if not re.match(r"MUD_|CC$|CXX$|C(XX)?FLAGS$|CMAKE_|GIT_", name)}
+                    if not re.match(r"MUD_|PSModulePath$|CC$|CXX$|C(XX)?FLAGS$|CMAKE_|GIT_", name)}
         # A new user: nothing in the home folder but git's settings.
         self.env.update(HOME=str(home), USERPROFILE=str(home), LOCALAPPDATA=str(home / "AppData" / "Local"),
                         NO_COLOR="1", PATH=str(self.mud.parent) + os.pathsep + os.environ["PATH"])

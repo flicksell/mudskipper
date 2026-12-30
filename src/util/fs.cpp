@@ -74,7 +74,7 @@ std::string long_path_help(const std::filesystem::path& path, std::size_t most) 
   if (const std::size_t length = path.native().size(); length > most) {
     return (length >= longest_folder
                 ? "the path has " + std::to_string(length) + " characters"
-                : "the folder's path has " + std::to_string(length) +
+                : "the build folder's path has " + std::to_string(length) +
                       " characters, and the files that CMake makes in it have about 100 more") +
            ", but Windows' programs stop at 260: use a folder with a shorter path, such as one "
            "below C:\\src";

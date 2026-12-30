@@ -121,8 +121,10 @@ error: cannot write C:\work\app\.mud\build\dev\build.ninja: the process cannot a
 
 ```text
 error: configuring `app` failed
-  help: the folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
+  help: the build folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
 ```
+
+**Cause:** the build folder is `.mud\build\dev` in the project's folder, and Windows' programs refuse a longer path.
 
 **Fix:** move the project to a folder with a shorter path: under 145 characters, CMake's check of the compiler has the room it needs (with `--toolchain`, whose build folder is deeper, keep it shorter still). The compiler keeps to this limit also where Windows itself is set to allow longer paths. When the path is below `%LOCALAPPDATA%\mud`, set `MUD_HOME` to a short folder, such as `C:\mud`.
 

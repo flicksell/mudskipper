@@ -61,7 +61,9 @@ def machine_zlib(guide):
         out, code = guide.run(f"& '{vcpkg}\\vcpkg.exe' install zlib:x64-windows")
         if code:
             raise Problem(f"vcpkg does not install zlib:\n{out}")
-        prefix = f"{vcpkg}\\installed\\x64-windows"
+        # Away from vcpkg, which mud knows by its folder: as somebody installed it.
+        prefix = str(guide.root / "installed")
+        shutil.copytree(f"{vcpkg}\\installed\\x64-windows", prefix, dirs_exist_ok=True)
         guide.env["CMAKE_PREFIX_PATH"] = prefix
         guide.env["PATH"] = f"{prefix}\\bin;" + guide.env["PATH"]
 
@@ -674,9 +676,10 @@ def too_long(guide, block):
     if not WINDOWS:
         return guide.leave("for Windows")
     guide.new(None)
-    while len(str(guide.cwd)) + 30 < 195 - 4:
+    parent = 195 - len("\\app\\.mud\\build\\dev")
+    while len(str(guide.cwd)) + 30 < parent:
         guide.cwd /= "a-folder-with-a-long-name"
-    guide.cwd /= "x" * (195 - 5 - len(str(guide.cwd)))
+    guide.cwd /= "x" * (parent - 1 - len(str(guide.cwd)))
     guide.cwd.mkdir(parents=True)
     guide.expect("mud new app")
     guide.run("cd app")
@@ -999,8 +1002,6 @@ def cross_platform(guide):
                 guide.leave("needs the cross compiler that the page names")
             elif block.lang == "cmake":
                 guide.new("mud new crossed")
-                guide.expect("mud add fmt")
-                guide.write("src/main.cpp", libs.FMT_MAIN)
                 guide.write(guide.named())
             elif block.lang == "mud":
                 guide.play()
@@ -1014,7 +1015,7 @@ def cross_platform(guide):
                     guide.problem(line, "the page no longer says this")
                 documented_packages(guide, "sudo apt install qemu-user")
                 guide.write("cmake/arm64.cmake", file.read_text(encoding="utf-8") + line + "\n")
-                guide.expect("mud run", has="hello from fmt")
+                guide.expect("mud run", has="Hello from crossed!")
         elif heading == "Android":
             if not guide.env.get("ANDROID_NDK_HOME"):
                 guide.leave("needs the NDK")
@@ -1079,6 +1080,11 @@ def compilers(guide):
         elif WINDOWS and not os.path.exists("C:/Program Files/LLVM/bin/clang-cl.exe"):
             guide.leave("needs LLVM")
             continue
+        elif WINDOWS:
+            out, _ = guide.run(block.text.strip())
+            if "STL1000" in out:
+                guide.leave("this machine's Clang is too old for its Visual Studio, as the page says one can be")
+                continue
         guide.sh()
 
 
@@ -1151,6 +1157,8 @@ def example(name):
         shutil.copytree(REPO / "examples" / name, folder, dirs_exist_ok=True)
         if name == "existing-cmake":
             machine_zlib(guide)
+        if name == "drogon-api":
+            documented_packages(guide, "sudo apt install uuid-dev")
         for block in guide:
             if block.lang == "sh" and "curl" in block.text:
                 with guide.background("mud run", "http://127.0.0.1:8080/notes"):
