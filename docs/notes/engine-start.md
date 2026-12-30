@@ -50,7 +50,10 @@ macOS has no Vulkan of its own; `moltenvk` puts it on top of Metal. Neither the 
 
 `directx-headers` in `[dependencies]` is built on Windows and left out elsewhere. Guard the code with `#ifdef _WIN32`, and link `d3d12` and `dxgi` in `build.cmake`. A machine without a graphics card still has WARP, the software adapter of Windows: the example asks for it last, and GitHub's Windows machines run it.
 
-HLSL: `dxc` compiles it to DXIL for Direct3D 12 and to SPIR-V for Vulkan, as a program that `build.cmake` runs (`COMMAND dxc::dxc`) and as a library for hot reload. It is a fork of LLVM, so its first build takes about 20 minutes on a machine with 4 processors, and twice that on Windows, once for debug and once for release. The example leaves it out for that reason. The `dxc` of the Windows SDK is older and needs no build. For Vulkan alone, `shaderc` takes HLSL too.
+HLSL: `shaderc` compiles it to SPIR-V for Vulkan. DXIL, which Direct3D 12 takes, is made by `dxc` alone:
+
+- **On Windows,** use the one of the Windows SDK from `build.cmake`, or a newer [release](https://github.com/microsoft/DirectXShaderCompiler/releases). `mud` leaves the index's out there: its build needs a part of Visual Studio, the DIA SDK, that `mud` does not let a library use yet.
+- **On Linux and macOS,** `mud add dxc` builds it, as a program (`COMMAND dxc::dxc`) and a library. It is a fork of LLVM, so the first build takes about 20 minutes on a machine with 4 processors. The example leaves it out for that reason.
 
 ## Shaders
 
