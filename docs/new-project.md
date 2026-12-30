@@ -115,7 +115,7 @@ Each kind of table replaces the automatic search for its own kind: with one `[[b
 
 MSVC cannot link debug and release code together, so there a library is always built for the same runtime as your own code.
 
-On every system the two are separate builds of each library, side by side in the store. So the first `mud build --release` builds the libraries once more, and after that you can go from one to the other without waiting.
+On every system the two are separate builds of each library, side by side in the [store](how-it-works.md#the-store), the folder in which `mud` keeps what it has built. So the first `mud build --release` builds the libraries once more, and after that you can go from one to the other without waiting.
 
 Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for it in `mud.toml`; every library is then built once more:
 
@@ -182,7 +182,7 @@ target_sources(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/mesh.vert.h")
 target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}")
 ```
 
-The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
+The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. On Windows the store is `%LOCALAPPDATA%\mud\store`. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
 
 ### Settings for `build.cmake`
 

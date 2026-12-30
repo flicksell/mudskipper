@@ -57,10 +57,10 @@ zlib = "*"
 
 ### Which version you get
 
-You get the version you write. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
+You get the version you write, or the next higher one when the index does not have it. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
 
 ```
-     Raising fmt 12.0.0 to 12.2.1, which mylib asks for
+     Raising zlib 1.3.1 to 1.4, which mylib asks for
 ```
 
 So each version is the lowest one that works for whoever wrote it, and the highest of them is built. `mud.lock` keeps the result.

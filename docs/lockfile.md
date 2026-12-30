@@ -67,6 +67,7 @@ The first time a machine sees a pinned commit, `mud` asks the repository whether
 ## Errors
 
 - **Written by a newer `mud`**: build a newer `mud`.
-- **Not valid**: after a merge conflict, for example. Delete the file and build. This pins every library again, at the versions the index has, so compare the result with the old file.
+- **A merge conflict**: take one side whole with `git checkout --ours mud.lock`, or `--theirs`, and build. `mud` adds the pins that side lacks and keeps the others.
+- **Not valid** for another reason: take the file back from git. If you have no good copy, delete it and build. This pins every library again, at the versions the index has now.
 
-Both exit with 2. The exact format is specified in the [lockfile contract](contracts/lockfile.md).
+All three exit with 2. The exact format is specified in the [lockfile contract](contracts/lockfile.md).

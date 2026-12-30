@@ -341,7 +341,7 @@ error: <message>
 
 The message is one line, starts lower-case and has no trailing full stop. The help line is omitted when there is nothing useful to say. A suggestion ("did you mean `warnings`?") goes on the help line: for a mistyped key, command, flag, help topic or dependency, the known name within two edits of it.
 
-- `mud.toml` is named from the current folder when it is in it or below (`mud.toml:7: ...`), else by its whole path.
+- `mud.toml` and `mud.lock` are named from the current folder when they are in it or below (`mud.toml:7: ...`), else by their whole path.
 - When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection; if you use a proxy, check HTTPS_PROXY too`, unless the error has another.
 - When a native package does not build because a header or a library is not found, and a library of the index has it that is no dependency yet, the help is ``` `fmt/format.h` belongs to `fmt`: mud add fmt ```.
 

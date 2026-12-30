@@ -2,7 +2,7 @@
 
 `mud` does not replace CMake: it runs it. Your `CMakeLists.txt` stays the build, and `mud` supplies the libraries, so there is nothing to port.
 
-This guide builds a CMake project without changing its files, moves its libraries into `mud`'s store one at a time, and shows how to go back. You can stop after any step: each one leaves a project that builds.
+This guide builds a CMake project without changing its files, moves its libraries one at a time into `mud`'s [store](how-it-works.md#the-store), where each is built once for all your projects, and shows how to go back. You can stop after any step: each one leaves a project that builds.
 
 The example, `viewer`, uses the zlib that is installed on the machine. The output is from a Mac, whose SDK has one:
 
@@ -194,6 +194,9 @@ A library in the project's own tree, built with `add_subdirectory`, works as it 
 $ mud build
  Configuring fc v0.1.0 (dev)
        Using tinymath v1.0.0, declared at CMakeLists.txt:4
+    Fetching tinymath v1.0.0
+   Resolving tinymath v1.0.0
+    Building tinymath v1.0.0
  Configuring fc v0.1.0 (dev)
     Building fc v0.1.0 (dev)
 [1/2] Building CXX object main.cpp.o

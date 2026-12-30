@@ -67,7 +67,7 @@ options = { GREETER_WITH_ICU = false, GREETER_INSTALL = true }
 targets = ["greeter::core"]
 ```
 
-**It needs something you do not want.** Turn the feature off with the library's own CMake option, in `options`. The option's name is in the library's `CMakeLists.txt`, under `~/.mud/src/<name>-*/`.
+**It needs something you do not want.** Turn the feature off with the library's own CMake option, in `options`. The option's name is in the library's `CMakeLists.txt`, under `~/.mud/src/<name>-*/` (on Windows, `%LOCALAPPDATA%\mud\src\<name>-*\`).
 
 **It installs a shared library.**
 

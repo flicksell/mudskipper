@@ -482,7 +482,7 @@ Result<Lockfile> load_lockfile_at(const std::filesystem::path& path) {
   if (!text) {
     return std::unexpected(std::move(text.error()));
   }
-  return parse_lockfile(*text, path.string());
+  return parse_lockfile(*text, as_named(path).string());
 }
 
 Result<bool> save_lockfile(const std::filesystem::path& project_root, const Lockfile& lockfile) {

@@ -1,0 +1,77 @@
+name: Guides
+
+# The pages of the documents, played as their readers play them: tests/guides/play.py types their
+# commands in order, writes the files they show and compares what mud prints with what they show.
+# Started by hand, before a release and after a page was rewritten. The pages that need no network
+# are in every run of the CI too (tests/e2e/test_guides.py).
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Pages to play, separated by spaces, in one job for each system (default: all of them)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guides-${{ github.ref }}
+
+jobs:
+  pages:
+    name: ${{ matrix.part }} on ${{ matrix.system }}
+    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-24.04' || 'windows-2025' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [Linux, Windows]
+        part: ${{ fromJSON(inputs.only && '["Chosen"]' || '["Projects", "Systems", "Examples"]') }}
+    env:
+      PAGES: >-
+        ${{ inputs.only || matrix.part == 'Examples' && 'examples' ||
+        matrix.part == 'Systems' && 'docs/troubleshooting.md docs/cross-platform.md docs/compilers.md docs/platforms.md' ||
+        'README.md docs/getting-started.md docs/new-project.md docs/dependencies.md docs/adding-libraries.md docs/adopting.md docs/workspaces.md docs/continuous-integration.md docs/examples.md' }}
+      GH_TOKEN: ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-mud
+
+      # The reader says yes to apt, and has the zlib that a page takes from the machine.
+      - name: The machine (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          echo 'APT::Get::Assume-Yes "true";' | sudo tee /etc/apt/apt.conf.d/90yes
+          sudo apt-get update -qq
+          sudo apt-get install -qq zlib1g-dev
+      - name: Emscripten
+        if: runner.os == 'Linux' && contains(env.PAGES, 'cross-platform')
+        run: |
+          git clone --quiet --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$HOME/emsdk"
+          test "$(git -C "$HOME/emsdk" rev-parse HEAD)" = 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
+          "$HOME/emsdk/emsdk" install 7.0.5
+          "$HOME/emsdk/emsdk" activate 7.0.5
+          echo "EMSDK=$HOME/emsdk" >> "$GITHUB_ENV"
+
+      - name: Play the pages
+        if: runner.os == 'Linux'
+        run: |
+          # shellcheck disable=SC2086
+          python3 tests/guides/play.py --mud build/mud --out transcripts $PAGES
+      # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
+      - name: Play the pages (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force D:\g | Out-Null
+          python tests/guides/play.py --mud build/mud.exe --out transcripts --scratch D:\g $env:PAGES.Split(" ")
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: transcripts of ${{ matrix.part }} on ${{ matrix.system }}
+          path: transcripts
+          retention-days: 30

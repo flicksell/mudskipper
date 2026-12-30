@@ -15,6 +15,9 @@
 namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
+// `path`, of a file of the project, as messages name it: from the current folder when it is in it
+// or below, else whole.
+std::filesystem::path as_named(const std::filesystem::path& path);
 
 namespace internal {
 // What this process has done so far, for the tests of what a step costs: how many files it read

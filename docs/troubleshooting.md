@@ -90,7 +90,7 @@ error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses 
 ### A merge conflict in `mud.lock`
 
 ```text
-error: mud.lock:4: git left a merge conflict here, which is not resolved
+error: mud.lock:5: git left a merge conflict here, which is not resolved
   help: take one side whole with `git checkout --ours mud.lock` (or `--theirs`), then build: mud adds the pins it lacks
 ```
 

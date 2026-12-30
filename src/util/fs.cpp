@@ -85,6 +85,14 @@ std::string long_path_help(const std::filesystem::path& path, std::size_t most) 
   return {};
 }
 
+std::filesystem::path as_named(const std::filesystem::path& path) {
+  std::error_code error;
+  const std::filesystem::path here = std::filesystem::current_path(error);
+  const std::filesystem::path relative = error ? std::filesystem::path() : path.lexically_relative(here);
+  const bool below = !relative.empty() && *relative.begin() != "..";
+  return below ? relative : path;
+}
+
 Result<std::string> read_file(const std::filesystem::path& path) {
   ++files_read;
   std::error_code ignored;
