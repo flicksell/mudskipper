@@ -105,21 +105,6 @@ setup = { windows = [
 from = "game"
 
 [[project]]
-name = "monetdb"
-repo = "https://github.com/MonetDB/MonetDB"
-tag = "Dec2025_11"
-systems = ["windows"]
-size = "large"
-tests = false
-setup = { windows = [
-  "choco install -y --no-progress winflexbison3",
-  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows libiconv bzip2 geos libxml2 pcre2 zlib getopt openssl",
-  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
-] }
-from = "database"
-
-[[project]]
 name = "exiv2"
 repo = "https://github.com/Exiv2/exiv2"
 tag = "v0.28.9"
@@ -144,9 +129,9 @@ size = "medium"
 root = "neo"
 tests = false
 setup = { windows = [
-  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows sdl2 openal-soft curl",
-  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+  "git clone -q --depth 1 https://github.com/dhewm/dhewm3-libs C:/dhewm3-libs",
+  "echo CMAKE_PREFIX_PATH=C:/dhewm3-libs/x86_64-w64-mingw32 >> \"$SWEEP_ENV\"",
+  "printf '%s\n' OPENALDIR=C:/dhewm3-libs/x86_64-w64-mingw32 SDL2DIR=C:/dhewm3-libs/x86_64-w64-mingw32 >> \"$SWEEP_ENV\"",
 ], macos = [
   "brew install -q sdl2 openal-soft",
   "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openal-soft)\" >> \"$SWEEP_ENV\"",
@@ -180,7 +165,7 @@ size = "medium"
 setup = { windows = [
   "choco install -y --no-progress winflexbison3",
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib libevent boost-algorithm boost-chrono boost-date-time boost-filesystem boost-locale boost-numeric-conversion boost-program-options boost-random boost-scope-exit boost-smart-ptr boost-test boost-thread boost-tokenizer boost-uuid",
+  "C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib libevent boost-algorithm boost-chrono boost-date-time boost-filesystem boost-locale boost-numeric-conversion boost-program-options boost-random boost-scope-exit boost-smart-ptr boost-test boost-thread boost-tokenizer boost-uuid boost-format",
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ], macos = [
   "brew install -q boost libevent openssl@3 bison",
@@ -198,7 +183,7 @@ tests = false
 run = ["--bin", "openrct2-cli", "--", "--version"]
 setup = { windows = [
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows sdl2 freetype libpng libzip zlib zstd curl openssl nlohmann-json speexdsp flac libogg libvorbis icu",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows sdl2 freetype libpng libzip zlib zstd curl openssl nlohmann-json speexdsp libflac libogg libvorbis icu",
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "new"
@@ -248,12 +233,10 @@ from = "emulator"
 name = "julius"
 repo = "https://github.com/bvschaik/julius"
 tag = "v1.8.0"
-systems = ["windows", "macos"]
+systems = ["macos"]
 size = "small"
 tests = false
-setup = { windows = [
-  "mkdir -p ext/SDL2 && cd ext/SDL2 && curl -sfLO https://github.com/libsdl-org/SDL/releases/download/release-2.32.8/SDL2-devel-2.32.8-VC.zip && curl -sfLO https://github.com/libsdl-org/SDL_mixer/releases/download/release-2.8.1/SDL2_mixer-devel-2.8.1-VC.zip && for z in *.zip; do 7z x -y $z > /dev/null; done && rm *.zip && ls",
-], macos = [
+setup = { macos = [
   "brew install -q sdl2 sdl2_mixer libpng",
 ] }
 from = "game"
@@ -408,3 +391,33 @@ setup = { macos = [
   "brew install -q xz lzo libpng",
 ] }
 from = "game"
+
+[[project]]
+name = "luanti"
+repo = "https://github.com/luanti-org/luanti"
+tag = "5.18.1"
+systems = ["windows"]
+size = "large"
+tests = false
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib zstd curl[ssl] openal-soft libvorbis libogg libjpeg-turbo sqlite3 freetype luajit gmp jsoncpp gettext[tools] sdl2",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+name = "zeal"
+repo = "https://github.com/zealdocs/zeal"
+tag = "v0.9.2"
+systems = ["windows"]
+size = "large"
+tests = false
+setup = { windows = [
+  "python -m pip install -q aqtinstall",
+  "python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -m qtpositioning qtwebchannel qtwebengine -O C:/Qt",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"

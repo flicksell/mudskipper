@@ -1997,7 +1997,13 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   // own that includes it. Each profile has other builds of the libraries, and a shared file that
   // names them would configure the project again at every step from one profile to the other.
   fs::path project_include = dir / "gen" / wrapped_file;
-  std::string first_text = wrapped ? search_first_text(searched_first) : std::string();
+  std::vector<fs::path> needed;
+  for (const ResolvedPackage& dep : graph.packages) {
+    if (!dep.in_tree && std::ranges::find(searched_first, dep.prefix) == searched_first.end()) {
+      needed.push_back(dep.prefix);
+    }
+  }
+  std::string first_text = wrapped ? search_first_text(searched_first, needed) : std::string();
   if (!first_text.empty()) {
     first_text += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/../gen/" + std::string(wrapped_file) + "\")\n";
     project_include = dir / "toolchain" / (profile_name + "-first.cmake");

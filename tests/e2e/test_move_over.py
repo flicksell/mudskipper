@@ -284,6 +284,25 @@ class MoveOver(MudTestCase):
                 self.assertIn("nothing in the project's build uses it",
                               self.mud("build", cwd=project, env=env).err)
 
+    def test_the_headers_of_what_a_moved_library_needs(self):
+        """finch moves alone, and the project takes its tern through it: it is compiled with that
+        tern's header, not with the one in the package manager's folder (libheif: libpng, zlib)."""
+        env = self.machine()
+        url, rev = self.lib_repo("mv-finch", tag="v1")
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "tag": "v1",
+                                               "rev": rev}})
+        project = self.make_project("through", {
+            "CMakeLists.txt": HEAD + "find_package(finch REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE finch::finch)\n"
+                              f'target_include_directories(app PRIVATE "{self.prefix.as_posix()}/include")\n',
+            "main.cpp": "#include <finch.h>\n#include <tern.h>\n#ifdef TERN_OF_THE_MACHINE\n"
+                        "#error \"the machine's\"\n#endif\n#include <cstdio>\n"
+                        "int main() { std::printf(\"%d\\n\", tern_origin()); }\n"})
+        self.assertOk(self.mud("add", "finch", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n", msg=repr(ran))
+
     @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
     def test_a_library_only_the_store_needs(self):
         """finch was built against the store's tern and names it `-ltern`: the project, which moved

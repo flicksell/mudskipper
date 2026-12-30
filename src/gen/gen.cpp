@@ -626,7 +626,8 @@ std::string config_text(const Package& package, const DependencyLinks& links) {
 
 } // namespace
 
-std::string search_first_text(const std::vector<std::filesystem::path>& prefixes) {
+std::string search_first_text(const std::vector<std::filesystem::path>& prefixes,
+                              const std::vector<std::filesystem::path>& needed) {
 #ifdef _WIN32
   const std::string include = "-I";
   const std::string library = "-LIBPATH:";
@@ -677,10 +678,14 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
            "\n  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)\n";
   }
   std::string folders;
-  for (const std::filesystem::path& prefix : prefixes) {
-    std::error_code ignored;
-    if (!std::filesystem::is_directory(prefix / "include", ignored)) continue;
-    folders += "\n  " + cmake_quoted((prefix / "include").generic_string());
+  std::size_t own = 0;
+  for (const auto* list : {&prefixes, &needed}) {
+    for (const std::filesystem::path& prefix : *list) {
+      std::error_code ignored;
+      if (!std::filesystem::is_directory(prefix / "include", ignored)) continue;
+      folders += "\n  " + cmake_quoted((prefix / "include").generic_string());
+      if (list == &prefixes) ++own;
+    }
   }
   if (!folders.empty()) {
     out += R"(
@@ -688,7 +693,9 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
 # a dependency's too, and what a target is given comes before the flags above. A target that is
 # given such a folder, by itself or by what it links, gets the dependency's folder before it, both
 # as system folders: a plain -I comes before every one of those, with Visual C++ too. Not a target that links this
-# machine's copy of the dependency, whose headers it needs.
+# machine's copy of the dependency, whose headers it needs. The first `own` folders are the
+# dependencies'; the others are of what those were built against, which a target has to link (the
+# zlib of a libpng that has moved, for a target that includes zlib.h too).
 function(_mud_library_stem out file)
   get_filename_component(name "${file}" NAME)
   string(REGEX REPLACE "^lib|([.][0-9]+)*[.](a|so|dylib|tbd)([.][0-9]+)*$" "" name "${name}")
@@ -698,7 +705,7 @@ function(_mud_library_stem out file)
   endif()
   set(${out} "${name}" PARENT_SCOPE)
 endfunction()
-function(_mud_shared_folders)
+function(_mud_shared_folders own)
   set(count 0)
   foreach(folder IN LISTS ARGN)
     file(GLOB headers_${count} RELATIVE "${folder}" "${folder}/*")
@@ -767,17 +774,20 @@ function(_mud_shared_folders)
       set(shared "")
       set(i 0)
       while(i LESS count)
-        list(GET ARGN ${i} own)
+        list(GET ARGN ${i} first_folder)
         set(machine FALSE)
+        set(linked_here FALSE)
         foreach(library IN LISTS linked)
           _mud_library_stem(stem "${library}")
           cmake_path(IS_PREFIX prefix_${i} "${library}" NORMALIZE ours)
-          if(stem IN_LIST stems_${i} AND NOT ours)
+          if(ours)
+            set(linked_here TRUE)
+          elseif(stem IN_LIST stems_${i})
             set(machine TRUE)
           endif()
         endforeach()
         foreach(folder IN LISTS given)
-          if(machine OR NOT IS_ABSOLUTE "${folder}" OR folder IN_LIST ARGN)
+          if(machine OR (i GREATER_EQUAL own AND NOT linked_here) OR NOT IS_ABSOLUTE "${folder}" OR folder IN_LIST ARGN)
             continue()
           endif()
           cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${folder}" NORMALIZE in_source)
@@ -787,7 +797,7 @@ function(_mud_shared_folders)
           endif()
           foreach(header IN LISTS headers_${i})
             if(EXISTS "${folder}/${header}")
-              list(APPEND first "${own}/.") # so written, it is mud's doing and no sign of use
+              list(APPEND first "${first_folder}/.") # so written, it is mud's doing and no sign of use
               list(APPEND shared "${folder}")
               break()
             endif()
@@ -806,7 +816,7 @@ endfunction()
 get_property(_mud_deferred GLOBAL PROPERTY _MUD_SHARED_FOLDERS)
 if(NOT _mud_deferred)
   set_property(GLOBAL PROPERTY _MUD_SHARED_FOLDERS TRUE)
-  cmake_language(DEFER CALL _mud_shared_folders)" + folders + R"()
+  cmake_language(DEFER CALL _mud_shared_folders )" + std::to_string(own) + folders + R"()
 endif()
 unset(_mud_deferred)
 )";
