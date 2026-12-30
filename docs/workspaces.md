@@ -28,7 +28,19 @@ members = ["greet", "apps/*"]
 
 `apps/*` stands for every folder in `apps/` that has a `mud.toml`. `exclude = ["apps/old"]` leaves one out. The root can be a package as well: put `[package]` in the same file.
 
-`mud new greet --lib` and `mud new app` create the packages; add them to `members` yourself.
+`mud new` creates the packages. It does not change `members`: `greet` is in the list above, and `apps/*` covers `app`.
+
+```mud
+$ mkdir repo
+$ cd repo
+$ mud new greet --lib
+    Creating library `greet`
+$ mkdir apps
+$ cd apps
+$ mud new app
+    Creating application `app`
+$ cd ..
+```
 
 ## Use one member in another
 
@@ -46,9 +58,24 @@ $ mud add greet
 greet = { path = "../../greet" }
 ```
 
+Then use it in the program, `apps/app/src/main.cpp`:
+
+```cpp
+#include <greet/greet.hpp>
+
+#include <iostream>
+
+int main() {
+  std::cout << greet::add(2, 3) << "\n";
+}
+```
+
 ## Build, run and test
 
+In the folder of the workspace:
+
 ```mud
+$ cd ../..
 $ mud build
  Configuring workspace (dev)
     Building workspace (dev)

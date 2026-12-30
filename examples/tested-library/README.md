@@ -11,6 +11,8 @@ $ mud test
 2/2 Test #2: refuse ...........................   Passed    0.27 sec
 
 100% tests passed out of 2
+
+Total Test time (real) =   0.55 sec
 ```
 
 `mud test refuse` runs one of them.

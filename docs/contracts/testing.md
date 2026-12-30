@@ -13,6 +13,7 @@ The tests decide whether a change is correct. A workstream is not done until its
 | End to end | `tests/e2e/test_*.py` | Python 3 standard library `unittest` | The real `mud` binary on fixture projects and fixture libraries |
 | Library corpus | `tests/corpus/run.py` | Python 3 standard library | Real libraries from `corpus/libraries.toml`. Not part of `ctest`; needs the network |
 | Adoption | `tests/adoption/projects.py` | Python 3 standard library | Real projects moved to `mud` a step at a time, beside plain CMake ("Adoption workflow", below). Not part of `ctest`; needs the network |
+| Guides | `tests/guides/play.py` | Python 3 standard library | The pages of the documents, played as their readers play them ("The pages", below). Those that need no network are part of the end-to-end tests (`test_guides.py`); the rest is `guides.yml`, started by hand |
 | Another system | `tests/e2e/test_cross.py` | Python 3 standard library `unittest` | fmt and zlib built with a toolchain file for Linux arm64 and for Emscripten, and run; and projects that run programs of their own (`tests/fixtures/generators/`). Skipped unless `MUD_TEST_CROSS` names the case, as `.github/workflows/cross.yml` does, started by hand: it installs the compilers. `test_toolchain_target.py` tests the same rules in every CI run, with a file that names this machine's system |
 | Project corpus | `tests/sweep/run.py` | Python 3 standard library | Real CMake projects from `tests/sweep/projects.toml` in wrapped mode, beside plain CMake. Not part of `ctest`; needs the network |
 | Speed | `tests/sweep/speed.py` | Python 3 standard library | What `mud` adds to the configure and the builds of a few of those projects, timed beside plain CMake (`speed.yml`, started by hand). Not part of `ctest`; needs the network. That a cost stays gone is a matter of the other suites, which count what it was made of (files read, folders gone through, configures) and time nothing |
@@ -34,6 +35,15 @@ CTest runs two tests: `unit` (the `mud_unit` binary) and `e2e` (`python3 tests/e
 In CI, `.github/actions/build-mud` builds `mud` for every workflow but the release and the compiler matrix, through ccache with the cache kept between runs. ccache takes an object only when the compiler, its arguments and the content of the source and of each header are the same, so an old cache costs time and never a wrong binary. A push to `main` fills the caches that all branches start from; a branch adds its own, which only that branch reads, and a pull request adds none. Windows is built in one job, whose binaries the test jobs take.
 
 Both need `git` on the machine from milestone 1 on, as `mud` itself does for a git dependency.
+
+## The pages
+
+`tests/guides/play.py` takes `README.md`, a page of `docs/` or the `README.md` of an example, types its commands in order in a new folder with a new home folder, writes the files it shows, and compares what `mud` prints with what the page shows. It reads the code blocks with the function that the site's own check uses (`code_blocks` in `site/build.py`).
+
+- **Nothing on a page is changed for the test.** What a page takes as given is made by `pages.py`: a library at `https://example.com`, a project that is there already, the situation of an error.
+- **Every line counts.** Where a page has `...`, some lines or a part of one are left out. What differs from day to day and from machine to machine (times, versions, paths, hashes, the names of files on Windows, the order of what runs side by side) is allowed for by the rules at the top of `guide.py`, which hold for every line of every page. A line that differs is no reason for a new rule: the page is wrong, or `mud` is.
+- **Every block has a fate.** One that `pages.py` does not know is a problem, and so is an entry of [Troubleshooting](../troubleshooting.md) without its situation: whoever adds one says how to play it. A block that is not played has its reason in the report.
+- A command that a page gives in its text (`told`) has to be there word for word.
 
 ## Unit tests that run CMake
 

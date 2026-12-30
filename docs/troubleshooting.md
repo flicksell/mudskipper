@@ -90,7 +90,7 @@ error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses 
 ### A merge conflict in `mud.lock`
 
 ```text
-error: mud.lock:4: git left a merge conflict here, which is not resolved
+error: mud.lock:5: git left a merge conflict here, which is not resolved
   help: take one side whole with `git checkout --ours mud.lock` (or `--theirs`), then build: mud adds the pins it lacks
 ```
 
@@ -121,8 +121,10 @@ error: cannot write C:\work\app\.mud\build\dev\build.ninja: the process cannot a
 
 ```text
 error: configuring `app` failed
-  help: the folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
+  help: the build folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
 ```
+
+**Cause:** the build folder is `.mud\build\dev` in the project's folder, and Windows' programs refuse a longer path.
 
 **Fix:** move the project to a folder with a shorter path: under 145 characters, CMake's check of the compiler has the room it needs (with `--toolchain`, whose build folder is deeper, keep it shorter still). The compiler keeps to this limit also where Windows itself is set to allow longer paths. When the path is below `%LOCALAPPDATA%\mud`, set `MUD_HOME` to a short folder, such as `C:\mud`.
 
@@ -443,6 +445,14 @@ error: building `p1` failed
 **Cause:** code for the DLL runtime (`/MD`) and for the static one (`/MT`) is linked together, or debug with release.
 
 **Fix:** set [`msvc-runtime`](manifest.md#build) for the whole project. In a CMake project, give all targets that link libraries the same runtime.
+
+### `LNK1104` for a library that is there
+
+``LINK : fatal error LNK1104: cannot open file``, and then the path of a library in `mud`'s folder. A letter such as the `é` of `C:\Users\José` can look wrong in it.
+
+**Cause:** on Windows, a long link command goes into a file, in which the linker does not read such letters as they were written. It happens in larger projects, when the name of the user, and so the path of `mud`'s folder, has one.
+
+**Fix:** set `MUD_HOME` to a folder whose path has plain English letters only, such as `C:\mud`. The project's own folder can have any letters.
 
 ### `was ended by`
 

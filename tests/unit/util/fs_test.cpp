@@ -599,7 +599,7 @@ TEST_CASE("a file that another program holds is no file to write, and says why")
 TEST_CASE("what cannot be written for the length of its path says so") {
   CHECK(mud::long_path_help("C:/short", 247).empty());
   CHECK(mud::long_path_help("C:/" + std::string(300, 'a'), 247).starts_with("the path has 303 characters, but"));
-  CHECK(mud::long_path_help("C:/" + std::string(180, 'a'), 160).starts_with("the folder's path has 183 characters"));
+  CHECK(mud::long_path_help("C:/" + std::string(180, 'a'), 160).starts_with("the build folder's path has 183 characters"));
 }
 #endif
 
