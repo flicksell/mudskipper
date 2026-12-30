@@ -284,6 +284,24 @@ class MoveOver(MudTestCase):
                 self.assertIn("nothing in the project's build uses it",
                               self.mud("build", cwd=project, env=env).err)
 
+    def test_headers_that_the_store_has_in_a_folder_of_their_own(self):
+        """As FreeType: include/freetype2 in the store, and vcpkg has them beside all others."""
+        env = self.machine()
+        url, rev = self.lib_repo("mv-gull", tag="v1")
+        self.registry({"gull": {"version": "2.8.2", "git": url, "tag": "v1", "rev": rev,
+                                "find": ["Gull"]}})
+        (self.prefix / "include" / "gull_mix.h").write_text("#error \"the machine's\"\n",
+                                                            encoding="utf-8")
+        project = self.make_project("apart", {
+            "CMakeLists.txt": HEAD + "add_library(Other::other INTERFACE IMPORTED)\n"
+                              "set_target_properties(Other::other PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "
+                              f'"{self.prefix.as_posix()}/include")\n'
+                              "find_package(Gull REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE Other::other Gull::gull)\n",
+            "main.cpp": 'extern "C" {\n#include <gull_mix.h>\n}\nint main() { return gull_origin() == 0; }\n'})
+        self.assertOk(self.mud("add", "gull", cwd=project, env=env))
+        self.assertOk(self.mud("run", cwd=project, env=env))
+
     def test_a_header_found_in_the_folder_of_another_library(self):
         """dhewm3 finds OpenAL's header in the folder that it was given for curl."""
         env = self.machine()
