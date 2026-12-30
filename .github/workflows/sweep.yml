@@ -1,6 +1,8 @@
 name: Wrapped Project Sweep
 
-# Real CMake projects built in wrapped mode (tests/sweep/projects.toml, docs/notes/wrapped-projects.md).
+# Real CMake projects built in wrapped mode (tests/sweep/projects.toml, docs/notes/wrapped-projects.md),
+# or with `moves` their libraries moved to mud one after another (tests/sweep/moves.toml,
+# docs/notes/moves-everywhere.md).
 on:
   workflow_dispatch:
     inputs:
@@ -34,6 +36,11 @@ on:
         required: false
         default: false
         type: boolean
+      moves:
+        description: "Move every library of each project instead (file: tests/sweep/moves.toml)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -58,10 +65,11 @@ jobs:
           SHARDS: ${{ inputs.shards }}
           FILE: ${{ inputs.file }}
           WINDOWS_IMAGE: ${{ inputs.windows-image }}
-          MODE: ${{ inputs.isolated && '--isolated' || '' }}
+          MODE: ${{ inputs.isolated && '--isolated' || '' }} ${{ inputs.moves && '--moves' || '' }}
         run: |
           set -euo pipefail
           python3 tests/sweep/test_run.py
+          python3 tests/sweep/test_moved.py
           matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}" --windows-image "${WINDOWS_IMAGE}" ${MODE})
           # One matrix per system, empty for a system with nothing to build.
           python3 - "${matrix}" >> "${GITHUB_OUTPUT}" <<'PY'
@@ -83,6 +91,7 @@ jobs:
       matrix: ${{ needs.plan.outputs.linux }}
       file: ${{ inputs.file }}
       isolated: ${{ inputs.isolated }}
+      moves: ${{ inputs.moves }}
 
   macos:
     needs: plan
@@ -93,6 +102,7 @@ jobs:
       matrix: ${{ needs.plan.outputs.macos }}
       file: ${{ inputs.file }}
       isolated: ${{ inputs.isolated }}
+      moves: ${{ inputs.moves }}
 
   windows:
     needs: plan
@@ -103,6 +113,7 @@ jobs:
       matrix: ${{ needs.plan.outputs.windows }}
       file: ${{ inputs.file }}
       isolated: ${{ inputs.isolated }}
+      moves: ${{ inputs.moves }}
 
   merge:
     name: Merge
@@ -118,9 +129,15 @@ jobs:
           path: shards
       - name: Merge the results
         shell: bash
+        env: { MOVES: "${{ inputs.moves }}" }
         run: |
           set -euo pipefail
-          python3 tests/sweep/run.py --merge shards --out merged > /dev/null
+          if [[ "${MOVES}" == true ]]; then
+            mkdir merged && cp -r shards merged/
+            python3 tests/sweep/moved.py --merge shards --out merged/results.md > /dev/null
+          else
+            python3 tests/sweep/run.py --merge shards --out merged > /dev/null
+          fi
           cat merged/results.md >> "${GITHUB_STEP_SUMMARY}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
