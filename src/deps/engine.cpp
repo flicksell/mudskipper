@@ -1729,7 +1729,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
   }
   for (const auto& [tool, path] : build.tools) {
-    input.tools[tool] = path.generic_string() + " " + file_identity(path);
+    input.tools[tool] = tool_identity(path);
   }
   // Trimming (interception.md): a `sources` build and a mud project's generated build have none
   // of the library's options, and a `commands` build no configure.
