@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <initializer_list>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -214,6 +216,20 @@ Result<void> expand_library(std::string_view name, const SourcesPart& part,
   return {};
 }
 
+// A `.def` file may say what its DLL is called (`LIBRARY "libusb-1.0.dll"`), and the import library
+// then asks for that one: the DLL gets the name.
+std::string dll_name(const std::string& library, const std::string& file) {
+  return "if(WIN32)\n"
+         "  file(STRINGS \"${MUD_SOURCE_ROOT}/" + cmake_escaped_item(file) +
+         "\" mud_dll REGEX \"^[ \\t]*LIBRARY[ \\t]+[^ \\t]\")\n"
+         "  if(mud_dll MATCHES \"LIBRARY[ \\t]+\\\"?([^\\\" \\t]+)\")\n"
+         "    string(REGEX REPLACE \"[.][Dd][Ll][Ll]$\" \"\" mud_dll \"${CMAKE_MATCH_1}\")\n"
+         "    set_target_properties(" + library +
+         " PROPERTIES RUNTIME_OUTPUT_NAME \"${mud_dll}\")\n"
+         "  endif()\n"
+         "endif()\n";
+}
+
 // The CMake text of one library of a `sources` build: the target and what it installs, with a
 // `.pc` file when `version` is given. `main` is empty for the entry's main library, and names it
 // for another.
@@ -226,11 +242,16 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
   if (header_only) {
     text += "add_library(" + name + " INTERFACE)\n";
   } else {
-    text += "add_library(" + name + " STATIC\n";
+    text += "add_library(" + name + (layout.shared ? " SHARED\n" : " STATIC\n");
     for (const std::string& file : layout.files) {
       text += "  \"${MUD_SOURCE_ROOT}/" + cmake_escaped_item(file) + "\"\n";
     }
     text += ")\n";
+    for (const std::string& file : layout.files) {
+      if (layout.shared && ascii_lower(file).ends_with(".def")) {
+        text += dll_name(name, file);
+      }
+    }
   }
   if (!layout.include.empty()) {
     text += "target_include_directories(" + name + " " + scope + "\n";
@@ -492,7 +513,298 @@ CompilerFlags msvc_flags(const Profile& profile) {
   return flags;
 }
 
+// `words` for a shell, a makefile or Meson to take apart again.
+std::string quoted(const std::vector<std::string>& words) {
+  std::string out;
+  for (const std::string& word : words) {
+    out += out.empty() ? "" : " ";
+    if (!word.empty() && word.find_first_of(" \t'\"\\$`&|;<>()*?[]#~") == std::string::npos) {
+      out += word;
+      continue;
+    }
+    out += '\'';
+    for (const char c : word) {
+      out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    out += '\'';
+  }
+  return out;
+}
+
+// The flags of the build type as CMake has them for the target, whose toolchain file may set its
+// own.
+CompilerFlags target_flags(const Profile& profile, bool shared) {
+  const TargetCommands& commands = profile.compiler.target->commands;
+  std::string type = profile.build_type;
+  std::ranges::transform(type, type.begin(), [](char c) {
+    return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+  });
+  const auto flags_of = [&](const std::string& language) {
+    std::vector<std::string> flags;
+    if (const auto known = commands.build_types.find(language + type);
+        known != commands.build_types.end()) {
+      flags = known->second;
+    }
+    if (profile.debug_info == false) {
+      std::erase(flags, "-g");
+    }
+    if (profile.compiler.target->shared_libraries) {
+      flags.emplace_back("-fPIC");
+    }
+    return flags;
+  };
+  CompilerFlags flags;
+  flags.cflags = quoted(flags_of("C_"));
+  std::vector<std::string> cxx = flags_of("CXX_");
+  if (std::ranges::none_of(commands.cxx, [](const std::string& flag) {
+        return flag.starts_with("-std=");
+      })) {
+    cxx.push_back("-std=c++" + std::to_string(profile.cpp));
+  }
+  flags.cxxflags = quoted(cxx);
+  flags.ldflags = quoted(shared ? commands.link_shared : commands.link_program);
+  return flags;
+}
+
+// The configure command of a recipe whose build system mud knows.
+struct Configure {
+  BuildSystem system = BuildSystem::other;
+  std::size_t at = 0;
+};
+Configure configure_of(const CommandsRecipe& recipe) {
+  for (std::size_t i = 0; i < recipe.configure.size(); ++i) {
+    const CommandsRecipe::Command& words = recipe.configure[i];
+    if (words.size() >= 2 && words[0] == "sh" && words[1] == "{source}/configure") {
+      return {BuildSystem::autoconf, i};
+    }
+    if (words.size() >= 2 && words[0] == "meson" && words[1] == "setup") {
+      return {BuildSystem::meson, i};
+    }
+  }
+  return {};
+}
+
+// A string, or a list of them, as Meson's cross file has it.
+std::string meson_text(std::string_view text) {
+  std::string out = "'";
+  for (const char c : text) {
+    out += c == '\'' || c == '\\' ? std::string{'\\', c} : std::string(1, c);
+  }
+  return out + "'";
+}
+std::string meson_list(const std::vector<std::string>& words) {
+  std::string out;
+  for (const std::string& word : words) {
+    out += (out.empty() ? "" : ", ") + meson_text(word);
+  }
+  return "[" + out + "]";
+}
+
+// The words of flags that quoted() put together, or that name folders in double quotes.
+std::vector<std::string> unquoted(std::string_view text) {
+  std::vector<std::string> out;
+  std::string word;
+  bool open = false;
+  char quote = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (quote == 0 && c == '\\' && i + 1 < text.size()) {
+      word += text[++i];
+      open = true;
+    } else if (quote == 0 && (c == '\'' || c == '"')) {
+      quote = c;
+      open = true;
+    } else if (quote != 0 && c == quote) {
+      quote = 0;
+    } else if (quote == 0 && c == ' ') {
+      if (open) out.push_back(std::exchange(word, {}));
+      open = false;
+    } else {
+      word += c;
+      open = true;
+    }
+  }
+  if (open) out.push_back(word);
+  return out;
+}
+
+std::string meson_cross_file(const Profile& profile, const CompilerFlags& flags,
+                             const std::string& ldflags,
+                             const std::filesystem::path& pkg_config) {
+  const ToolchainTarget& target = *profile.compiler.target;
+  const TargetCommands& commands = target.commands;
+  // Meson's names of the systems and processors are its own list, in lower case.
+  const std::string& processor = commands.processor;
+  const std::string family = processor == "arm64"           ? "aarch64"
+                             : processor.starts_with("arm") ? "arm"
+                             : processor == "i686" || processor == "i386" ? "x86"
+                             : processor == "powerpc64" || processor == "powerpc64le" ||
+                                     processor == "ppc64le"
+                                 ? "ppc64"
+                                 : ascii_lower(processor);
+  std::string text = "# Written by mud for " + target.name + ".\n[binaries]\n";
+  const auto line = [&](std::string_view name, const std::string& value) {
+    text += std::string(name) + " = " + value + "\n";
+  };
+  line("c", meson_text(profile.compiler.cc.generic_string()));
+  line("cpp", meson_text(profile.compiler.cxx.generic_string()));
+  for (const auto& [name, tool] :
+       {std::pair{"ar", "AR"}, std::pair{"ranlib", "RANLIB"}, std::pair{"nm", "NM"},
+        std::pair{"strip", "STRIP"}, std::pair{"objcopy", "OBJCOPY"},
+        std::pair{"objdump", "OBJDUMP"}, std::pair{"readelf", "READELF"}}) {
+    if (const auto path = commands.tools.find(tool); path != commands.tools.end()) {
+      line(name, meson_text(path->second));
+    }
+  }
+  line("pkg-config", meson_text(pkg_config.generic_string()));
+  if (!target.emulator.empty()) {
+    line("exe_wrapper", meson_list(target.emulator));
+  }
+  const auto with = [](std::vector<std::string> words, std::string_view more) {
+    for (std::string& word : unquoted(more)) {
+      words.push_back(std::move(word));
+    }
+    return words;
+  };
+  text += "\n[built-in options]\n";
+  line("c_args", meson_list(with(commands.cc, flags.cflags)));
+  line("cpp_args", meson_list(with(commands.cxx, flags.cxxflags)));
+  line("c_link_args", meson_list(with(commands.cc, ldflags)));
+  line("cpp_link_args", meson_list(with(commands.cxx, ldflags)));
+  text += "\n[properties]\nneeds_exe_wrapper = true\n\n[host_machine]\n";
+  line("system", meson_text(ascii_lower(target.system)));
+  line("cpu_family", meson_text(family));
+  line("cpu", meson_text(family));
+  line("endian", meson_text(commands.big_endian ? "big" : "little"));
+  return text;
+}
+
 } // namespace
+
+BuildSystem build_system(const CommandsRecipe& recipe) { return configure_of(recipe).system; }
+
+bool made_by_autoconf(std::string_view script) {
+  // Its first lines say so. ncurses is made by a version that leaves out the GNU, and 2.13 had other
+  // words.
+  script = script.substr(0, 2000);
+  return std::ranges::any_of(
+      std::initializer_list<std::string_view>{"Generated by GNU Autoconf ", "Generated by Autoconf ",
+                                              "Generated automatically using autoconf "},
+      [&](std::string_view words) { return script.find(words) != std::string_view::npos; });
+}
+
+CommandsRecipe with_arguments(CommandsRecipe recipe, const std::vector<std::string>& args,
+                              bool shared) {
+  const Configure configure = configure_of(recipe);
+  if (configure.system == BuildSystem::other) {
+    return recipe;
+  }
+  CommandsRecipe::Command& words = recipe.configure[configure.at];
+  if (shared && configure.system == BuildSystem::autoconf) {
+    std::erase(words, "--disable-shared");
+    std::erase(words, "--enable-static");
+    words.insert(words.end(), {"--enable-shared", "--disable-static"});
+  } else if (shared) {
+    std::erase_if(words, [](const std::string& word) {
+      return word.starts_with("--default-library=");
+    });
+    words.emplace_back("--default-library=shared");
+  }
+  words.insert(words.end(), args.begin(), args.end());
+  return recipe;
+}
+
+Aim aim(BuildSystem system, const Profile& profile, const CompilerFlags& flags,
+        const std::string& ldflags, const std::filesystem::path& cross_file,
+        const std::filesystem::path& pkg_config) {
+  const ToolchainTarget& target = *profile.compiler.target;
+  const TargetCommands& commands = target.commands;
+  Aim out;
+  // With the compiler, and not in CFLAGS: a configure script preprocesses without those, and
+  // libtool leaves out of them what it does not know.
+  const auto command = [](const std::filesystem::path& compiler,
+                          const std::vector<std::string>& given) {
+    std::vector<std::string> words = {compiler.generic_string()};
+    words.insert(words.end(), given.begin(), given.end());
+    return quoted(words);
+  };
+  out.environment["CC"] = command(profile.compiler.cc, commands.cc);
+  out.environment["CXX"] = command(profile.compiler.cxx, commands.cxx);
+  for (const auto& [tool, path] : commands.tools) {
+    if (tool != "LINKER") {
+      out.environment[tool] = quoted({path});
+    } else if (target.shared_libraries) {
+      out.environment["LD"] = quoted({path});
+    }
+  }
+  // The programs that a build makes to run itself, by the names that configure scripts and Meson have
+  // for their compiler.
+  if (commands.crosses && !commands.own_cc.empty()) {
+    out.environment["CC_FOR_BUILD"] = out.environment["BUILD_CC"] = quoted(commands.own_cc);
+    out.environment["CXX_FOR_BUILD"] = quoted(commands.own_cxx);
+  }
+  std::string text;
+  if (commands.crosses && system == BuildSystem::autoconf) {
+    out.args.push_back("--host=" + commands.triple);
+    // Without it, or when both are one, the script finds out by running a program.
+    if (!commands.own_triple.empty() && commands.own_triple != commands.triple) {
+      out.args.push_back("--build=" + commands.own_triple);
+    }
+  } else if (commands.crosses && system == BuildSystem::meson) {
+    out.cross_file = meson_cross_file(profile, flags, ldflags, pkg_config);
+    out.args.push_back("--cross-file=" + cross_file.generic_string());
+    text = meson_cross_file(profile, flags, flags.ldflags, {});
+  }
+  for (const auto& [name, value] : out.environment) {
+    text += name + "=" + value + "\n";
+  }
+  if (system == BuildSystem::autoconf) {
+    text += quoted(out.args) + "\n";
+  }
+  text += flags.cflags + "\n" + flags.cxxflags + "\n" + flags.ldflags + "\n" +
+          quoted(target.emulator) + "\n" + (commands.crosses ? commands.own_id : "") + "\n";
+  out.identity = std::move(text);
+  return out;
+}
+
+bool wants_to_run(std::string_view output) {
+  return std::ranges::any_of(
+      std::initializer_list<std::string_view>{
+          "cannot run test program while cross compiling", "cannot run C compiled programs",
+          "cannot run C++ compiled programs", "an not run test applications in this cross environment"},
+      [&](std::string_view words) { return output.find(words) != std::string_view::npos; });
+}
+
+std::string emulated_compiler(const std::string& command, const std::vector<std::string>& emulator) {
+  return "#!/bin/sh\n"
+         "# Written by mud: the compiler, and an emulator before each test program it makes.\n" +
+         command + " \"$@\" || exit\n"
+         "out=\n"
+         "for word; do\n"
+         "  if [ \"$out\" = -o ]; then out=$word; fi\n"
+         "  case $word in\n"
+         "    -c | -S | -E | -shared | -dynamiclib | -bundle) exit 0 ;;\n"
+         "    -o) out=-o ;;\n"
+         "  esac\n"
+         "done\n"
+         "case $out in\n"
+         "  conftest | conftest.exe | ./conftest) ;;\n"
+         "  *) exit 0 ;;\n"
+         "esac\n"
+         "mv \"$out\" \"$out.mud\" || exit\n"
+         "printf '#!/bin/sh\\nexec %s \"%s\" \"$@\"\\n' " +
+         quoted({quoted(emulator)}) +
+         " \"$PWD/$out.mud\" > \"$out\"\n"
+         "chmod +x \"$out\"\n";
+}
+
+std::string run_path_flags(const std::vector<std::filesystem::path>& folders) {
+  std::vector<std::string> flags;
+  for (const std::filesystem::path& folder : folders) {
+    flags.push_back("-Wl,-rpath," + folder.string());
+  }
+  return quoted(flags);
+}
 
 std::string with_optional_pdb(std::string_view script) {
   constexpr std::string_view call = "file(INSTALL ";
@@ -518,9 +830,12 @@ std::string with_optional_pdb(std::string_view script) {
   }
 }
 
-CompilerFlags profile_flags(const Profile& profile) {
+CompilerFlags profile_flags(const Profile& profile, bool shared) {
   if (profile.compiler.frontend == "msvc") {
     return msvc_flags(profile);
+  }
+  if (profile.compiler.target) {
+    return target_flags(profile, shared);
   }
   std::vector<std::string> common;
   if (profile.build_type == "Debug") {

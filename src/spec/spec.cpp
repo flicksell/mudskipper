@@ -298,7 +298,7 @@ std::string check_subdir(std::string_view subdir) {
   return {};
 }
 
-std::string check_build_settings(const Settings& settings) {
+std::string check_build_settings(const Settings& settings, bool in_index) {
   if (std::string problem = check_subdir(settings.subdir); !problem.empty()) {
     return "`subdir` " + problem + ": " + ticked(settings.subdir);
   }
@@ -331,7 +331,10 @@ std::string check_build_settings(const Settings& settings) {
     if (!settings.commands) {
       return "`build = \"commands\"` needs a `commands` table";
     }
-    if (!settings.options.empty()) {
+    // Which is asked of the library, and not of a configure (interception.md, "Shared libraries").
+    if (std::ranges::any_of(settings.options, [&](const auto& option) {
+          return in_index || option.first != shared_option;
+        })) {
       return "`options` cannot be used with `build = \"commands\"`: there is no CMake configure";
     }
     if (!settings.vendor.empty()) {
