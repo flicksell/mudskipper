@@ -70,4 +70,4 @@ The first time a machine sees a pinned commit, `mud` asks the repository whether
 - **A merge conflict**: [take one side whole](troubleshooting.md#a-merge-conflict-in-mudlock), then build.
 - **Not valid**: take the file back from git. Without it, every library is pinned again, at the versions the index has.
 
-Both exit with 2. The exact format is specified in the [lockfile contract](contracts/lockfile.md).
+All three exit with 2. The exact format is specified in the [lockfile contract](contracts/lockfile.md).

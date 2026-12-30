@@ -19,7 +19,8 @@
     "52387311252": {"date": "2026-12-28T22:01:16Z", "repository": "flicksell/mudskipper-index", "commit": "b2e885a2e92f609078ba275daadea5e62b30982e", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52387293393": {"date": "2026-12-28T22:28:57Z", "repository": "flicksell/mudskipper-index", "commit": "01dd8c65f702a61f2477c2d79b6e4babec102a55", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52535052658": {"date": "2026-12-29T14:25:17Z", "repository": "flicksell/mudskipper-index", "commit": "9aac45a4eb3985b0b55eb79fe205e6eddfa4b3b0", "mud": "v0.1.0", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "52747262248": {"date": "2026-12-30T12:39:37Z", "repository": "flicksell/mudskipper-index", "commit": "594efd73b915bb1e3692c6bbc10d8986fd068170", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "52747262248": {"date": "2026-12-30T12:39:37Z", "repository": "flicksell/mudskipper-index", "commit": "594efd73b915bb1e3692c6bbc10d8986fd068170", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "52758967678": {"date": "2026-12-30T13:59:58Z", "repository": "flicksell/mudskipper-index", "commit": "8ad1ea956942a458256b883b4626dec2af00b07d", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -733,6 +734,11 @@
         "linux": {"result": "pass", "run": "52150500888", "of": "ee64c88ea08c", "seconds": 12.0, "targets": ["GTest::gtest"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "ee64c88ea08c", "seconds": 9.4, "targets": ["GTest::gtest"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "52150518388", "of": "ee64c88ea08c", "seconds": 16.0, "targets": ["GTest::gtest"], "disk_gib": [0.1, 0.1]}
+      }
+    },
+    "gperf": {
+      "3.3": {
+        "linux": {"result": "pass", "run": "52758967678", "of": "2e140e8d926a", "seconds": 11.1, "disk_gib": [0.3, 0.2], "tools": ["make", "sh"]}
       }
     },
     "grpc": {

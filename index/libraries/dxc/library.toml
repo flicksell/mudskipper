@@ -1,0 +1,39 @@
+name = "dxc"
+title = "DirectX Shader Compiler"
+description = "Compiles HLSL shaders to DXIL for Direct3D 12 and to SPIR-V for Vulkan"
+licence = "NCSA AND Apache-2.0 AND MIT"
+categories = ["Graphics"]
+documentation = "https://github.com/microsoft/DirectXShaderCompiler/wiki"
+git = "https://github.com/microsoft/DirectXShaderCompiler"
+repositories = ["https://github.com/Microsoft/DirectXShaderCompiler"]
+
+# Not on Windows: it needs the DIA SDK of Visual Studio, which mud takes for a library of the machine.
+systems = ["linux", "macos"]
+# Copies at the commits it is made for, which stay inside its shared library.
+submodules = ["external/SPIRV-Headers", "external/SPIRV-Tools", "external/DirectX-Headers"]
+# The headers. A program loads dxcompiler when it needs it, or links dxc::dxcompiler.
+targets = ["dxc::dxc-api"]
+
+[options]
+BUILD_SHARED_LIBS = true
+# What its cmake/caches/PredefinedParams.cmake sets, and no zlib of the machine.
+CLANG_ENABLE_ARCMT = false
+CLANG_ENABLE_STATIC_ANALYZER = false
+ENABLE_SPIRV_CODEGEN = true
+LIBCLANG_BUILD_STATIC = true
+LLVM_APPEND_VC_REV = false
+LLVM_DEFAULT_TARGET_TRIPLE = "dxil-ms-dx"
+LLVM_ENABLE_EH = true
+LLVM_ENABLE_RTTI = true
+LLVM_ENABLE_TERMINFO = false
+LLVM_ENABLE_ZLIB = false
+LLVM_TARGETS_TO_BUILD = "None"
+# The compiler alone, and not the rest of LLVM and Clang.
+HLSL_BUILD_DXILCONV = false
+LLVM_BUILD_TOOLS = false
+LLVM_INSTALL_TOOLCHAIN_ONLY = true
+# Its version is that of the release, and its sources stay as they are. The first would switch on
+# link-time optimization too, with which GCC makes a dxc that crashes.
+HLSL_OFFICIAL_BUILD = true
+LLVM_ENABLE_LTO = false
+HLSL_DISABLE_SOURCE_GENERATION = true

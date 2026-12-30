@@ -58,7 +58,7 @@ ok    xcode     /Library/Developer/CommandLineTools, macOS SDK 27.3
 ...
 ok    git       2.54.0 (Apple Git-157), /usr/bin/git
 ...
-ok    index     built into mud, 381 libraries, as old as this mud binary: today
+ok    index     built into mud, 382 libraries, as old as this mud binary: today
 ok    network   github.com answers
 ```
 
@@ -102,6 +102,8 @@ $ mud run
 Hello from hello!
 ```
 
+On Windows the program is `hello.exe`, and there is one step more: `mud-no-window.cpp`, a small file of `mud`'s own. With it, a program that fails ends with its message and opens no window.
+
 `mud` uses a CMake and a Ninja of its own, downloaded the first time it builds anything. `isolated` says that the build took nothing from your machine but the compiler and the system's own libraries, so it does not depend on what else is installed. [Projects with their own CMake files](adopting.md) can also take libraries from the machine, and their last line then says so.
 
 `mud new` made these files:
@@ -113,11 +115,11 @@ Hello from hello!
 | `.gitignore` | Keeps `.mud/` and `compile_commands.json` out of git |
 | `AGENTS.md` | A short note on how the project is built and changed. `mud new --no-agents` leaves it out |
 
-Everything `mud` generates goes into `.mud/`.
+Everything `mud` generates goes into `.mud/`, but for `compile_commands.json`, which editors read.
 
 ## Add a library
 
-`mud search <text>` looks a library up in the index, and `mud add` adds it, or several at once:
+`mud search <text>` looks a library up in the [index](index.md#five-words-you-will-meet), the list of libraries that `mud` knows by name, and `mud add` adds it, or several at once:
 
 ```mud
 $ mud add fmt

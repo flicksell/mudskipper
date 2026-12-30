@@ -339,9 +339,9 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
   profile.cpp = cpp;
   if (name == ProfileName::release) {
     profile.build_type = "Release";
-  } else if (for_dependency && compiler.stdlib != "msvc") {
-    // Optimised dependencies under a debug project. Not with the MSVC runtime, where debug
-    // and release builds cannot be linked together.
+  } else if (for_dependency && !debug_dependencies && compiler.stdlib != "msvc") {
+    // What a library adds to its own Debug build (KTX: -O0) would undo the optimisation. With
+    // the MSVC runtime it is Debug all the same, which the runtime's debug variant goes with.
     profile.build_type = "RelWithDebInfo";
   } else {
     profile.build_type = "Debug";
@@ -421,6 +421,23 @@ message(STATUS "mud-standard=")
   }
   return fail(tools.cmake.string() + " does not say how " + compiler.id + " " + compiler.version +
               " is told to compile C++" + std::to_string(cpp) + ": " + printed->err);
+}
+
+std::vector<std::string> build_type_flags(const Profile& profile) {
+  const bool msvc = profile.compiler.frontend == "msvc";
+  if (profile.build_type == "Release") {
+    return msvc ? std::vector<std::string>{"/O2", "/Ob2", "/DNDEBUG"}
+                : std::vector<std::string>{"-O3", "-DNDEBUG"};
+  }
+  if (profile.debug_info == false) {
+    // No NDEBUG: the project's own code is compiled without it, and a header that both compile
+    // may give a class other members by it.
+    return msvc ? std::vector<std::string>{"/O2", "/Ob2"} : std::vector<std::string>{"-O2"};
+  }
+  // /Z7 for CMake's /Zi: the debug information is in each object and so in the library, and
+  // compiles that run at the same time share no PDB file.
+  return msvc ? std::vector<std::string>{"/Z7", "/Ob0", "/Od", "/RTC1"}
+              : std::vector<std::string>{"-g"};
 }
 
 std::string profile_json(const Profile& profile) {
@@ -695,6 +712,12 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
             (*profile.debug_info ? "Embedded" : "") + "\")\n";
     text += "set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)\n";
     if (!*profile.debug_info) {
+      // CMake's /RTC1 for a library that asks for CMake 4 (CMP0184), apart from the build type's
+      // flags: the compiler refuses it beside /O2. This is for the projects of try_compile, which
+      // the hook does not see; it does the same for the library.
+      text += "set(CMAKE_MSVC_RUNTIME_CHECKS \"\")\n";
+    }
+    if (!*profile.debug_info) {
       // CMake's for this build type are /debug, which writes a .pdb file for each program, and the
       // incremental linking that goes with it.
       const std::string flag =
@@ -704,12 +727,22 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
                 " CACHE STRING \"\")\n";
       }
     }
-  } else if (profile.debug_info == false && profile.build_type == "RelWithDebInfo") {
-    // CMake's flags for this build type without their -g. A cache entry that is there before CMake
-    // makes its own is kept.
-    for (const char* language : {"C", "CXX", "OBJC", "OBJCXX", "ASM"}) {
-      text += "set(CMAKE_" + std::string(language) +
-              "_FLAGS_RELWITHDEBINFO \"-O2 -DNDEBUG\" CACHE STRING \"\")\n";
+  }
+  if (profile.debug_info == false && profile.build_type != "Release") {
+    // In place of CMake's flags for the build type. A cache entry that is there before CMake makes
+    // its own is kept.
+    std::string flags;
+    for (const std::string& flag : build_type_flags(profile)) {
+      flags += (flags.empty() ? "" : " ") + flag;
+    }
+    std::vector<std::string_view> languages = {"C", "CXX"};
+    if (profile.compiler.stdlib != "msvc") {
+      languages.insert(languages.end(), {"OBJC", "OBJCXX", "ASM"});
+    }
+    const std::string_view ending = profile.build_type == "Debug" ? "DEBUG" : "RELWITHDEBINFO";
+    for (const std::string_view language : languages) {
+      text += "set(CMAKE_" + std::string(language) + "_FLAGS_" + std::string(ending) + " " +
+              cmake_quoted(flags) + " CACHE STRING \"\")\n";
     }
   }
   if (profile.os == Os::windows) {

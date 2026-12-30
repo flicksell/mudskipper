@@ -13,14 +13,6 @@ Result<Manifest> load_manifest(const std::filesystem::path& path) {
   return parse_manifest(*text, as_named(path).string());
 }
 
-std::filesystem::path as_named(const std::filesystem::path& path) {
-  std::error_code error;
-  const std::filesystem::path here = std::filesystem::current_path(error);
-  const std::filesystem::path relative = error ? std::filesystem::path() : path.lexically_relative(here);
-  const bool below = !relative.empty() && *relative.begin() != "..";
-  return below ? relative : path;
-}
-
 Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& project_root,
                                                 std::string_view toolchain) {
   std::string text(toolchain);

@@ -1,5 +1,5 @@
 [package]
-name = "corpus-meson"
+name = "corpus-spirv-tools"
 version = "0.1.0"
 
 [cmake]

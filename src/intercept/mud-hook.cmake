@@ -232,6 +232,42 @@ if(NOT MUD_PROJECT AND NOT "${CMAKE_MSVC_RUNTIME_LIBRARY}" STREQUAL "")
   _mud_at_end(_mud_set_msvc_runtime)
 endif()
 
+# --- The optimisation of a Debug build ---------------------------------------------------------
+
+# With the MSVC runtime a dependency of a debug build has the build type Debug for its runtime's
+# sake, and the toolchain file's flags in place of CMake's, which optimise it (toolchain.md,
+# "User-facing profiles"). A library that writes /Od to its flags for that build type (assimp,
+# libgit2) means a build that is debugged, and /RTC1 beside /O2 stops the compiler. So what turns
+# the optimisation off is taken out each time a library sets the variable, in whichever directory.
+if(NOT MUD_PROJECT AND CMAKE_BUILD_TYPE STREQUAL "Debug"
+   AND DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT AND CMAKE_MSVC_DEBUG_INFORMATION_FORMAT STREQUAL "")
+  set_property(GLOBAL PROPERTY _MUD_DEBUG_FLAGS "${CMAKE_CXX_FLAGS_DEBUG}")
+  # A macro, so that it sets the variable where the library did. variable_watch does not call it for
+  # what it sets itself.
+  macro(_mud_keep_optimised variable access)
+    if("${access}" STREQUAL "MODIFIED_ACCESS")
+      string(REGEX REPLACE "(^| +)[-/](Od|O0|Ob[01]|RTC[1csu]+)" "" _mud_flags "${${variable}}")
+      if(NOT _mud_flags MATCHES "(^| )[-/]O[123xst]")
+        get_property(_mud_own_flags GLOBAL PROPERTY _MUD_DEBUG_FLAGS)
+        string(PREPEND _mud_flags "${_mud_own_flags} ")
+      endif()
+      set(${variable} "${_mud_flags}")
+    endif()
+  endmacro()
+  foreach(_mud_language IN ITEMS C CXX)
+    variable_watch(CMAKE_${_mud_language}_FLAGS_DEBUG _mud_keep_optimised)
+  endforeach()
+  unset(_mud_language)
+  # Under policy CMP0184 (SDL) CMake adds /RTC1 itself, to the targets it makes for `import std` too,
+  # which have no properties of a library's. It adds none to any target when its default is empty.
+  macro(_mud_no_runtime_checks variable access)
+    if("${access}" STREQUAL "MODIFIED_ACCESS")
+      set(${variable} "")
+    endif()
+  endmacro()
+  variable_watch(CMAKE_MSVC_RUNTIME_CHECKS_DEFAULT _mud_no_runtime_checks)
+endif()
+
 # --- Find modules included by name -------------------------------------------------------------
 
 # include(Find<Name>) loads a Find module without find_package, so the provider never sees it:

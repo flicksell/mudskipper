@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -32,6 +34,10 @@ class Gpu {
   bool accepts(std::span<const std::uint32_t> spirv) const;
 
   const char* name() const { return device.physical_device.properties.deviceName; }
+
+  // Whether the validation layer checks each call, and how many mistakes it has found so far.
+  bool validated = false;
+  std::atomic<int> mistakes = 0;
 
   vkb::Instance instance;
   vkb::Device device;

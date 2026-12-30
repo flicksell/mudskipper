@@ -1,0 +1,11 @@
+name = "vulkan-loader"
+description = "Finds the Vulkan drivers and layers of a machine: libvulkan and vulkan-1.dll"
+licence = "Apache-2.0"
+categories = ["Graphics"]
+install-first = { apt = "libx11-dev libxrandr-dev libwayland-dev", dnf = "libX11-devel libXrandr-devel wayland-devel", pacman = "libx11 libxrandr wayland" }
+git = "https://github.com/KhronosGroup/Vulkan-Loader"
+
+find = ["VulkanLoader"]
+deps = ["vulkan-headers"]
+# It is a shared library only: drivers and layers of the machine are loaded into its process.
+options = { BUILD_SHARED_LIBS = true }

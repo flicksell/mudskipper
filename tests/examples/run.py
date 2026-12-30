@@ -70,7 +70,8 @@ def remove_tree(path):
     """shutil.rmtree, also of what is read-only: the sources in the per-user folder."""
     def retry(function, name, _):
         os.chmod(Path(name).parent, stat.S_IRWXU)
-        os.chmod(name, stat.S_IRWXU)
+        if not os.path.islink(name):  # one may lead nowhere, as MoltenVK's do
+            os.chmod(name, stat.S_IRWXU)
         function(name)
     if path.exists():
         shutil.rmtree(path, onerror=retry)

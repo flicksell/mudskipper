@@ -1,0 +1,47 @@
+Lets the layer be found where it is installed: its manifest names the library by its place and not by its name alone, which only the system's folders are searched for; and it installs a CMake package, which links nothing. With Visual C++ it keeps the import library, without which mud takes a DLL for one that exports nothing.
+Upstream: not sent yet.
+
+diff --git a/layers/CMakeLists.txt b/layers/CMakeLists.txt
+index 1a7d9a0..cfb01bc 100644
+--- a/layers/CMakeLists.txt
++++ b/layers/CMakeLists.txt
+@@ -554,7 +554,7 @@ source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${LAYER_SOURCES})
+ # This exactly describes a Vulkan layer. In particular, it is a plugin that is dynamically loaded by the Vulkan loader at runtime and is not linked by other targets.
+ # On WIN32 when installing the layers specifying libraries as MODULE avoids installing the import library (.lib) that would be generated for SHARED libraries.
+ set(VK_LAYER_TYPE "MODULE")
+-if (IOS)
++if (IOS OR MSVC)
+     # "Apple's App store rules require dynamic libraries be packaged as Frameworks for iOS.
+     # This requirement is not applied for macOS, so all iOS libraries should be packaged as Frameworks moving forward to comply with Apple's policy."
+     set(VK_LAYER_TYPE "SHARED")
+@@ -597,10 +597,6 @@ set_target_properties(vvl PROPERTIES OUTPUT_NAME ${LAYER_NAME})
+ 
+ if(MSVC)
+     target_link_options(vvl PRIVATE /DEF:${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.def)
+-    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+-        # Nothing links against the layer (the loader finds the exports by name), so skip the import library
+-        target_link_options(vvl PRIVATE /NOIMPLIB)
+-    endif()
+     target_compile_options(vvl_core PRIVATE /bigobj)
+ elseif(MINGW)
+     target_sources(vvl PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${LAYER_NAME}.def)
+@@ -787,9 +783,9 @@ if (UNIX)
+     set(UNIX_INTERMEDIATE_FILE "${CMAKE_CURRENT_BINARY_DIR}/json/unix_install_validation.json")
+ 
+     if(APPLE)
+-        set(JSON_LIBRARY_PATH "lib${LAYER_NAME}.dylib")
++        set(JSON_LIBRARY_PATH "../../../${CMAKE_INSTALL_LIBDIR}/lib${LAYER_NAME}.dylib")
+     else()
+-        set(JSON_LIBRARY_PATH "lib${LAYER_NAME}.so")
++        set(JSON_LIBRARY_PATH "../../../${CMAKE_INSTALL_LIBDIR}/lib${LAYER_NAME}.so")
+     endif()
+ 
+     configure_file(${INPUT_FILE} ${UNIX_INTERMEDIATE_FILE} @ONLY)
+@@ -805,3 +801,7 @@ if (MSVC)
+ endif()
+ 
+ install(TARGETS vvl DESTINATION ${LAYER_INSTALL_DIR})
++
++add_library(ValidationLayers INTERFACE)
++install(TARGETS ValidationLayers EXPORT VulkanValidationLayersConfig)
++install(EXPORT VulkanValidationLayersConfig NAMESPACE Vulkan:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/VulkanValidationLayers)

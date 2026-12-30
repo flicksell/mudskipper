@@ -502,6 +502,27 @@ std::string script_text(const Package& package) {
              : std::string();
 }
 
+// CMake names the object of a source outside its folder, as every source here is, by the source's
+// whole path. A long link command goes into a file, which CMake writes in UTF-8 and the linker of
+// Visual C++ reads in the code page of the machine: it finds no object below a folder with letters
+// beyond ASCII. There the objects are named from the project's folder. After the script, which may
+// add sources. CMake before 4.2 does not know the property.
+const std::string object_names =
+    "\nif(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES \"[^ -~]\")\n"
+    "  # The linker cannot read every letter of this folder's path: objects are named without it.\n"
+    "  foreach(_mud_target IN LISTS MUD_TARGETS)\n"
+    "    get_target_property(_mud_sources ${_mud_target} SOURCES)\n"
+    "    foreach(_mud_source IN LISTS _mud_sources)\n"
+    "      cmake_path(IS_PREFIX MUD_PROJECT_DIR \"${_mud_source}\" _mud_own)\n"
+    "      cmake_path(IS_PREFIX CMAKE_BINARY_DIR \"${_mud_source}\" _mud_generated)\n"
+    "      if(_mud_own AND NOT _mud_generated)\n"
+    "        file(RELATIVE_PATH _mud_name \"${MUD_PROJECT_DIR}\" \"${_mud_source}\")\n"
+    "        set_source_files_properties(\"${_mud_source}\" PROPERTIES OBJECT_NAME \"${_mud_name}\")\n"
+    "      endif()\n"
+    "    endforeach()\n"
+    "  endforeach()\n"
+    "endif()\n";
+
 // The root CMakeLists.txt of native mode; `installable` writes the form of a package built as a
 // dependency, whose folder MUD_PROJECT_DIR is given on the configure command line.
 std::string native_text(const Package& package, const Shape& shape, bool installable,
@@ -560,7 +581,7 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += ")\n";
   }
 
-  return out + script_text(package);
+  return out + script_text(package) + (installable ? std::string() : object_names);
 }
 
 Shape member_shape(const GeneratedMember& member) {
@@ -581,7 +602,7 @@ std::string member_text(const GeneratedMember& member) {
   }
   out += targets_text(member.package, shape, Form::member);
   out += settings_text(member.package, shape, shape.needs_cxx(member.package.script.has_value()), "");
-  return out + script_text(member.package);
+  return out + script_text(member.package) + object_names;
 }
 
 // <name>-config.cmake: the package's dependencies, looked up as its own build looked them up,

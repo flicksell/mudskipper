@@ -1,0 +1,8 @@
+name = "moltenvk"
+title = "MoltenVK"
+description = "Vulkan for macOS, on top of Metal"
+licence = "Apache-2.0"
+categories = ["Graphics"]
+git = "https://github.com/KhronosGroup/MoltenVK"
+
+systems = ["macos"]

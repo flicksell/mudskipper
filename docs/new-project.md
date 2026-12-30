@@ -109,15 +109,15 @@ Each kind of table replaces the automatic search for its own kind: with one `[[b
 | | `mud build` | `mud build --release` |
 |---|---|---|
 | Your code | No optimisation, debug information | Optimised |
-| Libraries, macOS and Linux | Optimised | Optimised |
-| Libraries, Windows with MSVC | No optimisation, debug runtime | Optimised |
+| Libraries | Optimised | Optimised |
+| `assert`, in your code and in libraries | On | Off |
 | Folder | `.mud/build/dev/` | `.mud/build/release/` |
 
-MSVC cannot link debug and release code together, so there a library is always built for the same runtime as your own code.
+With MSVC, code for the debug runtime and code for the release runtime cannot be linked together, so there a library is always built for the same runtime as your own code. In a debug build that is the debug runtime, whose containers (`std::vector`, `std::map`) check every access: a library that uses them a lot is slower than in a release build, though it is optimised.
 
-On every system the two are separate builds of each library, side by side in the store. So the first `mud build --release` builds the libraries once more, and after that you can go from one to the other without waiting.
+On every system the two are separate builds of each library, side by side in the [store](how-it-works.md#the-store), the folder in which `mud` keeps what it has built. So the first `mud build --release` builds the libraries once more, and after that you can go from one to the other without waiting.
 
-Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for it in `mud.toml`; every library is then built once more:
+Libraries have no debug information: it makes a large one several times larger on disk, and most people never look inside. A debugger steps over their functions. To step into them, ask for libraries that are built as your own code is, with debug information and without optimisation; every library is then built once more:
 
 ```toml
 [build]
@@ -126,7 +126,7 @@ debug-dependencies = true
 
 ## Custom CMake: `build.cmake`
 
-For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist:
+For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist. This one belongs to a program called `tool`: it writes the version of the package into a copy of `src/version.cpp.in`, and turns a sanitizer on in the `dev` profile:
 
 ```cmake
 configure_file("${MUD_PROJECT_DIR}/src/version.cpp.in" "${CMAKE_BINARY_DIR}/version.cpp" @ONLY)
@@ -168,7 +168,7 @@ A header-only library is an `INTERFACE` target, which takes no `PRIVATE` setting
 
 ### Programs that come with a library
 
-Some libraries bring a program that generates code: `protobuf` has `protoc`, `glslang` a compiler for shaders. `mud` builds it with the library, and its CMake target is a command you can run during the build:
+Some libraries bring a program that generates code: `protobuf` has `protoc`, `glslang` a compiler for shaders. `mud` builds it with the library, and its CMake target is a command you can run during the build. Here `tool` has `glslang` in its `[dependencies]` and a shader in `shaders/mesh.vert`:
 
 ```cmake
 add_custom_command(
@@ -182,7 +182,7 @@ target_sources(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/mesh.vert.h")
 target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}")
 ```
 
-The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
+The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. On Windows the store is `%LOCALAPPDATA%\mud\store`. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
 
 ### Settings for `build.cmake`
 

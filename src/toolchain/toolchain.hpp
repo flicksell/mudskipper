@@ -128,8 +128,8 @@ struct Profile {
   Compiler compiler;
   int cpp = 20;
   std::string build_type; // "Debug" | "Release" | "RelWithDebInfo"
-  // A dependency's: whether it is compiled with debug information, which its build type alone does
-  // not say. Not set for the project, whose build type does.
+  // A dependency's: whether it is compiled to be debugged, with debug information and without
+  // optimisation (`[build] debug-dependencies`). Not set for the project.
   std::optional<bool> debug_info = {};
   std::string link = "static";
   std::vector<std::string> sanitizers; // sorted
@@ -251,10 +251,14 @@ Profile make_profile(const Compiler& compiler, const Tools& tools, ProfileName n
                      bool debug_dependencies = false, const MacosTarget& macos = {});
 
 // The flag with which `compiler` compiles C++ as the standard `cpp`, as the CMake of `tools` has it
-// for that compiler and version (toolchain.md, "The flag of a C++ standard"): `-std=c++2a` for 20
+// for that compiler and version (backends.md, "The flag of a C++ standard"): `-std=c++2a` for 20
 // with GCC 9. The newest standard it has a flag for when that is an older one. Empty when it needs
 // none.
 Result<std::string> cxx_standard_flag(const Compiler& compiler, int cpp, const Tools& tools);
+
+// The compiler flags of a dependency's build type: optimisation, debug information and NDEBUG
+// (toolchain.md, "User-facing profiles").
+std::vector<std::string> build_type_flags(const Profile& profile);
 
 // Canonical JSON (sorted keys, no whitespace) and its SHA-256.
 std::string profile_json(const Profile& profile);

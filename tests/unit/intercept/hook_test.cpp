@@ -2048,6 +2048,39 @@ TEST_CASE("arguments with backslashes reach store, refused and FetchContent requ
 // With platform roots the hook replaces find_library, find_path and find_file. Their arguments
 // reach CMake's own commands as written and are never read as code, as the same project
 // configured without the hook shows.
+TEST_CASE("a library's own debug flags do not undo the optimisation of a dependency with MSVC") {
+  test::TempDir temp;
+  mud::HookState state;
+  // As mud's toolchain file has them.
+  std::vector<std::string> args = {
+      "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDebugDLL",
+      "-DCMAKE_C_FLAGS_DEBUG=/O2 /Ob2", "-DCMAKE_CXX_FLAGS_DEBUG=/O2 /Ob2"};
+  SUBCASE("optimised") {
+    args.push_back("-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=");
+    const itest::Run run = configure(temp.path, "msvc_debug_flags", state, args);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "c=</O2 /Ob2 /Zi /D_DEBUG /MDd>"));
+    CHECK(printed(run, "below=</O2 /Ob2>"));
+    CHECK(printed(run, "cxx=</O2 /Ob2  /Zi>"));
+    CHECK(printed(run, "chosen=</O1 /Zi>"));
+    CHECK(printed(run, "checks=<>"));
+  }
+  SUBCASE("left alone with debug-dependencies, and in the project itself") {
+    args.push_back("-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded");
+    SUBCASE("a dependency") {}
+    SUBCASE("the project") {
+      state.project = true;
+      args.back() = "-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=";
+    }
+    const itest::Run run = configure(temp.path, "msvc_debug_flags", state, args);
+    INFO(run.output);
+    REQUIRE(run.exit_code == 0);
+    CHECK(printed(run, "cxx=</Od /Ob0 /RTCsu /Zi>"));
+    CHECK(printed(run, "checks=<$<$<CONFIG:Debug>:StackFrameErrorCheck>>"));
+  }
+}
+
 TEST_CASE("arguments of the replaced find commands are passed on, never run") {
   test::TempDir temp;
   const fs::path usr = temp.path / "usr";

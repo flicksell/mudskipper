@@ -106,6 +106,7 @@ glog 0.7.1 include=glog
 glslang 16.7.0 include=glslang
 gmp 6.3.0 pc=gmp,gmpxx include=gmp.h,gmpxx.h
 googletest 1.18.0 pc=gmock,gmock_main,gtest,gtest_main include=gmock,gtest
+gperf 3.3
 grpc 1.86.1 pc=gpr,grpc,grpc++,grpc++_unsecure,grpc_unsecure include=grpc,grpc++,grpcpp,openssl
 handmade-math 2.0.0 include=HandmadeMath.h
 harfbuzz 15.2.0 pc=harfbuzz,harfbuzz-gpu,harfbuzz-raster,harfbuzz-subset,harfbuzz-vector include=harfbuzz

@@ -407,17 +407,18 @@ TEST_CASE("backends: profile flags") {
   mud::Profile profile;
   profile.os = mud::Os::macos;
   profile.build_type = "RelWithDebInfo";
+  profile.debug_info = false;
   profile.cpp = 20;
   profile.compiler.sysroot = "/sdk";
   profile.macos_deployment_target = "14.0";
   profile.sanitizers = {"undefined", "address"};
   const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile, "-std=c++2a");
   CHECK(flags.cflags ==
-        "-O2 -g -DNDEBUG -fPIC -fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
+        "-O2 -fPIC -fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
   CHECK(flags.cxxflags == flags.cflags + " -std=c++2a");
   CHECK(flags.ldflags == "-fsanitize=address,undefined -isysroot /sdk -mmacosx-version-min=14.0");
-  profile.debug_info = false;
-  CHECK(mud::deps::profile_flags(profile, "-std=c++20").cflags.starts_with("-O2 -DNDEBUG -fPIC"));
+  profile.build_type = "Release";
+  CHECK(mud::deps::profile_flags(profile, "-std=c++20").cflags.starts_with("-O3 -DNDEBUG -fPIC"));
 
   mud::Profile linux_profile;
   linux_profile.os = mud::Os::linux_os;
@@ -477,13 +478,13 @@ TEST_CASE("backends: a configure script for another system") {
   using mud::deps::BuildSystem;
   const Profile profile = cross_profile();
   const mud::deps::CompilerFlags flags = mud::deps::profile_flags(profile, "-std=c++20");
-  CHECK(flags.cflags == "-O2 -DNDEBUG -fPIC");
-  CHECK(flags.cxxflags == "-O2 -DNDEBUG -fPIC"); // the toolchain file chose the standard
+  CHECK(flags.cflags == "-O2 -fPIC");
+  CHECK(flags.cxxflags == "-O2 -fPIC"); // the toolchain file chose the standard
   CHECK(flags.ldflags == "-Wl,--gc-sections");
   CHECK(mud::deps::profile_flags(profile, "-std=c++20", true).ldflags == "-Wl,-z,defs");
   Profile without = profile;
   without.compiler.target->commands.cxx = {"--sysroot=/an sdk"};
-  CHECK(mud::deps::profile_flags(without, "-std=c++2a").cxxflags == "-O2 -DNDEBUG -fPIC -std=c++2a");
+  CHECK(mud::deps::profile_flags(without, "-std=c++2a").cxxflags == "-O2 -fPIC -std=c++2a");
   const mud::deps::Aim aim =
       mud::deps::aim(BuildSystem::autoconf, profile, flags, "-L/store/z/lib " + flags.ldflags, {}, {});
   CHECK(aim.args == std::vector<std::string>{"--host=aarch64-linux-gnu", "--build=x86_64-linux-gnu"});
@@ -516,7 +517,7 @@ TEST_CASE("backends: a Meson build for another system") {
        {"\nc = '/usr/bin/aarch64-linux-gnu-gcc'\n", "\nar = '/usr/bin/aarch64-linux-gnu-ar'\n",
         "\npkg-config = '/h/pkg-config'\n",
         "\nexe_wrapper = ['/usr/bin/qemu-aarch64', '-L', '/usr/aarch64-linux-gnu']\n",
-        "\nc_args = ['--sysroot=/an sdk', '-mcpu=cortex-a72', '-O2', '-DNDEBUG', '-fPIC']\n",
+        "\nc_args = ['--sysroot=/an sdk', '-mcpu=cortex-a72', '-O2', '-fPIC']\n",
         "\nc_link_args = ['--sysroot=/an sdk', '-mcpu=cortex-a72', '-L/a home/z/lib', '-Wl,--gc-sections']\n",
         "\nneeds_exe_wrapper = true\n", "\nsystem = 'linux'\ncpu_family = 'aarch64'\ncpu = 'aarch64'\nendian = 'little'\n"}) {
     CAPTURE(line);
@@ -592,7 +593,7 @@ TEST_CASE("backends: profile flags for cl") {
   CHECK(flags.cxxflags == "/Z7 /Ob0 /Od /RTC1 /MDd /EHsc -std:c++20");
   CHECK(flags.ldflags.empty());
   profile.debug_info = false;
-  CHECK(mud::deps::profile_flags(profile, "-std=c++20").cflags == "/Ob0 /Od /RTC1 /MDd");
+  CHECK(mud::deps::profile_flags(profile, "-std=c++20").cflags == "/O2 /Ob2 /MDd");
 
   profile.build_type = "Release";
   profile.msvc_runtime = "MT";

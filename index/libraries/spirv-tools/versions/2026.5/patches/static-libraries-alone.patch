@@ -1,0 +1,61 @@
+Installs the static libraries alone: the build makes a shared one as well, and has no option against it. Takes SPIRV-Headers from its CMake package, where it asks for a copy in external/. And lets the packages that link SPIRV-Tools-opt find it.
+Upstream: not sent yet.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f0ba65d..51dc58d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -294,6 +294,7 @@ if(ENABLE_SPIRV_TOOLS_INSTALL)
+     file(WRITE ${CMAKE_BINARY_DIR}/${TARGET}Config.cmake
+       "include(CMakeFindDependencyMacro)\n"
+       "find_dependency(${SPIRV_TOOLS})\n"
++      "if(NOT ${TARGET} STREQUAL SPIRV-Tools-opt)\n  find_dependency(SPIRV-Tools-opt)\nendif()\n"
+       "include(\${CMAKE_CURRENT_LIST_DIR}/${TARGET}Targets.cmake)\n"
+       "set(${TARGET}_LIBRARIES ${TARGET})\n"
+       "get_target_property(${TARGET}_INCLUDE_DIRS ${TARGET} INTERFACE_INCLUDE_DIRECTORIES)\n")
+@@ -416,7 +417,6 @@ if (ENABLE_SPIRV_TOOLS_INSTALL)
+   install(
+     FILES
+       ${CMAKE_CURRENT_BINARY_DIR}/SPIRV-Tools.pc
+-      ${CMAKE_CURRENT_BINARY_DIR}/SPIRV-Tools-shared.pc
+     DESTINATION
+       ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+ endif()
+diff --git a/external/CMakeLists.txt b/external/CMakeLists.txt
+index eb4e69e..e41dac9 100644
+--- a/external/CMakeLists.txt
++++ b/external/CMakeLists.txt
+@@ -72,6 +72,11 @@ if (SPIRV_TOOLS_USE_MIMALLOC)
+   pop_variable(MI_BUILD_TESTS)
+ endif()
+ 
++find_package(SPIRV-Headers CONFIG REQUIRED)
++get_target_property(SPIRV_HEADERS_FOLDERS SPIRV-Headers::SPIRV-Headers INTERFACE_INCLUDE_DIRECTORIES)
++list(GET SPIRV_HEADERS_FOLDERS 0 SPIRV_HEADERS_FOLDER)
++get_filename_component(SPIRV-Headers_SOURCE_DIR "${SPIRV_HEADERS_FOLDER}" DIRECTORY)
++
+ if (DEFINED SPIRV-Headers_SOURCE_DIR)
+   # This allows flexible position of the SPIRV-Headers repo.
+   set(SPIRV_HEADER_DIR ${SPIRV-Headers_SOURCE_DIR})
+diff --git a/source/CMakeLists.txt b/source/CMakeLists.txt
+index e3fc161..4abd99a 100644
+--- a/source/CMakeLists.txt
++++ b/source/CMakeLists.txt
+@@ -344,7 +344,7 @@ endfunction()
+ 
+ # Always build ${SPIRV_TOOLS}-shared. This is expected distro packages, and
+ # unlike the other SPIRV_TOOLS target, defaults to hidden symbol visibility.
+-add_library(${SPIRV_TOOLS}-shared SHARED ${SPIRV_SOURCES})
++add_library(${SPIRV_TOOLS}-shared SHARED EXCLUDE_FROM_ALL ${SPIRV_SOURCES})
+ if (SPIRV_TOOLS_USE_MIMALLOC)
+   target_link_libraries(${SPIRV_TOOLS}-shared PRIVATE mimalloc-static)
+ endif()
+@@ -372,7 +372,7 @@ if(SPIRV_TOOLS_BUILD_STATIC)
+     add_library(${SPIRV_TOOLS} ALIAS ${SPIRV_TOOLS}-static)
+   endif()
+ 
+-  set(SPIRV_TOOLS_TARGETS ${SPIRV_TOOLS}-static ${SPIRV_TOOLS}-shared)
++  set(SPIRV_TOOLS_TARGETS ${SPIRV_TOOLS}-static)
+ else()
+   add_library(${SPIRV_TOOLS} ${SPIRV_TOOLS_LIBRARY_TYPE} ${SPIRV_SOURCES})
+   if (SPIRV_TOOLS_USE_MIMALLOC)

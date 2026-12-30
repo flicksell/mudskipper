@@ -24,6 +24,9 @@ Fixed:
 - **Compilers that know C++20 by its working name only**, such as the GCC 9 of Ubuntu 20.04, build libraries with a configure script or a Meson build, such as `libev`, in a C++20 project. They were given `-std=c++20`, which they refuse.
 - **Windows:** a library may use the DIA SDK that comes with Visual Studio. It was refused as one that takes something from the machine.
 - When a library needs Python and this machine has none, the error says how to install it. It said that `Python3` is neither a dependency nor in the index.
+- **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
+- An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.
+- The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
 
 New:
 
@@ -32,6 +35,9 @@ New:
 
 Changed:
 
+- **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)). The first debug build takes longer: twice as long for these two.
+- **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
+- **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
 - **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so.
 - The documentation says how to upgrade and uninstall `mud`, and what stays behind.
 

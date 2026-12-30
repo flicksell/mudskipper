@@ -20,22 +20,20 @@ rapidjson      1.1.0   cmake     JSON parser and writer for C++, header-only
 reflect-cpp    0.27.1  cmake     Reads and writes C++20 structs as JSON, YAML, TOML and more
 simdjson       5.4.1   cmake     JSON parser for C++ that uses SIMD instructions
 yyjson         0.13.0  cmake     JSON parser and writer in C
-$ mud info sdl2
-sdl2 2.32.10
-  about     Windows, input, audio and 2D rendering for games and multimedia programs
-  licence   Zlib
-  homepage  https://www.libsdl.org
-  docs      https://wiki.libsdl.org/SDL2/FrontPage
+$ mud info nlohmann-json
+nlohmann-json 3.12.0
+  about     JSON for C++ with the feel of a standard container, header-only
+  licence   MIT
+  versions  3.12.0, 3.11.3
   from      ...
-  source    url https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
-  sha256    5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
-  find      sdl2, SDL2, PrivateSDL2
-  targets   SDL2::SDL2, SDL2::SDL2main
+  source    git https://github.com/nlohmann/json, tag v3.12.0
+  commit    55f93686c01528224f448c19128836e7df245f72
+  find      nlohmann-json, nlohmann_json
+  targets   chosen from what its build exports (the default-target rule)
   build     cmake
-  options   CMAKE_C_FLAGS=-fmodules, SDL_LIBSAMPLERATE=OFF
 ```
 
-`find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../index/libraries/) has a page for each library with the systems it works on.
+`find` lists the names that `find_package` calls the library by, and `targets` the CMake targets that `mud` links. When the index names none, as here, `mud` takes the library's only target, or the one named after it. The [library index](../index/libraries/) has a page for each library with the systems it works on.
 
 ## Add a library from the index
 
@@ -57,10 +55,10 @@ zlib = "*"
 
 ### Which version you get
 
-You get the version you write. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
+You get the version you write, or the next higher one when the index does not have it. It can be raised, since a program holds one version of a library: when a library you use needs a higher one, the whole build uses that, and `mud` says so:
 
 ```
-     Raising fmt 12.0.0 to 12.2.1, which mylib asks for
+     Raising zlib 1.3.1 to 1.4, which mylib asks for
 ```
 
 So each version is the lowest one that works for whoever wrote it, and the highest of them is built. `mud.lock` keeps the result.
@@ -117,16 +115,22 @@ sqlite3 = "3"
 
 [dependencies.drogon]
 version = "1"
-options = { BUILD_ORM = true, BUILD_SQLITE = true }
+options = { BUILD_ORM = true, BUILD_SQLITE = true, BUILD_MYSQL = false }
 ```
 
 Your `options` are merged with those of the index entry, and yours win. Changing one builds the library again under the new settings; the old build stays in the store for projects that use it.
 
-A library also finds the optional libraries that your project names. Drogon looks SQLite up as optional, so it gets SQLite because `sqlite3` is in `[dependencies]` here.
+A library also finds the optional libraries that your project names. Drogon looks SQLite up as optional, so it gets SQLite because `sqlite3` is in `[dependencies]` here. It looks for MySQL in a way that `mud` cannot answer: on a machine that has MySQL installed, the build would stop and name what it found there. So the option for it is off here.
 
 `mud` turns off a library's shared build and its own tests, examples, benchmarks, documentation and command-line tools. `mud build -v` shows what it turned off. To keep one of them, set its option to `true`; to keep them all, set `trim = false`.
 
 Other settings pick the CMake targets to link (`targets`), another C++ standard for one library (`cpp`), or settings for one system ([Cross-platform settings](cross-platform.md)). The [manifest reference](manifest.md#settings) lists all of them.
+
+### Debug and release
+
+In a debug build (`mud build`), your own code is built for debugging and the libraries are built optimised, on every system. So a game with a physics library, or a tool that decodes images, stays fast enough to work on. Checks inside a library (`assert`) are on, as in your own code, so a wrong call stops where it is made. With `--release` everything is optimised and the checks are off.
+
+Libraries have no debug information, and a debugger steps over their functions. To step into them, set [`debug-dependencies = true`](manifest.md#build) under `[build]`: every library is then built once more, for debugging and without optimisation. More in [Dev and release](new-project.md#dev-and-release).
 
 ## Use a shared library
 

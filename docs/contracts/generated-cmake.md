@@ -84,6 +84,7 @@ In this order:
 7. `enable_testing()`, when there are tests or an escape-hatch script, which may add some, and one `add_test(NAME <name> COMMAND test_<name> WORKING_DIRECTORY "${MUD_PROJECT_DIR}")` per test.
 8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`. When there are programs or tests, a block for MSVC and `clang-cl` in the `dev` profile follows. It adds a source of `mud`'s own, `mud-no-window.cpp` (`.c` in a package without C++), to each. The debug runtime of Visual C++ tells of a failed `assert()` and of an exception that nothing catches in a window that waits for an answer; with that source it writes to the standard error output, and the program ends with the status a release build has (0xC0000409), by which `mud run` and `mud test` say what ended it. A handler for `SIGABRT` or a report mode that the program sets itself comes after it and counts.
 9. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists.
+10. On Windows, when the project's path has a letter beyond ASCII, `OBJECT_NAME` of each source in the project's folder, its path from there (known to CMake from 4.2 on). CMake names the object of a source outside its own folder by the whole path. A link command that is too long for a command line goes into a file, which CMake writes in UTF-8 and the linker of Visual C++ reads in the machine's code page, so it found no such object (`LNK1104`). Not in the form for a package built as a dependency. A library in a store below such a folder still has its whole path in that file: `MUD_HOME` is then to name another folder ([troubleshooting.md](../troubleshooting.md)).
 
 A package without dependencies gets no `mud-deps.cmake`, no `include` of it and none of those link lines: its generated text is what milestone 0 wrote.
 
@@ -249,6 +250,21 @@ foreach(_mud_target IN LISTS MUD_TARGETS)
 endforeach()
 
 include("${MUD_PROJECT_DIR}/build.cmake")
+
+if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
+  # The linker cannot read every letter of this folder's path: objects are named without it.
+  foreach(_mud_target IN LISTS MUD_TARGETS)
+    get_target_property(_mud_sources ${_mud_target} SOURCES)
+    foreach(_mud_source IN LISTS _mud_sources)
+      cmake_path(IS_PREFIX MUD_PROJECT_DIR "${_mud_source}" _mud_own)
+      cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${_mud_source}" _mud_generated)
+      if(_mud_own AND NOT _mud_generated)
+        file(RELATIVE_PATH _mud_name "${MUD_PROJECT_DIR}" "${_mud_source}")
+        set_source_files_properties("${_mud_source}" PROPERTIES OBJECT_NAME "${_mud_name}")
+      endif()
+    endforeach()
+  endforeach()
+endif()
 ```
 
 The golden tests, not this example, are the byte-exact reference. If the two disagree on spacing, the golden tests win; if they disagree on meaning, this document wins.

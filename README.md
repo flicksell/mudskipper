@@ -31,6 +31,8 @@ int main() {
 
 ```mud
 $ mud run
+ Downloading ninja 1.13.2
+ Downloading cmake 4.5.1
     Fetching fmt 12.2.1
    Resolving fmt 12.2.1
     Building fmt 12.2.1

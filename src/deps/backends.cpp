@@ -475,22 +475,7 @@ std::string spaced(const std::vector<std::string>& words) {
 
 // backends.md, "Flags", for cl and clang-cl.
 CompilerFlags msvc_flags(const Profile& profile, const std::string& standard) {
-  std::vector<std::string> common;
-  // CMake's flags for the build type, with /Z7 for /Zi: the debug information, when it is asked
-  // for, goes into each object and so into the library, and compiles that run at the same time
-  // share no PDB file.
-  if (profile.build_type == "Debug") {
-    common = {"/Z7", "/Ob0", "/Od", "/RTC1"};
-  } else if (profile.build_type == "Release") {
-    common = {"/O2", "/Ob2", "/DNDEBUG"};
-  } else if (profile.build_type == "RelWithDebInfo") {
-    common = {"/Z7", "/O2", "/Ob1", "/DNDEBUG"};
-  } else if (profile.build_type == "MinSizeRel") {
-    common = {"/O1", "/Ob1", "/DNDEBUG"};
-  }
-  if (profile.debug_info == false) {
-    std::erase(common, "/Z7");
-  }
+  std::vector<std::string> common = build_type_flags(profile);
   if (profile.msvc_runtime) {
     common.push_back("/" + *profile.msvc_runtime);
   }
@@ -547,6 +532,9 @@ CompilerFlags target_flags(const Profile& profile, const std::string& standard, 
     }
     if (profile.debug_info == false) {
       std::erase(flags, "-g");
+      if (profile.build_type != "Release") {
+        std::erase(flags, "-DNDEBUG"); // as in build_type_flags
+      }
     }
     if (profile.compiler.target->shared_libraries) {
       flags.emplace_back("-fPIC");
@@ -837,19 +825,7 @@ CompilerFlags profile_flags(const Profile& profile, const std::string& standard,
   if (profile.compiler.target) {
     return target_flags(profile, standard, shared);
   }
-  std::vector<std::string> common;
-  if (profile.build_type == "Debug") {
-    common = {"-g"};
-  } else if (profile.build_type == "Release") {
-    common = {"-O3", "-DNDEBUG"};
-  } else if (profile.build_type == "RelWithDebInfo") {
-    common = {"-O2", "-g", "-DNDEBUG"};
-  } else if (profile.build_type == "MinSizeRel") {
-    common = {"-Os", "-DNDEBUG"};
-  }
-  if (profile.debug_info == false) {
-    std::erase(common, "-g");
-  }
+  std::vector<std::string> common = build_type_flags(profile);
   common.emplace_back("-fPIC");
   std::vector<std::string> link;
   if (!profile.sanitizers.empty()) {

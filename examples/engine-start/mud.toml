@@ -17,9 +17,16 @@ vulkan-headers = "1.4.370.0"
 volk = "1.4.370.0"
 vk-bootstrap = "1.4.370"
 vulkan-memory-allocator = "3.5.0"
+# What finds the driver, so that a machine needs none of the Vulkan SDK, and what checks each call in
+# a debug build. src/vulkan_files.cpp says where they are.
+vulkan-loader = "1.4.370.0"
+vulkan-validationlayers = "1.4.370.0"
+# The driver of macOS, as the shared library that the loader loads. mud leaves it out elsewhere.
+moltenvk = { version = "1.4.2", options = { BUILD_SHARED_LIBS = true } }
 
-# Shaders: glslang compiles them during the build (build.cmake), spirv-reflect reads them at run time
-glslang = "16.7.0"
+# Shaders: shaderc's glslc compiles and optimizes them during the build (build.cmake), spirv-reflect
+# reads them at run time
+shaderc = "2026.5"
 spirv-reflect = "1.4.370.0"
 
 # Assets
