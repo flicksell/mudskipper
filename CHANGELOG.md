@@ -14,6 +14,8 @@ Fixed:
 - `mud` no longer warns that a project takes SQLite and others from this machine too when only CMake's own search module asked `pkg-config` for a hint.
 - When the commit in `mud.lock` is gone, the error names `mud update <name>`. It used to say that a part of `mud.lock` should be deleted.
 - `mud doctor` prints what takes the space in `mud`'s folder.
+- An existing CMake project with libraries of `mud` is not configured again each time you go from `mud build` to `mud build --release` or back.
+- **Linux:** with `MUD_HOME` on a disk that lets no program run (`noexec`), the error says so. It said that the archive of CMake holds no program.
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
 
