@@ -232,9 +232,10 @@ class Week(Machine):
         self.step("it drops: again without", "cd drop && mud build", "Finished", env={"MUD_HOME": "/home/user/hd"})
         ssh = "git config --global url.git@github.com:.insteadOf https://github.com/"
         home = {"env": {"MUD_HOME": "/home/user/hs"}}
-        self.step("ssh for github.com, no ssh", f"{ssh}; cd corp2 && mud index update", "ssh", code=1, **home)
+        self.step("ssh for github.com, a user without a name", f"{ssh}; cd corp2 && mud index update", "No user exists|ssh", code=1, **home)
         self.run(APT + "openssh-client > /dev/null", root=True)
-        self.step("ssh for github.com, an unknown host", "cd corp2 && timeout 60 mud index update < /dev/null", "[Hh]ost key", code=1, **home)
+        self.run("useradd -u 1000 -d /home/user user", root=True)  # ssh wants a user with a name
+        self.step("ssh for github.com, a host it does not know", "cd corp2 && timeout 60 mud index update < /dev/null", "[Hh]ost key", code=1, **home)
         self.run("mkdir -p ~/.ssh && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts")
         self.step("ssh for github.com, no key", "cd corp2 && timeout 60 mud index update < /dev/null", "Permission denied", code=1, **home)
         self.step("ssh for github.com, what is fetched", "cd corp2 && mud build", "Finished", **home)
@@ -258,21 +259,26 @@ class Week(Machine):
         self.of(1001, "ada's own home", f"cd ~ && {make}", r"fmt \d+")
         self.of(1002, "bob's own home", f"cd ~ && {make}", r"fmt \d+")
         self.of(1001, "a shared home: ada", f"mkdir -p ~/s && cd ~/s && {make}", r"fmt \d+", MUD_HOME="/srv/shared")
-        self.of(1002, "a shared home: bob", f"mkdir -p ~/s && cd ~/s && {make}", "", MUD_HOME="/srv/shared")
-        self.of(1002, "a shared home: mud doctor", "mud doctor", "", MUD_HOME="/srv/shared", code=1)
+        self.of(1002, "a shared home: bob", f"mkdir -p ~/s && cd ~/s && {make}", "MUD_HOME", MUD_HOME="/srv/shared", code=1)
+        self.of(1002, "a shared home: mud doctor", "mud doctor", "for one user", MUD_HOME="/srv/shared", code=1)
+        self.run("chmod -R g+w /srv/shared", root=True)
+        self.of(1002, "a shared home, writable: bob", "cd ~/s/app && mud run", "for one user", MUD_HOME="/srv/shared", code=1)
         self.of(1001, "a home that is not the group's: ada", f"mkdir -p ~/n && cd ~/n && {make}", r"fmt \d+", MUD_HOME="/srv/plain")
         self.of(1002, "a home that is not the group's: bob", f"mkdir -p ~/n && cd ~/n && {make}", "MUD_HOME", code=1, MUD_HOME="/srv/plain")
         self.of(1001, "one project folder: ada", f"umask 002; cd /srv/proj && {make} && git init -q . && ls -la .mud", r"fmt \d+")
         self.of(1002, "one project folder: bob", "cd /srv/proj/app && mud run", "")
         self.step("sudo mud build", "cd /home/u1001/app && HOME=/home/u1001 /home/user/.local/bin/mud build --release", "", root=True)
         self.of(1001, "after sudo", "cd ~/app && mud build --release && mud run", r"fmt \d+")
-        self.of(1001, "after sudo and an edit", "cd ~/app && echo >> src/main.cpp && mud build --release", "Finished|writable|belongs to")
-        self.of(1001, "after sudo, another project", "mkdir -p ~/two && cd ~/two && mud new app && cd app && mud add fmt && mud build --release", "Finished|belongs to")
+        self.of(1001, "after sudo and an edit", "cd ~/app && echo >> src/main.cpp && mud build --release", "sudo chown -R 1001", code=1)
+        self.of(1001, "after sudo: mud doctor", "mud doctor", "sudo chown -R 1001", code=1)
+        self.step("what it says", "chown -R 1001 /home/u1001/.mud", root=True)
+        self.of(1001, "after that, another project", "mkdir -p ~/two && cd ~/two && mud new app && cd app && mud add fmt && mud build --release", "Finished")
+        self.of(1001, "and the project", "cd ~/app && mud build --release", "Finished|make that folder and what is in it writable", code=1)
         self.step("sudo in a new project", "cd /home/u1002 && HOME=/home/u1002 /home/user/.local/bin/mud new rooted && cd rooted && "
                   "HOME=/home/u1002 /home/user/.local/bin/mud build", "", root=True)
         self.of(1002, "after sudo, a project of root", "cd ~/rooted && mud build", "", code=1)
         self.of(1001, "a home where no program may run", f"mkdir -p /dev/shm/h && cd /dev/shm/h && {make}", "noexec", code=1, MUD_HOME="/dev/shm/h/mud")
-        self.of(1001, "a project where no program may run", f"cd /dev/shm/h && rm -rf app && {make}", "")
+        self.of(1001, "a project where no program may run", f"cd /dev/shm/h && rm -rf app && {make}", "noexec", code=1)
         self.step("a workspace", "mkdir ws && cd ws && printf '[workspace]\\nmembers = [\"greet\", \"apps/*\"]\\n' > mud.toml && mud new greet --lib && "
                   "mkdir apps && cd apps && mud new teller && mud new clerk && (cd teller && mud add greet fmt) && (cd clerk && mud add greet) && cd .. && "
                   "mud build && mud test && mud run -p clerk && mud status && mud tree && grep -c '\"file\"' compile_commands.json && "
