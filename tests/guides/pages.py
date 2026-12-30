@@ -541,6 +541,7 @@ BY_HAND = {  # entries that are no message of mud's, or need a machine in a stat
     "macOS blocks `mud`": "a browser and a window of macOS",
     "The compiler does not know the C++ standard": "needs an old compiler: compilers.yml has them",
     "A header of the library itself is missing": "tests/e2e/test_deps_errors.py",
+    "The server refuses": "needs a server that refuses: tests/unit/util/fetch_test.cpp",
     "It fails after `mud add`": "advice, not a message",
     "`LNK2038` or `__imp_` symbols on Windows": "tests/e2e/test_msvc_runtime.py",
     "Tests that register themselves do not run": "advice, not a message",
@@ -807,6 +808,11 @@ def broken_download(guide, block):
     using(guide, "zlib", f'{{ url = "{guide.url}/zlib.tar.gz", sha256 = "{"0" * 64}" }}')
     guide.shows(guide.expect("mud build", code=True))
     guide.stalled.clear()
+
+
+@entry("A certificate is not trusted")
+def certificate_not_trusted(guide, block):
+    return guide.leave("needs a network that replaces certificates: tests/unit/util/fetch_test.cpp")
 
 
 @entry("`checksum mismatch`")
