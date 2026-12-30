@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 env:
-  X11: xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
+  X11: libx11-dev libegl-dev libgl-dev libxext-dev xorg-dev
   QT: libx11-xcb-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev libxkbcommon-x11-dev libdbus-1-dev
 
 jobs:
@@ -23,8 +23,6 @@ jobs:
       matrix:
         include:
           - { os: linux, runner: ubuntu-24.04 }
-          - { os: macos, runner: macos-15-intel }
-          - { os: windows, runner: windows-2025 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
@@ -70,16 +68,6 @@ jobs:
       matrix:
         include:
           - { id: u2404-a, os: linux, runner: ubuntu-24.04 }
-          - { id: u2404-b, os: linux, runner: ubuntu-24.04 }
-          - { id: u2204, os: linux, runner: ubuntu-22.04 }
-          - { id: u2604, os: linux, runner: ubuntu-26.04 }
-          - { id: c-ubuntu, os: linux, runner: ubuntu-24.04, containers: "u2404-image=ubuntu:24.04=deb u2404-release=ubuntu:24.04=deb-release" }
-          - { id: c-others, os: linux, runner: ubuntu-24.04, containers: "debian13=debian:13=deb fedora=fedora:latest=rpm alpine=alpine:3.22=apk" }
-          - { id: w2022, os: windows, runner: windows-2022 }
-          - { id: w2025-a, os: windows, runner: windows-2025 }
-          - { id: w2025-b, os: windows, runner: windows-2025 }
-          - { id: mac-intel, os: macos, runner: macos-15-intel }
-          - { id: mac-arm, os: macos, runner: macos-15 }
     env:
       ID: ${{ matrix.id }}
       CONTAINERS: ${{ matrix.containers }}
@@ -99,14 +87,15 @@ jobs:
         run: |
           chmod +x bin/mud
           measure() { label=$1; shift; python3 tools/prebuilt/measure.py --mud bin/mud --label "$label" --out out "$@"; }
-          measure "$ID"
-          if [ "$ID" = u2404-a ]; then
-            measure u2404-a-again
-            measure u2404-a-elsewhere --home /tmp/another/user/.mud
-            measure u2404-a-cpp17 --cpp 17
-            measure u2404-a-cpp23 --cpp 23
-          fi
-          if [ "$ID" = u2404-b ]; then measure u2404-b-release --release; fi
+          pipx install meson; command -v ninja make perl sh meson || true
+          measure usual
+          mkdir -p /tmp/tools; for tool in make perl sh ninja; do cp -L "$(command -v $tool)" /tmp/tools/ || true; done
+          PATH=/tmp/tools:$PATH measure other-tools
+          sudo mv "$(command -v ninja)" /tmp/ninja-of-the-runner || true
+          PATH=/tmp/tools-gone:$PATH measure own-ninja
+          measure own-ninja-elsewhere --home /tmp/another/user/.mud
+          for l in usual other-tools own-ninja own-ninja-elsewhere; do python3 -I tools/prebuilt/link/digest.py "out/$l" "out/digest-$l.json"; done
+          mkdir -p out/small; mv out/digest-*.json out/small/
       - name: Containers
         if: matrix.containers
         run: |
@@ -142,7 +131,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p packed; cd out
-          for label in *; do
+          for label in [!s]*; do
             tar -czf "../packed/$label.tar.gz" "$label"
             rm -rf "small/$label"; mkdir -p "small/$label"
             cp -r "$label"/keys "$label"/*.json "$label"/mud.txt "small/$label/" || true
@@ -154,36 +143,3 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with: { name: "store-${{ matrix.id }}", path: packed/, retention-days: 14, compression-level: 0 }
-
-  big:
-    name: Engine and Qt (${{ matrix.os }})
-    needs: mud
-    if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: linux, runner: ubuntu-24.04 }
-          - { os: windows, runner: windows-2025 }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with: { persist-credentials: false }
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: mud-${{ matrix.os }}
-          path: bin
-      - name: Linux
-        if: matrix.os == 'linux'
-        run: |
-          # shellcheck disable=SC2086
-          sudo apt-get update -q && sudo apt-get install -yq $X11 $QT > /dev/null
-          chmod +x bin/mud; python3 tools/prebuilt/big.py bin/mud big
-      - name: Windows
-        if: matrix.os == 'windows'
-        shell: bash
-        run: python tools/prebuilt/big.py bin/mud.exe big
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: ${{ !cancelled() }}
-        with: { name: "big-${{ matrix.os }}", path: big/, retention-days: 14 }
