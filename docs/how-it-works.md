@@ -50,7 +50,24 @@ A library that is a folder on your machine (`path`) has the names, sizes and tim
 chmod -R u+w ~/.mud/src && rm -rf ~/.mud/src
 ```
 
+On Windows, in PowerShell, `-Force` is needed for the same reason:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud\src"
+```
+
 `mud doctor` prints the size of the folder.
+
+### Move it to another disk
+
+Move the folder and set [`MUD_HOME`](environment.md) to the new place. The libraries in it are used from there, and each project is configured once more at its next build. On Windows, `robocopy` also moves read-only files to another drive:
+
+```powershell
+robocopy "$env:LOCALAPPDATA\mud" D:\mud /E /MOVE
+[Environment]::SetEnvironmentVariable('MUD_HOME', 'D:\mud', 'User')
+```
+
+Then open a new terminal. The folder has to be on a disk of this machine or have a drive letter: a path such as `\\server\share\mud` does not work.
 
 ## How a library is built
 

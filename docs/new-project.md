@@ -199,7 +199,20 @@ Commit `mud.toml`, `mud.lock` and your sources. Do not commit `.mud/`: `mud` ref
 
 ## Editor setup
 
-Every build writes `compile_commands.json` at the project's root. clangd reads it from there, and so do the editors that use clangd (VS Code with the clangd extension, Neovim, Helix, Zed, Emacs). In CLion, open the file as a project. Run `mud build` once after cloning, so that the file and the libraries' headers exist.
+Every build writes `compile_commands.json` at the project's root, for the profile that was built last. Run `mud build` once after cloning, after `mud add` and after adding a file, so that the editor finds the libraries' headers.
+
+| Editor | What to do |
+|---|---|
+| clangd: VS Code with the clangd extension, Neovim, Helix, Zed, Emacs | Nothing: it reads the file from there |
+| VS Code with Microsoft's C/C++ extension | Name the file in `.vscode/settings.json`, as below |
+| CLion | Open `compile_commands.json` as a project |
+| Visual Studio | It does not read this file, and `mud` makes no solution for it. To debug, open the program in `.mud/build/dev/bin/` with *File > Open > Project/Solution* |
+
+```json
+{ "C_Cpp.default.compileCommands": "${workspaceFolder}/compile_commands.json" }
+```
+
+An existing CMake project can be opened as one in Visual Studio and CLion, but they run CMake without `mud`: a library that you have moved with `mud add` is not found there. Open `compile_commands.json` in its place, and build with `mud build`.
 
 ## Shell completion
 

@@ -28,7 +28,7 @@ members = ["greet", "apps/*"]
 
 `apps/*` stands for every folder in `apps/` that has a `mud.toml`. `exclude = ["apps/old"]` leaves one out. The root can be a package as well: put `[package]` in the same file.
 
-`mud new greet --lib` and `mud new app` create the packages; add them to `members` yourself.
+`mud new greet --lib` and `mud new app` create the packages; add them to `members` yourself. Then give the root a `.gitignore` with `.mud/` and `compile_commands.json`, which a workspace has there and not in its members.
 
 ## Use one member in another
 
@@ -76,7 +76,7 @@ What a command works on depends on the folder you run it in:
 | `mud status`, `mud tree` | Every member's dependencies | That member's |
 | `mud update`, `mud clean` | The whole workspace | The whole workspace |
 
-`-p <name>` picks a member from anywhere in the workspace. `mud build` and `mud test` take it several times. When the root is not a package, `mud run`, `mud add` and `mud remove` need it there.
+`-p <name>` picks a member from anywhere in the workspace, for `build`, `test`, `run`, `add` and `remove`. `mud build` and `mud test` take it several times. When the root is not a package, `mud run`, `mud add` and `mud remove` need it there.
 
 ## Libraries that members share
 

@@ -135,6 +135,15 @@ error: the path of the project has a `;`, at which CMake cuts it in two: /home/a
 
 **Fix:** as `help` says. Any other character works, among them spaces, `&`, `#` and letters of every script.
 
+### A project on a network share
+
+```text
+error: the project is on a network share: \\server\work\app, where Windows' cmd.exe, which runs steps of the build, cannot work
+  help: give the share a drive letter and build there: `net use S: \\server\work`, or in cmd.exe `pushd \\server\work\app`
+```
+
+**Fix:** do that. `MUD_HOME` cannot be such a path either: keep it on a disk of this machine.
+
 ### The project builds from old files
 
 **Cause:** an archive was unpacked over a project that had been built, or a library that the project looks for optionally was installed after the first build.
@@ -255,6 +264,28 @@ error: `zlib`: cannot download https://example.com/zlib.tar.gz: curl: (28) Opera
 
 **Fix:** run the command again. Behind a proxy, set `HTTPS_PROXY`.
 
+### Behind a proxy
+
+```text
+error: cannot download https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip: curl: (6) Could not resolve host: github.com
+  help: check the network connection; if you use a proxy, check HTTPS_PROXY too
+```
+
+**Cause:** `mud` downloads with `git` and `curl`, which do not know the proxy that is set in Windows or macOS.
+
+**Fix:** set `HTTPS_PROXY`, for example to `http://proxy.example.com:8080`. When the proxy asks for a name and a password (`error: 407`), write `http://<name>:<password>@proxy.example.com:8080`, with `%40` for an `@` in them and `%25` for a `%`.
+
+When the error is about a certificate, the proxy replaces certificates with its own. Install the company's certificate authority on the machine. On Windows, `git config --global http.sslBackend schannel` has git use it too.
+
+### GitHub refuses with 403 or 429
+
+```text
+error: `zlib`: cannot fetch https://github.com/madler/zlib: unable to access 'https://github.com/madler/zlib/': The requested URL returned error: 429
+  help: the server refuses for now, as GitHub does after many requests from one address: wait some minutes and try again; if it stays so, check that you may read that address
+```
+
+**Fix:** wait, then run the command again. Libraries that are built already need no network. On a build server, [keep the store in a cache](continuous-integration.md#what-to-cache).
+
 ### `checksum mismatch`
 
 **Cause:** the archive is not the one that was pinned: the download was damaged, or the publisher replaced the file.
@@ -343,6 +374,18 @@ error: `mk` would be built with the `commands` recipe of its own mud-package.tom
 **Message:** `ask for <name> in different ways`
 
 **Fix:** say which one counts, with an entry for it in [`[overrides]`](manifest.md#overrides).
+
+### A library in the store is damaged
+
+```text
+LINK : fatal error LNK1123: failure during conversion to COFF: file invalid or corrupt
+error: building `app` failed
+  help: a library in the store is damaged: delete C:\Users\ada\AppData\Local\mud\store\fmt-ffc11ff1cc87fff6 and build again, which makes it anew; on a build server, delete its cache
+```
+
+**Cause:** a file changed and kept its size, which `mud` does not notice. A failing disk does that, or an interrupted copy.
+
+**Fix:** delete the folder that `help` names.
 
 ## Existing CMake projects
 

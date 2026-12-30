@@ -2,6 +2,23 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+Fixed:
+
+- **Windows: a second user, or a new session, with the same `MUD_HOME`** got a compiler that could compile nothing, because it was given the first one's folder for temporary files.
+- **Windows behind a proxy that replaces certificates:** downloads failed with `CRYPT_E_NO_REVOCATION_CHECK` though the browser and git worked.
+- **A damaged cache or store:** an entry that had lost its own list of files was taken for whole, and a CMake or Ninja that was cut short was not downloaded again. A library that the linker calls corrupt is named, with the folder to delete.
+- **Windows: a project or a `MUD_HOME` on a network share** without a drive letter is an error that says how to give it one. It ended in a long report that the compiler is broken.
+- A `MUD_HOME` with quotes in it, with a `~` or with `%LOCALAPPDATA%` as written is an error. `mud` made a folder of that name in each project.
+- What to do is said when a proxy asks for a password, when a certificate is not trusted, when GitHub answers 403 or 429, and when git's connection breaks off. `mud doctor` says why github.com does not answer.
+- A server that stops sending while git fetches is given up on after one minute, not three.
+- `mud add` in a folder that its workspace does not list says to add it to `members`. `mud update <name>@<version>` for a library from git says what to change in `mud.toml`.
+- The first build after an upgrade no longer says that every library is built again when some are there already.
+- The lines `-- Configuring done` no longer appear in a build that CMake configures again by itself.
+
+New in the documentation: [Behind a proxy](docs/troubleshooting.md#behind-a-proxy), [uninstalling](docs/getting-started.md#uninstall), [moving `mud`'s folder](docs/how-it-works.md#move-it-to-another-disk), [a damaged cache](docs/continuous-integration.md#when-the-cache-is-damaged), and [the setup for VS Code's C/C++ extension and Visual Studio](docs/new-project.md#editor-setup).
+
 ## 0.1.1
 
 Fixed:

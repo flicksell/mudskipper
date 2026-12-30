@@ -33,6 +33,24 @@ scoop install mud
 
 `brew upgrade mud` and `scoop update mud` take a newer version. Use one of the three ways, not two: the `mud` that comes first on your `PATH` is the one that runs.
 
+### Uninstall
+
+`brew uninstall mud` and `scoop uninstall mud` remove the program. The script prints its own line for it. The libraries and tools that `mud` has downloaded and built are in a folder of their own, which a package manager leaves there. On macOS and Linux:
+
+```sh
+chmod -R u+w ~/.mud && rm -rf ~/.mud
+```
+
+On Windows, in PowerShell:
+
+```text
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud"
+```
+
+If you have set `MUD_HOME`, delete that folder instead, and the variable. The script's folder stays on your `PATH`, where it does no harm. Each project keeps its `.mud/` until you delete it.
+
+### Compiler and git
+
 You also need a C++ compiler and git:
 
 | System | Command |

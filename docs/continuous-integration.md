@@ -87,6 +87,10 @@ The runners have a compiler and git, and `mud` brings its own CMake and Ninja, s
 
 A built library is used again only when its compiler, options, source and dependencies are the same, so a runner with an updated compiler builds the libraries anew. Keep a cache for each runner image, as the keys above do: `mud` does not record which Linux distribution a library was built on.
 
+### When the cache is damaged
+
+`mud` finds a file that is missing or cut short, builds that library again and says so in a warning. A cache that was restored whole under its key is not saved again, so the warning, or an error, comes back in each run. Delete the cache, on the repository's *Actions* page under *Caches* or with `gh cache delete --all`: the next run saves a new one.
+
 ## Keep the build reproducible
 
 - Commit `mud.lock`. With it, a build uses the pinned commits and never fetches the index.
