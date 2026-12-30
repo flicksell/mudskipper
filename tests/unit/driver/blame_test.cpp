@@ -109,6 +109,11 @@ TEST_CASE("blame: the way back names one library, or those that may be meant") {
       CHECK(back({"libusb"}, before) ==
             "this project needs `libusb` as a shared library: set `options = { BUILD_SHARED_LIBS = "
             "true }` on it in mud.toml, or " + undo);
+      store.failure.packages[0].static_only = true;
+      CHECK(back({"libusb"}, before) ==
+            "this project needs `libusb` as a shared library, and mud can build it only as a "
+            "static one: " + undo);
+      store.failure.packages[0].static_only = false;
     }
   }
 }

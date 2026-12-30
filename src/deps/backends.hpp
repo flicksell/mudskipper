@@ -37,6 +37,7 @@ struct SourcesLayout {
   // dependencies first, and the targets the main library links.
   std::vector<LinkPlan::Find> finds = {};
   std::vector<std::string> dep_targets = {};
+  bool shared = false; // asked for as shared libraries (asks_for_shared)
 };
 
 // `files_on_disk` is list_files(root). Errors: a glob that matches no file, a header under no
@@ -61,8 +62,48 @@ struct CompilerFlags {
   std::string ldflags;
 };
 
-// The flags of backends.md, "Flags", for a GNU-style compiler.
-CompilerFlags profile_flags(const Profile& profile);
+// The flags of backends.md, "Flags". For a target, those of its build type: what says which target it
+// is goes with the compiler (aim).
+CompilerFlags profile_flags(const Profile& profile, bool shared = false);
+
+// The build system that a `commands` recipe configures, which mud knows how to ask for another
+// system and for a shared library: `sh {source}/configure`, as `autotools` has it, or `meson setup`.
+enum class BuildSystem { other, autoconf, meson };
+BuildSystem build_system(const CommandsRecipe& recipe);
+
+// Whether autoconf made `script`, the text of a `configure`: only then are its options known.
+bool made_by_autoconf(std::string_view script);
+
+// `recipe` with `args` at the end of its configure command, and with `shared` for a shared library
+// in place of a static one. For one whose build_system() is known.
+CommandsRecipe with_arguments(CommandsRecipe recipe, const std::vector<std::string>& args,
+                              bool shared);
+
+// What aims the build system of a recipe at the target of a profile (backends.md, "For another
+// system").
+struct Aim {
+  std::map<std::string, std::string> environment; // CC, CXX, AR and the others
+  std::vector<std::string> args;                  // of the configure command
+  std::string cross_file;                         // Meson's; empty when it needs none
+  // For the build key: all of the above but the flags for the packages it is built against, and
+  // the emulator.
+  std::string identity;
+};
+// `cross_file` is where the caller writes that file, `pkg_config` the program for it. `ldflags` are
+// those of the profile and of the packages.
+Aim aim(BuildSystem system, const Profile& profile, const CompilerFlags& flags,
+        const std::string& ldflags, const std::filesystem::path& cross_file,
+        const std::filesystem::path& pkg_config);
+
+// Whether a configure stopped because it wants to run a program that it built for another system.
+bool wants_to_run(std::string_view output);
+
+// A shell script in the place of the compiler `command`: it compiles, and puts in the place of a
+// test program of a configure script (`conftest`) one that starts it with `emulator`.
+std::string emulated_compiler(const std::string& command, const std::vector<std::string>& emulator);
+
+// The linker flags that let what is linked find the shared libraries in `folders` when it starts.
+std::string run_path_flags(const std::vector<std::filesystem::path>& folders);
 
 // The text of a cmake_install.cmake in which each file(INSTALL) call that names a `.pdb` file is
 // OPTIONAL. A library may install the one it is used to MSVC writing for a debug build, and mud's

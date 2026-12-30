@@ -104,6 +104,10 @@ bool mentions(std::string_view text, std::string_view name);
 // and `host_arch` are this machine's.
 ToolchainTarget parse_target(std::string_view report, std::string_view macros, Os os, Arch arch);
 
+// `triple`, what a compiler says it compiles for, as configure scripts know it, for `processor`, in
+// mud's words.
+std::string canonical_triple(std::string triple, std::string_view processor);
+
 // The lines that include the toolchain file `file` in one of mud's.
 std::string include_toolchain(const std::filesystem::path& file);
 

@@ -167,8 +167,33 @@ foreach(language C CXX)
   execute_process(COMMAND "${CMAKE_${language}_COMPILER}" ${CMAKE_${language}_COMPILER_ARG1}
     ${flags} -x ${kind} -dM -E "${CMAKE_BINARY_DIR}/macros.${language}"
     OUTPUT_FILE "${CMAKE_BINARY_DIR}/macros-${language}.txt" ERROR_QUIET)
+  if(language STREQUAL "C")
+    execute_process(COMMAND "${CMAKE_C_COMPILER}" ${CMAKE_C_COMPILER_ARG1} ${flags} -dumpmachine
+      OUTPUT_VARIABLE triple OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    say(triple "${triple}")
+  endif()
 endforeach()
 say(roots "${roots}")
+# For a build system other than CMake: the tools beside the compiler, and the flags of a build,
+# which are read from the commands CMake writes for these three.
+foreach(tool AR RANLIB NM STRIP OBJCOPY OBJDUMP READELF LINKER)
+  say(tool-${tool} "${CMAKE_${tool}}")
+endforeach()
+foreach(type DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+  say(C_${type} "${CMAKE_C_FLAGS_${type}}")
+  say(CXX_${type} "${CMAKE_CXX_FLAGS_${type}}")
+endforeach()
+say(byte-order "${CMAKE_C_BYTE_ORDER}")
+set(CMAKE_BUILD_TYPE "")
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_LINK_DEPENDS_USE_LINKER FALSE) # which names a file of this build
+file(WRITE "${CMAKE_BINARY_DIR}/flags.c" "")
+file(WRITE "${CMAKE_BINARY_DIR}/flags.cxx" "")
+add_library(mud_flags OBJECT "${CMAKE_BINARY_DIR}/flags.c" "${CMAKE_BINARY_DIR}/flags.cxx")
+add_executable(mud_program "${CMAKE_BINARY_DIR}/flags.c")
+if(shared)
+  add_library(mud_library SHARED "${CMAKE_BINARY_DIR}/flags.c")
+endif()
 say(done TRUE)
 )cmake";
 
@@ -210,6 +235,101 @@ std::vector<std::string> list_items(std::string_view list) {
     list.remove_prefix(std::min(end + 1, list.size()));
   }
   return out;
+}
+
+// The words of a command line or of a list of flags, as the shell of `windows` or another reads it.
+std::vector<std::string> shell_words(std::string_view text, bool windows) {
+  std::vector<std::string> out;
+  std::string word;
+  bool open = false; // a word has begun, perhaps an empty one
+  char quote = 0;
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    const char next = i + 1 < text.size() ? text[i + 1] : '\0';
+    if (c == '\\' && quote != '\'' && next != '\0' &&
+        (windows ? next == '"' : quote == 0 || next == '"' || next == '\\' || next == '$')) {
+      word += next;
+      open = true;
+      ++i;
+    } else if (quote != 0 ? c == quote : c == '"' || (c == '\'' && !windows)) {
+      quote = quote == 0 ? c : '\0';
+      open = true;
+    } else if (quote == 0 && std::isspace(static_cast<unsigned char>(c)) != 0) {
+      if (open) {
+        out.push_back(std::move(word));
+      }
+      word.clear();
+      open = false;
+    } else {
+      word += c;
+      open = true;
+    }
+  }
+  if (open) {
+    out.push_back(std::move(word));
+  }
+  return out;
+}
+
+// Of `commands`, a compile_commands.json, what the compile of `source` gives its compiler besides the
+// files: all that follows `compiler`.
+std::vector<std::string> compile_flags(const std::string& commands, std::string_view source,
+                                       const fs::path& compiler, bool windows) {
+  const nlohmann::json json = nlohmann::json::parse(commands, nullptr, false);
+  if (!json.is_array()) {
+    return {};
+  }
+  for (const nlohmann::json& entry : json) {
+    if (!entry.is_object() ||
+        fs::path(entry.value("file", std::string())).filename().string() != source) {
+      continue;
+    }
+    const std::vector<std::string> words =
+        shell_words(entry.value("command", std::string()), windows);
+    // Before it stands a launcher, if the file sets one.
+    const auto begin = std::ranges::find_if(words, [&](const std::string& word) {
+      return fs::path(word).lexically_normal() == compiler.lexically_normal();
+    });
+    std::vector<std::string> flags;
+    for (auto word = begin == words.end() ? begin : begin + 1; word != words.end(); ++word) {
+      if (*word == "-o" || *word == "-c" || *word == "/c") {
+        ++word; // and the file it names
+        if (word == words.end()) break;
+      } else if (*word != "--" && !word->starts_with("/Fo") && !word->starts_with("/Fd") &&
+                 *word != "/FS" && *word != "-FS") {
+        flags.push_back(*word);
+      }
+    }
+    return flags;
+  }
+  return {};
+}
+
+// The linker's flags of `target` in `ninja`, a build.ninja.
+std::vector<std::string> ninja_link_flags(std::string_view ninja, std::string_view target,
+                                          bool windows) {
+  constexpr std::string_view variable = "\n  LINK_FLAGS = ";
+  // The target's own edge, whose rule names it: `build libmud_library.so: C_SHARED_LIBRARY_LINKER__...`.
+  const std::size_t rule = ninja.find("_LINKER__" + std::string(target) + "_");
+  const std::size_t end = ninja.find("\n\n", rule);
+  const std::size_t at = ninja.find(variable, rule);
+  if (rule == std::string_view::npos || at == std::string_view::npos || at > end) {
+    return {};
+  }
+  const std::size_t begin = at + variable.size();
+  std::string text;
+  for (std::size_t i = begin; i < ninja.size() && ninja[i] != '\n'; ++i) {
+    if (ninja[i] == '$' && i + 1 < ninja.size()) {
+      ++i; // Ninja's own quoting: `$$`, `$ `, `$:`
+    }
+    text += ninja[i];
+  }
+  std::vector<std::string> flags = shell_words(text, windows);
+  std::erase_if(flags, [](const std::string& flag) { // what is linked, which others say themselves
+    return flag == "-shared" || flag == "-dynamiclib" || flag == "-bundle" ||
+           flag.starts_with("-Wl,--dependency-file");
+  });
+  return flags;
 }
 
 std::string_view cmake_name(Os os) {
@@ -377,6 +497,26 @@ ToolchainTarget internal::parse_target(std::string_view report, std::string_view
     }
   }
   target.shared_libraries = said["shared"] == "TRUE";
+  TargetCommands& commands = target.commands;
+  commands.crosses = target.foreign || !same_system || processor != to_string(arch);
+  commands.processor = processor;
+  commands.processors = std::max<std::size_t>(1, list_items(said["architectures"]).size());
+  commands.big_endian = said["byte-order"] == "BIG_ENDIAN";
+  commands.triple = internal::canonical_triple(said["triple"], processor);
+  for (const char* tool :
+       {"AR", "RANLIB", "NM", "STRIP", "OBJCOPY", "OBJDUMP", "READELF", "LINKER"}) {
+    // CMake writes `<variable>-NOTFOUND` for one that is not there.
+    if (const std::string& path = said["tool-" + std::string(tool)];
+        !path.empty() && !path.ends_with("-NOTFOUND")) {
+      commands.tools[tool] = path;
+    }
+  }
+  for (const char* type : {"DEBUG", "RELEASE", "RELWITHDEBINFO", "MINSIZEREL"}) {
+    for (const char* language : {"C_", "CXX_"}) {
+      const std::string name = std::string(language) + type;
+      commands.build_types[name] = shell_words(said[name], os == Os::windows);
+    }
+  }
   const bool names_compiler = !said["named-cc"].empty() || !said["named-cxx"].empty();
   target.own_compiler = !names_compiler && (said["named-system"].empty() ||
                                             (os == Os::macos && target.system == "Darwin") ||
@@ -400,6 +540,18 @@ ToolchainTarget internal::parse_target(std::string_view report, std::string_view
     }
   }
   return target;
+}
+
+std::string internal::canonical_triple(std::string triple, std::string_view processor) {
+  // Many a config.sub knows no `arm64`, which Apple's compiler says.
+  if (triple.starts_with("arm64-apple-")) {
+    triple.replace(0, 5, "aarch64");
+  }
+  // `gcc -m32` still says what it was built for.
+  if (processor == "x86" && triple.starts_with("x86_64-")) {
+    triple.replace(0, 6, "i686");
+  }
+  return triple;
 }
 
 nlohmann::json internal::target_json(const ToolchainTarget& target) {
@@ -630,6 +782,33 @@ Result<std::optional<Compiler>> target_compiler(const fs::path& file,
   }
   target.environment = std::move(environment);
   target.options = std::move(given);
+  const std::string written = read_file(build / "compile_commands.json").value_or("");
+  const std::string ninja = read_file(build / "build.ninja").value_or("");
+  const bool windows = os == Os::windows;
+  target.commands.cc = compile_flags(written, "flags.c", said["C-COMPILER"], windows);
+  target.commands.cxx = compile_flags(written, "flags.cxx", said["CXX-COMPILER"], windows);
+  target.commands.link_program = ninja_link_flags(ninja, "mud_program", windows);
+  target.commands.link_shared = ninja_link_flags(ninja, "mud_library", windows);
+  if (host != nullptr) {
+    TargetCommands& commands = target.commands;
+    commands.own_cc = {host->cc.generic_string()};
+    commands.own_cxx = {host->cxx.generic_string()};
+    commands.own_id = host->c_file_hash + " " + host->file_hash;
+    if (!host->sysroot.empty()) {
+      for (auto* words : {&commands.own_cc, &commands.own_cxx}) {
+        words->insert(words->end(), {"-isysroot", host->sysroot.generic_string()});
+      }
+    }
+    if (host->c_frontend != "msvc") {
+      Command say_triple;
+      say_triple.program = host->cc;
+      say_triple.args = {"-dumpmachine"};
+      if (const auto printed = capture(say_triple); printed && printed->exit_code == 0) {
+        commands.own_triple = internal::canonical_triple(
+            printed->out.substr(0, printed->out.find_first_of("\r\n")), {});
+      }
+    }
+  }
   for (const fs::path& read : files) {
     target.files[read.generic_string()] = sha256_hex(read_file(read).value_or(""));
   }
