@@ -25,6 +25,7 @@
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
+#include "util/names.hpp"
 
 namespace mud {
 namespace fs = std::filesystem;
@@ -377,8 +378,20 @@ Result<std::optional<EntryMeta>> read_entry(const Layout& layout, std::string_vi
   // A store entry is used as it is: one that this user's builds did not make is not used.
   for (const fs::path& own : {layout.entry_dir(name, key), path}) {
     if (const std::string why = not_own(own); !why.empty()) {
-      return fail(own.string() + " " + why + ", so it was not made by mud for this user",
-                  "delete " + layout.entry_dir(name, key).string() + " to build it again");
+      const fs::path entry = layout.entry_dir(name, key);
+      std::string help = "delete " + entry.string() + " to build it again";
+#ifndef _WIN32
+      struct stat info {};
+      if (::lstat(own.c_str(), &info) == 0 && info.st_uid != ::geteuid()) {
+        help = info.st_uid == 0
+                   ? "a mud that ran with sudo made it: `sudo chown -R " +
+                         std::to_string(::geteuid()) + " " + layout.home.string() +
+                         "` makes it yours"
+                   : std::string(names::tool) + "'s folder is for one user: set " +
+                         std::string(names::env_home) + " to a folder of your own";
+      }
+#endif
+      return fail(own.string() + " " + why + ", so it was not made by mud for this user", help);
     }
   }
   // One that was damaged since is none: the build that needs it makes it again (reset_entry).

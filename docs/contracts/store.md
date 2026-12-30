@@ -307,7 +307,7 @@ Why it is done this way:
 
 An entry that was damaged since it was built is none: its metadata does not parse, or a file of `.mud-files` is gone or has another size ("After an interruption"). The build that needs it removes it, says so in a warning, and builds it again.
 
-An entry is used, rather than built, only when all of these hold; otherwise it is an error whose `help` says to delete the entry folder:
+An entry is used, rather than built, only when all of these hold; otherwise it is an error whose `help` says to delete the entry folder, or, when it belongs to root, how to take back what `sudo mud` made, or, when it belongs to somebody else, that each user needs a home of their own:
 
 - the entry folder and its `.mud-meta.json` are not symbolic links, and on Linux and macOS both belong to the user running `mud`;
 - the metadata names the package and the full key asked for (the folder name holds only 16 characters of it);

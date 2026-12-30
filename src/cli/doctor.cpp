@@ -15,6 +15,11 @@
 #include <utility>
 #include <vector>
 
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include "index/index.hpp"
 #include "source/source.hpp"
 #include "toolchain/toolchain.hpp"
@@ -290,6 +295,24 @@ Check home_check() {
     return {Status::ok, "home", home->string() + " does not exist yet: the first build makes it",
             ""};
   }
+#ifndef _WIN32
+  // What another user made in it stops the first build that needs it, though the folder is writable.
+  for (fs::recursive_directory_iterator it(*home, error), end; !error && it != end;
+       it.increment(error)) {
+    struct stat info {};
+    if (::lstat(it->path().c_str(), &info) == 0 && info.st_uid != ::geteuid()) {
+      return {Status::fail, "home", it->path().string() + " belongs to another user",
+              info.st_uid == 0
+                  ? "a mud that ran with sudo made it: `sudo chown -R " +
+                        std::to_string(::geteuid()) + " " + home->string() + "` makes it yours"
+                  : tool() + "'s folder is for one user: set " + std::string(names::env_home) +
+                        " to a folder of your own"};
+    }
+    if (it.depth() == 1) { // the entries of store/ and src/, not what is in them
+      it.disable_recursion_pending();
+    }
+  }
+#endif
   const std::uintmax_t total = size_on_disk(*home);
   return {Status::ok, "home",
           home->string() + ", writable, " + size_text(total) + " (store/ " +
