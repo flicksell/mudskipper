@@ -58,9 +58,13 @@ def one(job):
 
 labels = sorted(p.name for p in stores.iterdir() if (p / "store").is_dir())
 versions = {c: (run([c] if windows else [c, "--version"], ".")[1].splitlines() or [""])[0] for c in compilers}
+if not windows:
+    for c in compilers:
+        macros = run([c, "-dM", "-E", "-x", "c++", "/dev/null"], ".")[1]
+        versions[c] += " (AVX2 by default)" if "__AVX2__" in macros else ""
 with concurrent.futures.ThreadPoolExecutor(4) as pool:
     rows = list(pool.map(one, [(c, label) for c in compilers for label in labels]))
 for row in rows:
     row["version"] = versions[row["compiler"]]
-    print(row["consumer"], row["version"][:60], "|", row["producer"], "->", row["result"], flush=True)
+    print(row["consumer"], row["version"][:80], "|", row["producer"], "->", row["result"], flush=True)
 out.write_text(json.dumps(rows, indent=1))
