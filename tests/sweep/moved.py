@@ -240,9 +240,10 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
     def checks() -> dict:
         """What the project's own tests and its program say."""
         said = {}
-        if project.get("tests", True):
+        # Tests that do not all pass, or do not end, before the first move say little after it.
+        if project.get("tests", True) and result.get("checks", {}).get("test", "pass") == "pass":
             mark = log.stat().st_size
-            tested = sweep.run([mud, "test", *release], folder, log, sweep.TEST_CAP_S, env)
+            tested = sweep.run([mud, "test", *release], folder, log, 5 * 60, env)
             text = sweep.read(log, mark)
             said["test"] = sweep.test_outcome(tested, "Testing no tests" in text)
             said.update(sweep.ctest_counts(text))
@@ -284,7 +285,7 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
             return []
         return list(sweep.tomllib.loads(file.read_text(encoding="utf-8")).get("dependencies", {}))
 
-    result["checks"] = checks()
+    result["checks"] = checks()  # as they are before any move
     say(f"before any move: {result['checks']}")
     tried: set[str] = set()
     moved: list[str] = []
