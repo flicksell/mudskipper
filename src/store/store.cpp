@@ -560,6 +560,38 @@ Result<void> check_install(const Layout& layout, std::string_view name, std::str
   return {};
 }
 
+namespace {
+
+// Writes the entry's own prefix in its `.pc` files as the way up from the file: the user may move
+// the per-user folder, and a path into the old one would give a build no header of the library but
+// one of the machine's.
+Result<void> free_of_place(const fs::path& entry, const std::vector<std::string>& pkgconfig_dirs) {
+  const std::string prefix = entry.generic_string();
+  for (const std::string& dir : pkgconfig_dirs) {
+    std::string up = "${pcfiledir}";
+    for (const fs::path& part : fs::path(dir)) {
+      if (part != ".") up += "/..";
+    }
+    std::error_code error;
+    for (fs::directory_iterator it(entry / dir, error), end; !error && it != end;
+         it.increment(error)) {
+      if (it->path().extension() != ".pc" || !fs::is_regular_file(it->symlink_status())) continue;
+      auto text = read_file(it->path());
+      if (!text) return std::unexpected(text.error());
+      std::string changed = *text;
+      for (std::size_t at = 0; (at = changed.find(prefix, at)) != std::string::npos;
+           at += up.size()) {
+        changed.replace(at, prefix.size(), up);
+      }
+      if (changed == *text) continue;
+      if (auto written = write_file(it->path(), changed); !written) return written;
+    }
+  }
+  return {};
+}
+
+} // namespace
+
 Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
   const fs::path entry = layout.entry_dir(meta.name, meta.key);
   std::error_code error;
@@ -569,6 +601,9 @@ Result<void> commit_entry(const Layout& layout, const EntryMeta& meta) {
   const fs::path path = entry / meta_file_name;
   if (present(path)) {
     return fail("the entry " + entry.string() + " already exists");
+  }
+  if (auto freed = free_of_place(entry, meta.pkgconfig_dirs); !freed) {
+    return freed;
   }
   // CMake installs a file with its time cut to the second, so one of an entry that was built again
   // could look older than a program linked just before with what was there, and Ninja would leave

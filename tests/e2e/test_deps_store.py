@@ -93,6 +93,44 @@ class StoreSharingAndKeysTest(MudTestCase):
         path.write_text(json.dumps({**state, "mud_abi": {"dev": 1}, "hash": ""}), encoding="utf-8")
         self.assertNotIn(said, self.mud("build", cwd=plain).err)
 
+    def test_a_home_that_was_moved(self):
+        # A library that asks pkg-config for another one gets it from where the store is now. A
+        # folder that is gone would leave its header to the machine's copy, without a word.
+        low = self.path_lib("low", "add_library(low STATIC low.c)\ninstall(TARGETS low)\n"
+                            "file(WRITE ${CMAKE_BINARY_DIR}/low.pc \"prefix=${CMAKE_INSTALL_PREFIX}\\n"
+                            "Name: low\\nDescription: low\\nVersion: 1\\nLibs: -L\\${prefix}/lib -llow\\n"
+                            "Cflags: -I\\${prefix}/include\\n\")\n"
+                            "install(FILES ${CMAKE_BINARY_DIR}/low.pc DESTINATION lib/pkgconfig)\n"
+                            "install(FILES low.h DESTINATION include)\n",
+                            {"low.c": "int low(void) { return 1; }\n", "low.h": "int low(void);\n"})
+        high = self.path_lib("high", "find_package(PkgConfig REQUIRED)\npkg_check_modules(LOW REQUIRED low)\n"
+                             "foreach(folder IN LISTS LOW_INCLUDE_DIRS LOW_LIBRARY_DIRS)\n"
+                             "  if(NOT IS_DIRECTORY ${folder})\n    message(FATAL_ERROR \"${folder} is gone\")\n  endif()\n"
+                             "endforeach()\nadd_library(high STATIC high.c)\ninstall(TARGETS high EXPORT high)\n"
+                             "install(EXPORT high FILE high-config.cmake NAMESPACE high:: DESTINATION lib/cmake/high)\n",
+                             {"high.c": "int high(void) { return 2; }\n"})
+        rest = f'\n[dependencies]\nlow = {{ path = "{low}" }}\n'
+        proj = self.make_project("moved", {"mud.toml": manifest(rest=rest), "src/main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("build", cwd=proj))
+        self.home = self.home.rename(self.home.with_name("elsewhere"))
+        (proj / "mud.toml").write_text(manifest(rest=rest + f'high = {{ path = "{high}", deps = ["low"] }}\n'), encoding="utf-8")
+        built = self.mud("build", cwd=proj)
+        self.assertOk(built)
+        self.assertFalse(has_dep_status(built, "Building", "low"), msg=repr(built))
+
+        # Without its name in `deps`, the error says that it belongs there: for a library of the index.
+        self.registry({"low": {"version": "1.0.0", "url": "https://example.com/low.tar.gz", "sha256": "0" * 64}})
+        (proj / "mud.toml").write_text(manifest(rest=f'\n[dependencies]\nhigh = {{ path = "{high}" }}\n'), encoding="utf-8")
+        failed = self.mud("build", cwd=proj)
+        self.assertEqual(failed.code, 1, msg=repr(failed))
+        self.assertIn('it asks pkg-config for a library, which its entry has to name: deps = ["low"]', failed.err)
+
+    def path_lib(self, name, cmake, files):
+        """A library in a folder of its own, by its CMake code after project(); its path."""
+        folder = self.make_project(f"{name}-src", {
+            "CMakeLists.txt": f"cmake_minimum_required(VERSION 3.20)\nproject({name} C)\n{cmake}", **files})
+        return folder.as_posix()
+
     def test_one_entry_shared_by_two_projects(self):
         url, _ = self.lib_repo("basic-leaf", tag="v1", branch="main")
         dep = f'\n[dependencies]\nbasic-leaf = {{ git = "{url}", tag = "v1" }}\n'
