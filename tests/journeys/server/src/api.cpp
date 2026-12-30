@@ -26,9 +26,9 @@ static crow::response answer(int code, const json& body) {
 }
 
 void routes(crow::SimpleApp& app, Notes& notes) {
-  CROW_ROUTE(app, "/notes").methods(crow::HTTPMethod::GET, crow::HTTPMethod::POST)(
+  CROW_ROUTE(app, "/notes").methods(crow::HTTPMethod::Get, crow::HTTPMethod::Post)(
       [&notes](const crow::request& request) {
-        if (request.method == crow::HTTPMethod::GET) return answer(200, {{"notes", notes.all()}});
+        if (request.method == crow::HTTPMethod::Get) return answer(200, {{"notes", notes.all()}});
         const json body = json::parse(request.body, nullptr, false);
         if (!body.is_object() || !body.contains("text") || !body["text"].is_string()) {
           return answer(400, {{"error", "a note needs a text"}});

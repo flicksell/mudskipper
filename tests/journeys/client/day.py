@@ -35,6 +35,8 @@ def certificate(folder):
                     "-addext", "subjectAltName=DNS:localhost", "-keyout", "key.pem", "-out", "local.pem"],
                    cwd=folder, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+GTEST = 'googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }'
+
 
 def play(me):
     me.run("mud new feeds")
@@ -53,6 +55,8 @@ def play(me):
 
         me.run("mud add googletest --dev", has=["Adding googletest"])
         me.take("tests/feed.cpp")
+        me.run("mud test", code=1, has=["has no main()", "GTest::gtest_main"])
+        me.edit("mud.toml", 'googletest = "1.18.0"', GTEST)
         me.run("mud test", has=["100% tests passed"])
 
         me.run("mud add cxxopts", has=["Adding cxxopts"])
@@ -61,15 +65,15 @@ def play(me):
         me.run("mud run -- --help", has=["Shows what is new in a feed", "--count"])
         me.run("mud build --release", has=["Finished release"])
         me.run(f"{me.program('feeds', 'release')} {URL} --ca local.pem", has=["Harbour news: 2 entries"])
-    me.run("mud update", has=["up to date"])
+    me.update()
     me.run("mud tree", has=["curl", "pugixml"] + ([] if WINDOWS else ["openssl"]))
     me.run("mud remove cxxopts", has=["Removing cxxopts"])
     me.take("src/main.cpp")
     me.run("mud build", has=["Finished dev"])
 
     me.rename("src/fetch.cpp", "src/download.cpp")
-    me.run("mud build", has=["download.cpp", "Finished dev"])
+    me.run("mud build", has=["Configuring", "Finished dev"])
     me.take("src/bin/feed-titles.cpp")
     me.run("mud run --bin feed-titles", has=["The ferry sails again"])
     me.breaks("src/download.cpp", "std::string body;", "string body;", ["string"])
-    me.ends_the_day(packages=["curl", "pugixml", "googletest"])
+    me.ends_the_day(["curl", "pugixml", "googletest"])

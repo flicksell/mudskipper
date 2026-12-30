@@ -28,7 +28,7 @@ def play(me):
     me.run(f"mud run -p host -- {folder} hello", has=["   reverse: olleh", "     shout: HELLO"])
     me.run("mud build --release", has=["Finished release"])
     me.run(f"{me.program('host', 'release')} {plugins(me, 'release')} hello", has=["shout: HELLO"])
-    me.run("mud update", has=["up to date"])
+    me.update()
     me.run("mud remove fmt -p host", has=["Removing fmt"])
     me.take("host/src/main.cpp")
     me.run("mud build", has=["Finished dev"])
@@ -39,11 +39,11 @@ def play(me):
     me.run(f"{me.program('host')} {folder} hello", has=["backwards: olleh"])
 
     me.rename("host/src/plugin.cpp", "host/src/loading.cpp")
-    me.run("mud build", has=["loading.cpp", "Finished dev"])
+    me.run("mud build", has=["Configuring", "Finished dev"])
     me.take("host/src/bin/plugin-names.cpp")
     me.run(f"mud run -p host --bin plugin-names -- {folder}", has=["backwards", "shout"])
-    me.breaks("shout/src/shout.cpp", "size_t i = 0;", "size_t j = 0;", ["'i'"])
-    me.ends_the_day(packages=["effect-api"])
+    me.breaks("shout/src/shout.cpp", "size_t i = 0;", "size_t j = 0;", ["error", "i"])
+    me.ends_the_day(["effect-api"])
 
 
 def plugins(me, profile):

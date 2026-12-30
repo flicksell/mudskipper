@@ -4,9 +4,6 @@ name: Journeys
 # a tool, a server, a game, a library and so on, from `mud new` to a build from nothing. Started by
 # hand before a release. The transcripts are the artifacts: read them, they show more than the checks ask.
 on:
-  push: # until the workflow is on main, where it can be started by hand
-    branches: [ordinary]
-    paths: [.github/workflows/journeys.yml]
   workflow_dispatch:
     inputs:
       only:
@@ -37,7 +34,7 @@ jobs:
           import json, os
           # Each part has the libraries that take longest to build beside journeys with small ones.
           parts = [os.environ["ONLY"]] if os.environ["ONLY"].strip() else [
-              "client tool library plugin", "game panel numbers database", "text existing server pair"]
+              "client tool plugin", "game panel numbers database", "text existing", "server pair library"]
           rows = [{"os": system, "part": part} for system in os.environ["SYSTEMS"].split() for part in parts]
           print("matrix=" + json.dumps({"include": rows}))
           PY

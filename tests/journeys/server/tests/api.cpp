@@ -33,14 +33,14 @@ struct Fixture {
 }  // namespace
 
 TEST_CASE_FIXTURE(Fixture, "a note that is sent is kept") {
-  const crow::response sent = ask(crow::HTTPMethod::POST, "/notes", R"({"text": "buy milk"})");
+  const crow::response sent = ask(crow::HTTPMethod::Post, "/notes", R"({"text": "buy milk"})");
   CHECK(sent.code == 201);
   CHECK(nlohmann::json::parse(sent.body)["id"] == 1);
-  const crow::response all = ask(crow::HTTPMethod::GET, "/notes");
+  const crow::response all = ask(crow::HTTPMethod::Get, "/notes");
   CHECK(nlohmann::json::parse(all.body)["notes"][0] == "buy milk");
 }
 
 TEST_CASE_FIXTURE(Fixture, "a note without a text is refused") {
-  CHECK(ask(crow::HTTPMethod::POST, "/notes", "{}").code == 400);
-  CHECK(ask(crow::HTTPMethod::POST, "/notes", "not JSON").code == 400);
+  CHECK(ask(crow::HTTPMethod::Post, "/notes", "{}").code == 400);
+  CHECK(ask(crow::HTTPMethod::Post, "/notes", "not JSON").code == 400);
 }

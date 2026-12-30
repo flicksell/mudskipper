@@ -189,15 +189,22 @@ class Person:
         self.edit(name, new, old)
         self.run("mud build", has=["Finished dev"])
 
-    def ends_the_day(self, tests=True, packages=()):
-        """What is done before a commit: a look at the libraries, and a build from nothing."""
-        self.run("mud update", has=["up to date"])
+    def update(self):
+        """Libraries that only others need are dropped from mud.lock and pinned again by the next build
+        (docs/lockfile.md); with those, `mud update` never says that it is up to date."""
+        shown = self.run("mud update")
+        if "mud.lock is up to date" not in shown.text and "the next build pins it again" not in shown.text:
+            self.problem("mud update", "says neither that all is up to date nor what the next build does")
+
+    def ends_the_day(self, packages, brought=()):
+        """What is done before a commit: a look at the libraries, `brought` being those that others
+        bring, and a build from nothing."""
+        self.update()
         self.run("mud status", has=packages)
-        self.run("mud tree", has=packages)
+        self.run("mud tree", has=[*packages, *brought])
         self.run("mud clean")
         self.run("mud build", has=["Finished dev"], lacks=["Fetching", "Resolving"])
-        if tests:
-            self.run("mud test", has=["100% tests passed"], lacks=["Configuring", "Building"])
+        self.run("mud test", has=["100% tests passed"], lacks=["Configuring", "Building"])
 
     # ------------------------------------------------------------ what is written down
 
