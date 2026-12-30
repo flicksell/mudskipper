@@ -43,6 +43,8 @@ RULES = [
        (re.compile(r"\.obj\b"), ".o"),
        (re.compile(r"\blib/(?!lib)([\w-]+)\.lib\b"), r"lib/lib\1.a"),
        (re.compile(r"(\bbin/[\w-]+|CXX executable [\w-]+|CXX shared library [\w-]+)\.exe\b"), r"\1")] if WINDOWS else []),
+    # A shared library ends in .dylib, .so or .dll.
+    (re.compile(r"\b(?:lib/lib|bin/(?:lib)?)([\w-]+)\.(?:dylib|so|dll)\b"), r"<\1, shared>"),
     # A folder of a machine, up to its last part when that part is a file with an ending.
     (re.compile(r"(?:\.\.\.(?=/)|(?<![\w.:/<>~$}-])/|\b[A-Za-z]:/|~/)[\w.+@~;-]*(?:/[\w.+@~;-]+)*(?<![;.])/?"), "<path>"),
     # The index grows.

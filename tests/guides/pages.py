@@ -106,8 +106,8 @@ def getting_started(guide):
             else:
                 packaged(guide)
         elif block.heading == "Check the installation":
-            # The compiler and what belongs to a Mac are another machine's elsewhere.
-            guide.play(only=lambda line: MACOS or not re.match(r"ok +(compiler|xcode) ", line))
+            # The compiler, Apple's git and what else belongs to a Mac are another machine's elsewhere.
+            guide.play(only=lambda line: MACOS or not re.match(r"ok +(compiler|xcode|git) ", line))
         elif block.heading == "Build `mud` from source":
             guide.leave("what every run of the CI does")
         elif block.lang == "mud":
@@ -228,6 +228,8 @@ def dependencies(guide):
             if guide.small:
                 guide.leave("Drogon takes minutes to build")
                 continue
+            if LINUX and os.environ.get("GITHUB_ACTIONS"):  # as platforms.md says, and mud's own advice
+                guide.run("sudo apt install uuid-dev")
             using(guide, "drogon", block.text, "#include <drogon/drogon.h>\nint main() { return drogon::app().isRunning() ? 1 : 0; }\n")
             guide.played()
             guide.expect("mud run")

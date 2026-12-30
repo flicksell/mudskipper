@@ -20,22 +20,20 @@ rapidjson      1.1.0   cmake     JSON parser and writer for C++, header-only
 reflect-cpp    0.27.1  cmake     Reads and writes C++20 structs as JSON, YAML, TOML and more
 simdjson       5.4.1   cmake     JSON parser for C++ that uses SIMD instructions
 yyjson         0.13.0  cmake     JSON parser and writer in C
-$ mud info sdl2
-sdl2 2.32.10
-  about     Windows, input, audio and 2D rendering for games and multimedia programs
-  licence   Zlib
-  homepage  https://www.libsdl.org
-  docs      https://wiki.libsdl.org/SDL2/FrontPage
+$ mud info nlohmann-json
+nlohmann-json 3.12.0
+  about     JSON for C++ with the feel of a standard container, header-only
+  licence   MIT
+  versions  3.12.0, 3.11.3
   from      ...
-  source    url https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
-  sha256    5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
-  find      sdl2, SDL2, PrivateSDL2
-  targets   SDL2::SDL2, SDL2::SDL2main
+  source    git https://github.com/nlohmann/json, tag v3.12.0
+  commit    55f93686c01528224f448c19128836e7df245f72
+  find      nlohmann-json, nlohmann_json
+  targets   chosen from what its build exports (the default-target rule)
   build     cmake
-  options   CMAKE_C_FLAGS=-fmodules, SDL_LIBSAMPLERATE=OFF
 ```
 
-`find` lists the names that `find_package` calls the library by, and `targets` what `mud` links. The [library index](../index/libraries/) has a page for each library with the systems it works on.
+`find` lists the names that `find_package` calls the library by, and `targets` the CMake targets that `mud` links. When the index names none, as here, `mud` takes the library's only target, or the one named after it. The [library index](../index/libraries/) has a page for each library with the systems it works on.
 
 ## Add a library from the index
 
