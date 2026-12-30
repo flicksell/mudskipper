@@ -545,6 +545,50 @@ class MoveOver(MudTestCase):
                    "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
                    {"FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern")})
 
+    def test_vcpkg_and_a_module_with_names_of_its_own(self):
+        """vcpkg looks OpenSSL up into the variables of CMake's FindOpenSSL, which are not all named
+        after the package: LIB_EAY_DEBUG with Visual C++, OPENSSL_SSL_LIBRARY elsewhere (coturn)."""
+        url, rev = self.lib_repo("mv-seal", tag="v1")
+        self.registry({"seal": {"version": "4.1.0", "git": url, "tag": "v1", "rev": rev,
+                                "find": ["OpenSSL"], "targets": ["OpenSSL::SSL"]}})
+        machine = self.make_project("seal", {})
+        shutil.copytree(self.tmp / "libs" / "mv-seal", machine, dirs_exist_ok=True)
+        (machine / "ssl.c").write_text("int seal_origin(void) { return 7; }\n", encoding="utf-8")
+        env = self.env()
+        prefix = (self.tmp / "vcpkg").as_posix()
+        cmake = env.get("MUD_CMAKE", "cmake")
+        for command in (["-S", machine, "-B", machine / "b", "-G", "Ninja",
+                         f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_BUILD_TYPE=Debug"],
+                        ["--build", machine / "b"], ["--install", machine / "b"]):
+            subprocess.run([cmake, *map(str, command)], env=env, check=True, capture_output=True)
+        names = ("LIB_EAY_DEBUG LIB_EAY_RELEASE SSL_EAY_DEBUG SSL_EAY_RELEASE" if os.name == "nt"
+                 else "OPENSSL_CRYPTO_LIBRARY OPENSSL_SSL_LIBRARY")
+        tools = self.make_project("tools", {
+            "vcpkg.cmake":
+                "include_guard(GLOBAL)\nmacro(find_package name)\n"
+                f"  foreach(variable {names})\n"
+                "    set(which crypto)\n"
+                "    if(variable MATCHES \"SSL_EAY|SSL_LIBRARY\")\n      set(which ssl)\n    endif()\n"
+                f"    find_library(${{variable}} NAMES lib${{which}} ${{which}} PATHS \"{prefix}/lib\""
+                " NO_DEFAULT_PATH)\n  endforeach()\n"
+                f"  find_path(OPENSSL_INCLUDE_DIR openssl/ssl.h PATHS \"{prefix}/include\""
+                " NO_DEFAULT_PATH)\n"
+                "  _find_package(${name} ${ARGN})\nendmacro()\n"})
+        env["CMAKE_TOOLCHAIN_FILE"] = str(tools / "vcpkg.cmake")
+        project = self.make_project("app", {
+            "CMakeLists.txt": HEAD + "find_package(OpenSSL REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
+            "main.cpp": "#include <openssl/ssl.h>\n#include <cstdio>\n"
+                        "int main() { std::printf(\"%d\\n\", seal_origin()); }\n"})
+        before = self.mud("run", cwd=project, env=env)
+        self.assertOk(before)
+        self.assertEqual(before.out, "7\n")
+        self.assertOk(self.mud("add", "seal", cwd=project, env=env))
+        after = self.mud("run", cwd=project, env=env)
+        self.assertOk(after)
+        self.assertEqual(after.out, "66\n", msg=repr(after))
+        self.assertRunsAgain(project, "66\n", env)
+
     def test_a_copy_the_project_brings_along_stays(self):
         """The project points a Find module at a library it builds itself, for another one that it
         brings along too: that is neither the machine's nor for the store to replace."""
