@@ -67,6 +67,26 @@ class FirstRunTest(MudTestCase):
         self.assertExit(res, 1)
         self.assertIn("  help: `fmt/format.h` belongs to `fmt`: mud add fmt\n", res.err, msg=repr(res))
 
+    def test_a_test_without_a_main_is_told_where_one_is(self):
+        url, rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
+        self.registry({"googletest": {"version": "1.18.0", "git": url, "tag": "v1", "rev": rev}})
+        manifest = '[package]\nname = "checks"\nversion = "0.1.0"\n'
+        proj = self.make_project("checks", {
+            "mud.toml": manifest, "src/main.cpp": "int main() {}\n", "tests/adds.cpp": "int unused() { return 1; }\n",
+        })
+        res = self.mud("test", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("  help: `test_adds` has no main(): every file directly in src/bin/ and in tests/ is a "
+                      "program of its own", res.err, msg=repr(res))
+        (proj / "mud.toml").write_text(manifest + '[dev-dependencies]\ngoogletest = "*"\n', encoding="utf-8")
+        res = self.mud("test", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn('Add targets = ["GTest::gtest_main"] to the entry of `googletest` in mud.toml\n', res.err,
+                      msg=repr(res))
+        # Another symbol that is missing is not this.
+        (proj / "tests" / "adds.cpp").write_text("int gone();\nint main() { return gone(); }\n", encoding="utf-8")
+        self.assertNotIn("has no main()", self.mud("test", cwd=proj).err)
+
     def test_a_mistyped_name_is_told_the_one_it_is_near(self):
         proj = self.project("exe-only")
         for args, meant in (

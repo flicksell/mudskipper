@@ -36,6 +36,7 @@ Fixed:
 - **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
 - An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.
 - The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
+- A test or a program that does not link because it has no `main` gets an error that says where one comes from, such as `GTest::gtest_main` for GoogleTest ([Tests](docs/new-project.md#tests)).
 - `mud search http` lists the libraries for HTTP. It listed the whole index, because every address has `https` in it. `mud search http server` finds what has both words, and is no longer an error.
 
 New:

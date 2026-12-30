@@ -2819,6 +2819,40 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
   return {};
 }
 
+// For a program or a test of a native package that does not link because nothing in it has a `main`:
+// what a program needs, and where the test library that the project uses keeps one. Else empty.
+std::string missing_main_help(const std::string& output, const Project& project) {
+  std::string target;
+  for (const std::string& step : failed_steps(output)) {
+    const bool lacks_main = step.find("undefined reference to `main'") != std::string::npos || // GNU
+                            step.find("undefined symbol: main\n") != std::string::npos ||      // LLVM
+                            step.find("unresolved external symbol main ") != std::string::npos ||
+                            (step.find("Undefined symbols") != std::string::npos &&            // Apple
+                             step.find("\"_main\", referenced from:") != std::string::npos);
+    if (lacks_main) {
+      const std::string_view line = std::string_view(step).substr(0, step.find_first_of("\r\n"));
+      target = fs::path(line.substr(0, line.find_last_not_of(' ') + 1)).stem().string();
+      break;
+    }
+  }
+  if (target.empty()) {
+    return {};
+  }
+  const std::string help = ticked(target) + " has no main()";
+  const std::set<std::string> dependencies = linked_names(project, project.selected);
+  if (target.starts_with("test_") && dependencies.contains("googletest")) {
+    return help + ": GoogleTest has one in a library of its own. Add targets = "
+                  "[\"GTest::gtest_main\"] to the entry of `googletest` in " +
+           std::string(names::manifest);
+  }
+  if (target.starts_with("test_") && dependencies.contains("doctest")) {
+    return help + ": doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is defined before "
+                  "its header is included";
+  }
+  return help + ": every file directly in src/bin/ and in tests/ is a program of its own; one that "
+                "several of them share belongs elsewhere under src/";
+}
+
 // Says whose the folder `dir` of the build is, and that it is the one built last.
 Result<void> record_work_dir(const BuildOptions& options, const fs::path& dir) {
   if (!options.host_programs.empty()) {
@@ -3619,6 +3653,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help = missing_dependency_help(built->out + built->err, project);
         if (help.empty() && !project.workspace) {
           help = left_out_source_help(built->out + built->err, options.project_root, package);
+        }
+        if (help.empty()) {
+          help = missing_main_help(built->out + built->err, project);
         }
       }
       failure.output = built->out + built->err;
