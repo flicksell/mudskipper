@@ -17,4 +17,5 @@ assert text.count(old) == 1
 text = text.replace(old, new).replace("#include <cstring>\n", "#include <cstdlib>\n#include <cstring>\n")
 if "#include <filesystem>" not in text:
     text = text.replace("#include <fstream>\n", "#include <filesystem>\n#include <fstream>\n")
-path.write_text(text, encoding="utf-8")
+# MSVC warns of getenv, and mud is built with warnings as errors.
+path.write_text("#define _CRT_SECURE_NO_WARNINGS\n" + text, encoding="utf-8")
