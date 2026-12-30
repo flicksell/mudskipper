@@ -284,6 +284,31 @@ class MoveOver(MudTestCase):
                 self.assertIn("nothing in the project's build uses it",
                               self.mud("build", cwd=project, env=env).err)
 
+    def test_a_header_found_in_the_folder_of_another_library(self):
+        """dhewm3 finds OpenAL's header in the folder that it was given for curl."""
+        env = self.machine()
+        shutil.copytree(self.prefix, self.tmp / "both")
+        both = self.tmp / "both"
+        (both / "include" / "gadget.h").write_text("#define GADGET 1\n", encoding="utf-8")
+        library = next(f for f in (both / "lib").iterdir() if "of_the_machine" in f.name)
+        gadget = both / "lib" / library.name.replace("tern_of_the_machine", "gadget")
+        library.rename(gadget)
+        env["CMAKE_PREFIX_PATH"] = str(both)
+        project = self.make_project("neighbours", {
+            "CMakeLists.txt": HEAD + "find_library(TERN_LIBRARY tern REQUIRED)\n"
+                              "find_path(TERN_INCLUDE_DIR tern.h)\nfind_library(GADGET_LIBRARY gadget)\n" +
+                              APP + "target_link_libraries(app PRIVATE ${TERN_LIBRARY} ${GADGET_LIBRARY})\n"
+                              "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIR})\n",
+            "main.cpp": "#include <gadget.h>\n" + MAIN})
+        before = self.mud("run", cwd=project, env=env)
+        self.assertOk(before)
+        self.assertEqual(before.out, "7\n")
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        after = self.mud("run", cwd=project, env=env)
+        self.assertOk(after)
+        self.assertEqual(after.out, "66\n", msg=repr(after))
+        self.assertRunsAgain(project, "66\n", env)
+
     def test_the_headers_of_what_a_moved_library_needs(self):
         """finch moves alone, and the project takes its tern through it: it is compiled with that
         tern's header, not with the one in the package manager's folder (libheif: libpng, zlib)."""
