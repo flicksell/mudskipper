@@ -21,6 +21,9 @@ Fixed:
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+- **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
+- An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.
+- The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
 
 New:
 

@@ -2,7 +2,7 @@
 
 `mud` does not replace CMake: it runs it. Your `CMakeLists.txt` stays the build, and `mud` supplies the libraries, so there is nothing to port.
 
-This guide builds a CMake project without changing its files, moves its libraries into `mud`'s store one at a time, and shows how to go back. You can stop after any step: each one leaves a project that builds.
+This guide builds a CMake project without changing its files, moves its libraries one at a time into `mud`'s [store](how-it-works.md#the-store), where each is built once for all your projects, and shows how to go back. You can stop after any step: each one leaves a project that builds.
 
 The example, `viewer`, uses the zlib that is installed on the machine. The output is from a Mac, whose SDK has one:
 
@@ -121,7 +121,7 @@ When a library from the store does not fit the project, the build stops, names t
 
 ## 4. Isolate the build
 
-When the last line says `no library from this machine`, delete the `from-machine` line, as the line above it says. From then on nothing can come from the machine again but the compiler and the platform:
+When the last line of a build says `no library from this machine`, as in step 2, delete the `from-machine` line from `mud.toml`, as the line above it says. After step 3, run `mud add zlib` again first. From then on nothing can come from the machine again but the compiler and the platform:
 
 ```mud
 $ mud build
@@ -149,7 +149,7 @@ What each state takes from where:
 
 ## Start isolated instead
 
-`mud init` configures the project once and lists what it found, so that the build is isolated from everything else at once:
+In place of steps 2 to 4, you can isolate the build from the start. In a project that has no `mud.toml` yet, `mud init` configures it once and lists what it found, and the build is isolated from everything else:
 
 ```mud
 $ mud init
@@ -194,6 +194,9 @@ A library in the project's own tree, built with `add_subdirectory`, works as it 
 $ mud build
  Configuring fc v0.1.0 (dev)
        Using tinymath v1.0.0, declared at CMakeLists.txt:4
+    Fetching tinymath v1.0.0
+   Resolving tinymath v1.0.0
+    Building tinymath v1.0.0
  Configuring fc v0.1.0 (dev)
     Building fc v0.1.0 (dev)
 [1/2] Building CXX object main.cpp.o

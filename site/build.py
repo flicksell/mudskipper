@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from dataclasses import dataclass
 import functools
 import html
 from html.parser import HTMLParser
@@ -1886,6 +1887,42 @@ def parse_real_mud_commands() -> set[str]:
     return cmds
 
 
+@dataclass(frozen=True)
+class CodeBlock:
+    """A fenced code block of a page, and where it stands."""
+
+    heading: str  # the heading it is under, as it is written
+    lang: str
+    text: str  # with a newline at the end of each line
+    line: int  # of its first line in the page
+    before: str  # the last line of text above it
+
+
+def code_blocks(md_text: str) -> list[CodeBlock]:
+    """The code blocks of a page, in order: what a reader copies, types or compares."""
+    blocks: list[CodeBlock] = []
+    heading = before = ""
+    lines = md_text.replace("\r\n", "\n").split("\n")
+    i = 0
+    while i < len(lines):
+        fence = re.match(r"^\s*(`{3,}|~{3,})\s*([\w-]*)", lines[i])
+        if not fence:
+            title = re.match(r"^#{1,6}\s+(.*?)\s*$", lines[i])
+            if title:
+                heading, before = title[1], ""
+            elif lines[i].strip():
+                before = lines[i].strip()
+            i += 1
+            continue
+        end = i + 1
+        while end < len(lines) and not re.match(rf"^\s*{re.escape(fence[1])}\s*$", lines[end]):
+            end += 1
+        text = "".join(line + "\n" for line in lines[i + 1:end])
+        blocks.append(CodeBlock(heading, fence[2], text, i + 2, before))
+        i = end + 1
+    return blocks
+
+
 def check_mud_sessions() -> list[str]:
     real_commands = parse_real_mud_commands()
     errors: list[str] = []
@@ -1894,24 +1931,12 @@ def check_mud_sessions() -> list[str]:
     invocation_count = 0
 
     for md_path in md_files:
-        lines = md_path.read_text(encoding="utf-8").splitlines()
         rel = md_path.relative_to(REPO_ROOT).as_posix()
-        i = 0
-        while i < len(lines):
-            m = re.match(r"^\s*(`{3,})\s*mud\s*$", lines[i])
-            if not m:
-                i += 1
+        for shown in code_blocks(md_path.read_text(encoding="utf-8")):
+            if shown.lang != "mud":
                 continue
             session_count += 1
-            fence_len = len(m.group(1))
-            start_line = i + 1
-            block: list[tuple[int, str]] = []
-            i += 1
-            while i < len(lines) and not re.match(rf"^\s*`{{{fence_len},}}\s*$", lines[i]):
-                block.append((i + 1, lines[i]))
-                i += 1
-            i += 1
-
+            block = list(enumerate(shown.text.splitlines(), shown.line))
             has_prompt = any(text.startswith("$ ") for _, text in block)
             found_mud = 0
             for lineno, text in block:
@@ -1946,7 +1971,7 @@ def check_mud_sessions() -> list[str]:
                     if err:
                         errors.append(f"{rel}:{lineno}: {err} (in `{seg}`)")
             if found_mud == 0:
-                errors.append(f"{rel}:{start_line}: `mud` session block contains no `mud` command")
+                errors.append(f"{rel}:{shown.line - 1}: `mud` session block contains no `mud` command")
 
     if session_count == 0:
         errors.append("no ```mud session blocks found in README.md or docs/*.md")
