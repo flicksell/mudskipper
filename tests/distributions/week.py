@@ -93,7 +93,8 @@ class Week(Machine):
 
     def of(self, uid, name, script, holds="", lacks=None, code=0, home=None, **env):
         """A step of the user `uid`, who has the mud of the user the machine is for."""
-        args = ["exec", "-u", f"{uid}:{uid}", "-e", "NO_COLOR=1", "-e", f"HOME={home or f'/home/u{uid}'}"]
+        # By name where there is one: with numbers alone Docker leaves out the user's other groups.
+        args = ["exec", "-u", f"u{uid}" if uid in (1001, 1002) else f"{uid}:{uid}", "-e", "NO_COLOR=1", "-e", f"HOME={home or f'/home/u{uid}'}"]
         for key, value in env.items():
             args += ["-e", f"{key}={value}"]
         got, out = self.docker(*args, self.box, "sh", "-c", "PATH=$PATH:/home/user/.local/bin; " + script)
@@ -237,6 +238,7 @@ class Week(Machine):
         self.run("mkdir -p ~/.ssh && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts")
         self.step("ssh for github.com, no key", "cd corp2 && timeout 60 mud index update < /dev/null", "Permission denied", code=1, **home)
         self.step("ssh for github.com, what is fetched", "cd corp2 && mud build", "Finished", **home)
+        self.step("ssh for github.com, no key: mud doctor", "mud doctor", "Permission denied", **home)
         self.run("rm ~/.gitconfig")
         self.docker("exec", "-d", self.box, "python3", "-I", "-c", AUTH)
         self.step("a private archive and ~/.netrc", put("priv/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(priv C)\nadd_library(priv p.c)\n"
@@ -264,10 +266,13 @@ class Week(Machine):
         self.of(1002, "one project folder: bob", "cd /srv/proj/app && mud run", "")
         self.step("sudo mud build", "cd /home/u1001/app && HOME=/home/u1001 /home/user/.local/bin/mud build --release", "", root=True)
         self.of(1001, "after sudo", "cd ~/app && mud build --release && mud run", r"fmt \d+")
+        self.of(1001, "after sudo and an edit", "cd ~/app && echo >> src/main.cpp && mud build --release", "Finished|writable|belongs to")
+        self.of(1001, "after sudo, another project", "mkdir -p ~/two && cd ~/two && mud new app && cd app && mud add fmt && mud build --release", "Finished|belongs to")
         self.step("sudo in a new project", "cd /home/u1002 && HOME=/home/u1002 /home/user/.local/bin/mud new rooted && cd rooted && "
                   "HOME=/home/u1002 /home/user/.local/bin/mud build", "", root=True)
         self.of(1002, "after sudo, a project of root", "cd ~/rooted && mud build", "", code=1)
-        self.of(1001, "/dev/shm as the home (tmpfs)", f"mkdir -p /dev/shm/h && cd /dev/shm/h && {make}", r"fmt \d+", MUD_HOME="/dev/shm/h/mud")
+        self.of(1001, "a home where no program may run", f"mkdir -p /dev/shm/h && cd /dev/shm/h && {make}", "noexec", code=1, MUD_HOME="/dev/shm/h/mud")
+        self.of(1001, "a project where no program may run", f"cd /dev/shm/h && rm -rf app && {make}", "")
         self.step("a workspace", "mkdir ws && cd ws && printf '[workspace]\\nmembers = [\"greet\", \"apps/*\"]\\n' > mud.toml && mud new greet --lib && "
                   "mkdir apps && cd apps && mud new teller && mud new clerk && (cd teller && mud add greet fmt) && (cd clerk && mud add greet) && cd .. && "
                   "mud build && mud test && mud run -p clerk && mud status && mud tree && grep -c '\"file\"' compile_commands.json && "
@@ -290,7 +295,8 @@ class Week(Machine):
         self.step("no terminal: nohup", "cd app && touch src/main.cpp && (nohup mud build > log2 2>&1 &) ; sleep 8; cat -v log2", "Finished", r"\^\[|\^M")
         self.step("no terminal: an error", "cd app && echo 'int main() { return x; }' > src/main.cpp && setsid --wait mud build < /dev/null", "error", code=1)
         self.run("cp -R app app2 && cd app2 && " + put("src/main.cpp", FMT))
-        self.of(1000, "a shell without HOME and TERM", "cd /home/user/app2 && env -u HOME -u TERM mud run", r"fmt \d+", home="/home/user")
+        self.of(1000, "a shell without HOME and TERM", "cd /home/user/app2 && env -u HOME -u TERM mud run", "MUD_HOME", code=1, home="/home/user")
+        self.of(1000, "a shell without TERM", "cd /home/user/app2 && env -u TERM mud run", r"fmt \d+", home="/home/user")
         # On the machine itself, from here on: the script's own folder is the image's context.
         context = pathlib.Path("/tmp") / f"mud-image-{self.box}"
         import shutil
@@ -315,6 +321,8 @@ class Week(Machine):
              "Building fmt|Downloading|Fetching")
         host("a devcontainer: the project of another user id", "mkdir -p dev && cp -R app dev/ && sudo chown -R 1234:1234 dev && "
              "docker run --rm -v $PWD/dev/app:/w -w /w mud-week-tools sh -c 'id -u; git init -q .; mud run; ls -lan . .mud'", r"fmt \d+")
+        host("a devcontainer: as the documents say", "cp -R app own && docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v $PWD/own:/w -w /w mud-week-tools "
+             f"mud run && cd own && MUD_HOME=/tmp/hosthome {self.dist}/bin/mud run", r"(?s)fmt \d+.*fmt \d+")
         host("a devcontainer: a user who may not write it", "docker run --rm -u 1000 -e HOME=/tmp/h -v $PWD/dev/app:/w -w /w mud-week-tools sh -c 'mud run'; true",
              "writable")
         host("a devcontainer: root's .mud and then the host's user", "sudo chown -R $(id -u) dev/app/src dev/app/mud.toml; cd dev/app && ls -lan .mud | head -3; "

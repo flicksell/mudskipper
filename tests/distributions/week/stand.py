@@ -1,6 +1,6 @@
 """Stand-ins on this machine: a proxy that passes on, a TLS-replacing proxy, and a server that answers badly.
 usage: stand.py proxy <port> <log> | mitm <port> <log> <cert> <key> <roots> | bad <port> <log> <status>[:retry-after] | drop <port> <log> <bytes>"""
-import socket, ssl, sys, threading, time, urllib.request
+import select, socket, ssl, sys, threading
 kind, port, log = sys.argv[1], int(sys.argv[2]), open(sys.argv[3], "a", buffering=1)
 def pipe(a, b, limit=None):
     n = 0
@@ -13,6 +13,18 @@ def pipe(a, b, limit=None):
     for s in (a, b):
         try: s.shutdown(socket.SHUT_RDWR)
         except OSError: pass
+def both(a, b):
+    """Passes on what either side of two TLS connections sends, until one ends."""
+    try:
+        while True:
+            ready = [s for s in (a, b) if s.pending()] or select.select([a, b], [], [], 120)[0]
+            if not ready: break
+            for s in ready:
+                data = s.recv(65536)
+                if not data: return
+                (b if s is a else a).sendall(data)
+    except OSError: pass
+    finally: a.close(); b.close()
 def head(c):
     data = b""
     while b"\r\n\r\n" not in data:
@@ -37,6 +49,7 @@ def serve(c):
                 cc = ssl.create_default_context(cafile=sys.argv[6]); cc.set_alpn_protocols(["http/1.1"])
                 up = cc.wrap_socket(up, server_hostname=host)
             up.settimeout(None)
+            if kind == "mitm": both(c, up); return
             threading.Thread(target=pipe, args=(c, up), daemon=True).start()
             pipe(up, c, int(sys.argv[4]) if kind == "drop" else None)
         else:
