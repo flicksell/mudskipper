@@ -3,6 +3,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -58,6 +59,55 @@ class SharedLibraries(MudTestCase):
         for text in texts:
             self.assertIn(text, failed.err, msg=repr(failed))
         return failed
+
+    def insists(self, name, package=None, target=None):
+        """A project that insists on `name` as a shared file, takes the name to load from it, and links
+        nothing."""
+        package, target = package or name, target or f"{name}::{name}"
+        return self.make_project("insists-" + name, {
+            "CMakeLists.txt": f"""\
+cmake_minimum_required(VERSION 3.20)
+project(app LANGUAGES C CXX)
+find_package({package} REQUIRED)
+get_target_property(file {target} LOCATION)
+if(NOT file MATCHES "[.](so|dylib|dll)([.0-9]*)$")
+  message(FATAL_ERROR "\\"${{file}}\\" is not a ${{CMAKE_SHARED_LIBRARY_SUFFIX}} shared library")
+endif()
+get_target_property(configs {target} IMPORTED_CONFIGURATIONS)
+if(configs AND NOT WIN32)
+  list(GET configs 0 config)
+  get_target_property(file {target} IMPORTED_SONAME_${{config}})
+endif()
+get_filename_component(name "${{file}}" NAME)
+add_executable(app main.cpp)
+target_compile_definitions(app PRIVATE "LIBRARY_FILE=\\"${{name}}\\"")
+target_link_libraries(app PRIVATE ${{CMAKE_DL_LIBS}})
+""",
+            "main.cpp": f"""\
+#include <cstdio>
+#ifdef _WIN32
+#include <windows.h>
+#define LOAD(file) LoadLibraryA(file)
+#define FIND(library, name) GetProcAddress(library, name)
+#else
+#include <dlfcn.h>
+#define LOAD(file) dlopen(file, RTLD_NOW)
+#define FIND(library, name) dlsym(library, name)
+#endif
+int main() {{
+  auto library = LOAD(LIBRARY_FILE);
+  if (!library) {{ std::puts("not found"); return 1; }}
+  auto answer = reinterpret_cast<int (*)()>(FIND(library, "{name}_answer"));
+  std::printf("%d\\n", answer());
+}}
+"""})
+
+    def ask(self, project, name):
+        """Does what the help of a build that needs a shared library says."""
+        text = (project / "mud.toml").read_text(encoding="utf-8")
+        changed = re.sub(rf'{name} = "([^"]*)"', rf'{name} = {{ version = "\1", {ASKED} }}', text)
+        self.assertNotEqual(changed, text)
+        (project / "mud.toml").write_text(changed, encoding="utf-8")
 
     def test_a_mud_project(self):
         project = self.make_project("app", {
@@ -131,51 +181,103 @@ class SharedLibraries(MudTestCase):
     def test_a_project_that_loads_the_library_while_it_runs(self):
         """As SDL3 does with libusb: it insists on a shared file, takes the name to load from it, and
         links nothing."""
-        project = self.make_project("app", {
-            "CMakeLists.txt": """\
-cmake_minimum_required(VERSION 3.20)
-project(app LANGUAGES C CXX)
-find_package(otter REQUIRED)
-get_target_property(configs otter::otter IMPORTED_CONFIGURATIONS)
-list(GET configs 0 config)
-get_target_property(file otter::otter IMPORTED_LOCATION_${config})
-if(NOT file MATCHES "[.](so|dylib|dll)([.0-9]*)$")
-  message(FATAL_ERROR "\\"${file}\\" is not a ${CMAKE_SHARED_LIBRARY_SUFFIX} shared library")
-endif()
-if(NOT WIN32)
-  get_target_property(file otter::otter IMPORTED_SONAME_${config})
-endif()
-get_filename_component(name "${file}" NAME)
-add_executable(app main.cpp)
-target_compile_definitions(app PRIVATE "OTTER_FILE=\\"${name}\\"")
-target_link_libraries(app PRIVATE ${CMAKE_DL_LIBS})
-""",
-            "main.cpp": """\
-#include <cstdio>
-#ifdef _WIN32
-#include <windows.h>
-#define LOAD(file) LoadLibraryA(file)
-#define FIND(library, name) GetProcAddress(library, name)
-#else
-#include <dlfcn.h>
-#define LOAD(file) dlopen(file, RTLD_NOW)
-#define FIND(library, name) dlsym(library, name)
-#endif
-int main() {
-  auto library = LOAD(OTTER_FILE);
-  if (!library) { std::puts("not found"); return 1; }
-  auto answer = reinterpret_cast<int (*)()>(FIND(library, "otter_answer"));
-  std::printf("%d\\n", answer());
-}
-"""})
+        project = self.insists("otter")
         self.assertOk(self.mud("add", "otter", cwd=project))
         self.fails(project, "is not a", "this project needs `otter` as a shared library: set "
                    "`options = { BUILD_SHARED_LIBS = true }` on it in mud.toml, or `mud remove otter` undoes the add")
-        text = (project / "mud.toml").read_text(encoding="utf-8")
-        changed = re.sub(r'otter = "([^"]*)"', rf'otter = {{ version = "\1", {ASKED} }}', text)
-        self.assertNotEqual(changed, text)
-        (project / "mud.toml").write_text(changed, encoding="utf-8")
+        self.ask(project, "otter")
         self.runs(project, "42\n")
+
+    def test_a_project_that_needs_what_cannot_be_shared(self):
+        """The help names the option only where it is not refused."""
+        url, rev = self.lib_repo("mv-tern")
+        cmake = ["cmake", "-G", "Ninja", "-DCMAKE_INSTALL_PREFIX={prefix}", "{source}"]
+        self.index["tern"] = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev, "build": "commands",
+                              "commands": {"tools": ["cmake", "ninja"], "configure": [cmake],
+                                           "build": [["cmake", "--build", "."]],
+                                           "install": [["cmake", "--install", "."]]}}
+        self.registry(self.index)
+        project = self.insists("tern")
+        self.assertOk(self.mud("add", "tern", cwd=project))
+        failed = self.fails(project, "this project needs `tern` as a shared library, and mud can build it only "
+                            "as a static one: `mud remove tern` undoes the add")
+        self.assertNotIn("BUILD_SHARED_LIBS", failed.err)
+
+    def test_a_sources_recipe(self):
+        """The define of the shared build is the user's to give; on Windows a `.def` file among the
+        sources, as libusb has one, says what the library exports, or CMake exports all of it."""
+        url, rev = self.lib_repo("mv-tern")
+        rev = self.lib_commit("mv-tern", {"tern.def": '; what it exports\nLIBRARY "tern-1.0.dll"\nEXPORTS\n  tern_origin\n'})
+        program = {"src/main.cpp": '#include <cstdio>\n#include <tern.h>\n'
+                                   'int main() { std::printf("%d\\n", tern_origin()); }\n'}
+        everything = "options = { BUILD_SHARED_LIBS = true, CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true }"
+        for name, files, options in (("exports", ["tern.c", "tern.def"], ASKED), ("all", ["tern.c"], everything)):
+            with self.subTest(name):
+                self.index["tern"] = {"version": "1.0.0", "git": url, "rev": rev, "build": "sources",
+                                      "sources": {"files": files, "headers": ["tern.h"]}}
+                self.registry(self.index)
+                self.runs(self.make_project(name, {
+                    "mud.toml": manifest(f'tern = {{ version = "*", {options} }}'), **program}), "66\n")
+                if WINDOWS and name == "exports":  # the name that the import library asks for
+                    (entry,) = self.entries("tern")
+                    self.assertTrue((entry.path / "bin" / "tern-1.0.dll").is_file(), msg=str(entry.path))
+                self.runs(self.make_project(name + "-static", {"mud.toml": manifest('tern = "*"'), **program}), "66\n")
+        if WINDOWS:
+            self.fails(self.make_project("none", {
+                "mud.toml": manifest(f'tern = {{ version = "*", {ASKED} }}'), **program}),
+                "which exports nothing that a program could link", "CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS")
+
+    def recipes(self, **recipes):
+        """Puts sh-newt and sh-eel into the index, built as `recipes` says."""
+        for name, recipe in recipes.items():
+            if name not in self.index:
+                url, rev = self.lib_repo(f"sh-{name}")
+                self.index[name] = {"version": "1.0.5", "git": url, "tag": "v1", "rev": rev}
+            self.index[name].update(recipe)
+        self.registry(self.index)
+
+    def program(self, *names):
+        return {"src/main.cpp": "#include <cstdio>\n" + "".join(f"#include <{name}.h>\n" for name in names)
+                + "int main() { std::printf(\"" + " ".join("%d" for _ in names) + '\\n", '
+                + ", ".join(f"{name}_answer()" for name in names) + "); }\n"}
+
+    def built_with(self, name, build, args):
+        """A library that a recipe for its own build system builds: shared when asked, static when not,
+        side by side; loading another shared one; and for a project that insists on a shared file."""
+        plain = {"newt": "200", "eel": "300"}[name]
+        with_otter = {"newt": "242", "eel": "342"}[name]
+        self.recipes(**{name: {"build": build}})
+        asked = f'{name} = {{ version = "*", {ASKED} }}'
+        project = self.make_project("app", {"mud.toml": manifest(asked), **self.program(name)})
+        self.runs(project, plain + "\n")
+        (shared,) = self.entries(name)
+        self.assertEqual(list(shared.path.glob("lib/*.a")), [])
+        (project / "mud.toml").write_text(manifest(f'{name} = "*"'), encoding="utf-8")
+        self.runs(project, plain + "\n")
+        (static,) = [entry for entry in self.entries(name) if entry.path != shared.path]
+        self.assertNotEqual(list(static.path.glob("lib/*.a")), [])
+        (project / "mud.toml").write_text(manifest(asked), encoding="utf-8")
+        self.assertNotIn(f"Building {name}", self.runs(project, plain + "\n").err)
+
+        project = self.insists(name, *(("newt", "newt::newt-1.0") if name == "newt" else ()))
+        self.assertOk(self.mud("add", name, cwd=project))
+        self.fails(project, f"this project needs `{name}` as a shared library: set "
+                   "`options = { BUILD_SHARED_LIBS = true }` on it in mud.toml")
+        self.ask(project, name)
+        self.runs(project, plain + "\n")
+
+        # It loads another one, which the program is told nothing of.
+        self.recipes(**{name: {"build": build, "commands": {"deps": ["otter"], "args": args}}})
+        both = f'{asked}\notter = {{ version = "*", {ASKED} }}'
+        self.runs(self.make_project("both", {"mud.toml": manifest(both), **self.program(name)}), with_otter + "\n")
+
+    @unittest.skipIf(WINDOWS, "a configure script needs a Unix shell")
+    def test_an_autotools_recipe(self):
+        self.built_with("newt", "autotools", ["--with-otter"])
+
+    @unittest.skipIf(WINDOWS or not shutil.which("meson"), "needs Meson, and Linux or macOS")
+    def test_a_meson_recipe(self):
+        self.built_with("eel", "meson", ["-Dotter=enabled"])
 
     def test_what_cannot_be_shared_is_refused(self):
         url, _ = self.lib_repo("mv-tern")
@@ -183,10 +285,10 @@ int main() {
         self.fails(self.make_project("static-only", {**main, "mud.toml": manifest(
             f'tern = {{ git = "{url}", tag = "v1", {ASKED} }}')}),
             "`tern` is asked for as a shared library (`BUILD_SHARED_LIBS`), and its build installs none")
-        self.fails(self.make_project("recipe", {**main, "mud.toml": manifest(
-            f'tern = {{ git = "{url}", tag = "v1", build = "sources", {ASKED}, '
-            'sources = { files = ["tern.c"], headers = ["tern.h"] } }')}),
-            "and it is built by a recipe, which makes a static one")
+        self.fails(self.make_project("own-commands", {**main, "mud.toml": manifest(
+            f'tern = {{ git = "{url}", tag = "v1", build = "commands", {ASKED}, '
+            'commands = { tools = ["cmake"], build = [["cmake", "--version"]], install = [["cmake", "--version"]] } }')}),
+            "and it is built by the commands of a recipe, which make a static one")
         self.make_project("greet", {
             "mud.toml": '[package]\nname = "greet"\nversion = "0.1.0"\n',
             "include/greet.h": "int greet();\n", "src/greet.cpp": "int greet() { return 1; }\n"})

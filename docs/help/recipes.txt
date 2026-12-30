@@ -74,7 +74,7 @@ Library authors can commit mud-package.toml in their repo with these settings
 (except source, subdir, submodules) so users only run mud add --git. Set
 MUD_NO_PACKAGE_COMMANDS=1 to refuse commands recipes from mud-package.toml.
 
-After install, mud uses the library's CMake config, or synthesises one from
-.pc files, headers alone, or headers plus one library. A recipe builds a
-static library. Libraries of the index (library.toml, source.toml) take these
-keys plus name, version, pinned source, and systems = ["linux", "macos"].
+After install, mud uses the library's CMake config, or writes one from its .pc
+files or headers. A recipe builds a static library; sources, and off Windows
+autotools and meson, a shared one with options = { BUILD_SHARED_LIBS = true }.
+Index entries take these keys plus name, version, source, systems = ["linux"].

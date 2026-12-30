@@ -890,7 +890,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view sy
   if (ctx.error) {
     return entry;
   }
-  if (const std::string wrong = check_build_settings(entry.settings); !wrong.empty()) {
+  if (const std::string wrong = check_build_settings(entry.settings, true); !wrong.empty()) {
     ctx.fail(root.contains("build") ? top.at("build") : root.source(), wrong,
              "see docs/contracts/backends.md");
   }
@@ -900,7 +900,7 @@ IndexEntry read_entry(Context& ctx, const toml::table& root, std::string_view sy
     const Settings on = settings_on_system(entry.settings, systems, name);
     if (!on.submodules.empty() && entry.source.kind != Pin::Kind::git) {
       ctx.fail(top.at(name), ticked(name + ".submodules") + " needs a `git` source");
-    } else if (const std::string wrong = check_build_settings(on); !wrong.empty()) {
+    } else if (const std::string wrong = check_build_settings(on, true); !wrong.empty()) {
       ctx.fail(top.at(name), "on " + name + ": " + wrong, "see docs/contracts/backends.md");
     }
   }

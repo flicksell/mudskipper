@@ -211,6 +211,9 @@ struct EntryMeta {
   // Libraries of the platform its configure looked for and this machine lacks ("xcb-cursor").
   std::vector<std::string> platform_lacks = {};
   std::optional<GeneratedPackage> generated = {}; // set when mud wrote the entry's package
+  // mud cannot build it as a shared library, whatever its options (interception.md, "Shared
+  // libraries"): nobody is told to ask for one.
+  bool static_only = false;
 
   bool operator==(const EntryMeta&) const = default;
 };
