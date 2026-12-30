@@ -232,3 +232,17 @@ TEST_CASE("generate_package keeps a definition with a # and names C++ for a libr
   CHECK(config.find(language, at + 1) == std::string::npos);
   CHECK(at > config.find("p::cxx-part"));
 }
+
+TEST_CASE("generate_package takes the shared library that a linker looks for" * test::unix_only) {
+  // libusb has a version in its name, and another behind it.
+  test::TempDir temp;
+  const fs::path prefix = temp.path / "entry";
+  test::put(prefix / "include/usb.h", "// usb\n");
+  test::put(prefix / "lib/libusb-1.0.0.dylib", "");
+  fs::create_symlink("libusb-1.0.0.dylib", prefix / "lib/libusb-1.0.dylib");
+  std::vector<mud::SkippedFile> skipped;
+  const auto made = mud::generate_package("usb", prefix, {}, {}, mud::Roots{}, skipped);
+  REQUIRE_MESSAGE(made.has_value(), (made ? std::string{} : made.error().message));
+  CHECK(made->files == std::vector<std::string>{"include", "lib/libusb-1.0.dylib"});
+  CHECK(contains(config_of(prefix, "usb"), "UNKNOWN IMPORTED"));
+}

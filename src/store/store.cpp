@@ -280,6 +280,9 @@ std::string meta_json(const EntryMeta& meta) {
   if (!meta.platform_lacks.empty()) {
     json["platform_lacks"] = meta.platform_lacks;
   }
+  if (meta.static_only) {
+    json["static_only"] = true;
+  }
   if (!meta.unresolved_requires.empty()) {
     Json unresolved = Json::array();
     for (const UnresolvedRequire& require : meta.unresolved_requires) {
@@ -350,6 +353,7 @@ Result<EntryMeta> parse_meta(std::string_view json_text) {
   if (json.contains("platform_lacks")) {
     meta.platform_lacks = read.strings(json, "platform_lacks");
   }
+  meta.static_only = json.contains("static_only") && json["static_only"] == true;
   meta.unresolved_requires = read.objects<UnresolvedRequire>(
       json, "unresolved_requires",
       [&](const Json& item) {

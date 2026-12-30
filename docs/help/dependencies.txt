@@ -22,10 +22,11 @@ Add a library with a command, or by writing its line in mud.toml:
 
 The next mud build fetches each library, builds it as a static one into the
 per-user store (~/.mud), and links it. options = { BUILD_SHARED_LIBS = true }
-makes it a shared one, for a library with a CMake build of its own. A library
-with its own mud.toml builds its library target and joins its [dependencies]
-into your graph. A library's own mud-package.toml supplies defaults; mud.toml
-wins over it (set MUD_NO_PACKAGE_COMMANDS=1 to refuse commands recipes from
+makes it a shared one, for a library with a CMake build or a sources recipe and,
+on Linux and macOS, an autotools or meson recipe. A library with its own
+mud.toml builds its library target and joins its [dependencies] into your
+graph. A library's own mud-package.toml supplies defaults; mud.toml wins over
+it (set MUD_NO_PACKAGE_COMMANDS=1 to refuse commands recipes from
 mud-package.toml).
 
 Settings, valid on any entry (tables merge over index/mud-package.toml):

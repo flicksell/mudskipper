@@ -20,6 +20,12 @@ Fixed:
 - **Linux:** with `MUD_HOME` on a disk that lets no program run (`noexec`), the error says so. It said that the archive of CMake holds no program.
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
+- When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+
+New:
+
+- **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
+- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
 
 Changed:
 
