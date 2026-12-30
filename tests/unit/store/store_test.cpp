@@ -308,6 +308,8 @@ TEST_CASE("the .pc files of an entry say where it is from where they are") {
           "prefix=" + entry + "\nlibdir=" + entry + "/lib\nName: libpng\nCflags: -I/opt/other\n");
   install(layout, "libpng", key, "lib/libpng.a");
   REQUIRE(mud::adopt_stage(layout, "libpng", key).has_value());
+  // As Catch2 installs its own: Windows replaces no read-only file.
+  fs::permissions(fs::path(entry) / "lib/pkgconfig/libpng.pc", fs::perms::owner_read);
   EntryMeta meta = libpng_meta(key);
   meta.pkgconfig_dirs = {"lib/pkgconfig"};
   REQUIRE(mud::commit_entry(layout, meta).has_value());
