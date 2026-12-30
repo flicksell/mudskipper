@@ -43,7 +43,7 @@ The layer is the largest library of the example to build, and a release build, w
 macOS has no Vulkan of its own; `moltenvk` puts it on top of Metal. Neither the Vulkan SDK nor Homebrew is needed:
 
 - **With volk,** as in the example, take it as a shared library: `moltenvk = { version = "1.4.2", options = { BUILD_SHARED_LIBS = true } }`. volk loads it by itself, or through `vulkan-loader`, which the validation layer needs. The loader is told where it is with `VK_ADD_DRIVER_FILES`.
-- **Without volk,** `mud add moltenvk` links it into the program, which then calls Vulkan's functions directly and is one file.
+- **Without volk,** `mud add moltenvk` links it into the program, which then calls Vulkan's functions directly and is one file. The example does not show this way.
 - To give a program with the shared library to others, put `libMoltenVK.dylib` and its manifest into the application's bundle yourself. `mud` has no packaging command.
 
 ## Direct3D 12
@@ -53,7 +53,7 @@ macOS has no Vulkan of its own; `moltenvk` puts it on top of Metal. Neither the 
 HLSL: `shaderc` compiles it to SPIR-V for Vulkan. DXIL, which Direct3D 12 takes, is made by `dxc` alone:
 
 - **On Windows,** use the one of the Windows SDK from `build.cmake`, or a newer [release](https://github.com/microsoft/DirectXShaderCompiler/releases). `mud` leaves the index's out there: its build needs a part of Visual Studio, the DIA SDK, that `mud` does not let a library use yet.
-- **On Linux and macOS,** `mud add dxc` builds it, as a program (`COMMAND dxc::dxc`) and a library. It is a fork of LLVM, so the first build takes about 20 minutes on a machine with 4 processors. The example leaves it out for that reason.
+- **On Linux,** `mud add dxc` builds it, as a program (`COMMAND dxc::dxc`) and a library. It is a fork of LLVM, so the first build takes about 20 minutes on a machine with 4 processors. The example leaves it out for that reason. The index offers it on macOS too, where nobody has built it yet.
 
 ## Shaders
 
@@ -81,10 +81,12 @@ On GitHub's machines (4 processors; 3 on macOS), with nothing in the store at fi
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| First build, debug | 4 to 6 min | 3 to 5 min | 6 min |
-| Then the first release build | 4 to 6 min | 5 to 7 min | 4 to 5 min |
-| Fresh clone, libraries in the store | 8 to 13 s | 15 to 35 s | 8 to 10 s |
-| One shader changed | 2 s | 2 to 4 s | 2 s |
+| First build, debug | 12 min | 14 min | 14 min |
+| Then the first release build | 12 min | 23 min | 17 min |
+| Fresh clone, libraries in the store | 10 to 12 s | 30 s | 16 to 24 s |
+| One shader changed | 2 s | 3 s | 3 s |
+
+The validation layer is the largest part of it. Before it, MoltenVK and shaderc were in the example, a first build took 3 to 7 minutes.
 
 The release build is as long as the debug one, since every library is built again for it.
 
