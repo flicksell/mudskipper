@@ -676,7 +676,6 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
     out += "_mud_search_first(" + cmake_quoted(link) +
            "\n  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)\n";
   }
-#ifndef _WIN32
   std::string folders;
   for (const std::filesystem::path& prefix : prefixes) {
     std::error_code ignored;
@@ -688,11 +687,15 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
 # A folder of this machine that holds the headers of many libraries (Homebrew's, vcpkg's) may have
 # a dependency's too, and what a target is given comes before the flags above. A target that is
 # given such a folder, by itself or by what it links, gets the dependency's folder before it, both
-# as system folders: a plain -I comes before every one of those. Not a target that links this
+# as system folders: a plain -I comes before every one of those, with Visual C++ too. Not a target that links this
 # machine's copy of the dependency, whose headers it needs.
 function(_mud_library_stem out file)
   get_filename_component(name "${file}" NAME)
   string(REGEX REPLACE "^lib|([.][0-9]+)*[.](a|so|dylib|tbd)([.][0-9]+)*$" "" name "${name}")
+  if(name MATCHES "^(.+)[.][Ll][Ii][Bb]$") # SDL2-staticd.lib is SDL2d.lib where it is shared
+    string(REGEX REPLACE "(.)([-_]?static|_a)?d?$" "\\1" name "${CMAKE_MATCH_1}")
+    string(TOLOWER "${name}" name)
+  endif()
   set(${out} "${name}" PARENT_SCOPE)
 endfunction()
 function(_mud_shared_folders)
@@ -700,7 +703,7 @@ function(_mud_shared_folders)
   foreach(folder IN LISTS ARGN)
     file(GLOB headers_${count} RELATIVE "${folder}" "${folder}/*")
     set(stems_${count} "")
-    file(GLOB libraries "${folder}/../lib/*.a")
+    file(GLOB libraries "${folder}/../lib/*.a" "${folder}/../lib/*.lib")
     foreach(library IN LISTS libraries)
       _mud_library_stem(stem "${library}")
       list(APPEND stems_${count} "${stem}")
@@ -748,7 +751,9 @@ function(_mud_shared_folders)
           get_target_property(kind "${link}" TYPE)
           if(imported AND NOT kind STREQUAL "INTERFACE_LIBRARY")
             foreach(property IMPORTED_LOCATION IMPORTED_LOCATION_NOCONFIG IMPORTED_LOCATION_DEBUG
-                IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO)
+                IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO
+                IMPORTED_IMPLIB IMPORTED_IMPLIB_NOCONFIG IMPORTED_IMPLIB_DEBUG
+                IMPORTED_IMPLIB_RELEASE IMPORTED_IMPLIB_RELWITHDEBINFO)
               get_target_property(file "${link}" ${property})
               if(file)
                 list(APPEND linked "${file}")
@@ -806,7 +811,6 @@ endif()
 unset(_mud_deferred)
 )";
   }
-#endif
   return out + '\n';
 }
 

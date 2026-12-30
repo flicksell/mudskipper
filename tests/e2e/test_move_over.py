@@ -255,7 +255,6 @@ class MoveOver(MudTestCase):
         self.assertIn("isolated: its headers, the build links no library of it",
                       self.rows(project, env)["tern"])
 
-    @unittest.skipIf(os.name == "nt", "the dependencies' folders come first there")
     def test_a_folder_with_the_headers_of_many_libraries(self):
         """The folder of a package manager, given for another library (vcpkg's, forgottenserver)."""
         env = self.machine()

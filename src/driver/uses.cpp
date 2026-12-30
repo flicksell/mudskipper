@@ -452,7 +452,10 @@ public:
     for (const std::string& folder : files) {
       // One that ends in `/.` mud put there itself (search_first_text): whether anything is read
       // from it, add_read tells.
-      if (!fs::path(folder).is_absolute() || folder.ends_with("/.")) continue;
+      if (!fs::path(folder).is_absolute() || folder.ends_with("/.") ||
+          folder.ends_with("\\.")) {
+        continue;
+      }
       if (const StoreLibrary* library = library_at(folder)) {
         row(library->meta.name, library->meta.name).store.push_back({Way::Kind::include, folder, {}});
       }
