@@ -58,8 +58,11 @@ std::string entry_damage(const fs::path& folder) {
   if (const auto parsed = parse_meta(*meta); !parsed) {
     return parsed.error().message;
   }
-  // An entry of an older mud has no list.
-  const std::string file = damaged_file(folder, read_file(folder / files_file_name).value_or(""));
+  const auto files = read_file(folder / files_file_name);
+  if (!files) {
+    return std::string(files_file_name) + ", the list of its files, is gone";
+  }
+  const std::string file = damaged_file(folder, *files);
   return file.empty() ? file : file + " is gone or was changed";
 }
 

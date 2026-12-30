@@ -325,6 +325,19 @@ TEST_CASE("build_environment for a compiler is its captured environment on Windo
 
 #ifdef _WIN32
 
+TEST_CASE("what was captured for one user is given to another with that one's own folders") {
+  test::ScopedEnv temp("TEMP", "C:\\Users\\bob\\Temp");
+  test::ScopedEnv profile("USERPROFILE", "C:\\Users\\bob");
+  const auto environment = mud::internal::for_this_user({{"TEMP", "C:\\Users\\ada\\Temp"},
+                                                         {"USERPROFILE", "C:\\Users\\ada"},
+                                                         {"PATH", "C:\\VS\\bin"},
+                                                         {"INCLUDE", "C:\\VS\\include"}});
+  CHECK(environment.at("TEMP") == "C:\\Users\\bob\\Temp");
+  CHECK(environment.at("USERPROFILE") == "C:\\Users\\bob");
+  CHECK(environment.at("PATH") == "C:\\VS\\bin");
+  CHECK(environment.at("INCLUDE") == "C:\\VS\\include");
+}
+
 TEST_CASE("build_environment on Windows holds the system folders and none of the user's tools") {
   test::ScopedEnv cflags("CFLAGS", "-DHOSTILE");
   test::ScopedEnv include("INCLUDE", "C:\\hostile\\include");

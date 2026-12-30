@@ -337,6 +337,7 @@ TEST_CASE("an entry that was damaged is none, and is removed before it is built 
        }},
       {"a file gone", [&] { fs::remove(entry / "lib/libpng.a"); }},
       {"a file emptied", [&] { test::put(entry / "include/png.h", ""); }},
+      {"the list of its files gone", [&] { fs::remove(entry / ".mud-files"); }},
       {"everything gone",
        [&] {
          fs::remove_all(entry);
@@ -356,12 +357,6 @@ TEST_CASE("an entry that was damaged is none, and is removed before it is built 
     CHECK_FALSE(fs::exists(entry));
   }
 
-  // One that an older mud built has no list, and is taken as it is.
-  install(layout, meta.name, meta.key, "lib/libpng.a", "code");
-  REQUIRE(mud::adopt_stage(layout, meta.name, meta.key).has_value());
-  REQUIRE(mud::commit_entry(layout, meta).has_value());
-  fs::remove(entry / ".mud-files");
-  CHECK(whole());
 }
 
 TEST_CASE("the files of an entry are no older than what was linked before it was built") {
@@ -398,6 +393,7 @@ TEST_CASE("an entry that is not there, and errors reading one") {
   other.name = "zlib";
   other.key = std::string(16, 'c') + std::string(48, 'd');
   test::put(meta_file, mud::meta_json(other));
+  test::put(meta_file.parent_path() / ".mud-files", "");
   CHECK_FALSE(mud::read_entry(layout, "zlib", key).has_value());
 }
 
@@ -411,6 +407,7 @@ TEST_CASE("an entry is used only when it is this user's own folder, of the sourc
   meta.source = "url+https://e/zlib.tgz#sha256=" + std::string(64, 'a');
   const fs::path entry = layout.entry_dir("zlib", key);
   test::put(entry / ".mud-meta.json", mud::meta_json(meta));
+  test::put(entry / ".mud-files", "");
   CHECK(mud::read_entry(layout, "zlib", key, meta.source)->has_value());
 
   // Another source under the same key.
@@ -428,6 +425,7 @@ TEST_CASE("an entry is used only when it is this user's own folder, of the sourc
   CHECK(linked.error().message.find("is a symbolic link") != std::string::npos);
   fs::remove(entry);
   fs::create_directory(entry);
+  test::put(entry / ".mud-files", "");
   fs::create_symlink(elsewhere / ".mud-meta.json", entry / ".mud-meta.json");
   CHECK_FALSE(mud::read_entry(layout, "zlib", key, meta.source).has_value());
 #endif

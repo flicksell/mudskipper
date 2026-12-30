@@ -7,9 +7,9 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 Fixed:
 
 - **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
-- **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
+- **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`, or what to install on Windows. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
 - A private archive is fetched with the login in `~/.netrc`. It could not be fetched at all.
-- When a server answers 401, 403 or 429, the error says what to do. A failure of git over ssh says what ssh said, such as `Permission denied (publickey)`.
+- When a server answers 401, 403 or 429, when a proxy asks for a password, or when git's connection breaks off, the error says what to do. `mud doctor` gives the reason why github.com does not answer. A failure of git over ssh says what ssh said, such as `Permission denied (publickey)`.
 - When a library asks `pkg-config` for a library that its entry does not name, the error gives the `deps` line to add.
 - `mud` no longer warns that a project takes SQLite and others from this machine too when only CMake's own search module asked `pkg-config` for a hint.
 - When the commit in `mud.lock` is gone, the error names `mud update <name>`. It used to say that a part of `mud.lock` should be deleted.
@@ -20,6 +20,14 @@ Fixed:
 - **Linux:** with `MUD_HOME` on a disk that lets no program run (`noexec`), the error says so. It said that the archive of CMake holds no program.
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
+- **Windows: a second user, or a new session, with the same `MUD_HOME`** got a compiler that could compile nothing, because it was given the first one's folder for temporary files.
+- **Windows behind a proxy that replaces certificates:** downloads failed with `CRYPT_E_NO_REVOCATION_CHECK` though the browser and git worked.
+- **A damaged cache or store:** an entry that had lost its own list of files was taken for whole, and a CMake or Ninja that was cut short was not downloaded again. A library that the linker calls corrupt is named, with the folder to delete.
+- **Windows: a project or a `MUD_HOME` on a network share** without a drive letter is an error that says how to give it one. It ended in a long report that the compiler is broken.
+- A `MUD_HOME` with quotes in it, with a `~` or with `%LOCALAPPDATA%` as written is an error. `mud` made a folder of that name in each project.
+- A server that stops sending while git fetches is given up on after one minute, not three.
+- `mud add` in a folder that its workspace does not list says to add it to `members`. `mud update <name>@<version>` for a library from git says what to change in `mud.toml`.
+- The lines `-- Configuring done` and `-- Generating done` no longer appear in a build that CMake configures again by itself.
 - When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
 - **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
 - An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.
@@ -37,6 +45,8 @@ Changed:
 - **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
 - **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so.
 - The documentation says how to upgrade and uninstall `mud`, and what stays behind.
+
+New in the documentation: [Behind a proxy](docs/troubleshooting.md#behind-a-proxy), [a damaged cache](docs/continuous-integration.md#when-the-cache-is-damaged), and [the setup for VS Code's C/C++ extension and Visual Studio](docs/new-project.md#editor-setup).
 
 ## 0.1.1
 

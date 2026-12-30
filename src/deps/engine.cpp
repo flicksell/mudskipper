@@ -5231,7 +5231,8 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       if (dep != nullptr && dep->source) {
         return fail(ticked(name) + " has a source of its own in " + std::string(names::manifest) +
                         ", so no version of the index is used",
-                    {}, exit_usage);
+                    "change its `tag`, `branch`, `rev` or `url` there, then build: that pins it again",
+                    exit_usage);
       }
       entry = *entry != nullptr ? deps::named_version(*index, name, wanted->second) : entry;
       const IndexEntry* settled =

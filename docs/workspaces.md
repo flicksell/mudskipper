@@ -42,6 +42,8 @@ $ mud new app
 $ cd ..
 ```
 
+Give the root a `.gitignore` with `.mud/` and `compile_commands.json`: a workspace has both there, and not in its members.
+
 ## Use one member in another
 
 In the member that needs the library, `mud add` with the other member's name writes the `path` for you:
@@ -103,7 +105,7 @@ What a command works on depends on the folder you run it in:
 | `mud status`, `mud tree` | Every member's dependencies | That member's |
 | `mud update`, `mud clean` | The whole workspace | The whole workspace |
 
-`-p <name>` picks a member from anywhere in the workspace. `mud build` and `mud test` take it several times. When the root is not a package, `mud run`, `mud add` and `mud remove` need it there.
+`-p <name>` picks a member from anywhere in the workspace, for `build`, `test`, `run`, `add` and `remove`. `mud build` and `mud test` take it several times. When the root is not a package, `mud run`, `mud add` and `mud remove` need it there.
 
 ## Libraries that members share
 

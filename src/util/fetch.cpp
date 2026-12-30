@@ -458,12 +458,19 @@ std::string network_help(std::string_view reason) {
   }
   for (const std::string_view sign :
        {"SSL certificate problem", "certificate verification failed", "certificate verify failed",
-        "certificate signer not trusted",
-        "curl: (60)"}) {
+        "certificate signer not trusted", "unable to get local issuer certificate",
+        "SEC_E_UNTRUSTED_ROOT", "curl: (60)"}) {
     if (reason.find(sign) != std::string_view::npos) {
-      return "this machine does not trust the certificate it was shown: on a network that puts its "
-             "own in place of the server's, set CURL_CA_BUNDLE to the file with that network's "
-             "certificate, and run `git config --global http.sslCAInfo <file>` for git";
+      const std::string shown = "this machine does not trust the certificate it was shown: on a "
+                                "network that puts its own in place of the server's, ";
+#ifdef _WIN32
+      // Its curl reads no file of certificates that a variable names.
+      return shown + "install that network's certificate as a trusted root of Windows, and run "
+                     "`git config --global http.sslBackend schannel` for git";
+#else
+      return shown + "set CURL_CA_BUNDLE to the file with that network's certificate, and run "
+                     "`git config --global http.sslCAInfo <file>` for git";
+#endif
     }
   }
   // "returned error: 429" of curl and git, "CONNECT tunnel failed, response 403" of a proxy.
@@ -471,6 +478,11 @@ std::string network_help(std::string_view reason) {
     return reason.find("error: " + std::string(status)) != std::string_view::npos ||
            reason.find("response " + std::string(status)) != std::string_view::npos;
   };
+  if (answered("407")) {
+    return "the proxy asks for a name and a password: set HTTPS_PROXY to "
+           "http://<name>:<password>@<proxy>:<port>, with a character such as @ or % in them "
+           "written as %40 or %25";
+  }
   if (answered("429")) {
     return "the server has had too many requests from here: try again later";
   }
@@ -480,18 +492,37 @@ std::string network_help(std::string_view reason) {
   }
   if (answered("403")) {
     return "the server or a proxy refuses this: check the address, whether it needs a login, and "
-           "HTTPS_PROXY";
+           "HTTPS_PROXY; GitHub also answers so after too many requests: then try again later";
   }
   for (const std::string_view sign :
        // curl's numbers, since its words change between versions: a part of the file only, too slow
        // or silent, no answer, and a connection that failed while it was read. Then git's words.
        {"curl: (18)", "curl: (28)", "curl: (52)", "curl: (56)", "early EOF",
-        "unexpected disconnect", "Operation too slow", "Connection reset"}) {
+        "unexpected disconnect", "Operation too slow", "Connection reset", "Connection was reset",
+        "curl: (16)", "curl 18 ", "curl 56 ", "curl 92 "}) {
     if (reason.find(sign) != std::string_view::npos) {
       return "the connection broke off: check the network connection and try again";
     }
   }
   return {};
+}
+
+Result<Captured> capture_curl(Command curl) {
+  auto done = capture(curl);
+  // 0x80092012 and 0x80092013: the certificate names no list of revoked ones, as that of a
+  // company's proxy, or the list cannot be had. Windows' curl stops at both, where browsers and git
+  // go on, as this option does. A curl older than it (7.70) says so, and its first answer counts.
+  if (done && done->exit_code != 0 &&
+      (done->err.find("0x80092012") != std::string::npos ||
+       done->err.find("0x80092013") != std::string::npos)) {
+    curl.args.insert(curl.args.begin(), "--ssl-revoke-best-effort");
+    auto again = capture(curl);
+    constexpr int unknown_option = 2;
+    if (again && again->exit_code != unknown_option) {
+      return again;
+    }
+  }
+  return done;
 }
 
 Result<void> download(const std::string& url, const std::filesystem::path& dest) {
@@ -531,7 +562,7 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
                temporary.string(), "--url",         url};
   auto fetched = [&] {
     const DownloadProgress shown(url, temporary, curl);
-    return capture(curl);
+    return capture_curl(curl);
   }();
 
   std::string reason;

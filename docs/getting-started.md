@@ -82,7 +82,7 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud"
 Remove-Item "$env:USERPROFILE\.local\bin\mud.exe"    # or: scoop uninstall mud
 ```
 
-What is left are the `.mud/` folders in your projects, which `mud clean` empties.
+If you have set `MUD_HOME`, delete that folder instead, and the variable. What is left are the `.mud/` folders in your projects, which `mud clean` empties. The folder of the program stays on your `PATH`, where it does no harm.
 
 ## Create a project
 

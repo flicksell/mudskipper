@@ -175,6 +175,17 @@ Result<Project> load(const BuildOptions& options) {
                     options.project_root.string(),
                 "give the folder another name");
   }
+#ifdef _WIN32
+  if (on_share(options.project_root)) {
+    const std::string path = options.project_root.string();
+    const std::size_t share = path.find_first_of("\\/", 2) + 1; // after the server's name
+    return fail("the project is on a network share: " + path +
+                    ", where Windows' cmd.exe, which runs steps of the build, cannot work",
+                "give the share a drive letter and build there: `net use S: " +
+                    path.substr(0, path.find_first_of("\\/", share)) + "`, or in cmd.exe `pushd " + path +
+                    "`");
+  }
+#endif
   auto project = load_as_written(options);
   if (project && options.toolchain) {
     project->package.manifest.toolchain = options.toolchain;
@@ -3593,6 +3604,11 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       if (help.empty()) {
         help = in_use_help(built->out + built->err);
+      }
+      if (help.empty()) {
+        if (const auto home = home_dir()) {
+          help = damaged_library_help(built->out + built->err, *home / "store");
+        }
       }
       if (const auto target = state.built_for.find(profile_name);
           help.empty() && target != state.built_for.end() && target->second.foreign) {

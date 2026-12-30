@@ -137,6 +137,34 @@ std::string start_failure(const fs::path& program) {
   return said.empty() ? "exit code " + std::to_string(printed->exit_code) : said;
 }
 
+// In the folder of a tool: the programs beside the one that is run, with their sizes. The thousands
+// of files of CMake's modules are left out, since the list is compared at every build.
+constexpr std::string_view programs_file = ".mud-files";
+
+Result<void> write_programs(const fs::path& folder, std::string_view executable) {
+  auto files = file_list(folder);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  const std::string_view beside = executable.substr(0, executable.rfind('/') + 1);
+  std::string programs;
+  for (std::string_view rest = *files; !rest.empty();) {
+    const std::string_view line = rest.substr(0, rest.find('\n'));
+    rest.remove_prefix(std::min(line.size() + 1, rest.size()));
+    const std::string_view name = line.substr(line.find('\t') + 1);
+    if (name.starts_with(beside) && name.find('/', beside.size()) == std::string_view::npos) {
+      programs += std::string(line) + "\n";
+    }
+  }
+  return write_file(folder / programs_file, programs);
+}
+
+// The program of the tool in `folder` that is gone or has another size than when it was unpacked,
+// or empty. A tool that an older mud unpacked has no list.
+std::string damaged_program(const fs::path& folder) {
+  return damaged_file(folder, read_file(folder / programs_file).value_or(""));
+}
+
 // Downloads the archive into `staging`, checks it, unpacks it into `unpacked` and starts it once.
 Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging,
                    const fs::path& unpacked) {
@@ -174,7 +202,7 @@ Result<void> fetch(const internal::ToolArchive& archive, const fs::path& staging
                 "install CMake 3.28 or newer and Ninja, and set " + std::string(names::env_cmake) +
                     " and " + std::string(names::env_ninja) + " to them");
   }
-  return {};
+  return write_programs(unpacked, archive.executable);
 }
 
 // The tool's executable under `tools_dir`, downloaded and unpacked first when it is not there.
@@ -183,7 +211,8 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   const fs::path folder = tools_dir / name;
   const fs::path executable = (folder / archive.executable).make_preferred();
   // The folder only ever appears complete, by the rename below.
-  if (is_executable_file(executable)) {
+  const auto whole = [&] { return is_executable_file(executable) && damaged_program(folder).empty(); };
+  if (whole()) {
     return executable;
   }
 
@@ -196,8 +225,12 @@ Result<fs::path> install(const internal::ToolArchive& archive, const fs::path& t
   if (!lock) {
     return std::unexpected(lock.error());
   }
-  if (is_executable_file(executable)) {
+  if (whole()) {
     return executable;
+  }
+  if (const std::string file = damaged_program(folder); !file.empty()) {
+    warning(archive.tool + " " + archive.version + " is damaged and is downloaded again: " + file +
+            " is gone or was changed, in " + folder.string());
   }
 
   status("Downloading", archive.tool + " " + archive.version);

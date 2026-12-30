@@ -137,6 +137,14 @@ error: the path of the project has a `;`, at which CMake cuts it in two: /home/a
 
 **Fix:** as `help` says. Any other character works, among them spaces, `&`, `#` and letters of every script.
 
+### A project on a network share
+
+**Message:** `the project is on a network share: <folder>`
+
+**Cause:** the path begins with `\\server\share`. CMake and Ninja start Windows' `cmd.exe` for steps of a build, and that cannot work in such a folder.
+
+**Fix:** give the share a drive letter, with `net use S: \\server\share` or, in `cmd.exe`, with `pushd`, and build there. `MUD_HOME` cannot be such a path either: keep it on a disk of this machine.
+
 ### The project builds from old files
 
 **Cause:** an archive was unpacked over a project that had been built, or a library that the project looks for optionally was installed after the first build.
@@ -257,6 +265,14 @@ error: `zlib`: cannot download https://example.com/zlib.tar.gz: curl: (28) Opera
 
 **Fix:** run the command again. Behind a proxy, set `HTTPS_PROXY`.
 
+### Behind a proxy
+
+**Message:** `Could not resolve host: github.com`, though a browser finds it, or `The requested URL returned error: 407`
+
+**Cause:** `mud` downloads with `git` and `curl`, which do not know the proxy that is set in Windows or macOS.
+
+**Fix:** set `HTTPS_PROXY`, for example to `http://proxy.example.com:8080`. 407 means that the proxy asks for a name and a password: write `http://<name>:<password>@proxy.example.com:8080`, with `%40` for an `@` in them and `%25` for a `%`.
+
 ### A certificate is not trusted
 
 ```text
@@ -266,13 +282,13 @@ error: `zlib`: cannot fetch https://github.com/madler/zlib: unable to access 'ht
 
 **Cause:** the network of a company or a school reads encrypted traffic, and shows a certificate of its own for every server. `mud` downloads with `curl` and with `git`, and each has its own list of certificates.
 
-**Fix:** ask for the file with that certificate (`.pem` or `.crt`) and give it to both, as `help` says. On Linux you can add it to the system instead, which both read: on Debian and Ubuntu, copy it to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. `mud doctor` then says `github.com answers`.
+**Fix:** ask for the file with that certificate (`.pem` or `.crt`) and give it to both, as `help` says. On Linux you can add it to the system instead, which both read: on Debian and Ubuntu, copy it to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. On Windows, install it as a trusted root certification authority, and run `git config --global http.sslBackend schannel`, with which git reads the certificates of Windows as `curl` does. `mud doctor` then says `github.com answers`.
 
 ### The server refuses
 
 **Message:** `The requested URL returned error: 403`, `401` or `429`
 
-**Fix:** 429 means too many requests: wait some minutes. 401 and 403 mean that the server wants a [login](dependencies.md#private-repositories), or that a proxy does not let you through.
+**Fix:** 429 means too many requests: wait some minutes. GitHub may answer 403 to those as well. Libraries that are built already need no network, so [keep the store in a cache](continuous-integration.md#what-to-cache) on a build server. Otherwise 401 and 403 mean that the server wants a [login](dependencies.md#private-repositories), or that a proxy does not let you through.
 
 ### `checksum mismatch`
 
@@ -362,6 +378,14 @@ error: `mk` would be built with the `commands` recipe of its own mud-package.tom
 **Message:** `ask for <name> in different ways`
 
 **Fix:** say which one counts, with an entry for it in [`[overrides]`](manifest.md#overrides).
+
+### A library in the store is damaged
+
+**Message:** `a library in the store is damaged: delete <folder> and build again`
+
+**Cause:** the linker cannot read a library that kept its size, which `mud` does not notice. A failing disk does that, or an interrupted copy. A file that is gone or cut short is made again without a question.
+
+**Fix:** delete the folder that `help` names. On a build server, [delete the cache](continuous-integration.md#when-the-cache-is-damaged).
 
 ## Existing CMake projects
 

@@ -151,9 +151,9 @@ const std::string zeros(64, '0');
 // The files a managed tool unpacks to: the program, and on Windows what its stand-in runs.
 std::vector<std::string> tool_files(const std::string& name) {
   if (test::on_windows) {
-    return {name + ".child", name + ".exe"};
+    return {".mud-files", name + ".child", name + ".exe"};
   }
-  return {name};
+  return {".mud-files", name};
 }
 
 } // namespace
@@ -503,7 +503,21 @@ TEST_CASE("ensure_tools replaces a damaged tool folder") {
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
   REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
-  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
+  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{".mud-files", "cmake-9.8.7-test"});
+}
+
+TEST_CASE("ensure_tools replaces a tool whose program was cut short") {
+  Fixture fixture;
+  const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
+  REQUIRE_MESSAGE(tools.has_value(), why(tools));
+  const std::string whole = test::get(tools->cmake);
+  test::put(tools->cmake, whole.substr(0, whole.size() / 2));
+  fs::permissions(tools->cmake, fs::perms::owner_all);
+
+  const auto again = ensure_tools_from(fixture.cmake, fixture.ninja);
+  REQUIRE_MESSAGE(again.has_value(), why(again));
+  CHECK(again->cmake == tools->cmake);
+  CHECK(test::get(again->cmake) == whole);
 }
 
 TEST_CASE("ensure_tools replaces what interrupted runs left") {
@@ -515,7 +529,7 @@ TEST_CASE("ensure_tools replaces what interrupted runs left") {
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
   REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
-  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
+  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{".mud-files", "cmake-9.8.7-test"});
 }
 
 #ifdef _WIN32
@@ -566,7 +580,7 @@ TEST_CASE("processes that install the same tools at the same time all succeed") 
 
   // One intact copy of each, and every loser cleaned up after itself.
   CHECK(names_in(fixture.tools) == std::vector<std::string>{"cmake-9.8.7", "ninja-1.2.3"});
-  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{"cmake-9.8.7-test"});
+  CHECK(names_in(fixture.tools / "cmake-9.8.7") == std::vector<std::string>{".mud-files", "cmake-9.8.7-test"});
   const auto tools = ensure_tools_from(fixture.cmake, fixture.ninja);
   REQUIRE_MESSAGE(tools.has_value(), why(tools));
   CHECK(tools->cmake_version == "9.8.7");

@@ -14,6 +14,7 @@ The variables that change what `mud` does. A variable set to an empty string cou
 | `MUD_UNPACK_LIMITS` | | `off`: unpack an archive however large it becomes |
 | `MUD_NO_AGENTS` | | Set to anything: `mud new` and `mud init` write no `AGENTS.md` |
 | `NO_COLOR` | | Set to anything, even empty: no colour |
+| `HTTPS_PROXY` | | The proxy that `git` and `curl` go through, which `mud` downloads with: `http://proxy.example.com:8080`. See [Behind a proxy](troubleshooting.md#behind-a-proxy) |
 
 A compiler, CMake, Ninja or registry variable that names something that does not exist is an error.
 

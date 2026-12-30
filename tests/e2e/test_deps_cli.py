@@ -897,6 +897,10 @@ class UpdateCommandTest(MudTestCase):
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res)
 
+        res = self.mud("update", "basic-leaf@v2", cwd=proj)
+        self.assertExit(res, 2)
+        self.assertIn("  help: change its `tag`, `branch`, `rev` or `url` there, then build", res.err)
+
         empty = self.tmp / "no-proj-upd"
         empty.mkdir()
         res = self.mud("update", cwd=empty)

@@ -85,7 +85,13 @@ jobs:
           {"os": "windows-2025", "part": "odd"},
           {"os": "windows-2025", "part": "compilers"},
           {"os": "windows-2025", "part": "fetching"},
-          {"os": "windows-2025", "part": "manifests"}]') }}
+          {"os": "windows-2025", "part": "manifests"},
+          {"os": "windows-2025", "part": "upgrade"},
+          {"os": "windows-2025", "part": "editors"},
+          {"os": "windows-2025", "part": "proxies"},
+          {"os": "windows-2025", "part": "several colleague several_again"},
+          {"os": "windows-2025", "part": "housekeeping"},
+          {"os": "windows-2025", "part": "pipeline"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

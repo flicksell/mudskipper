@@ -229,6 +229,28 @@ TEST_CASE("home_dir prefers MUD_HOME, then falls back to HOME/.mud") {
   }
 }
 
+TEST_CASE("a MUD_HOME that a shell should have changed is an error, not a folder of that name") {
+  for (const char* value : {"\"/somewhere/mud\"", "~/mud", "~"}) {
+    CAPTURE(value);
+    test::ScopedEnv mud_home("MUD_HOME", value);
+    const auto dir = mud::home_dir();
+    REQUIRE_FALSE(dir.has_value());
+    CHECK(dir.error().message.find("MUD_HOME is set to `" + std::string(value) + "`, w") == 0);
+    CHECK(dir.error().help.find("without quotes") != std::string::npos);
+  }
+  CHECK_FALSE(mud::internal::unexpanded("%LOCALAPPDATA%\\mud", true).empty());
+  CHECK(mud::internal::unexpanded("/home/100%/mud", true).empty());
+  CHECK(mud::internal::unexpanded("/home/%a%/mud", false).empty());
+  CHECK(mud::internal::unexpanded("C:\\Users\\RUNNER~1\\mud", true).empty());
+}
+
+TEST_CASE("a path on a share of the network is told from one of a drive") {
+  CHECK(mud::on_share("//server/share/app"));
+  CHECK_FALSE(mud::on_share("C:/work/app"));
+  CHECK_FALSE(mud::on_share("/home/ada/app"));
+  CHECK_FALSE(mud::on_share("//?/C:/work/app"));
+}
+
 TEST_CASE("home_dir returns a clean normalised absolute path") {
   const auto check_clean = [](const fs::path& dir, const fs::path& expected) {
     CHECK(dir == expected);

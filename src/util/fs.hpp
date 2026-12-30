@@ -63,6 +63,17 @@ std::filesystem::path case_on_disk(const std::filesystem::path& path);
 // The per-user folder: $MUD_HOME, else ~/.mud, else %LOCALAPPDATA%\mud on Windows.
 Result<std::filesystem::path> home_dir();
 
+// Windows. Whether `path` is on a share of the network that has no drive letter, `\\server\share\...`,
+// which cmd.exe cannot have as its current folder. CMake and Ninja start cmd.exe for every link.
+bool on_share(const std::filesystem::path& path);
+
+namespace internal {
+// What is wrong with `value`, a MUD_HOME that was written for a shell and reached mud as it was
+// written: quotes, a `~`, or on Windows `%NAME%`. Else empty. mud would make a folder of that name in
+// each folder it is started in.
+std::string unexpanded(std::string_view value, bool windows);
+} // namespace internal
+
 // Walks up from `start` to the nearest folder containing the manifest. The one in `start` is used
 // whoever it belongs to. Above it the walk ends at a folder, or a manifest, of another user than
 // the one who runs mud or owns `start`: /tmp/mud.toml is not the project of whoever builds in

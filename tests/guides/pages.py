@@ -110,6 +110,8 @@ def getting_started(guide):
         elif block.heading == "Check the installation":
             # The compiler, Apple's git and what else belongs to a Mac are another machine's elsewhere.
             guide.play(only=lambda line: MACOS or not re.match(r"ok +(compiler|xcode|git) ", line))
+        elif block.heading == "Upgrade and uninstall":
+            guide.leave("the rest of the page needs mud: tests/first_hour/week.py uninstalls it")
         elif block.heading == "Build `mud` from source":
             guide.leave("what every run of the CI does")
         elif block.lang == "mud":
@@ -182,6 +184,8 @@ def new_project(guide):
             guide.expect("mud run")
             if not WINDOWS:
                 guide.told('grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake', has="glslang::glslang-standalone")
+        elif block.heading == "Editor setup":
+            guide.leave("a setting of VS Code: tests/first_hour/week.py asks clangd")
         elif block.heading == "Settings for `build.cmake`":
             guide.new("mud new planets")
             guide.append("mud.toml")
@@ -542,6 +546,9 @@ BY_HAND = {  # entries that are no message of mud's, or need a machine in a stat
     "The compiler does not know the C++ standard": "needs an old compiler: compilers.yml has them",
     "A header of the library itself is missing": "tests/e2e/test_deps_errors.py",
     "The server refuses": "needs a server that refuses: tests/unit/util/fetch_test.cpp",
+    "Behind a proxy": "needs a proxy: tests/first_hour/week.py",
+    "A project on a network share": "needs a share of Windows: tests/first_hour/week.py",
+    "A library in the store is damaged": "tests/e2e/test_interrupted.py",
     "It fails after `mud add`": "advice, not a message",
     "`LNK2038` or `__imp_` symbols on Windows": "tests/e2e/test_msvc_runtime.py",
     "Tests that register themselves do not run": "advice, not a message",

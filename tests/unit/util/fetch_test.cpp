@@ -1004,7 +1004,8 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
 }
 
 TEST_CASE("network_help says what to do when the server or a proxy says no") {
-  // A network that shows its own certificate: OpenSSL's words in curl and git, and GnuTLS's.
+  // A network that shows its own certificate: OpenSSL's words in curl and git, GnuTLS's, and those of
+  // Windows and of git there.
   for (const char* reason :
        {"curl: (60) SSL certificate problem: self-signed certificate in certificate chain",
         "unable to access 'https://x/': SSL certificate problem: self signed certificate in "
@@ -1012,11 +1013,20 @@ TEST_CASE("network_help says what to do when the server or a proxy says no") {
         "unable to access 'https://x/': server certificate verification failed. CAfile: "
         "/etc/ssl/certs/ca-certificates.crt CRLfile: none",
         "unable to access 'https://x/': server verification failed: certificate signer not "
-        "trusted. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)"}) {
+        "trusted. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)",
+        "curl: (60) schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - The certificate chain was issued by "
+        "an authority that is not trusted",
+        "unable to access 'https://x/': SSL certificate OpenSSL verify result: unable to get local "
+        "issuer certificate (20)"}) {
     CAPTURE(reason);
     const std::string help = mud::network_help(reason);
-    CHECK(help.find("CURL_CA_BUNDLE") != std::string::npos);
-    CHECK(help.find("git config --global http.sslCAInfo <file>") != std::string::npos);
+    if (test::on_windows) { // where curl reads the certificates of Windows alone
+      CHECK(help.find("trusted root of Windows") != std::string::npos);
+      CHECK(help.find("git config --global http.sslBackend schannel") != std::string::npos);
+    } else {
+      CHECK(help.find("CURL_CA_BUNDLE") != std::string::npos);
+      CHECK(help.find("git config --global http.sslCAInfo <file>") != std::string::npos);
+    }
   }
   CHECK(mud::network_help("curl: (22) The requested URL returned error: 429").find("later") !=
         std::string::npos);
@@ -1026,6 +1036,12 @@ TEST_CASE("network_help says what to do when the server or a proxy says no") {
                              "unable to access 'https://x/': CONNECT tunnel failed, response 403"}) {
     CHECK(mud::network_help(reason).find("refuses") != std::string::npos);
   }
+  for (const char* reason : {"curl: (22) The requested URL returned error: 407",
+                             "curl: (56) CONNECT tunnel failed, response 407",
+                             "unable to access 'https://x/': CONNECT tunnel failed, response 407"}) {
+    CAPTURE(reason);
+    CHECK(mud::network_help(reason).find("http://<name>:<password>@<proxy>:<port>") != std::string::npos);
+  }
 }
 
 TEST_CASE("network_help knows a connection that broke off, in the words of every curl") {
@@ -1033,7 +1049,9 @@ TEST_CASE("network_help knows a connection that broke off, in the words of every
        {"curl: (18) transfer closed with 430 bytes remaining to read",
         "curl: (18) end of response with 423 bytes missing",
         "curl: (28) Operation too slow. Less than 1 bytes/sec transferred the last 60 seconds",
-        "curl: (56) Recv failure: Connection reset by peer", "fatal: early EOF"}) {
+        "curl: (56) Recv failure: Connection reset by peer", "fatal: early EOF",
+        "curl: (16) Error in the HTTP2 framing layer",
+        "RPC failed; curl 56 Recv failure: Connection was reset"}) {
     CAPTURE(reason);
     CHECK(mud::network_help(reason).find("broke off") != std::string::npos);
   }

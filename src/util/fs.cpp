@@ -333,6 +333,16 @@ Result<std::filesystem::path> home_dir() {
 #endif
   std::filesystem::path folder;
   if (auto home = get_env(names::env_home); home && !home->empty()) {
+#ifdef _WIN32
+    constexpr bool windows = true;
+#else
+    constexpr bool windows = false;
+#endif
+    const std::string wrong = internal::unexpanded(*home, windows);
+    if (!wrong.empty()) {
+      return fail(std::string(names::env_home) + " is set to `" + *home + "`, " + wrong,
+                  "set it to the whole path of the folder, without quotes");
+    }
     folder = *home;
   } else if (auto parent = get_env(parent_variable); parent && !parent->empty()) {
     folder = std::filesystem::path(*parent) / folder_name;
@@ -355,6 +365,17 @@ Result<std::filesystem::path> home_dir() {
          (normal.filename().empty() || normal.filename() == ".")) {
     normal = normal.parent_path(); // "/a/b/" or "/a/b/." -> "/a/b"
   }
+#ifdef _WIN32
+  if (on_share(normal)) {
+    // A drive letter of a share is a link that must stay one.
+    normal = absolute.lexically_normal();
+    if (on_share(normal)) {
+      return fail("the per-user folder is on a network share: " + normal.string() +
+                      ", where Windows' cmd.exe, which runs steps of a build, cannot work",
+                  "set " + std::string(names::env_home) + " to a folder of this machine");
+    }
+  }
+#endif
 #ifdef __APPLE__
   if (static const bool companions = writes_companions(normal); companions) {
     return fail(std::string(names::tool) + " cannot keep its files in " + normal.string() +
@@ -365,6 +386,27 @@ Result<std::filesystem::path> home_dir() {
   }
 #endif
   return normal;
+}
+
+bool on_share(const std::filesystem::path& path) {
+  std::string text = path.string(); // as written: generic_string() may make one slash of two
+  std::ranges::replace(text, '\\', '/');
+  return text.size() > 2 && text.starts_with("//") && text[2] != '?' && text[2] != '.';
+}
+
+std::string internal::unexpanded(std::string_view value, bool windows) {
+  if (value.find('"') != std::string_view::npos) {
+    return "with quotes that are part of the value";
+  }
+  if (value == "~" || value.starts_with("~/") || value.starts_with("~\\")) {
+    return "where nothing has put your home folder in place of the `~`";
+  }
+  const std::size_t first = value.find('%');
+  if (windows && first != std::string_view::npos &&
+      value.find('%', first + 1) != std::string_view::npos) {
+    return "where nothing has put the value of a variable in place of its name";
+  }
+  return {};
 }
 
 std::optional<std::filesystem::path> internal::find_project_root(

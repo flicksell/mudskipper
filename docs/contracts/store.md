@@ -4,7 +4,7 @@ Status: Implemented (M1; the Windows parts in M2), on macOS, Linux and Windows.
 
 ## Location
 
-`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows, or `MUD_HOME` when set. The path is turned into an absolute path with symbolic links resolved (`weakly_canonical`) and trailing slashes stripped, so paths recorded by CMake match `<home>` even when a parent folder (such as `/var` on macOS) is a symbolic link. Below it is called `<home>`.
+`~/.mud` on macOS and Linux, `%LOCALAPPDATA%\mud` on Windows, or `MUD_HOME` when set. The path is turned into an absolute path with symbolic links resolved (`weakly_canonical`) and trailing slashes stripped, so paths recorded by CMake match `<home>` even when a parent folder (such as `/var` on macOS) is a symbolic link. Below it is called `<home>`. A value that a shell should have changed is an error: one with a quote in it, one that starts with `~/`, and on Windows one with `%NAME%`. On Windows a drive letter of a network share is kept, and a path on a share without one (`\\server\share\...`) is an error, for a project's folder too: `cmd.exe`, which CMake and Ninja start for each link, cannot have it as its current folder.
 
 ## Layout
 
@@ -305,7 +305,7 @@ Why it is done this way:
 
 ### Using an existing entry
 
-An entry that was damaged since it was built is none: its metadata does not parse, or a file of `.mud-files` is gone or has another size ("After an interruption"). The build that needs it removes it, says so in a warning, and builds it again.
+An entry that was damaged since it was built is none: its metadata does not parse, `.mud-files` is gone, or a file of it is gone or has another size ("After an interruption"). The build that needs it removes it, says so in a warning, and builds it again.
 
 An entry is used, rather than built, only when all of these hold; otherwise it is an error whose `help` says to delete the entry folder, or, when it belongs to root, how to take back what `sudo mud` made, or, when it belongs to somebody else, that each user needs a home of their own:
 
