@@ -65,8 +65,11 @@ class HostileSources(MudTestCase):
         self.count += 1
         path = self.tmp / f"archive{self.count}.zip"
         with zipfile.ZipFile(path, "w") as archive:
-            for name, content in [*self.leaf, *entries]:
-                archive.writestr(zipfile.ZipInfo(name), content)
+            for entry in [*self.leaf, *entries]:
+                info = zipfile.ZipInfo(entry[0])
+                if len(entry) > 2:  # a link: its target is its content
+                    info.create_system, info.external_attr = 3, 0o120777 << 16
+                archive.writestr(info, entry[-1])
         return path
 
     def build(self, source, name="app"):
@@ -183,6 +186,7 @@ class HostileSources(MudTestCase):
                 self.assertRefused(self.unpack(self.tar([("bad", HARD, target)])), "bad")
                 self.assertRefused(
                     self.unpack(self.tar([("bad", HARD, target, b"escaped\n")])), "bad")
+                self.assertRefused(self.unpack(self.zip([("bad", LINK, target)])), "bad")
 
     def test_nothing_is_written_or_linked_through_a_link(self):
         for label, entries in {
@@ -246,16 +250,16 @@ class HostileSources(MudTestCase):
             with self.subTest(kind=kind):
                 self.assertRefused(self.unpack(self.tar([("bad", kind, "")])), "bad")
 
-    def test_a_link_in_a_zip_is_refused(self):
-        archive = self.tmp / "link.zip"
-        with zipfile.ZipFile(archive, "w") as out:
-            for name, content in self.leaf:
-                out.writestr(name, content)
-            info = zipfile.ZipInfo("bad")
-            info.create_system = 3
-            info.external_attr = 0o120777 << 16
-            out.writestr(info, "../../../victim/file")
-        self.assertRefused(self.unpack(archive), "bad")
+    def test_links_of_a_zip_that_stay_inside_are_kept(self):
+        """GitHub's zip archive of a repository with a link has one."""
+        res = self.unpack(self.zip([("folder", LINK, "include"),
+                                    ("deep/back", LINK, "../CMakeLists.txt")]))
+        self.assertBuilt(res)
+        source = self.source()
+        if WINDOWS and not (source / "folder").is_symlink():
+            return  # this user may make none: they are left out
+        self.assertEqual((source / "deep" / "back").read_bytes(), (source / "CMakeLists.txt").read_bytes())
+        self.assertEqual(os.readlink(source / "folder"), "include")
 
     # Long paths ---------------------------------------------------------------------------------
 

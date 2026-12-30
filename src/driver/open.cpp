@@ -117,7 +117,7 @@ std::string found_at(const std::map<std::string, std::string, std::less<>>& cach
 }
 
 // The Find modules of the project at `source` that answer a lookup without searching for
-// anything: a project that builds a library itself has one, for its own find_package(<name>) calls
+// anything themselves: a project that builds a library itself has one, for its own find_package(<name>) calls
 // (fineftp-server's only sets fineftp_FOUND). What it found is the project's. A project has
 // thousands of files and a configure hundreds of lookups, so its folders are gone through once, at
 // the first question, and each module is read once.
@@ -152,8 +152,28 @@ private:
     for (const std::string_view line : lines_of(written)) {
       text += lowered(line.substr(0, line.find('#'))) + '\n';
     }
-    const auto calls = [&](std::string_view what) { return text.find(what) != std::string::npos; };
-    return !calls("find_") && !calls("pkg_") && !calls("include") && !calls("execute_process");
+    // The commands it calls: each name before a parenthesis. What it asks find_package and FetchContent
+    // for has lookups of its own (vcpkg-tool's FindLibCURL.cmake asks for CURL).
+    for (std::size_t open = text.find('('); open != std::string::npos; open = text.find('(', open + 1)) {
+      const std::size_t end = text.find_last_not_of(" \t\n\r", open == 0 ? 0 : open - 1) + 1;
+      std::size_t start = end;
+      while (start > 0 && (std::isalnum(static_cast<unsigned char>(text[start - 1])) || text[start - 1] == '_')) {
+        --start;
+      }
+      const std::string_view command = std::string_view(text).substr(start, end - start);
+      std::string_view argument = std::string_view(text).substr(open + 1);
+      argument.remove_prefix(std::min(argument.find_first_not_of(" \t\n\r"), argument.size()));
+      if (command == "find_package" || command == "find_package_handle_standard_args" ||
+          (command == "include" && (argument.starts_with("fetchcontent") ||
+                                    argument.starts_with("findpackagehandlestandardargs")))) {
+        continue;
+      }
+      if (command.find("find_") != std::string_view::npos || command.find("pkg_") != std::string_view::npos ||
+          command == "include" || command == "execute_process") {
+        return false;
+      }
+    }
+    return true;
   }
 
   fs::path source_;

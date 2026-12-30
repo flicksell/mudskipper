@@ -227,6 +227,7 @@ struct Request {
                         // directory that asked (the provider cannot see an included file)
   std::string reason;   // why the hook refused or rejected it, when it says; else empty
   std::string where;    // `machine` and found: its config folder, or a file or folder it gave
+                        // or, when it gave none, the Find module of the project's that answered
   std::string message = {}; // not found: the first line of the package's own <Name>_NOT_FOUND_MESSAGE
   int depth = 0;        // how many lookups it is nested in
 };
@@ -388,6 +389,10 @@ std::vector<std::string> system_header_names();
 // command for a dependency"), as `-D` key and value. `python` is the chosen interpreter, or
 // empty.
 std::map<std::string, std::string> dependency_default_options(const std::filesystem::path& python);
+
+// The three of them that hold the chosen interpreter.
+inline constexpr std::string_view python_variables[] = {"Python3_EXECUTABLE", "Python_EXECUTABLE",
+                                                        "PYTHON_EXECUTABLE"};
 
 // Environment variables that keep a dependency's configure and build off the network.
 // `home` is mud's home folder, which git is not to search above.

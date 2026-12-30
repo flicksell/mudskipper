@@ -1,5 +1,6 @@
 // The only way any module starts a child process.
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -45,6 +46,13 @@ struct Command {
   bool terminal = false;
 };
 
+// How a program ended when a signal of its own fault, or SIGKILL, ended it: "SIGSEGV
+// (segmentation fault)"; on Windows, the fault: "an access violation (0xC0000005)". Empty for any
+// other end.
+struct Ended {
+  std::string by;
+};
+
 struct Captured {
   int exit_code = 0;
   std::string out;
@@ -60,7 +68,10 @@ struct Captured {
 // An interrupt (Ctrl-C) while a child runs is the child's to act on, which it gets as well: Ninja
 // takes away what its steps left half-written, and a program may end in its own way. run() then
 // returns as always.
-Result<int> run(const Command& command);
+Result<int> run(const Command& command, Ended* ended = nullptr);
+
+// Ended::by of a program on Windows with this exit code.
+std::string windows_ended_by(std::uint32_t code);
 
 // Runs with stdout and stderr captured and stdin closed. When this process was interrupted
 // meanwhile it ends here, once the child has; with `on_output` the caller first says what it has

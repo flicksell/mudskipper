@@ -64,7 +64,8 @@ class Builds(WorkspaceTestCase):
         commands = json.loads((root / "compile_commands.json").read_text(encoding="utf-8"))
         files = {entry["file"].replace("\\", "/").rsplit("/", 1)[-1] for entry in commands}
         self.assertEqual(
-            files, {"greet.cpp", "greet_value.cpp", "main.cpp", "app_starts.cpp"}, msg=files
+            files - {"mud-no-window.cpp"},  # a source of mud's, with Visual C++
+            {"greet.cpp", "greet_value.cpp", "main.cpp", "app_starts.cpp"}, msg=files
         )
 
         self.assertIn("] Building CXX object apps/app/src/main.cpp.o", first.err.replace("\\", "/"))

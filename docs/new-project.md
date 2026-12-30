@@ -60,7 +60,7 @@ $ mud add doctest --dev
       Adding doctest 2.5.3 to dev-dependencies
 ```
 
-A failing test prints its output, and `mud test` exits with 1.
+A failing test prints its output, and `mud test` exits with 1. On Windows too, a failed `assert` or an exception that nothing catches ends the test, or the program of `mud run`, with its message, and opens no window.
 
 ## Language standard and warnings
 
@@ -139,6 +139,8 @@ if(MUD_PROFILE STREQUAL "dev" AND NOT MSVC)
   endforeach()
 endif()
 ```
+
+Fedora keeps the libraries behind `-fsanitize` apart from the compiler: when the linker cannot find `libasan` or `libubsan`, run `sudo dnf install libasan libubsan`. GCC on a system with musl may have none, as on Void Linux.
 
 The targets have fixed names:
 

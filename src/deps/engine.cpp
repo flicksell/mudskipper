@@ -1030,7 +1030,8 @@ private:
   // Whether VULKAN_SDK is in the key of `build` or of something it is built against.
   bool uses_vulkan_sdk(const Build& build) const;
   Result<EntryMeta> build_entry(const Build& build);
-  // The programs of `build`, for this machine, in the place of those it runs of its own.
+  // The programs of `build`, for this machine, in the place of those it runs of its own: where the
+  // target's run here, those themselves.
   Result<void> give_host_programs(const Build& build);
   // For this machine: makes `wanted_programs_` in the configured `build`, in place of its entry.
   Result<EntryMeta> build_programs(const Build& build);
@@ -1305,11 +1306,11 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     index_lacks_ = true;
     if (const IndexEntry* newest = available_.find(name);
         compare_versions(available_.versions(name).back()->version, version) < 0) {
-      return fail(ticked(library) + " asks for " + ticked(name) + " " + version +
-                      " or higher, but the index has " + newest->version,
-                  "take that version from its repository in the project's mud.toml: " + name +
-                      " = { git = \"<url>\", tag = \"<tag>\" }",
-                  exit_usage);
+      return fail_index_lacks(
+          ticked(library) + " asks for " + ticked(name) + " " + version +
+              " or higher, but the index has " + newest->version,
+          "take that version from its repository in the project's mud.toml: " + name +
+              " = { git = \"<url>\", tag = \"<tag>\" }");
     }
     return std::unexpected(about(library, chosen.error()));
   }
@@ -1771,6 +1772,12 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   input.profile = profile_id;
   if (backend != "commands") { // which configures nothing with them
     input.options = options;
+    // The interpreter is given to every library and used by few: `machine` has it for those.
+    for (const std::string_view variable : python_variables) {
+      if (!settings.options.contains(std::string(variable))) {
+        input.options.erase(std::string(variable));
+      }
+    }
   } else {
     if (asks_for_shared(settings)) { // the one option that means something to a recipe
       input.options[std::string(shared_option)] = "ON";
@@ -2256,6 +2263,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       });
       if (!newest.empty()) {
         failed.help = newest + (failed.help.empty() ? "" : "; " + failed.help);
+        failed.index_lacks = true;
       }
       return std::unexpected(std::move(failed));
     }
@@ -2589,7 +2597,7 @@ Result<const ResolvedPackage*> Engine::host_entry(const std::string& name,
 }
 
 Result<void> Engine::give_host_programs(const Build& build) {
-  if (!builds_for_host()) {
+  if (!compiler_.target || (foreign(compiler_) && !builds_for_host())) {
     return {};
   }
   const std::vector<std::string>& emulator = compiler_.target->emulator;
@@ -2607,7 +2615,14 @@ Result<void> Engine::give_host_programs(const Build& build) {
   if (wanted.targets.empty()) {
     return {};
   }
-  if (auto made = ensure_on_host(build.name, build.name, &wanted); !made) {
+  if (!builds_for_host()) {
+    // The target's own run here, and CMake left out where they are.
+    for (auto& [target, file] : own_program_files(build_dir)) {
+      if (wanted.targets.contains(target)) {
+        wanted.made[target] = file;
+      }
+    }
+  } else if (auto made = ensure_on_host(build.name, build.name, &wanted); !made) {
     return std::unexpected(made.error());
   }
   return write_file(build_dir / "build.ninja",
@@ -3027,8 +3042,8 @@ std::vector<std::string> Engine::files_beside(const Build& build, const fs::path
 }
 
 // What the pass just configured took from the machine, and what of the machine would have
-// changed it: names of KeyInput::machine. Its programs are not among them (store.md, "What the
-// key leaves out").
+// changed it: names of KeyInput::machine. Of its programs only Python is among them (store.md,
+// "Libraries of the machine").
 std::set<std::string> Engine::taken_from_machine(const Build& build,
                                                  const std::vector<Request>& requests) const {
   std::set<std::string> taken;
@@ -3052,7 +3067,12 @@ std::set<std::string> Engine::taken_from_machine(const Build& build,
       }
     }
   }
-  for (std::string& file : files_beside(build, layout_.build_dir(build.name, build.key))) {
+  const fs::path build_dir = layout_.build_dir(build.name, build.key);
+  if (deps::uses_python(requests, read_file(build_dir / "CMakeCache.txt").value_or(""),
+                        read_file(build_dir / "build.ninja").value_or(""), tools_.python)) {
+    taken.insert(std::string(python_of_machine));
+  }
+  for (std::string& file : files_beside(build, build_dir)) {
     taken.insert(std::move(file));
   }
   // Elsewhere the platform is an SDK, which the profile names; it names a sysroot by its path
@@ -4476,6 +4496,9 @@ std::string machine_identity(const std::string& what, const fs::path& home) {
   if (what.starts_with('$')) {
     const std::string value = get_env(what.substr(1)).value_or("");
     return value.empty() ? value : value + sdk_contents(value);
+  }
+  if (what == python_of_machine) {
+    return chosen_python().generic_string();
   }
   if (what.starts_with(package)) {
     return system_package_identity(what.substr(package.size()), system_pc_dir(home));

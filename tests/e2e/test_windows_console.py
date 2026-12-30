@@ -1,6 +1,7 @@
 """What mud shows in a console window of Windows, and folders whose names are not ASCII: a new
 console has a code page that is not UTF-8, in which the compiler writes the paths of headers."""
 
+import ctypes
 import re
 import subprocess
 import sys
@@ -132,6 +133,94 @@ class WindowsConsole(MudTestCase):
         again = self.mud("run", cwd=proj)
         self.assertOk(again)
         self.assertNotIn("CMake Error", again.err, msg=repr(again))
+
+    def test_a_file_that_another_program_holds_ends_the_build_with_its_name(self):
+        import windows_screen
+
+        proj = self.app()
+        self.assertOk(self.mud("build", cwd=proj))
+        kernel = windows_screen._kernel()
+        for name in ("build/dev/build.ninja", "build/dev/.ninja_log", "build/dev/.ninja_deps", "lock"):
+            with self.subTest(name):
+                (proj / f"src/{re.sub('[^a-z]', '_', name)}.cpp").write_text("int more();\n", encoding="utf-8")
+                held = kernel.CreateFileW(str(proj / ".mud" / name), 0x80000000, 1, None, 3, 0, None)
+                try:
+                    built = self.mud("build", cwd=proj, timeout=60)
+                finally:
+                    kernel.CloseHandle(ctypes.c_void_p(held))
+                self.assertExit(built, 1)
+                self.assertRegex(built.err, rf"error: cannot write .*\\{re.escape(name.split('/')[-1])}: ", msg=repr(built))
+                self.assertIn("  help: a program has it open: ", built.err, msg=repr(built))
+                self.assertOk(self.mud("build", cwd=proj))
+
+    def test_a_folder_whose_name_has_the_characters_of_cmd(self):
+        for folder in ("R&D 100% done", "a ^caret"):
+            with self.subTest(folder):
+                proj = self.make_project(folder, {
+                    "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
+                    "src/main.cpp": "#include <cstdio>\nint value();\nint main() { std::printf(\"value=%d\\n\", value()); }\n",
+                    "src/value.cpp": "int value() { return 1; }\n",
+                    "tests/value.cpp": "int value();\nint main() { return value() - 1; }\n"})
+                run = self.mud("run", cwd=proj)
+                self.assertOk(run)
+                self.assertIn("value=1", run.out, msg=repr(run))
+                self.assertOk(self.mud("test", cwd=proj))
+                again = self.mud("build", cwd=proj)
+                self.assertNotIn("Building", again.err, msg=repr(again))
+
+    def test_what_ended_a_program_or_a_test_is_said_and_no_window_waits(self):
+        violation, overflow = "an access violation (0xC0000005)", "a stack overflow (0xC00000FD)"
+        aborted = "abort(), as after an exception that nothing catches or a failed assert (0xC0000409)"
+        ways = {
+            "violation": (violation, "int* volatile p = nullptr; *p = 1;"),
+            "overflow": (overflow, "std::printf(\"%d\", deeper(argc));"),
+            "aborts": (aborted, "std::abort();"),
+            "thrown": (aborted, 'throw std::runtime_error("no");'),
+            "asserts": (aborted, "assert(argc == 99);")}
+        head = ("#include <cassert>\n#include <cstdio>\n#include <cstdlib>\n#include <stdexcept>\n"
+                "int deeper(int n) { volatile char room[4096] = {}; room[0] = char(n); return deeper(n + 1) + room[0]; }\n")
+        files = {}
+        for name, (_, code) in ways.items():
+            for file in (f"src/bin/{name}.cpp", f"tests/{name}.cpp"):
+                files[file] = f"{head}int main(int argc, char**) {{ (void)argc; {code} return 0; }}\n"
+        proj = self.make_project("ends", {
+            "mud.toml": '[package]\nname = "ends"\nversion = "0.1.0"\n[build]\nwarnings = "none"\n',
+            "tests/fine.cpp": "int main() {}\n", "tests/one.cpp": "int main() { return 1; }\n", **files})
+        for profile in ([], ["--release"]):
+            for name, (by, _) in ways.items():
+                if profile and name in ("overflow", "asserts"):  # the optimiser and NDEBUG leave nothing of them
+                    continue
+                with self.subTest(name, profile=profile):
+                    ran = self.mud("run", *profile, "--bin", name, cwd=proj, timeout=300)
+                    self.assertNotEqual(ran.code, 0, msg=repr(ran))
+                    self.assertRegex(ran.err, rf"(?m)^error: `\.mud/build/\w+/bin/{name}(\.exe)?` was ended by {re.escape(by)}\n",
+                                     msg=repr(ran))
+        tested = self.mud("test", cwd=proj, timeout=300)
+        self.assertExit(tested, 1)
+        self.assertIn("argc == 99", tested.out + tested.err, msg=repr(tested))
+        self.assertIn("6 tests failed out of 7", tested.out + tested.err, msg=repr(tested))
+        for name in ("violation", "overflow"):
+            self.assertIn(f"error: test `{name}` was ended by an access violation or a stack overflow\n", tested.err)
+        for name in ("aborts", "thrown", "asserts"):
+            self.assertIn(f"error: test `{name}` was ended by {aborted}\n", tested.err, msg=repr(tested))
+        self.assertNotIn("`one` was ended", tested.err)
+
+    def test_a_test_that_does_not_find_a_dll_fails_and_opens_no_window(self):
+        """libheif and zenoh-pico: their tests are in another folder than their DLL. The window that
+        Windows opened for it stood until CTest's limit, 25 minutes for each test."""
+        proj = self.make_project("no-dll", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(p C)\nenable_testing()\n"
+                              "add_library(l SHARED l.c)\n"
+                              "set_target_properties(l PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/elsewhere)\n"
+                              "add_executable(t t.c)\ntarget_link_libraries(t l)\nadd_test(NAME t COMMAND t)\n"
+                              "set_tests_properties(t PROPERTIES TIMEOUT 60)\n",
+            "l.c": "__declspec(dllexport) int l(void) { return 0; }\n",
+            "t.c": "int l(void);\nint main(void) { return l(); }\n"})
+        self.assertOk(self.mud("build", cwd=proj))
+        tested = self.mud("test", cwd=proj, timeout=300)
+        self.assertExit(tested, 1)
+        self.assertIn("0xc0000135", tested.out.lower(), msg=repr(tested))
+        self.assertNotIn("Timeout", tested.out, msg=repr(tested))
 
     def test_a_path_that_is_too_long_is_the_reason_given(self):
         deep = self.tmp

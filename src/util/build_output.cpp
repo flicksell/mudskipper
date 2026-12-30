@@ -1,9 +1,12 @@
 #include "util/build_output.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cstdint>
 #include <utility>
 
 #include "util/log.hpp"
+#include "util/process.hpp"
 
 namespace mud {
 namespace {
@@ -44,6 +47,24 @@ bool is_link_command(std::string_view line) {
          line.ends_with(" with the following output:");
 }
 
+// Whether Ninja's last line only repeats that a step failed, which was shown, or that the user
+// stopped it. Any other reason, such as `Error writing to deps log: Permission denied`, is said here
+// alone.
+bool says_nothing_more(std::string_view line) {
+  constexpr std::string_view stopped = "ninja: build stopped: ";
+  if (!line.starts_with(stopped)) {
+    return false;
+  }
+  line.remove_prefix(stopped.size());
+  return line.starts_with("subcommand") || line.starts_with("interrupted by user") ||
+         line.starts_with("cannot make progress due to previous errors");
+}
+
+std::string held_file_help(std::string_view file) {
+  return "`" + std::string(file) + "` is open in another program, such as a virus scanner: build again, "
+         "and if it stays so, close that program";
+}
+
 } // namespace
 
 std::string in_use_help(std::string_view output) {
@@ -65,8 +86,59 @@ std::string in_use_help(std::string_view output) {
     if (file.ends_with(".exe") || file.ends_with(".dll")) {
       return "`" + std::string(file) + "` is in use: end it if it still runs, and build again";
     }
+    // A library that the failed step makes; one that it only links is not there.
+    std::string made(file);
+    std::ranges::replace(made, '\\', '/');
+    for (std::size_t line = output.find("FAILED: "); line != std::string_view::npos;
+         line = output.find("FAILED: ", line + 1)) {
+      const std::string_view failed = output.substr(line, output.find('\n', line) - line);
+      if (failed.find(" " + made) != std::string_view::npos) {
+        return held_file_help(file);
+      }
+    }
+  }
+  // a.cpp : fatal error C1083: Cannot open compiler generated file: 'C:\...\a.cpp.obj': Permission denied
+  constexpr std::string_view object = "Cannot open compiler generated file: '";
+  if (const std::size_t at = output.find(object); at != std::string_view::npos) {
+    std::string_view file = output.substr(at + object.size());
+    file = file.substr(0, file.find_first_of("\r\n"));
+    if (file.ends_with("': Permission denied")) {
+      file = file.substr(0, file.rfind("': "));
+      return held_file_help(file.substr(file.find_last_of("\\/") + 1));
+    }
   }
   return {};
+}
+
+std::vector<std::string> ended_tests(std::string_view junit) {
+  std::vector<std::string> out;
+  // <testcase name="parse" ...> <failure message="Exit code 0xc0000409"/> ... </testcase>
+  constexpr std::string_view test = "<testcase name=\"";
+  constexpr std::string_view failure = "<failure message=\"";
+  constexpr std::string_view number = "Exit code 0x";
+  for (std::size_t at = junit.find(test); at != std::string_view::npos;) {
+    const std::size_t next = junit.find(test, at + 1);
+    const std::string_view one = junit.substr(at + test.size(), next - at - test.size());
+    at = next;
+    const std::size_t failed = one.find(failure);
+    if (failed == std::string_view::npos) {
+      continue;
+    }
+    std::string_view why = one.substr(failed + failure.size());
+    why = why.substr(0, why.find('"'));
+    std::string by;
+    if (why == "SEGFAULT") { // CTest has one word for both
+      by = "an access violation or a stack overflow";
+    } else if (why.starts_with(number)) {
+      std::uint32_t code = 0;
+      std::from_chars(why.data() + number.size(), why.data() + why.size(), code, 16);
+      by = windows_ended_by(code);
+    }
+    if (!by.empty()) {
+      out.push_back("test `" + std::string(one.substr(0, one.find('"'))) + "` was ended by " + by);
+    }
+  }
+  return out;
 }
 
 std::string without_colour(std::string_view text) {
@@ -117,6 +189,13 @@ std::string short_step(std::string_view text, std::string_view root) {
     // The path says where the source is; the folder of the build before it, where its object goes.
     const std::size_t word = slashed.rfind(' ', files);
     start = word == std::string::npos ? 0 : word + 1;
+  }
+  // A name with letters beyond ASCII, which CMake writes in quotes.
+  if (start > 0 && slashed[start - 1] == '\'') {
+    --start;
+  }
+  if (slashed[start] == '\'' && slashed.ends_with('\'')) {
+    out.pop_back();
   }
   return out.erase(start, end - start);
 }
@@ -183,7 +262,7 @@ void BuildOutput::line(std::string_view text) {
   if (is_link_command(plain)) {
     return; // only with --verbose, like Ninja's own line with the command
   }
-  if (text == "ninja: no work to do." || text.starts_with("ninja: build stopped: ") ||
+  if (text == "ninja: no work to do." || says_nothing_more(text) ||
       text == "ninja: error: rebuilding 'build.ninja': subcommand failed") {
     return;
   }

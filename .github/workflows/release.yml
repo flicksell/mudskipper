@@ -24,8 +24,11 @@ jobs:
             os: ubuntu-24.04
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
+          # On an Intel Mac, of which GitHub has had machines to give: the Apple silicon ones were
+          # often all taken, and without this archive nothing for macOS is tested or released. The
+          # binary is for both processors from either.
           - target: universal-apple-darwin
-            os: macos-15
+            os: macos-15-intel
           - target: x86_64-pc-windows-msvc
             os: windows-latest
     env:
@@ -65,7 +68,7 @@ jobs:
             if readelf -lW /tmp/build/mud | grep INTERP || readelf -dW /tmp/build/mud | grep NEEDED; then
               echo "mud is not static"; exit 1
             fi
-            readelf -lW /tmp/build/mud | grep GNU_STACK
+            readelf -lW /tmp/build/mud | grep "GNU_STACK.* 0x800000 "
             cp /tmp/build/mud out/mud'
           # Runs on the runner's glibc system as it is.
           ./out/mud --version
@@ -167,12 +170,16 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # Each Linux binary on an old LTS, a current release, and a musl distribution. Alpine has no
-  # glibc for the CMake and Ninja that mud downloads (official builds, linked against glibc),
-  # so there mud is pointed at Alpine's own: real Ninja, since samurai has no `-t deps`.
+  # Each Linux binary on an old LTS, a current release, and a musl distribution, which gets what
+  # docs/platforms.md tells its user to install and no setting: mud has to find Alpine's own CMake
+  # and Ninja, since those it downloads need glibc.
+  #
+  # The smoke jobs also run when a build of another system failed or got no machine, as a macOS one
+  # may: then `gh run rerun --failed` has only the rest to do. Without its archive a job fails.
   smoke-linux:
     name: Smoke ${{ matrix.target }} on ${{ matrix.image }}
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -190,7 +197,7 @@ jobs:
           - image: 'ubuntu:26.04'
             prepare: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl git g++ > /dev/null
           - image: 'alpine:3.22'
-            prepare: apk add --no-cache build-base curl git cmake ninja-is-really-ninja > /dev/null && export MUD_CMAKE=/usr/bin/cmake MUD_NINJA=/usr/bin/ninja
+            prepare: apk add --no-cache build-base git curl cmake ninja-build > /dev/null
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -210,6 +217,7 @@ jobs:
   smoke-macos:
     name: Smoke universal-apple-darwin on ${{ matrix.os }}
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -231,6 +239,7 @@ jobs:
   smoke-windows:
     name: Smoke x86_64-pc-windows-msvc on ${{ matrix.os }}
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -251,6 +260,7 @@ jobs:
   ci-example:
     name: The guide's workflow
     needs: [build, smoke-linux] # not beside it: the repository's workflows share the machines
+    if: ${{ !cancelled() && needs.smoke-linux.result == 'success' }}
     uses: ./.github/workflows/ci-example.yml
 
   # The sizes of every archive and, for a tag, the draft release. Never a published one: a
@@ -270,6 +280,7 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Sizes
+        shell: bash # which fails when a part of a pipe does
         run: |
           {
             echo "| archive | archive bytes | binary bytes |"

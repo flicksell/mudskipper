@@ -166,7 +166,7 @@ args = ["--disable-examples", "--disable-tools", "--disable-curl", "--enable-htt
 
 ### Rules for the whole index
 
-- An unknown key or a wrong type is an error, and one bad file stops the whole index from loading.
+- An unknown key or a wrong type is an error, and one bad file stops the whole index from loading. A `mud` that fetches an index written for a newer one passes over the keys it does not know; in a folder that `MUD_REGISTRY` names they are errors, so that you find a misspelt one.
 - Two libraries cannot claim the same CMake package name (`name` and `find`, in any case) or the same URL. Two libraries of one repository need tags that tell them apart.
 - A URL holds no user name or password, and names a host: a folder of your disk works only in an index on your disk.
 - A symbolic link is an error, in `files/` and everywhere else, and so is a patch that makes one.

@@ -15,6 +15,7 @@
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
 #include "util/distribution.hpp"
+#include "util/text.hpp"
 
 namespace mud::deps {
 namespace {
@@ -59,7 +60,7 @@ Error unmapped_error(std::string_view self, const Lookup& lookup) {
   }
   return Error{ticked(self) + " " + describe(request) +
                    ", which is neither a dependency nor in the index",
-               help, exit_failure};
+               help, exit_failure, /*index_lacks=*/true};
 }
 
 Error rejected_error(std::string_view self, const Lookup& lookup, const std::string& why) {
@@ -505,6 +506,44 @@ std::string system_install_help(std::string_view cmake_name, std::string_view os
          " with your system's package manager, or switch the feature off with `options`";
 }
 
+bool uses_python(const std::vector<Request>& requests, std::string_view cache_text,
+                 std::string_view build_ninja, const std::filesystem::path& python) {
+  if (std::ranges::any_of(requests, [](const Request& request) {
+        return request.kind == Request::Kind::find_package && request.name.starts_with("Python");
+      })) {
+    return true;
+  }
+  if (python.empty()) {
+    return false;
+  }
+  const std::string path = python.generic_string();
+  for (std::string_view line : lines_of(cache_text)) {
+    const std::size_t colon = line.find(':');
+    const std::size_t equals = line.find('=', colon == std::string_view::npos ? 0 : colon);
+    if (colon == std::string_view::npos || equals == std::string_view::npos) {
+      continue;
+    }
+    std::string value(line.substr(equals + 1));
+    std::ranges::replace(value, '\\', '/');
+    if (value == path && std::ranges::find(python_variables, line.substr(0, colon)) ==
+                             std::ranges::end(python_variables)) {
+      return true;
+    }
+  }
+  // As Ninja's file writes a path: `C$:\Python\python.exe`, with `$ ` for a blank.
+  std::string text;
+  text.reserve(build_ninja.size());
+  for (std::size_t i = 0; i < build_ninja.size(); ++i) {
+    const char c = build_ninja[i];
+    if (c == '$' && i + 1 < build_ninja.size() &&
+        (build_ninja[i + 1] == ':' || build_ninja[i + 1] == ' ')) {
+      continue;
+    }
+    text += c == '\\' ? '/' : c;
+  }
+  return text.find(path) != std::string::npos;
+}
+
 std::vector<std::string> platform_lacks(const std::vector<MissingFind>& missing,
                                         std::string_view cache_text,
                                         const std::vector<std::string>& platform) {
@@ -553,6 +592,7 @@ std::string platform_lacks_help(const std::vector<std::string>& libraries,
   switch (distribution_of(os_release)) {
   case Distribution::debian: example = " (named like `lib" + name + "-dev`)"; break;
   case Distribution::fedora: example = " (`sudo dnf install 'pkgconfig(" + name + ")'`)"; break;
+  case Distribution::amazon2: example = " (`sudo yum install 'pkgconfig(" + name + ")'`)"; break;
   case Distribution::suse: example = " (`sudo zypper install 'pkgconfig(" + name + ")'`)"; break;
   case Distribution::alpine: example = " (named like `lib" + name + "-dev`)"; break;
   case Distribution::arch:

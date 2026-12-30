@@ -1,7 +1,7 @@
 # Bootstrap build for mudskipper. Replaced by mud building itself at milestone 2.
 cmake_minimum_required(VERSION 3.28)
 # The one place of the version: `mud --version` and the release workflow read it here.
-project(mudskipper VERSION 0.1.0 LANGUAGES C CXX)
+project(mudskipper VERSION 0.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,7 +25,8 @@ file(GLOB MUD_INDEX_FILES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/library.toml"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/source.toml"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/patches/*"
-  "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/installs.txt")
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/installs.txt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/FORMAT")
 file(GLOB_RECURSE MUD_INDEX_OVERLAYS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/files/*")
 list(APPEND MUD_EMBEDDED_FILES ${MUD_INDEX_FILES} ${MUD_INDEX_OVERLAYS})

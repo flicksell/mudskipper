@@ -4,15 +4,45 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
-- **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was. `mud add` does the same for a library that the project has already ([Breaking releases](docs/dependencies.md#breaking-releases)).
-- A version in `mud.toml` no longer means one beyond such a release: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
-- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own or a `sources` recipe and, on Linux and macOS, for those with an `autotools` or `meson` recipe, such as `libusb`.
-- **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM. Libraries with a configure script or a Meson build are built for the other system too; those with a build system all their own, such as `openssl`, are refused.
-- When a project needs a library as a shared one and `mud` can build it only as a static one, the error says that, and no longer names an option that is then refused.
-- `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
-- A library that runs a program while it is built for another system gets one that is built for this machine.
-- So does a project that runs its own programs while it is built, such as a code generator or a shader compiler: `mud` builds those for this machine as well, and the project needs no change ([Programs your build runs](docs/cross-platform.md#programs-your-build-runs)).
-- `[cmake] toolchain` works in a project without a `CMakeLists.txt` too. A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+Fixed:
+
+- When a project needs a library as a shared one and `mud` can build it only as a static one, the error says so. It named an option that was then refused.
+
+New:
+
+- **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
+- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
+
+Changed:
+
+- Each library is built once more, because `mud` builds some of them in another way than before.
+
+## 0.1.1
+
+Fixed:
+
+- **Windows: `mud` ended without a word** when the name of the user or of a folder had a letter outside ASCII, such as `José`. Colours and such letters are shown as they are in every console.
+- **Alpine and NixOS** need no `MUD_CMAKE` and `MUD_NINJA` any more: where the CMake and Ninja that `mud` downloads cannot run, it uses the system's. On Alpine install `ninja-build`, which goes together with `meson`.
+- **On Nix**, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
+- **An interrupted build left a wrong result** in some cases: after Ctrl-C, a `mud` that was killed, a full disk, a clock that was set back, or files deleted from `mud`'s folder. The next run goes on from there, and makes again what was damaged, with a warning.
+- **The version that `[overrides]` names** is the one that is built, also in a workspace and when `mud.lock` had a higher one. A pin with a letter or a pre-release in its version, such as `1.1.1w`, is kept when the index no longer has it. `mud update <name>` works for a library that only other libraries need.
+- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
+- An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
+- An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
+- **Moving a library with `mud add`** in an existing CMake project left some projects that did not build, or that built with the header of the machine's copy. The store's headers now come first, what has to move together moves in one `mud add` and goes back in one `mud remove`, and a library that is given with only a plain name is linked by it.
+- **Windows: Ctrl-C ends a build** also while a step pays no heed to it.
+- **Windows: a test that does not find a DLL** of an existing CMake project fails at once in `mud test`. Windows opened a window that waited for an answer.
+- **Projects that use CPM.cmake** are configured once after an edit of a CMake file, not twice.
+- **A zip archive with a symbolic link** is unpacked. GitHub's zip archives of many repositories have one, and `mud` refused them.
+- **A download from a server that sends nothing more** ends after a minute, with what to do. It waited for ever.
+- **Windows: a file in use, or a path that is too long**, is named in the error, with what to do.
+- **A merge conflict in `mud.lock`** is an error that says how to resolve it without losing the pins. It used to say that the file should be deleted.
+- `mud.lock` keeps the line ends that git gave it on Windows.
+- **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
+- **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
+- A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
+- `mud doctor` and the error about a missing compiler say what is wrong when Apple's developer tools are installed and do not answer.
+- A build that fails because an Objective-C file in `src/` is not compiled names the file.
 - `mud add fmt nlohmann-json` adds `nlohmann-json` when `fmt` is in `mud.toml` already, and says that `fmt` stays and at which version. It used to stop and add neither. When all are there already, it says so, changes nothing and succeeds.
 - `mud add fmt@11.2.0`, when another version of `fmt` is there, now says all that has to be done: change the version in `mud.toml`, then run `mud update fmt@11.2.0`. With the first alone, `mud.lock` kept the higher version.
 - `mud add ZLIB`, with a name as `find_package` writes it, says that the library is called `zlib`.
@@ -20,17 +50,50 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 - The documentation says how long the path of a project can be on Windows: under 145 characters, also where Windows is set to allow longer ones.
 - An isolated build that does not find Python's development files says to add `from-machine = ["Python"]`. It used to say that the machine does not have them, also when it did.
 - `mud clean` says so when there is nothing to remove.
-- **Less waiting in large CMake projects.** After an edit of a `CMakeLists.txt`, and in `mud status`, `mud` went through the project's folders again for each library the project looks up: up to 25 seconds in ITK on Windows, now about one. A project that downloads files in its configure is no longer configured twice after an edit.
-- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
-- An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
-- An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
-- `mud doctor` and the error about a missing compiler say what is wrong when Apple's developer tools are installed and do not answer.
-- A build that fails because an Objective-C file in `src/` is not compiled names the file.
+- A toolchain file that sets another compiler was refused; the libraries are now built with that compiler.
+- **macOS:** a project that asks for a macOS release or for processors that one of its libraries cannot be built for builds again once you change that. `mud` kept building the libraries for the old choice, until `mud clean`.
+- **macOS:** two source files of a target whose names differ only in case, on a disk that tells them apart, are an error that names them. CMake compiled one of them and left the other out without a word.
+- **Linux:** another compiler first on your `PATH`, as after `scl enable gcc-toolset-14 bash`, is used by the next build. A project that was built before kept the old one without a word.
+- Installing Python, or choosing another one, no longer builds every library again, only those that use it.
+- A per-user folder with a space in its path, beside a folder of the name up to the space (`ann lee` beside `ann`), no longer has libraries refused for the other folder.
+- `mud status` says `not built` for a library that was added and has not been built.
+- On Amazon Linux 2 the commands that install something use `yum`.
+- An error for a missing header names the library to add when GCC speaks another language than English, too.
+- Libraries build on systems with a glibc older than 2.28, such as Amazon Linux 2, where `mud` refused one of the system's own headers.
+- A project folder that cannot be written, a disk that fills up while a tool is unpacked, a `src/Main.cpp`, and `CC="ccache gcc"` in an isolated build now get an error that says what to do.
+- `mud doctor` no longer calls GCC 8 and 9 too old for C++20.
+- **A failed `assert` or an exception that nothing catches no longer stops `mud test` and `mud run` on Windows** at a window that waits for an answer, which nobody sees on a build server. The program ends and its message is shown.
+- **A build on Windows ends with the reason when another program holds one of its files**, such as a virus scanner. With `build.ninja` held it went on for minutes, and with others it said only that building had failed.
+- A project works in a folder whose name has a `&` or a `^` on Windows, such as `R&D`. A `;`, which CMake cannot have in a path, is an error that says so.
+- `mud run` says so when your program crashes: `was ended by SIGSEGV (segmentation fault)`, or on Windows `was ended by an access violation (0xC0000005)`. It ended without a word. On Windows `mud test` says it of each test.
+- `mud doctor` no longer calls a working MinGW a fault. Without Visual Studio and with a `g++` on `PATH`, the error says how to use that one. With `clang++` and no Visual Studio, it says that this is missing.
+- A `cpp` that the compiler does not have is said to be the reason, also in a project with libraries.
+- A CMake project whose own `Find<Name>.cmake` declares the library with `FetchContent` gets it from `mud`'s store, and `mud add` moves it over. It failed with targets that exist already. `mud status` no longer says of such a module, or of one that only asks for other packages, that it comes from this machine.
+- When a configure fails for another reason than the declared libraries, `mud` no longer says that its copies of them do not fit. When a project turns away the version of the store and then fails, the error says which it asked for.
+- `mud list` suggests `mud status`, `mud uninstall` suggests `mud remove`, and `mud add json` says how to see all libraries of that kind. `mud update` no longer says that it removes a library which the next build pins again.
 
-- **Alpine and NixOS** need no `MUD_CMAKE` and `MUD_NINJA` any more: where the CMake and Ninja that `mud` downloads cannot run, it uses the system's. On Alpine install `ninja-build`, which goes together with `meson`.
-- **What to install** is said for openSUSE and Alpine too, in every error and in `mud doctor`; the documents have [a command for each distribution](docs/platforms.md#install-what-is-missing). A missing Meson is the distribution's package first. When a library's build fails that needs packages of the system, the error names them where the index knows them.
-- A per-user folder that cannot be written is an error that names `MUD_HOME`, and `mud doctor` finds it before the first build. A machine without certificates is told to install `ca-certificates`.
-- On Nix, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
+New:
+
+- **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
+- `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
+- A library that runs a program while it is built for another system gets one that is built for this machine. With a file for this machine's own system, such as one that names another compiler, the library's program runs as it was built with that file.
+- So does a project that runs its own programs while it is built, such as a code generator or a shader compiler: `mud` builds those for this machine as well, and the project needs no change ([Programs your build runs](docs/cross-platform.md#programs-your-build-runs)).
+- `[cmake] toolchain` works in a project without a `CMakeLists.txt` too.
+- A library with a `PATCH_COMMAND`, or CPM's `PATCHES`, is built from a patched copy of its pinned source. It was left to CMake, or in an isolated build not patched.
+- `mud init -D <name>=<value>` keeps an option of the project's CMake in `mud.toml`.
+- **Shared libraries.** `options = { BUILD_SHARED_LIBS = true }` on a library builds it as a `.so`, `.dylib` or `.dll`, and the program that uses it starts from `mud run`, from tests and by hand ([Use a shared library](docs/dependencies.md#use-a-shared-library)). For libraries with a CMake build of their own.
+
+Changed:
+
+- **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so. The old builds stay in the store until you delete them.
+- **`mud update` stops before a release that may break your code**, such as fmt 12 after fmt 11, and prints the command that takes it. 0.1.0 took the newest version there was. `mud add` does the same for a library that the project has already ([Breaking releases](docs/dependencies.md#breaking-releases)).
+- A version in `mud.toml` no longer means one beyond such a release: `"1.4"` is never met by 2.0. When two libraries, or you and a library, ask for versions on both sides of one, the build stops and says who asks for what. A `mud.lock` that pins a version keeps it.
+- **An older `mud` keeps up with the library index.** It passes over what a newer index says that it does not know, where 0.1.0 refused the whole index. When it needs to be newer to read the index, it goes on with the copy it has and says once how to update `mud`. An error about a library that the copy does not have says so too.
+- `BUILD_SHARED_LIBS = true` among a library's `options` gives a shared library. It used to build a static one, or end in an error.
+- A version under `[overrides]` that had no effect has one now: the next build may take another version of that library, and change `mud.lock`.
+- On macOS, the libraries of a project that sets a deployment target or architectures are built once more, for those.
+- A library of which only pre-releases are left is an error until `mud.toml` names one of them. The newest of them used to be taken.
+- For those who use an index of their own: symbolic links in an index are refused, and one that is fetched from a server can name no source on this machine ([the rules](docs/contracts/index.md#what-an-index-may-make-mud-do)).
 
 ## 0.1.0
 

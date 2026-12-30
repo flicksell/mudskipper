@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <vector>
 #include <string_view>
 
 #include "test_support.hpp"
@@ -142,6 +143,36 @@ TEST_CASE("the linker of Visual C++: its command is not shown, and a program tha
   CHECK(mud::in_use_help("LINK : fatal error LNK1104: cannot open file 'zlib.lib'\n").empty());
 }
 
+TEST_CASE("a library or an object file that a scanner holds is told from one that is not there") {
+  const std::string held = "LINK : fatal error LNK1104: cannot open file 'lib\\app.lib'\r\n";
+  CHECK(mud::in_use_help("FAILED: [code=1104] lib/app.lib \r\n" + held)
+            .starts_with("`lib\\app.lib` is open in another program, "));
+  CHECK(mud::in_use_help("FAILED: [code=1104] bin/app.exe \r\n" + held).empty()); // only linked
+  CHECK(mud::in_use_help("C:\\app\\a.cpp : fatal error C1083: Cannot open compiler generated file: "
+                         "'C:\\app\\.mud\\a.cpp.obj': Permission denied\r\n")
+            .starts_with("`a.cpp.obj` is open in another program, "));
+}
+
+TEST_CASE("the tests that Windows ended are told in words") {
+  const std::vector<std::string> ended = mud::ended_tests(
+      "<testsuite>\n\t<testcase name=\"fine\" status=\"run\">\n\t</testcase>\n"
+      "\t<testcase name=\"wrong\" status=\"fail\">\n\t\t<failure message=\"Failed\"/>\n\t</testcase>\n"
+      "\t<testcase name=\"bad\" status=\"fail\">\n\t\t<failure message=\"SEGFAULT\"/>\n\t</testcase>\n"
+      "\t<testcase name=\"gone\" status=\"fail\">\n\t\t<failure message=\"Exit code 0xc0000409&#10;\"/>\n"
+      "\t</testcase>\n</testsuite>\n");
+  REQUIRE(ended.size() == 2);
+  CHECK(ended[0] == "test `bad` was ended by an access violation or a stack overflow");
+  CHECK(ended[1].starts_with("test `gone` was ended by abort(), "));
+  CHECK(mud::ended_tests("").empty());
+}
+
+TEST_CASE("Ninja's output: why the build stopped is shown when nothing else says it") {
+  CHECK(shown("[1/2] Building a\nninja: build stopped: Error writing to deps log: Permission denied.\n") ==
+        "BUILDING\n[1/2] Building a\n"
+        "ninja: build stopped: Error writing to deps log: Permission denied.\n");
+  CHECK(shown("ninja: build stopped: interrupted by user.\n") == "");
+}
+
 TEST_CASE("text without its colours") {
   CHECK(mud::without_colour("\x1b[31mFAILED: \x1b[0ma.o \x1b[01;31m\x1b[Kerror\x1b[m") ==
         "FAILED: a.o error");
@@ -162,6 +193,11 @@ TEST_CASE("the short name of a step") {
   // CMake writes `_` for a space.
   CHECK(mud::short_step("CMakeFiles/bin_app.dir/C_/Users/Ada_L/my_app_(new)/src/a.cpp.obj",
                         "C:\\Users\\Ada L\\my app (new)") == "src/a.cpp.obj");
+  // Quoted for a letter beyond ASCII.
+  CHECK(mud::short_step("Building CXX object 'CMakeFiles/bin_a.dir/work/Käse/src/a.cpp.o'",
+                        "/work/Käse") == "Building CXX object src/a.cpp.o");
+  CHECK(mud::short_step("Building CXX object 'CMakeFiles/a.dir/Käse.cpp.o'", "") ==
+        "Building CXX object Käse.cpp.o");
   // A member of a workspace, built in a folder of its own from sources elsewhere.
   CHECK(mud::short_step(
             "[2/9] Building CXX object member-app/CMakeFiles/bin_app.dir/work/ws/apps/app/a.cpp.o",

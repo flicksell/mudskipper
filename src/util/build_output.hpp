@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "util/log.hpp"
 
@@ -26,7 +27,7 @@ struct BuildOutputOptions {
 
 // Takes Ninja's output in pieces of any size and shows it: its steps, what they print, and of a
 // step that failed its name and its output, with its command only when it printed nothing. Left
-// out: that there was nothing to do, that the build stopped, and that CMake's own run failed when
+// out: that there was nothing to do, that the build stopped because a step failed, and that CMake's own run failed when
 // Ninja started it: CMake has said why, and the step's name is every file that it would write. It
 // prints through util/log.hpp:
 // the steps and `FAILED:` as lines of mud's own, the rest as the output of a tool.
@@ -59,9 +60,14 @@ private:
   bool open_line_ = false;  // the last thing written has not ended its line
 };
 
-// What to do about a program or a DLL that the linker could not write, because it still runs or is
-// open elsewhere; empty when `output` says no such thing.
+// What to do about a program, a DLL, a library or an object file that a step could not write, because
+// it still runs or is open elsewhere; empty when `output` says no such thing.
 std::string in_use_help(std::string_view output);
+
+// "test `parse` was ended by an access violation (0xC0000005)", for each test of `junit`, CTest's
+// record of a run on Windows, that Windows ended. CTest names such an end by its number, or as
+// SEGFAULT; for the other systems it has the words itself.
+std::vector<std::string> ended_tests(std::string_view junit);
 
 // `text` without the escape sequences that colour it or clear to its line's end. Any other stays.
 std::string without_colour(std::string_view text);

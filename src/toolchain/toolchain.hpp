@@ -185,6 +185,9 @@ bool follows_macos_target(const Compiler& compiler);
 // (toolchain.md, "Managed tools") they are the system's.
 Result<Tools> ensure_tools();
 
+// The Python that builds are given (toolchain.md, "Build environment"), or empty.
+std::filesystem::path chosen_python();
+
 // Where ensure_tools() would take one tool from, found without downloading or running anything.
 struct ToolChoice {
   std::string tool;            // "cmake" | "ninja"
@@ -213,7 +216,7 @@ std::string developer_tools_help(std::string_view why);
 
 // What `compiler` was taken from, each file with what tells it from another there: an update of
 // the compiler or the SDK, and another choice with xcode-select, change one (toolchain.md, "An
-// updated compiler or SDK"). Nothing on Windows, where `environment_id` stands for Visual Studio.
+// updated compiler or SDK"), and what the compilers' names lead to on PATH. Nothing on Windows, where `environment_id` stands for Visual Studio.
 std::map<std::string, std::string> toolchain_files(const Compiler& compiler);
 // Whether all of `recorded`, an answer of toolchain_files, is as it was. A few stats.
 bool toolchain_unchanged(const std::map<std::string, std::string>& recorded);

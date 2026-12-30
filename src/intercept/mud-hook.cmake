@@ -3344,8 +3344,17 @@ function(_mud_fetchcontent name)
   # Config mode first where there is a config file: the library's own target names exist only
   # there (PNG::png_static, freetype). Then the default lookup, for a Find module's names.
   set(found FALSE)
+  set(module_path "${CMAKE_MODULE_PATH}")
   foreach(find IN LISTS MUD_PKG_${pkg}_NAMES)
     string(TOLOWER "${find}" lower)
+    # A Find module of the project's for this name may be what asks (vcpkg-tool's Findfmt.cmake): the
+    # lookup below would run it again, and its request, FetchContent being in it already, would no
+    # more come here but add the source.
+    get_property(searching GLOBAL PROPERTY _MUD_SEARCHING)
+    set(CMAKE_MODULE_PATH "${module_path}")
+    if(lower IN_LIST searching)
+      set(CMAKE_MODULE_PATH "")
+    endif()
     set_property(GLOBAL APPEND PROPERTY _MUD_SEARCHING "${lower}")
     list(FIND MUD_NAMES_LOWER "${lower}" k)
     _mud_point_at_store("${find}" ${k} "")

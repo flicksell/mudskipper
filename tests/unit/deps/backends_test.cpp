@@ -338,6 +338,8 @@ TEST_CASE("backends: the rules of the build setting") {
   CHECK(mud::check_build_settings(with_options).find("`options` cannot") != std::string::npos);
   with_options.options = {{"BUILD_SHARED_LIBS", "ON"}}; // which asks nothing of a configure
   CHECK(mud::check_build_settings(with_options).empty());
+  // In an index it would stop every mud 0.1.1 from reading the whole of it.
+  CHECK(mud::check_build_settings(with_options, true).find("`options` cannot") != std::string::npos);
 
   CommandsRecipe bad_placeholder = commands();
   bad_placeholder.build = {{"make", "{nope}"}};

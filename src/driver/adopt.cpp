@@ -579,6 +579,30 @@ std::string missing_text(const MissingLookup& missing) {
          (hint.empty() ? "" : ": " + hint);
 }
 
+namespace {
+
+// "a/b.h" of a line that shows a compiler's source, "    1 | #include <a/b.h>", else empty.
+std::string included_header(std::string_view line) {
+  const std::size_t bar = line.find(" | ");
+  if (bar == std::string_view::npos ||
+      line.substr(0, bar).find_first_not_of(" 0123456789") != std::string_view::npos) {
+    return {};
+  }
+  line.remove_prefix(bar + 3);
+  const auto skip = [&](std::string_view word) {
+    line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    const bool there = line.starts_with(word);
+    line.remove_prefix(there ? word.size() : 0);
+    return there;
+  };
+  if (!skip("#") || !skip("include") || !(skip("<") || skip("\""))) {
+    return {};
+  }
+  return std::string(line.substr(0, line.find_first_of(">\"")));
+}
+
+} // namespace
+
 std::vector<MissingFile> missing_files(std::string_view output) {
   std::vector<MissingFile> files;
   const auto add = [&](bool library, std::string_view name) {
@@ -603,7 +627,17 @@ std::vector<MissingFile> missing_files(std::string_view output) {
     if (end == std::string_view::npos) return std::nullopt;
     return rest.substr(0, end);
   };
+  std::string before; // the line above
   for (const std::string_view line : lines_of(output)) {
+    // GCC in another language than English: "fatal error: openssl/ssl.h: Datei oder Verzeichnis
+    // nicht gefunden", above "    1 | #include <openssl/ssl.h>".
+    const std::string plain = without_colour(line);
+    if (const std::string header = included_header(plain);
+        !header.empty() && (before.find(": " + header + ": ") != std::string::npos ||
+                            before.find(" : " + header + " : ") != std::string::npos)) {
+      add(false, header);
+    }
+    before = plain;
     // GCC: "fatal error: openssl/ssl.h: No such file or directory"; Clang: "fatal error:
     // 'openssl/ssl.h' file not found"; MSVC: "fatal error C1083: Cannot open include file:
     // 'openssl/ssl.h': No such file or directory".

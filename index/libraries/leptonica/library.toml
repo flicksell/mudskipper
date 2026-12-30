@@ -4,4 +4,5 @@ licence = "BSD-2-Clause"
 categories = ["Images"]
 git = "https://github.com/DanBloomberg/leptonica"
 
-options = { SW_BUILD = false }
+# It names libwebp in lept.pc whether it was built with it or not.
+options = { ENABLE_WEBP = false, SW_BUILD = false }

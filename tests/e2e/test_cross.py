@@ -12,6 +12,8 @@ import unittest
 from mudtest import REPO, MudTestCase
 
 CASES = os.environ.get("MUD_TEST_CROSS", "").split()
+if unknown := set(CASES) - {"arm64", "protobuf", "emscripten", "android", "windows-arm64", "shared"}:
+    raise SystemExit(f"MUD_TEST_CROSS names no such case: {', '.join(sorted(unknown))}")  # else all is skipped
 
 MAIN = """#include <cstdio>
 #include <cstring>

@@ -3,3 +3,6 @@ description = "JSON parser and writer in C"
 licence = "MIT"
 categories = ["Serialization"]
 git = "https://github.com/DaveGamble/cJSON"
+
+# Its own flags are those of its developers, -Werror among them, which stops other compilers.
+options = { ENABLE_CUSTOM_COMPILER_FLAGS = false }

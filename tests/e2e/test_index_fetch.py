@@ -127,6 +127,161 @@ class IndexFetchTest(MudTestCase):
         self.assertOk(res)
         self.assertEqual(res.out, "99\n")
 
+    def add_to_index(self, files, index_format=None):
+        """Appends to files of the index of index_repo, each by its path, gives it `index_format`, and
+        commits. Returns its folder."""
+        repo = self.tmp / "index-repo"
+        for path, text in files.items():
+            file = repo / "registry" / path
+            before = file.read_text(encoding="utf-8") if file.exists() else ""
+            file.write_text(before + text, encoding="utf-8", newline="\n")
+        if index_format is not None:
+            (repo / "registry" / "FORMAT").write_text(f"{index_format}\n", encoding="utf-8", newline="\n")
+        self._git(repo, "add", "--all")
+        self._git(repo, "commit", "--quiet", "--message", "more")
+        return repo / "registry"
+
+    LIBRARY, SOURCE = "libraries/basic-opts/library.toml", "libraries/basic-opts/versions/1.0.0/source.toml"
+
+    def test_keys_of_a_newer_index_are_ignored_in_a_fetched_copy_and_refused_in_a_folder(self):
+        source = self.index_repo({"basic-opts": self.opts_entry(10)})
+        env = self.env_with(source)
+        proj = self.make_project("app", {"mud.toml": manifest('\n[dependencies]\nbasic-opts = "1.0.0"\n'),
+                                         "src/main.cpp": OPTS_MAIN})
+        self.assertOk(self.mud("run", cwd=proj, env=env))
+        lock = (proj / "mud.lock").read_text(encoding="utf-8")
+        [built] = self.entries("basic-opts")
+
+        folder = self.add_to_index({self.LIBRARY: '\n[new-table]\nwhat = "it is"\n\n[linux]\nnew-setting = [1]\n'
+                                                  "\n[macos]\nnew-setting = [1]\n\n[windows]\nnew-setting = [1]\n",
+                                    self.SOURCE: 'new-own = "it is"\n'})
+        res = self.mud("index", "update", env=env)
+        self.assertOk(res)
+        self.assertNotIn("new-", res.err)
+        # Pinned again from it: the same lockfile, and the same build.
+        (proj / "mud.lock").unlink()
+        shutil.rmtree(proj / ".mud")
+        res = self.mud("run", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertEqual(res.out, "10\n")
+        self.assertNotIn("warning", res.err)
+        self.assertEqual((proj / "mud.lock").read_text(encoding="utf-8"), lock)
+        self.assertEqual([entry.path for entry in self.entries("basic-opts")], [built.path])
+
+        # The same files in the folder somebody works on.
+        env = self.env()
+        env["MUD_REGISTRY"] = str(folder)
+        for file, key in ((self.SOURCE, "new-own"), (self.LIBRARY, "new-table")):
+            with self.subTest(file):
+                text = (folder / file).read_text(encoding="utf-8")
+                line = next(n for n, row in enumerate(text.splitlines(), 1) if key in row)
+                res = self.mud("build", cwd=proj, env=env)
+                self.assertExit(res, 1)
+                self.assertIn(f"{file}:{line}: unknown key `{key}`", res.err)
+                # Without them, the next one is found.
+                (folder / file).write_text(text.split("\n[new-table]")[0].split("new-own")[0], encoding="utf-8")
+        self.assertOk(self.mud("build", cwd=proj, env=env))
+
+    def test_an_index_that_needs_a_newer_mud_is_not_taken_and_said_once(self):
+        source = self.index_repo({"basic-opts": self.opts_entry(10)})
+        env = self.env_with(source)
+        self.assertOk(self.mud("index", "update", env=env))
+        # The next format, laid out in a way that this mud cannot read.
+        self.index_repo({"basic-opts": self.opts_entry(99), "basic-leaf": self.leaf_entry()})
+        self.add_to_index({self.LIBRARY: "= not TOML any more\n"}, index_format=2)
+        says = "the newest index needs a newer mud, and this one goes on with the index it has"
+        update = "to update mud: https://github.com/flicksell/mudskipper/releases"
+        proj = self.make_project("app", {"mud.toml": manifest(), "src/main.cpp": OPTS_MAIN})
+        res = self.mud("add", "basic-opts", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertEqual([line for line in res.err.splitlines() if "warning" in line], [f"warning: {says}; {update}"])
+        res = self.mud("run", cwd=proj, env=env)
+        self.assertOk(res)
+        self.assertEqual(res.out, "10\n")
+        # Asked again, and not said again.
+        for command in (("update",), ("remove", "basic-opts"), ("add", "basic-opts"), ("build",)):
+            res = self.mud(*command, cwd=proj, env=env)
+            self.assertOk(res)
+            self.assertNotIn("newer mud", res.err)
+            self.assertNotIn("warning", res.err)
+        # But to who asks for the newest index, and to who asks how things are.
+        for _ in range(2):
+            res = self.mud("index", "update", env=env)
+            self.assertExit(res, 1)
+            self.assertIn(f"error: {says}\n  help: {update}\n", res.err)
+        doctor = self.mud("doctor", env=env)
+        self.assertRegex(doctor.out, r"(?m)^warn +index +fetched from .*, 1 libraries; the newest one needs a newer mud; "
+                                     r"fix: update mud: https://github.com/flicksell/mudskipper/releases$")
+        # A still newer one is another; one that this mud reads ends it.
+        self.add_to_index({}, index_format=3)
+        self.assertIn(says, self.mud("update", cwd=proj, env=env).err)
+        self.assertNotIn(says, self.mud("update", cwd=proj, env=env).err)
+        self.add_to_index({}, index_format=1)
+        self.index_repo({"basic-opts": self.opts_entry(99)})
+        self.assertOk(self.mud("update", cwd=proj, env=env))
+        self.assertIn("BASIC_NUM = 99", (proj / "mud.lock").read_text(encoding="utf-8"))
+        self.assertNotIn("newer mud", self.mud("doctor", env=env).out)
+        # A folder somebody works on says what is wrong.
+        env = self.env()
+        env["MUD_REGISTRY"] = str(self.add_to_index({}, index_format=2))
+        res = self.mud("build", cwd=proj, env=env)
+        self.assertExit(res, 1)
+        self.assertIn("FORMAT: the index has format 2, and this mud reads up to 1", res.err)
+
+    def test_what_the_index_lacks_may_be_in_the_one_that_needs_a_newer_mud(self):
+        source = self.index_repo({"basic-opts": self.opts_entry(10)})
+        env = self.env_with(source)
+        self.assertOk(self.mud("index", "update", env=env))
+        may = ("the newest index may have it, and needs a newer mud: "
+               "https://github.com/flicksell/mudskipper/releases\n")
+        # A library whose own CMake asks for one that no index here has.
+        asks, _ = self.lib_repo("basic-mid")
+        asks_rev = self.lib_commit("basic-mid", {"CMakeLists.txt": (
+            "cmake_minimum_required(VERSION 3.20)\nproject(asks C)\nfind_package(Nowhere REQUIRED)\n")})
+        main = {"src/main.cpp": "int main() { return 0; }\n"}
+        empty = self.make_project("empty", {"mud.toml": manifest(), **main})
+
+        def project(name, line):
+            return self.make_project(name, {"mud.toml": manifest(f"\n[dependencies]\n{line}\n"), **main})
+
+        cases = (
+            (("add", "newlib"), empty, "`newlib` is not in the index"),
+            (("add", "basic-opts@1.5"), empty, "the index has no version 1.5 of `basic-opts`"),
+            (("info", "newlib"), empty, "`newlib` is not in the index"),
+            (("info", "basic-opts@1.5"), empty, "the index has no version 1.5 of `basic-opts`"),
+            (("build",), project("name", 'newlib = "1"'), "`newlib` is not in the index"),
+            (("build",), project("high", 'basic-opts = "1.5"'), "`basic-opts` asks for version 1.5 or higher"),
+            (("build",), project("asks", f'asks = {{ git = "{asks}", rev = "{asks_rev}" }}'),
+             "which is neither a dependency nor in the index"),
+        )
+
+        def errors(quiet=()):
+            found = []
+            for command, folder, message in cases:
+                res = self.mud(*command, *quiet, cwd=folder, env=env)
+                self.assertNotEqual(res.code, 0, msg=repr(res))
+                self.assertIn(message, res.err)
+                found.append(res.err)
+            return found
+
+        # The index has nothing newer: nothing is said of one.
+        for text in errors():
+            self.assertNotIn("newer mud", text)
+        self.add_to_index({}, index_format=2)
+        self.assertExit(self.mud("index", "update", env=env), 1)
+        for (command, _, _), text in zip(cases, errors()):
+            with self.subTest(command):
+                self.assertEqual(text.count(may), 1, msg=text)
+                self.assertRegex(text.splitlines()[-1], "^  help: ")
+        # Also when the line that says it once was not shown.
+        [note] = (self.home / "index").glob("*/newer")
+        note.unlink()
+        self.assertIn(may, self.mud("add", "newlib", "--quiet", cwd=empty, env=env).err)
+        # Another error says nothing of it.
+        res = self.mud("remove", "newlib", cwd=empty, env=env)
+        self.assertExit(res, 2)
+        self.assertNotIn("newer mud", res.err)
+
     def test_a_name_the_copy_lacks_refreshes_and_a_failed_refresh_is_a_warning(self):
         source = self.index_repo({"basic-leaf": self.leaf_entry()})
         env = self.env_with(source)
@@ -182,7 +337,7 @@ class IndexFetchTest(MudTestCase):
         source = self.index_repo({"basic-leaf": self.leaf_entry()})
         env = self.env_with(source)
         self.assertOk(self.mud("index", "update", env=env))
-        self.index_repo({"basic-leaf": {**self.leaf_entry(), "from-the-future": True}})
+        self.index_repo({"basic-leaf": {**self.leaf_entry(), "targets": "a new way to say them"}})
         res = self.mud("index", "update", env=env)
         self.assertExit(res, 1)
         self.assertIn("cannot use the index fetched", res.err)
@@ -273,11 +428,11 @@ class IndexFetchTest(MudTestCase):
         self.assertOk(self.mud("index", "update", env=env))
         used = self.mud("doctor", env=env)
         self.assertRegex(used.out, r"(?m)^ok    index     fetched from .*, 1 libraries, ")
-        # As a mud older than the index finds it.
+        # As a mud finds it that is older than the one which fetched it.
         (copy,) = (self.home / "index").glob("*/*/libraries/basic-leaf/library.toml")
         copy.chmod(0o644)
         copy.write_text(
-            copy.read_text(encoding="utf-8") + "from-the-future = 1\n", encoding="utf-8"
+            copy.read_text(encoding="utf-8") + "targets = 1\n", encoding="utf-8"
         )
         doctor = self.mud("doctor", env=env)
         self.assertIn("the fetched index does not load", doctor.err)

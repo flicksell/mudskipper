@@ -16,6 +16,10 @@ namespace mud {
 
 inline constexpr std::string_view library_file = "library.toml";
 inline constexpr std::string_view source_file = "source.toml";
+// The file at the root of an index that holds the number of its format, and the highest one that
+// this mud reads (index.md, "How the format grows").
+inline constexpr std::string_view format_file = "FORMAT";
+inline constexpr int index_format = 1;
 
 // What a reader is told of a library; it changes nothing about a build.
 struct About {
@@ -87,18 +91,27 @@ struct LibraryFiles {
   std::vector<Version> versions;
 };
 
+// What a key that this mud does not know is: an error in an index somebody writes, and nothing in
+// one that was fetched, which may be written for a newer mud (index.md, "How the format grows").
+enum class UnknownKeys { refused, ignored };
+
 // Every version of one library, put together and checked, in the order of `files`. As for
 // parse_index_entry, every system's settings are checked and those of `system` kept.
 Result<std::vector<IndexEntry>> read_library(const LibraryFiles& files,
-                                             std::string_view system = target_system());
+                                             std::string_view system = target_system(),
+                                             UnknownKeys unknown = UnknownKeys::refused);
+
+// The number in an index's FORMAT, given what the file holds.
+Result<int> parse_index_format(std::string_view text);
 
 // The index in the files of a folder that holds `libraries/`, each by its path in that folder
 // with `/`; paths that are no file of an index are passed over (index_reads). `where` is put
-// before a path in errors.
+// before a path in errors. Fails for a format that this mud does not read.
 Result<Index> read_index(const std::vector<IndexFile>& files, std::string_view where = {},
-                         std::string_view system = target_system());
+                         std::string_view system = target_system(),
+                         UnknownKeys unknown = UnknownKeys::refused);
 
-// The same for a copy fetched from the index source. When that names a host, a stranger may have
+// The same for a copy fetched from the index source, whose unknown keys are ignored. When that names a host, a stranger may have
 // written it: a source it gives that names a folder or a file of this machine is an error.
 Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::string_view where = {});
 
@@ -107,7 +120,7 @@ Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::strin
 bool names_host(std::string_view url);
 
 // Whether mud reads the file at `path` of an index: a library.toml, a source.toml, a patch or
-// file of a version, or measured/installs.txt.
+// file of a version, measured/installs.txt or FORMAT.
 bool index_reads(std::string_view path);
 // Whether `path` is one of these files, a folder on the way to one, or what stands in its place.
 bool index_leads_through(std::string_view path);
@@ -253,14 +266,19 @@ struct FetchedIndex {
   std::size_t entries = 0;
 };
 
+// Whether the newest index is known to need a newer mud than this one: a refresh found so, and
+// none since has found another.
+bool newer_index_waits();
+
 // Fetches the index from its source into <home>/index/ now, and makes it the copy load_index
 // uses once it has loaded. Fails when there is no source to fetch from (MUD_REGISTRY or
 // `builtin`), when git is missing, when the fetch fails, or when the fetched files do not load
-// with this mud; the copy in use is then unchanged.
+// with this mud or need a newer one; the copy in use is then unchanged.
 Result<FetchedIndex> update_index();
 
 // update_index when refresh_due says so and there is a source. A failure is a warning: the
-// copy in use, or the built-in index, still answers. True when a new copy is in place.
+// copy in use, or the built-in index, still answers. That the index needs a newer mud is said
+// once. True when a new copy is in place.
 bool refresh_index(IndexRefresh when);
 
 // The key under which a repository or archive URL is compared (index.md, "URL

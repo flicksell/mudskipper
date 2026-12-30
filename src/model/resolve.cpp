@@ -407,6 +407,22 @@ bool is_reserved_library_name(std::string_view name) {
   return false;
 }
 
+Result<void> check_source_case(const Package& package) {
+  for (const Target* target : all_targets(package)) {
+    std::map<std::string, std::string> seen;
+    for (const std::string& source : target->sources) {
+      const auto [first, added] = seen.emplace(lowered(source), source);
+      if (added) continue;
+      return fail("the sources `" + first->second + "` and `" + source + "` of " +
+                      described(*target) + " differ only in case",
+                  "rename one: CMake on macOS and Windows takes them for one file, and compiles "
+                  "only one",
+                  exit_usage);
+    }
+  }
+  return {};
+}
+
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files) {
   std::vector<std::string> visible;
   for (const std::string& file : files) {

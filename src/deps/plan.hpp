@@ -556,6 +556,13 @@ std::vector<KnownPackage> known_packages(const std::vector<const ResolvedPackage
 // /etc/os-release) describes, or a general instruction.
 std::string system_install_help(std::string_view cmake_name, std::string_view os_release);
 
+// Whether a library's build uses the interpreter `python`, or would if there were one: its
+// configure looked Python up, found the program by a find of its own (in `cache_text`, the
+// CMakeCache.txt), or wrote it into `build_ninja`. That it was given Python says nothing: every
+// library is.
+bool uses_python(const std::vector<Request>& requests, std::string_view cache_text,
+                 std::string_view build_ninja, const std::filesystem::path& python);
+
 // Of the finds of a dependency's own files that ended not found, the libraries of the system
 // allowlist's packages (interception.md, "What the platform lacks"), sorted: "xcb-cursor". Not one
 // whose variable a later find gave a value in `cache_text`, the CMakeCache.txt, nor a name of

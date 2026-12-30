@@ -50,9 +50,9 @@ struct DepsRequest {
   // Declarations the last configure of the project stopped at. Each is pinned, built, and
   // recorded in the lockfile once built.
   std::vector<Declaration> declared;
-  // Every FetchContent_Declare as the project's CMake files write it, variables not expanded:
-  // a declaration the lockfile records is used before the configure makes it only when one of
-  // these names its source.
+  // Every FetchContent_Declare as the project's CMake files write it, variables not expanded, and
+  // those the project's last configure here made: a declaration the lockfile records is used
+  // before the configure makes it only when one of these names its source.
   std::vector<Declaration> written = {};
   // The MSVC runtime library the project links, which its dependencies are built for
   // (toolchain.md, "MSVC runtime library"). Read only with that runtime.
@@ -140,6 +140,10 @@ struct Graph {
 
   const ResolvedPackage* find(std::string_view name) const; // null when absent
 };
+
+// The name in KeyInput::machine of the interpreter that `mud` chooses (toolchain.md, "Build
+// environment").
+inline constexpr std::string_view python_of_machine = "python";
 
 // What `what`, a name of KeyInput::machine, is on this machine now; empty when it is not there.
 std::string machine_identity(const std::string& what, const std::filesystem::path& home);

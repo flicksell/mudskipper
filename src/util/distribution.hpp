@@ -6,7 +6,8 @@
 namespace mud {
 
 // By where a distribution's packages come from; `other` is one that mud does not know.
-enum class Distribution { other, debian, fedora, suse, arch, alpine };
+// `amazon2` has Fedora's packages and only `yum` to install them.
+enum class Distribution { other, debian, fedora, suse, arch, alpine, amazon2 };
 
 // The distribution that `os_release`, the text of /etc/os-release, names in ID, or the first one
 // known that it derives from, in ID_LIKE.
