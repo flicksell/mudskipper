@@ -38,7 +38,7 @@ What has to change first, each a change of the key and so one rebuild for every 
 - **It is needed.** GCC on the Ubuntu 26.04 runner builds for `x86-64-v3` and the one in the `ubuntu:26.04` container does not; both say 15.2.0. A key of versions would give an older processor a library it cannot run.
 - **`cpp` is an accident for six of the ten**: zlib, libpng, glfw, glslang, nlohmann-json and openssl are the same under all three. Which libraries ignore it is known only once one is configured, so taking it out needs a step like `trimmed`. It is worth doing before (c), which it makes up to three times smaller.
 - **Left as they are**: the hash of `perl` and of the X11 libraries, which follow every update of the system and did not change the result here; the path of Python (glslang), which also says which modules it has.
-- **Taken out with `mud_abi` 17**: the folder of a recipe's tools. `mud`'s own Ninja lies under `<home>`, so pixman or glib had another key for each user, against what [store.md](../contracts/store.md) says of `<home>`.
+- **Taken out with `mud_abi` 17**: the folder of a recipe's tools. `mud`'s own Ninja lies under `<home>`, so pixman or glib had another key for each user, against what [store.md](../contracts/store.md) says of `<home>`. With their tools in two folders, openssl, pixman, libffi and libepoxy now have [one key and the same files](https://github.com/flicksell/mudskipper/actions/runs/52754397212).
 
 ## Same key, same files?
 
