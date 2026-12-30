@@ -9,9 +9,10 @@ Each part builds, links and runs in debug and release, without a screen:
 | Part | Libraries | Linux | Windows | macOS |
 |---|---|---|---|---|
 | Window and input | `sdl3` | yes | yes | yes |
-| Vulkan | `vulkan-headers`, `volk`, `vk-bootstrap`, `vulkan-memory-allocator` | yes, on Mesa's software driver and without a driver | builds; run without a driver only | yes, on MoltenVK |
+| Vulkan | `vulkan-headers`, `volk`, `vk-bootstrap`, `vulkan-memory-allocator`, `vulkan-loader`, `moltenvk` | yes, on Mesa's software driver and without a driver | builds; run without a driver only | yes, on the index's MoltenVK |
+| Validation layer | `vulkan-validationlayers` | yes, it finds a mistake made on purpose | builds; not seen at work, for want of a driver | yes, as on Linux |
 | Direct3D 12 | `directx-headers` | | yes, on the software adapter | |
-| Shaders | `glslang`, `spirv-reflect` | yes | yes | yes |
+| Shaders | `shaderc`, `spirv-reflect` | yes | yes | yes |
 | Models and textures | `fastgltf`, `stb`, `meshoptimizer`, `ktx` | yes | yes | yes |
 | Entities and physics | `entt`, `joltphysics`, `glm` | yes | yes | yes |
 | Sound | `miniaudio` | yes, into memory | yes, into memory | yes, into memory |
@@ -23,30 +24,43 @@ Each part builds, links and runs in debug and release, without a screen:
 
 Build without the Vulkan SDK: `vulkan-headers` has the headers and `volk` loads the functions while the program runs. Set `VK_NO_PROTOTYPES` in `[build] defines`, or a header that includes Vulkan's before volk declares functions nobody links.
 
-The machine that runs the program needs a loader and a driver ([Supported systems](../platforms.md#libraries-of-the-platform)). A build server needs neither: the example says that there is none and passes. To test with one on Linux without a graphics card, install `mesa-vulkan-drivers`, which draws on the processor.
+The machine that runs the program needs a loader and a driver ([Supported systems](../platforms.md#libraries-of-the-platform)). `vulkan-loader` is a loader of the project's own, which volk finds in `mud run` and `mud test`. A build server needs no driver: the example says that there is none and passes. To test with one on Linux without a graphics card, install `mesa-vulkan-drivers`, which draws on the processor.
 
-The validation layers are not in the index. They come with the Vulkan SDK, or as `vulkan-validationlayers` on Debian and Ubuntu.
+### Validation
+
+`vulkan-validationlayers` in `[dependencies]` is all that a debug build needs beside the loader. Nothing links it: the loader opens it once the program has said where it is. The example does both in a few lines, and they are the same on each system:
+
+- `build.cmake` finds the folder of the layer and gives it to debug builds only.
+- `src/vulkan_files.cpp` puts it into `VK_ADD_LAYER_PATH` before the first call of Vulkan. So `mud run`, `mud test`, a debugger and the program started by hand all have it.
+- `src/gpu.cpp` asks vk-bootstrap for the layer and counts what it finds.
+
+On Windows the loader heeds that variable only in a program that does not run as an administrator.
+
+The layer is the largest library of the example to build, and a release build, which does not use it, builds it too: `mud.toml` has no dependencies by profile.
 
 ### macOS
 
-macOS has no Vulkan of its own; MoltenVK puts it on top of Metal. MoltenVK is not in the index: its CMake build fetches its own copies of SPIRV-Cross and others and installs no CMake package. Until then:
+macOS has no Vulkan of its own; `moltenvk` puts it on top of Metal. Neither the Vulkan SDK nor Homebrew is needed:
 
-- **To develop,** install the [Vulkan SDK](https://vulkan.lunarg.com), whose loader volk finds in `/usr/local/lib`, or `brew install molten-vk vulkan-loader`. Homebrew's folder is not searched by itself: the example's `build.cmake` adds it to the program.
-
-- To give the program to others, put `libMoltenVK.dylib` into the application's bundle yourself. `mud` has no packaging command.
+- **With volk,** as in the example, take it as a shared library: `moltenvk = { version = "1.4.2", options = { BUILD_SHARED_LIBS = true } }`. volk loads it by itself, or through `vulkan-loader`, which the validation layer needs. The loader is told where it is with `VK_ADD_DRIVER_FILES`.
+- **Without volk,** `mud add moltenvk` links it into the program, which then calls Vulkan's functions directly and is one file. The example does not show this way.
+- To give a program with the shared library to others, put `libMoltenVK.dylib` and its manifest into the application's bundle yourself. `mud` has no packaging command.
 
 ## Direct3D 12
 
 `directx-headers` in `[dependencies]` is built on Windows and left out elsewhere. Guard the code with `#ifdef _WIN32`, and link `d3d12` and `dxgi` in `build.cmake`. A machine without a graphics card still has WARP, the software adapter of Windows: the example asks for it last, and GitHub's Windows machines run it.
 
-HLSL: `glslang` compiles it to SPIR-V for Vulkan. For Direct3D you need `dxc`, which the index lacks: use the one of the Windows SDK, from `build.cmake`.
+HLSL: `shaderc` compiles it to SPIR-V for Vulkan. DXIL, which Direct3D 12 takes, is made by `dxc` alone:
+
+- **On Windows,** use the one of the Windows SDK from `build.cmake`, or a newer [release](https://github.com/microsoft/DirectXShaderCompiler/releases). `mud` leaves the index's out there: its build needs a part of Visual Studio, the DIA SDK, that `mud` does not let a library use yet.
+- **On Linux,** `mud add dxc` builds it, as a program (`COMMAND dxc::dxc`) and a library. It is a fork of LLVM, so the first build takes about 20 minutes on a machine with 4 processors. The example leaves it out for that reason. The index offers it on macOS too, where nobody has built it yet.
 
 ## Shaders
 
-`glslang` brings its compiler, and `build.cmake` runs it during the build. The example turns each file of `shaders/` into a header, and compiles it again when it or a file it includes changes. The lines are also in [Programs that come with a library](../new-project.md#programs-that-come-with-a-library). `spirv-reflect` reads the bindings back.
+`shaderc` brings the compiler `glslc`, and `build.cmake` runs it during the build. The example turns each file of `shaders/` into the words of an array, optimized, and compiles it again when it or a file it includes changes. `spirv-reflect` reads the bindings back, by their names because of `-g`: `-O` alone leaves names out.
 
-- The SPIR-V is not optimized. `spirv-tools` is in the index as a library, without its programs.
-- To compile while the engine runs, for hot reload, use the same library's functions. `shaderc` is not in the index.
+- To compile while the engine runs, for hot reload, use the functions of `shaderc`.
+- `glslang` alone has a compiler too ([Programs that come with a library](../new-project.md#programs-that-come-with-a-library)), which does not optimize. `spirv-tools` has `spirv-opt`, `spirv-val` and others for SPIR-V from any compiler: `find_program(SPIRV_OPT spirv-opt REQUIRED)` in `build.cmake`.
 
 ## Debug and release
 
@@ -74,10 +88,12 @@ On GitHub's machines (4 processors; 3 on macOS), with nothing in the store at fi
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| First build, debug | 4 to 6 min | 3 to 5 min | 6 min |
-| Then the first release build | 4 to 6 min | 5 to 7 min | 4 to 5 min |
-| Fresh clone, libraries in the store | 8 to 13 s | 15 to 35 s | 8 to 10 s |
-| One shader changed | 2 s | 2 to 4 s | 2 s |
+| First build, debug | 12 min | 14 min | 14 min |
+| Then the first release build | 12 min | 23 min | 17 min |
+| Fresh clone, libraries in the store | 10 to 12 s | 30 s | 16 to 24 s |
+| One shader changed | 2 s | 3 s | 3 s |
+
+The validation layer is the largest part of it. Before it, MoltenVK and shaderc were in the example, a first build took 3 to 7 minutes.
 
 The release build is as long as the debug one, since every library is built again for it.
 

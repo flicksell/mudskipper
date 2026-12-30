@@ -15,4 +15,6 @@ Include `volk.h` before other headers that include Vulkan's, or define `VK_NO_PR
 
 - **Linux:** `libvulkan1` and a driver such as `mesa-vulkan-drivers` on Debian and Ubuntu.
 - **Windows:** the loader comes with the graphics driver.
-- **macOS:** the [Vulkan SDK](https://vulkan.lunarg.com), or MoltenVK from Homebrew. Homebrew's folder is not searched by itself: link the program with `-Wl,-rpath,/opt/homebrew/lib`.
+- **macOS:** [moltenvk](../moltenvk) as a shared library, with [vulkan-loader](../vulkan-loader) for validation layers. Without them, the [Vulkan SDK](https://vulkan.lunarg.com), or MoltenVK from Homebrew, whose folder is not searched by itself: link the program with `-Wl,-rpath,/opt/homebrew/lib`.
+
+To have Vulkan check what a program does, add [vulkan-validationlayers](../vulkan-validationlayers).

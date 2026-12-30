@@ -22,4 +22,4 @@ target_include_directories(bin_game PRIVATE "${CMAKE_BINARY_DIR}")
 ## What you get
 
 - **On:** GLSL and HLSL to SPIR-V, the resource limits most programs start from, and the program `glslang`.
-- **Off:** the optimizer, which needs [spirv-tools](../spirv-tools).
+- **Off:** the optimizer. The program `spirv-opt` of [spirv-tools](../spirv-tools) optimizes what the compiler wrote, and `glslc` of [shaderc](../shaderc) does both in one step.

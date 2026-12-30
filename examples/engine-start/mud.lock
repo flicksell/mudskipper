@@ -2,6 +2,22 @@
 version = 2
 
 [[package]]
+name = "cereal"
+version = "1.3.2"
+source = "git+https://github.com/USCiLab/cereal?tag=v1.3.2#ebef1e929807629befafbb2918ea1a08c7194554"
+entry = '''
+name = "cereal"
+version = "1.3.2"
+git = "https://github.com/USCiLab/cereal"
+tag = "v1.3.2"
+rev = "ebef1e929807629befafbb2918ea1a08c7194554"
+
+[options]
+BUILD_SANDBOX = false
+SKIP_PERFORMANCE_COMPARISON = true
+'''
+
+[[package]]
 name = "directx-headers"
 version = "1.721.2"
 source = "git+https://github.com/microsoft/DirectX-Headers?tag=v1.721.2#6064ae312901a77e8700e84a2341470d050fcbca"
@@ -183,6 +199,26 @@ headers = ["miniaudio.h"]
 '''
 
 [[package]]
+name = "moltenvk"
+version = "1.4.2"
+source = "git+https://github.com/KhronosGroup/MoltenVK?tag=v1.4.2#db66022459ffb663aa2b50f6b018bc2e124f5edf"
+entry = '''
+name = "moltenvk"
+version = "1.4.2"
+git = "https://github.com/KhronosGroup/MoltenVK"
+tag = "v1.4.2"
+rev = "db66022459ffb663aa2b50f6b018bc2e124f5edf"
+systems = ["macos"]
+
+[files]
+"CMakeLists.txt" = "f3bdebb0ff41fc784f6509f3304e28d637834ecf77effa8f5829ac4d0b645fdd"
+
+[vendor.moltenvk-vulkan-headers]
+git = "https://github.com/KhronosGroup/Vulkan-Headers"
+rev = "e3b1eec08173d6b825cd3ac88c885a63b621504a"
+'''
+
+[[package]]
 name = "sdl3"
 version = "3.4.22"
 source = "git+https://github.com/libsdl-org/SDL?tag=release-3.4.22#4efb4a0d95e8187a77f2574d197e6843e483c5bf"
@@ -194,6 +230,21 @@ tag = "release-3.4.22"
 rev = "4efb4a0d95e8187a77f2574d197e6843e483c5bf"
 find = ["SDL"]
 repositories = ["https://github.com/SDL-mirror/SDL"]
+'''
+
+[[package]]
+name = "shaderc"
+version = "2026.5"
+source = "git+https://github.com/google/shaderc?tag=v2026.5#a990be083b48bd2357fe0c2db553ca92ac125494"
+entry = '''
+name = "shaderc"
+version = "2026.5"
+git = "https://github.com/google/shaderc"
+tag = "v2026.5"
+rev = "a990be083b48bd2357fe0c2db553ca92ac125494"
+
+[files]
+"CMakeLists.txt" = "9c69f2857e6c8fb57770b4d3094e44df243e34f009c16312084779b6c12aeb75"
 '''
 
 [[package]]
@@ -239,6 +290,20 @@ SPDLOG_FMT_EXTERNAL = true
 '''
 
 [[package]]
+name = "spirv-cross"
+version = "1.4.370.0"
+source = "git+https://github.com/KhronosGroup/SPIRV-Cross?tag=vulkan-sdk-1.4.370.0#9386697ee5848b5244ebd39009568822a9d915bb"
+entry = '''
+name = "spirv-cross"
+version = "1.4.370.0"
+git = "https://github.com/KhronosGroup/SPIRV-Cross"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "9386697ee5848b5244ebd39009568822a9d915bb"
+find = ["SPIRV-Cross", "spirv_cross_core", "spirv_cross_glsl", "spirv_cross_hlsl", "spirv_cross_msl", "spirv_cross_cpp", "spirv_cross_reflect", "spirv_cross_util", "spirv_cross_c"]
+targets = ["spirv-cross-core"]
+'''
+
+[[package]]
 name = "spirv-headers"
 version = "1.4.370.0"
 source = "git+https://github.com/KhronosGroup/SPIRV-Headers?tag=vulkan-sdk-1.4.370.0#fb1379425b16e58dcbdda7be0f8604a7f5cdce78"
@@ -271,6 +336,31 @@ include = ["."]
 '''
 
 [[package]]
+name = "spirv-tools"
+version = "2026.5"
+source = "git+https://github.com/KhronosGroup/SPIRV-Tools?tag=v2026.5#340b4c41f92610d914abbf3754ba2354856a580f"
+entry = '''
+name = "spirv-tools"
+version = "2026.5"
+git = "https://github.com/KhronosGroup/SPIRV-Tools"
+tag = "v2026.5"
+rev = "340b4c41f92610d914abbf3754ba2354856a580f"
+find = ["SPIRV-Tools", "SPIRV-Tools-opt", "SPIRV-Tools-link", "SPIRV-Tools-lint", "SPIRV-Tools-diff", "SPIRV-Tools-reduce", "SPIRV-Tools-tools"]
+targets = ["SPIRV-Tools-opt", "SPIRV-Tools-link"]
+
+[aliases]
+SPIRV-Tools = "SPIRV-Tools-static"
+"spirv-tools::SPIRV-Tools" = "SPIRV-Tools-link"
+
+[options]
+SPIRV_SKIP_TESTS = true
+SPIRV_WERROR = false
+
+[patches]
+"static-libraries-alone.patch" = "dfa5cf85f7cc0691988c1bc98fd01243f1f12bed487119d20a075e7e18a84995"
+'''
+
+[[package]]
 name = "stb"
 version = "2026.12.11"
 source = "git+https://github.com/nothings/stb#21866938dc8288aec83f31bb02e655a0d3847cd7"
@@ -299,14 +389,14 @@ rev = "460c346d4ffae20469ce628e102ba13aace947e7"
 
 [[package]]
 name = "vk-bootstrap"
-version = "1.4.370"
-source = "git+https://github.com/charles-lunarg/vk-bootstrap?tag=v1.4.370#a68209d1df3ef38ed118129b72cdea8eeed439ac"
+version = "1.4.372"
+source = "git+https://github.com/charles-lunarg/vk-bootstrap?tag=v1.4.372#4e3b68c712388f14904efa55c3d9ba4b8093b1f6"
 entry = '''
 name = "vk-bootstrap"
-version = "1.4.370"
+version = "1.4.372"
 git = "https://github.com/charles-lunarg/vk-bootstrap"
-tag = "v1.4.370"
-rev = "a68209d1df3ef38ed118129b72cdea8eeed439ac"
+tag = "v1.4.372"
+rev = "4e3b68c712388f14904efa55c3d9ba4b8093b1f6"
 '''
 
 [[package]]
@@ -343,6 +433,23 @@ VULKAN_HEADERS_ENABLE_MODULE = false
 '''
 
 [[package]]
+name = "vulkan-loader"
+version = "1.4.370.0"
+source = "git+https://github.com/KhronosGroup/Vulkan-Loader?tag=vulkan-sdk-1.4.370.0#664d675319b3b59671709f9af46563ac65a51e6b"
+entry = '''
+name = "vulkan-loader"
+version = "1.4.370.0"
+git = "https://github.com/KhronosGroup/Vulkan-Loader"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "664d675319b3b59671709f9af46563ac65a51e6b"
+deps = ["vulkan-headers"]
+find = ["VulkanLoader"]
+
+[options]
+BUILD_SHARED_LIBS = true
+'''
+
+[[package]]
 name = "vulkan-memory-allocator"
 version = "3.5.0"
 source = "git+https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator?tag=v3.5.0#0f1a757da579831283413295cc7f3b47eb521c77"
@@ -353,4 +460,40 @@ git = "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator"
 tag = "v3.5.0"
 rev = "0f1a757da579831283413295cc7f3b47eb521c77"
 find = ["VulkanMemoryAllocator"]
+'''
+
+[[package]]
+name = "vulkan-utility-libraries"
+version = "1.4.370.0"
+source = "git+https://github.com/KhronosGroup/Vulkan-Utility-Libraries?tag=vulkan-sdk-1.4.370.0#b4017aa3e6fed086b9147825265bd9e5616e5148"
+entry = '''
+name = "vulkan-utility-libraries"
+version = "1.4.370.0"
+git = "https://github.com/KhronosGroup/Vulkan-Utility-Libraries"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "b4017aa3e6fed086b9147825265bd9e5616e5148"
+deps = ["vulkan-headers"]
+find = ["VulkanUtilityLibraries"]
+targets = ["Vulkan::UtilityHeaders", "Vulkan::LayerSettings", "Vulkan::SafeStruct"]
+'''
+
+[[package]]
+name = "vulkan-validationlayers"
+version = "1.4.370.0"
+source = "git+https://github.com/KhronosGroup/Vulkan-ValidationLayers?tag=vulkan-sdk-1.4.370.0#8f746234a8b4db6e0f1f2c24124b9135d7a4b81f"
+entry = '''
+name = "vulkan-validationlayers"
+version = "1.4.370.0"
+git = "https://github.com/KhronosGroup/Vulkan-ValidationLayers"
+tag = "vulkan-sdk-1.4.370.0"
+rev = "8f746234a8b4db6e0f1f2c24124b9135d7a4b81f"
+deps = ["vulkan-headers", "vulkan-utility-libraries", "spirv-headers", "spirv-tools"]
+find = ["VulkanValidationLayers"]
+
+[options]
+BUILD_SHARED_LIBS = true
+UPDATE_DEPS = false
+
+[patches]
+"find-the-layer.patch" = "62b99c993bd9eae7fc7333db17bafe42d43b4663f217b213d1eb638a1ff62a8f"
 '''

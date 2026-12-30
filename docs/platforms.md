@@ -45,7 +45,7 @@ These are part of the system and are never built by `mud`. An isolated build may
 |---|---|
 | Windows | Come with the graphics driver |
 | Linux | On Debian and Ubuntu, `libvulkan1` and `mesa-vulkan-drivers`, or the driver of the card's maker |
-| macOS | MoltenVK, from the [Vulkan SDK](https://vulkan.lunarg.com) or `brew install molten-vk vulkan-loader`. For Homebrew's, link the program with `-Wl,-rpath,/opt/homebrew/lib` |
+| macOS | MoltenVK: `mud add moltenvk vulkan-loader` ([its notes](https://github.com/flicksell/mudskipper-index/blob/main/libraries/moltenvk/notes.md)), or the [Vulkan SDK](https://vulkan.lunarg.com). For Homebrew's, link the program with `-Wl,-rpath,/opt/homebrew/lib` |
 
 Everything else that the system ships, such as zlib or curl in the macOS SDK, does not count as part of the platform. An isolated build takes those from the store when the project looks them up with `find_package` or pkg-config.
 

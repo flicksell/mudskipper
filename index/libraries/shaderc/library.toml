@@ -1,0 +1,5 @@
+name = "shaderc"
+description = "Compiles GLSL and HLSL shaders to optimized SPIR-V, with the program glslc"
+licence = "Apache-2.0"
+categories = ["Graphics"]
+git = "https://github.com/google/shaderc"

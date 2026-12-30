@@ -5,8 +5,12 @@
 #include <fmt/format.h>
 #include <spirv_reflect.h>
 
-#include "shaders/mesh.frag.h"
-#include "shaders/mesh.vert.h"
+static const std::uint32_t mesh_vert[] = {
+#include "shaders/mesh.vert.inc"
+};
+static const std::uint32_t mesh_frag[] = {
+#include "shaders/mesh.frag.inc"
+};
 
 const std::span<const std::uint32_t> mesh_vertex_shader = mesh_vert;
 const std::span<const std::uint32_t> mesh_fragment_shader = mesh_frag;

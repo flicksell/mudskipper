@@ -1,32 +1,33 @@
-# Compiles shaders/*.vert and *.frag to SPIR-V during the build. Each becomes a header with an array
-# of words, named after the file: mesh.vert is mesh_vert in shaders/mesh.vert.h.
-# glslang::glslang-standalone is the compiler that comes with the library glslang.
+# Compiles shaders/*.vert and *.frag to optimized SPIR-V during the build. Each becomes the words of an
+# array, which src/shaders.cpp includes: mesh.vert is shaders/mesh.vert.inc.
+# shaderc::glslc is the compiler that comes with the library shaderc. -g keeps the names of what a
+# shader binds, which -O would leave out and src/shaders.cpp reads.
 set(compiled "${CMAKE_BINARY_DIR}/shaders")
 file(MAKE_DIRECTORY "${compiled}")
 file(GLOB shaders CONFIGURE_DEPENDS "${MUD_PROJECT_DIR}/shaders/*.vert" "${MUD_PROJECT_DIR}/shaders/*.frag")
 foreach(shader IN LISTS shaders)
   cmake_path(GET shader FILENAME name)
-  string(REPLACE "." "_" variable "${name}")
-  set(header "${compiled}/${name}.h")
+  set(words "${compiled}/${name}.inc")
   add_custom_command(
-    OUTPUT "${header}"
-    COMMAND glslang::glslang-standalone --quiet --target-env vulkan1.3 --vn "${variable}"
-            --depfile "${header}.d" -o "${header}" "${shader}"
+    OUTPUT "${words}"
+    COMMAND shaderc::glslc -O -g --target-env=vulkan1.3 -mfmt=num -MD -MF "${words}.d" -MT "${words}"
+            -o "${words}" "${shader}"
     DEPENDS "${shader}"
-    DEPFILE "${header}.d"  # the files a shader includes
+    DEPFILE "${words}.d"  # the files a shader includes
     COMMENT "Compiling ${name}"
     VERBATIM
   )
-  target_sources(${MUD_LIB} PRIVATE "${header}")
+  target_sources(${MUD_LIB} PRIVATE "${words}")
 endforeach()
 target_include_directories(${MUD_LIB} PRIVATE "${CMAKE_BINARY_DIR}")
+
+# Where the validation layer is, for debug builds, and the driver on macOS (src/vulkan_files.cpp).
+find_path(VALIDATION_LAYER VkLayer_khronos_validation.json PATH_SUFFIXES share/vulkan/explicit_layer.d bin REQUIRED)
+target_compile_definitions(${MUD_LIB} PRIVATE $<$<CONFIG:Debug>:VALIDATION_LAYER="${VALIDATION_LAYER}">)
 
 if(WIN32)
   target_link_libraries(${MUD_LIB} PUBLIC d3d12 dxgi)
 elseif(APPLE)
-  # Where the program looks for libvulkan.dylib or libMoltenVK.dylib: Homebrew's folder. The
-  # installer of the Vulkan SDK puts them into /usr/local/lib, where volk looks by itself.
-  foreach(target IN LISTS MUD_BINS MUD_TESTS)
-    set_property(TARGET ${target} APPEND PROPERTY BUILD_RPATH /opt/homebrew/lib)
-  endforeach()
+  find_file(VULKAN_DRIVER MoltenVK_icd.json PATH_SUFFIXES share/vulkan/icd.d REQUIRED)
+  target_compile_definitions(${MUD_LIB} PRIVATE VULKAN_DRIVER="${VULKAN_DRIVER}")
 endif()
