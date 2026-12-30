@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 project(bench C CXX)
 set(CMAKE_CXX_STANDARD 20)
+find_package(Threads REQUIRED)
 find_package(Jolt CONFIG REQUIRED)
 find_package(Ktx CONFIG REQUIRED)
 find_package(work CONFIG REQUIRED)

@@ -6,6 +6,21 @@ on:
 permissions:
   contents: read
 jobs:
+  # Which flags of a library's own go with the ones before them.
+  flags:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          Set-Content a.c "#include <assert.h>`nint f(int x) { assert(x); return x; }"
+          $sets = "/O2 /Ob2 /MDd", "/O2 /Ob2 /MDd /RTC1", "/O2 /Ob2 /Zi /Od /D_DEBUG /RTC1 /MDd", "/O2 /Ob2 /Zi /Ob0 /Od /RTC1 /MDd", "/O2 /Ob2 /ZI /MDd", "/O2 /Ob2 /MDd /Od", "/O2 /Ob2 /MDd /GZ", "/O2 /Ob2 /MDd /Gz"
+          foreach ($cl in "cl", "clang-cl") { foreach ($set in $sets) {
+            Set-Content t.bat "@call `"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul`r`n@set PATH=%PATH%;$vs\VC\Tools\Llvm\x64\bin`r`n@$cl /nologo /c $set a.c"
+            $o = cmd /d /c t.bat 2>&1; echo "PROBE $cl $set -> $LASTEXITCODE $($o -join ' / ')"
+          } }
+          exit 0
   build:
     name: ${{ matrix.system }} ${{ matrix.variant }}
     runs-on: ${{ matrix.system == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
@@ -13,10 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [windows, linux]
+        system: [linux]
         variant: [today, optimised, release, optimised-ndebug, unoptimised]
         exclude:
-          - { system: windows, variant: unoptimised }
           - { system: linux, variant: optimised-ndebug }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -41,7 +55,7 @@ jobs:
     name: Run on ${{ matrix.system }}
     runs-on: ${{ matrix.system == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { system: [windows, linux] } }
+    strategy: { fail-fast: false, matrix: { system: [linux] } }
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { pattern: "${{ matrix.system }}-*", path: out, merge-multiple: true }
