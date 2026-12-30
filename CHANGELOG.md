@@ -6,7 +6,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Changed:
 
-- **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a tenth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)).
+- **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
 - **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
 - Every library is built once more by the first build.
