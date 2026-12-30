@@ -89,6 +89,9 @@ std::string git_install_help() {
 namespace {
 
 std::string clean_stderr_line(std::string_view line) {
+  if (line.ends_with('\r')) { // ssh ends its lines so
+    line.remove_suffix(1);
+  }
   // Progress lines use carriage returns to overwrite themselves; keep only the final segment.
   const std::size_t cr = line.rfind('\r');
   if (cr != std::string_view::npos) {
@@ -107,6 +110,7 @@ std::string clean_stderr_line(std::string_view line) {
 // `fatal:` or `error:` line over progress or remote banner lines.
 std::string git_error_reason(std::string_view stderr_text, int exit_code) {
   std::string first_non_empty;
+  std::string previous;
   while (!stderr_text.empty()) {
     const std::size_t nl = stderr_text.find('\n');
     const std::string_view raw = stderr_text.substr(0, nl);
@@ -121,11 +125,16 @@ std::string git_error_reason(std::string_view stderr_text, int exit_code) {
     for (const std::string_view prefix : {"fatal: ", "error: "}) {
       if (cleaned.starts_with(prefix)) {
         const std::string detail = clean_stderr_line(std::string_view(cleaned).substr(prefix.size()));
+        // What ssh said is in the line before: "Host key verification failed."
+        if (detail == "Could not read from remote repository" && !previous.empty()) {
+          return detail + ": " + previous;
+        }
         if (!detail.empty()) {
           return detail;
         }
       }
     }
+    previous = cleaned;
   }
   if (!first_non_empty.empty()) {
     return first_non_empty;

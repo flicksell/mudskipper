@@ -1003,6 +1003,29 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
   }
 }
 
+TEST_CASE("network_help says what to do when the server or a proxy says no") {
+  // A network that shows its own certificate: OpenSSL's words in curl and git, and GnuTLS's.
+  for (const char* reason :
+       {"curl: (60) SSL certificate problem: self-signed certificate in certificate chain",
+        "unable to access 'https://x/': SSL certificate problem: self signed certificate in "
+        "certificate chain",
+        "unable to access 'https://x/': server certificate verification failed. CAfile: "
+        "/etc/ssl/certs/ca-certificates.crt CRLfile: none"}) {
+    CAPTURE(reason);
+    const std::string help = mud::network_help(reason);
+    CHECK(help.find("CURL_CA_BUNDLE") != std::string::npos);
+    CHECK(help.find("git config --global http.sslCAInfo <file>") != std::string::npos);
+  }
+  CHECK(mud::network_help("curl: (22) The requested URL returned error: 429").find("later") !=
+        std::string::npos);
+  CHECK(mud::network_help("curl: (22) The requested URL returned error: 401").find("~/.netrc") !=
+        std::string::npos);
+  for (const char* reason : {"unable to access 'https://x/': The requested URL returned error: 403",
+                             "unable to access 'https://x/': CONNECT tunnel failed, response 403"}) {
+    CHECK(mud::network_help(reason).find("refuses") != std::string::npos);
+  }
+}
+
 TEST_CASE("network_help knows a connection that broke off, in the words of every curl") {
   for (const char* reason :
        {"curl: (18) transfer closed with 430 bytes remaining to read",
