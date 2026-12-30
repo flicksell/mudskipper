@@ -20,6 +20,7 @@ class Guides(unittest.TestCase):
                                    "--offline", *pages], capture_output=True, encoding="utf-8", errors="replace")
         self.assertEqual(done.returncode, 0, msg=f"\n{done.stdout}\n{done.stderr}")
 
+    @unittest.skipIf(sys.platform == "win32", "takes three minutes there: guides.yml plays it")
     def test_troubleshooting(self):
         self.play("docs/troubleshooting.md")
 
