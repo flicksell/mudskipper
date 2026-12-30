@@ -11,7 +11,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
-std::uint64_t containers(int rounds);
 namespace {
 using Clock = std::chrono::steady_clock;
 double since(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
@@ -83,7 +82,4 @@ int main() {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   physics();
   textures();
-  const auto start = Clock::now();
-  const auto sum = containers(20);
-  std::printf("containers %.1f ms (%llu)\n", since(start), (unsigned long long)sum);
 }
