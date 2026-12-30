@@ -148,7 +148,7 @@ root = "build"
 run = ["--bin", "i2pd", "--", "--version"]
 setup = { windows = [
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows boost-program-options boost-asio boost-property-tree boost-date-time boost-foreach openssl zlib",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows boost-atomic boost-filesystem boost-program-options boost-asio boost-property-tree boost-date-time boost-foreach openssl zlib",
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ], macos = [
   "brew install -q boost openssl@3 miniupnpc",
