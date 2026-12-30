@@ -24,6 +24,7 @@
 #if defined(__APPLE__)
 #include <sys/attr.h>
 #include <sys/clonefile.h>
+#include <sys/mount.h>
 #endif
 #if defined(__linux__)
 #include <fcntl.h>
@@ -286,6 +287,33 @@ std::filesystem::path case_on_disk(const std::filesystem::path& path) {
 #endif
 }
 
+#ifdef __APPLE__
+namespace {
+
+// Whether macOS keeps the attributes of a file in `folder`, or where it will be, in a second file
+// beside it, as on exFAT. It gives a file such attributes by itself, but not to every program's.
+bool writes_companions(std::filesystem::path folder) {
+  std::error_code error;
+  while (!std::filesystem::exists(folder, error) && folder.has_relative_path()) {
+    folder = folder.parent_path();
+  }
+  struct statfs disk {};
+  if (::statfs(folder.c_str(), &disk) != 0 || std::string_view(disk.f_fstypename) == "apfs" ||
+      std::string_view(disk.f_fstypename) == "hfs") {
+    return false;
+  }
+  const std::string name = "mud-probe-" + std::to_string(::getpid());
+  if (!write_file(folder / name, "")) {
+    return false;
+  }
+  const bool written = std::filesystem::exists(folder / ("._" + name), error);
+  std::filesystem::remove(folder / name, error);
+  return written;
+}
+
+} // namespace
+#endif
+
 Result<std::filesystem::path> home_dir() {
 #ifdef _WIN32
   const std::string_view parent_variable = "LOCALAPPDATA";
@@ -318,6 +346,15 @@ Result<std::filesystem::path> home_dir() {
          (normal.filename().empty() || normal.filename() == ".")) {
     normal = normal.parent_path(); // "/a/b/" or "/a/b/." -> "/a/b"
   }
+#ifdef __APPLE__
+  if (static const bool companions = writes_companions(normal); companions) {
+    return fail(std::string(names::tool) + " cannot keep its files in " + normal.string() +
+                    ": macOS writes a file of its own (`._<name>`) beside each file on that disk, "
+                    "and CMake reads those too",
+                "set " + std::string(names::env_home) +
+                    " to a folder on a disk with the format APFS; a project may stay where it is");
+  }
+#endif
   return normal;
 }
 

@@ -2745,7 +2745,12 @@ bool downloads_outdated(const fs::path& project_root, const fs::path& hook_dir) 
 
 // "AppleClang 21.0.0 with the macOS SDK 27.3".
 std::string toolchain_text(const Compiler& compiler) {
-  return compiler.id + " " + compiler.version +
+  // CMake, which looks with a toolchain file, adds Apple's build number: 21.0.0.21000401 is 21.0.0.
+  std::string version = compiler.version;
+  if (compiler.id == "AppleClang" && std::ranges::count(version, '.') > 2) {
+    version.resize(version.rfind('.'));
+  }
+  return compiler.id + " " + version +
          (this_os() == Os::macos && !compiler.sdk_version.empty()
               ? " with the macOS SDK " + compiler.sdk_version
               : "");
