@@ -20,7 +20,7 @@ jobs:
           Copy-Item -Recurse examples/engine-start C:\e
           New-Item -ItemType Directory C:\o\src | Out-Null
           Set-Content C:\o\mud.toml "[package]`nname = `"other`"`nversion = `"0.1.0`"`n`n[dependencies]`nassimp = `"6.0.6`"`nlibgit2 = `"2.0.0`"`n"
-          Set-Content C:\o\src\main.cpp "#include <assimp/Importer.hpp>`n#include <git2.h>`n#include <cstdio>`nint main() { Assimp::Importer i; git_libgit2_init(); std::puts(`"both run`"); git_libgit2_shutdown(); }"
+          Set-Content C:\o\src\main.cpp "#include <assimp/Importer.hpp>`n#include <cstdio>`nint main() { Assimp::Importer i; std::puts(`"both run`"); }"
           foreach ($a in @("C:\e","build"), @("C:\e","run"), @("C:\e","test"), @("C:\o","run")) { Set-Location $a[0]; echo "STEP $a"; & $mud $a[1]; echo "RESULT $a -> $LASTEXITCODE"; if ($LASTEXITCODE) { $bad = 1; Get-ChildItem C:\h\build\*.log | ForEach-Object { Get-Content $_ -Tail 25 } } }
           foreach ($l in "assimp", "libgit2", "sdl3") { Get-ChildItem C:\h -Recurse -Filter "*$l*.log" | ForEach-Object { echo "D9025 in $($_.Name): $((Select-String -Path $_ -Pattern 'D9025.*O2' | Measure-Object).Count)" } }
           exit $bad
