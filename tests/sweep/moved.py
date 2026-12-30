@@ -254,11 +254,11 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
         return said
 
     def worse(said: dict) -> str:
-        before = result["checks"]
+        before = {} if "test" not in said else result["checks"]
         if before.get("test") == "pass" and said.get("test") != "pass" or \
                 said.get("passed", 0) < before.get("passed", 0):
             return f"tests: {said.get('passed', said.get('test'))}, before {before.get('passed', 'pass')}"
-        if before.get("run") == "pass" and said.get("run") != "pass":
+        if result["checks"].get("run") == "pass" and said.get("run") != "pass":
             return "its program does not run"
         return ""
 

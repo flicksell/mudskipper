@@ -640,10 +640,19 @@ class MoveOver(MudTestCase):
                 " NO_DEFAULT_PATH)\n  endforeach()\n"
                 f"  find_path(OPENSSL_INCLUDE_DIR openssl/ssl.h PATHS \"{prefix}/include\""
                 " NO_DEFAULT_PATH)\n"
-                "  _find_package(${name} ${ARGN})\nendmacro()\n"})
-        env["CMAKE_TOOLCHAIN_FILE"] = str(tools / "vcpkg.cmake")
-        project = self.make_project("app", {
-            "CMakeLists.txt": HEAD + "find_package(OpenSSL REQUIRED)\n" + APP +
+                f"  set(OPENSSL_ROOT_DIR \"{prefix}\")\n"
+                "  _find_package(${name} ${ARGN})\n  unset(OPENSSL_ROOT_DIR)\nendmacro()\n"})
+        ways = {"toolchain": ("CMAKE_TOOLCHAIN_FILE", str(tools / "vcpkg.cmake"), ""),
+                # As Homebrew's openssl@3 is named, by the user or by the project.
+                "environment": ("OPENSSL_ROOT_DIR", prefix, ""),
+                "project": ("OTHER", "", f'set(OPENSSL_ROOT_DIR "{prefix}")\n')}
+        for way, (variable, value, line) in ways.items():
+            with self.subTest(way):
+                self.moves_seal(way, {**env, variable: value}, line)
+
+    def moves_seal(self, way, env, line):
+        project = self.make_project(way, {
+            "CMakeLists.txt": HEAD + line + "find_package(OpenSSL REQUIRED)\n" + APP +
                               "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
             "main.cpp": "#include <openssl/ssl.h>\n#include <cstdio>\n"
                         "int main() { std::printf(\"%d\\n\", seal_origin()); }\n"})
