@@ -225,7 +225,7 @@ def dependencies(guide):
             guide.new()
             guide.play()
         elif heading == "Add a library from somewhere else":
-            guide.leave("the README of a fork that is somebody's own")
+            guide.leave("a fork that is somebody's own")
         elif heading == "Change how a library is built":
             if guide.small:
                 guide.leave("Drogon takes minutes to build")
