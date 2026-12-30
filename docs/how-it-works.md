@@ -56,18 +56,20 @@ On Windows, in PowerShell, `-Force` is needed for the same reason:
 Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud\src"
 ```
 
-`mud doctor` prints the size of the folder.
+`mud doctor` prints the size of the folder and of its parts.
 
-### Move it to another disk
+### Move the folder
 
-Move the folder and set [`MUD_HOME`](environment.md) to the new place. The libraries in it are used from there, and each project is configured once more at its next build. On Windows, `robocopy` also moves read-only files to another drive:
+To keep the folder on another disk, move it and set [`MUD_HOME`](environment.md) to the new place, in the start-up file of your shell. Nothing is downloaded or built again. A program with a [shared library](dependencies.md#use-a-shared-library) starts again after the next `mud build`. On macOS the disk has to have the format APFS; exFAT does not work, but a project may be on such a disk.
+
+On Windows, in PowerShell, `robocopy` also moves the read-only files to another drive:
 
 ```powershell
 robocopy "$env:LOCALAPPDATA\mud" D:\mud /E /MOVE
 [Environment]::SetEnvironmentVariable('MUD_HOME', 'D:\mud', 'User')
 ```
 
-Then open a new terminal. Keep the folder on a disk of this machine. A network drive with a letter works, but slowly, since the folder holds thousands of small files; a path such as `\\server\share\mud` does not work.
+Then open a new terminal. A network drive with a letter works, but slowly, since the folder holds thousands of small files; a path such as `\\server\share\mud` does not work.
 
 ## How a library is built
 

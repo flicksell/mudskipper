@@ -3,6 +3,8 @@ description = "Google's C++ library: strings, containers, time, synchronization,
 licence = "Apache-2.0"
 categories = ["Utilities"]
 git = "https://github.com/abseil/abseil-cpp"
+# Upstream calls each LTS release, 20260817, a new major version: https://abseil.io/about/compatibility
+breaks-at = 1
 
 find = ["absl"]
 targets = ["absl::strings"]

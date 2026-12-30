@@ -63,6 +63,20 @@ class WindowsConsole(MudTestCase):
         shown = self.show("chcp 850 >nul & mud run", proj)
         self.assertIn("page=850", shown.text, msg=repr(shown))
 
+    def test_a_link_command_that_goes_into_a_file_finds_the_objects_in_such_a_folder(self):
+        # Too long for a command line: the linker reads the file in the machine's code page.
+        if self.cmake_version() < (4, 2):
+            self.skipTest("CMake before 4.2 cannot be told the name of an object")
+        parts = {f"parts/a_source_with_a_long_name_{at}.cpp": f"int part{at}() {{ return {at}; }}\n" for at in range(120)}
+        table = '\n[[bin]]\nname = "app"\nmain = "src/main.cpp"\nsources = ["parts/*.cpp"]\n'
+        for name, folder in (("large", self.app(dependencies=table, **parts)), ("R&D é", self.tmp / "R&D é")):
+            if not folder.exists():
+                folder.mkdir()
+                self.assertOk(self.mud("init", "--name", "small", cwd=folder))
+            ran = self.mud("run", cwd=folder)
+            self.assertOk(ran)
+            self.assertIn("Building CXX object src\\main.cpp.obj\n", ran.err, msg=f"{name}: {ran!r}")
+
     def test_a_header_in_such_a_folder_is_seen_to_change_and_not_to_change(self):
         proj = self.app()
         self.assertIn("value=1", self.show("mud run", proj).text)

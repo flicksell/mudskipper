@@ -33,24 +33,6 @@ scoop install mud
 
 `brew upgrade mud` and `scoop update mud` take a newer version. Use one of the three ways, not two: the `mud` that comes first on your `PATH` is the one that runs.
 
-### Uninstall
-
-`brew uninstall mud` and `scoop uninstall mud` remove the program. The script prints its own line for it. The libraries and tools that `mud` has downloaded and built are in a folder of their own, which a package manager leaves there. On macOS and Linux:
-
-```sh
-chmod -R u+w ~/.mud && rm -rf ~/.mud
-```
-
-On Windows, in PowerShell:
-
-```text
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud"
-```
-
-If you have set `MUD_HOME`, delete that folder instead, and the variable. The script's folder stays on your `PATH`, where it does no harm. Each project keeps its `.mud/` until you delete it.
-
-### Compiler and git
-
 You also need a C++ compiler and git:
 
 | System | Command |
@@ -76,11 +58,31 @@ ok    xcode     /Library/Developer/CommandLineTools, macOS SDK 27.3
 ...
 ok    git       2.54.0 (Apple Git-157), /usr/bin/git
 ...
-ok    index     built into mud, 381 libraries, as old as this mud binary: today
+ok    index     built into mud, 382 libraries, as old as this mud binary: today
 ok    network   github.com answers
 ```
 
 A line that starts with `warn` or `fail` says what to install.
+
+### Upgrade and uninstall
+
+Run the script again to upgrade, or `brew upgrade mud` or `scoop update mud`. Your projects and `mud.lock` stay as they are. A new version may build every library once more, and says so.
+
+To uninstall, remove the program and [`mud`'s folder](how-it-works.md#the-store), which holds the libraries and tools of all projects. No package manager removes that folder. On macOS and Linux:
+
+```sh
+chmod -R u+w ~/.mud && rm -rf ~/.mud
+rm ~/.local/bin/mud         # or: brew uninstall mud
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud"
+Remove-Item "$env:USERPROFILE\.local\bin\mud.exe"    # or: scoop uninstall mud
+```
+
+If you have set `MUD_HOME`, delete that folder instead, and the variable. What is left are the `.mud/` folders in your projects, which `mud clean` empties. The folder of the program stays on your `PATH`, where it does no harm.
 
 ## Create a project
 
@@ -100,6 +102,8 @@ $ mud run
 Hello from hello!
 ```
 
+On Windows the program is `hello.exe`, and there is one step more: `mud-no-window.cpp`, a small file of `mud`'s own. With it, a program that fails ends with its message and opens no window.
+
 `mud` uses a CMake and a Ninja of its own, downloaded the first time it builds anything. `isolated` says that the build took nothing from your machine but the compiler and the system's own libraries, so it does not depend on what else is installed. [Projects with their own CMake files](adopting.md) can also take libraries from the machine, and their last line then says so.
 
 `mud new` made these files:
@@ -111,11 +115,11 @@ Hello from hello!
 | `.gitignore` | Keeps `.mud/` and `compile_commands.json` out of git |
 | `AGENTS.md` | A short note on how the project is built and changed. `mud new --no-agents` leaves it out |
 
-Everything `mud` generates goes into `.mud/`.
+Everything `mud` generates goes into `.mud/`, but for `compile_commands.json`, which editors read.
 
 ## Add a library
 
-`mud search <text>` looks a library up in the index, and `mud add` adds it, or several at once:
+`mud search <text>` looks a library up in the [index](index.md#five-words-you-will-meet), the list of libraries that `mud` knows by name, and `mud add` adds it, or several at once:
 
 ```mud
 $ mud add fmt

@@ -2,18 +2,18 @@
 
 A settings window in Dear ImGui, with `glfw` for the window and OpenGL 3 for the drawing.
 
+On Linux, GLFW needs the headers of the window system to build. On Debian and Ubuntu:
+
+```sh
+sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
+```
+
 `mud run` opens the window; close it to stop. `--headless` builds the same interface in memory, without a window:
 
 ```mud
 $ mud run -- --headless
 ...
 Dear ImGui 1.93.1, GLFW 3.5: a frame of more than 100 vertices
-```
-
-On Linux, GLFW needs the headers of the window system to build. On Debian and Ubuntu:
-
-```sh
-sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
 ```
 
 Look at:

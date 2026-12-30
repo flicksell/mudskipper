@@ -24,9 +24,9 @@ std::uintmax_t content_length(std::string_view headers);
 Result<Captured> capture_curl(Command curl);
 
 // What to do about `reason`, a failure curl or git gives, when it is that the network cannot be
-// reached, that a proxy asks for a password, that the server refuses for now, or that a certificate is
-// not trusted or none is there to check a server with (a container image without
-// `ca-certificates`); else empty.
+// reached, that this machine has no certificates to check a server with (a container image
+// without `ca-certificates`) or does not trust the one it got, that a proxy asks for a password, or
+// that the server or a proxy refuses; else empty.
 std::string network_help(std::string_view reason);
 
 // What an archive is, by its first bytes, whatever its name: a NuGet package (.nupkg) is a zip

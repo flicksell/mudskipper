@@ -227,7 +227,7 @@ ok    xcode     /Library/Developer/CommandLineTools, macOS SDK 27.3
 ok    cmake     4.5.1, managed, /Users/me/.mud/tools/cmake-4.5.1/...
 ok    ninja     1.13.2, managed: downloaded by the first build
 warn  git       not found: needed for libraries with a git source; fix: xcode-select --install
-ok    home      /Users/me/.mud, writable, 2.1 GB (build/ 0 bytes); deleting its build/, src/ or store/ frees space, and builds make again what they need
+ok    home      /Users/me/.mud, writable, 2.1 GB (store/ 1.4 GB, src/ 412.6 MB, tools/ 256.1 MB, build/ 0 bytes); deleting its build/, src/ or store/ frees space, and builds make again what they need
 ok    index     built into mud, 144 libraries, as old as this mud binary: 12 days ago
 ok    network   github.com answers
 ```
@@ -240,9 +240,9 @@ ok    network   github.com answers
 | `cmake`, `ninja` | `MUD_CMAKE`, `MUD_NINJA`, or the managed tool: its version and path, or that the first build downloads it; on a system without glibc the system's own ([toolchain.md](toolchain.md), "Managed tools"). Nothing is downloaded | The system has none, where the download cannot run. The variable names no executable file, or a program whose `--version` does not answer like the tool; a `MUD_CMAKE` older than 3.28 |
 | `git` | `git` on `PATH` and its version | Never: missing is `warn`, with the install command of [store.md](store.md), and so is one that does not run (macOS' `/usr/bin/git` without the developer tools) |
 | `perl` (Windows) | `perl` on `PATH`, which OpenSSL's build and other `commands` recipes run there ([backends.md](backends.md)) | Never: missing is `warn`, with `winget install StrawberryPerl.StrawberryPerl` |
-| `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `build/` folder, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | A file cannot be written in it, or, before it exists, in the folder it would be made in |
+| `home` | The per-user folder: whether it exists, is writable, and its size on disk with that of its `store/`, `src/`, `tools/` and `build/`, and how to free space (deleting `build/`, `src/` or `store/` there, [store.md](store.md), "Layout"; `mud` never deletes store entries itself) | A file cannot be written in it, or, before it exists, in the folder it would be made in. Something in it, down to an entry of `store/` or `src/`, belongs to another user. On macOS, its disk is one where the system keeps a file `._<name>` beside each file (exFAT), which CMake would read |
 | `index` | The index, loaded as every command loads it: where it comes from (the copy fetched from `MUD_INDEX`'s source with its commit, built in, or the folder `MUD_REGISTRY` names), how many libraries, and its age (when it was fetched, the `mud` binary's, or the newest file's in that folder). Nothing is fetched | It does not load. A fetched copy that does not load, in whose place the built-in index answers, is `warn` |
-| `network` | Whether `https://github.com` answers `curl` within 5 seconds, and what `curl` says when it does not | Never: no answer is `warn` |
+| `network` | Whether `https://github.com` answers `curl` within 5 seconds, with a certificate it trusts, or else what `curl` says; and whether git reads the repository of the index there: git has a proxy, certificates and rewritten addresses of its own | Never: no answer is `warn` |
 
 - Nothing is written but a probe file in the per-user folder, or in the nearest folder above it that exists, which is deleted at once, and what compiler detection caches there under `toolchain/` ([toolchain.md](toolchain.md)); the `home` check looks at the folder before that. Nothing is downloaded or built. No project is needed.
 - When a check fails, the last line is the error ``building is not possible until the checks marked `fail` are fixed`` on stderr, and the exit code is 1. Otherwise it is 0, `warn` included.
@@ -341,8 +341,8 @@ error: <message>
 
 The message is one line, starts lower-case and has no trailing full stop. The help line is omitted when there is nothing useful to say. A suggestion ("did you mean `warnings`?") goes on the help line: for a mistyped key, command, flag, help topic or dependency, the known name within two edits of it.
 
-- `mud.toml` is named from the current folder when it is in it or below (`mud.toml:7: ...`), else by its whole path.
-- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection; if you use a proxy, check HTTPS_PROXY too`, unless the error has another. A proxy that asks for a password (407), a server that refuses for now (403, 429), a certificate that is not trusted and a connection that broke off each have a help of their own (`network_help` in `src/util/fetch.cpp`). On Windows a `curl` that fails because no list of revoked certificates can be had is run once more with `--ssl-revoke-best-effort`, which is how git asks.
+- `mud.toml` and `mud.lock` are named from the current folder when they are in it or below (`mud.toml:7: ...`), else by their whole path.
+- When a download, a fetch or a check with a repository fails because the network cannot be reached, the help is `check the network connection; if you use a proxy, check HTTPS_PROXY too`, unless the error has another. So a certificate that is not trusted has one that names `CURL_CA_BUNDLE` and git's `http.sslCAInfo`, and the answers 401, 403 and 429, a proxy that asks for a password (407) and a connection that broke off have theirs (`network_help` in `src/util/fetch.cpp`). On Windows, whose `curl` reads certificates from Windows alone, the first names Windows' store and git's `schannel`. A `curl` that fails there because no list of revoked certificates can be had is run once more with `--ssl-revoke-best-effort`, which is how git asks. For a failure over ssh, the reason ends in what ssh said.
 - When a native package does not build because a header or a library is not found, and a library of the index has it that is no dependency yet, the help is ``` `fmt/format.h` belongs to `fmt`: mud add fmt ```.
 
 ### Warnings

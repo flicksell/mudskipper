@@ -8,6 +8,7 @@
 #include "util/fs.hpp"
 
 using mud::disk_full;
+using mud::deps::missing_modules;
 using mud::deps::unfetched_submodule;
 
 namespace {
@@ -104,4 +105,14 @@ TEST_CASE("a program for another system that was started here") {
   CHECK(foreign_program("'tc-writer' is not recognized as an internal or external command,\r\n", ninja));
   CHECK_FALSE(foreign_program("'perl' is not recognized as an internal or external command,\r\n", ninja));
   CHECK_FALSE(foreign_program("/bin/sh: 1: writer: not found\n", ninja));
+}
+
+TEST_CASE("the pkg-config modules a configure stopped for") {
+  CHECK(missing_modules("-- Checking for module 'zlib'\n"
+                        "CMake Error at FindPkgConfig.cmake:1250 (message):\n"
+                        "  The following required packages were not found:\n\n"
+                        "   - zlib>=1.2\n   - libpng\n\n"
+                        "Call Stack (most recent call first):\n   - no module\n") ==
+        std::vector<std::string>{"zlib", "libpng"});
+  CHECK(missing_modules("   - zlib\n").empty());
 }

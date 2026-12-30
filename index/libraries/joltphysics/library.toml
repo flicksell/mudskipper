@@ -3,6 +3,8 @@ description = "3D rigid-body physics and collision detection for games"
 licence = "MIT"
 categories = ["Game development"]
 git = "https://github.com/jrouwe/JoltPhysics"
+# Docs/APIChanges.md lists what breaks from 5.6 to 5.7.
+breaks-at = 2
 
 find = ["Jolt"]
 subdir = "Build"

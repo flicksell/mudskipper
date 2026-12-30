@@ -237,7 +237,7 @@ class InterruptedTest(MudTestCase):
             result = self.mud(command, cwd=proj)
             self.assertExit(result, 2)
             error, hint = self.assertErrorFormat(result, require_help=True)
-            self.assertIn("mud.lock:1: git left a merge conflict here", error)
+            self.assertTrue(error.startswith("error: mud.lock:1: git left a merge conflict here"), msg=error)
             self.assertIn("git checkout --ours mud.lock", hint)
 
     @unittest.skipIf(AS_ROOT or sys.platform == "win32", "no permission stops root, or a folder there")

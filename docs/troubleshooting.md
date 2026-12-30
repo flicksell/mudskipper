@@ -90,7 +90,7 @@ error: git tracks files in .mud/ of this project, such as `.mud/lock`: mud uses 
 ### A merge conflict in `mud.lock`
 
 ```text
-error: mud.lock:4: git left a merge conflict here, which is not resolved
+error: mud.lock:5: git left a merge conflict here, which is not resolved
   help: take one side whole with `git checkout --ours mud.lock` (or `--theirs`), then build: mud adds the pins it lacks
 ```
 
@@ -121,8 +121,10 @@ error: cannot write C:\work\app\.mud\build\dev\build.ninja: the process cannot a
 
 ```text
 error: configuring `app` failed
-  help: the folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
+  help: the build folder's path has 195 characters, and the files that CMake makes in it have about 100 more, but Windows' programs stop at 260: use a folder with a shorter path, such as one below C:\src
 ```
+
+**Cause:** the build folder is `.mud\build\dev` in the project's folder, and Windows' programs refuse a longer path.
 
 **Fix:** move the project to a folder with a shorter path: under 145 characters, CMake's check of the compiler has the room it needs (with `--toolchain`, whose build folder is deeper, keep it shorter still). The compiler keeps to this limit also where Windows itself is set to allow longer paths. When the path is below `%LOCALAPPDATA%\mud`, set `MUD_HOME` to a short folder, such as `C:\mud`.
 
@@ -137,12 +139,11 @@ error: the path of the project has a `;`, at which CMake cuts it in two: /home/a
 
 ### A project on a network share
 
-```text
-error: the project is on a network share: \\server\work\app, where Windows' cmd.exe, which runs steps of the build, cannot work
-  help: give the share a drive letter and build there: `net use S: \\server\work`, or in cmd.exe `pushd \\server\work\app`
-```
+**Message:** `the project is on a network share: <folder>`
 
-**Fix:** do that. `MUD_HOME` cannot be such a path either: keep it on a disk of this machine.
+**Cause:** the path begins with `\\server\share`. CMake and Ninja start Windows' `cmd.exe` for steps of a build, and that cannot work in such a folder.
+
+**Fix:** give the share a drive letter, with `net use S: \\server\share` or, in `cmd.exe`, with `pushd`, and build there. `MUD_HOME` cannot be such a path either: keep it on a disk of this machine.
 
 ### The project builds from old files
 
@@ -235,7 +236,7 @@ error: `fmt`: tag `99.9` not found in https://github.com/fmtlib/fmt
 
 **Cause:** the tag was moved, the branch was rewritten, or somebody edited `mud.lock`.
 
-**Fix:** find out which. Then `mud update <name>` pins what the repository has now.
+**Fix:** find out which. Then `mud update <name>` pins what is there now.
 
 ### A URL with a password
 
@@ -266,25 +267,28 @@ error: `zlib`: cannot download https://example.com/zlib.tar.gz: curl: (28) Opera
 
 ### Behind a proxy
 
-```text
-error: cannot download https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip: curl: (6) Could not resolve host: github.com
-  help: check the network connection; if you use a proxy, check HTTPS_PROXY too
-```
+**Message:** `Could not resolve host: github.com`, though a browser finds it, or `The requested URL returned error: 407`
 
 **Cause:** `mud` downloads with `git` and `curl`, which do not know the proxy that is set in Windows or macOS.
 
-**Fix:** set `HTTPS_PROXY`, for example to `http://proxy.example.com:8080`. When the proxy asks for a name and a password (`error: 407`), write `http://<name>:<password>@proxy.example.com:8080`, with `%40` for an `@` in them and `%25` for a `%`.
+**Fix:** set `HTTPS_PROXY`, for example to `http://proxy.example.com:8080`. 407 means that the proxy asks for a name and a password: write `http://<name>:<password>@proxy.example.com:8080`, with `%40` for an `@` in them and `%25` for a `%`.
 
-When the error is about a certificate, the proxy replaces certificates with its own. Install the company's certificate authority on the machine. On Windows, `git config --global http.sslBackend schannel` has git use it too.
-
-### GitHub refuses with 403 or 429
+### A certificate is not trusted
 
 ```text
-error: `zlib`: cannot fetch https://github.com/madler/zlib: unable to access 'https://github.com/madler/zlib/': The requested URL returned error: 429
-  help: the server refuses for now, as GitHub does after many requests from one address: wait some minutes and try again; if it stays so, check that you may read that address
+error: `zlib`: cannot fetch https://github.com/madler/zlib: unable to access 'https://github.com/madler/zlib/': SSL certificate problem: self signed certificate in certificate chain
+  help: this machine does not trust the certificate it was shown: on a network that puts its own in place of the server's, set CURL_CA_BUNDLE to the file with that network's certificate, and run `git config --global http.sslCAInfo <file>` for git
 ```
 
-**Fix:** wait, then run the command again. Libraries that are built already need no network. On a build server, [keep the store in a cache](continuous-integration.md#what-to-cache).
+**Cause:** the network of a company or a school reads encrypted traffic, and shows a certificate of its own for every server. `mud` downloads with `curl` and with `git`, and each has its own list of certificates.
+
+**Fix:** ask for the file with that certificate (`.pem` or `.crt`) and give it to both, as `help` says. On Linux you can add it to the system instead, which both read: on Debian and Ubuntu, copy it to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. On Windows, install it as a trusted root certification authority, and run `git config --global http.sslBackend schannel`, with which git reads the certificates of Windows as `curl` does. `mud doctor` then says `github.com answers`.
+
+### The server refuses
+
+**Message:** `The requested URL returned error: 403`, `401` or `429`
+
+**Fix:** 429 means too many requests: wait some minutes. GitHub may answer 403 to those as well. Libraries that are built already need no network, so [keep the store in a cache](continuous-integration.md#what-to-cache) on a build server. Otherwise 401 and 403 mean that the server wants a [login](dependencies.md#private-repositories), or that a proxy does not let you through.
 
 ### `checksum mismatch`
 
@@ -377,15 +381,11 @@ error: `mk` would be built with the `commands` recipe of its own mud-package.tom
 
 ### A library in the store is damaged
 
-```text
-LINK : fatal error LNK1123: failure during conversion to COFF: file invalid or corrupt
-error: building `app` failed
-  help: a library in the store is damaged: delete C:\Users\ada\AppData\Local\mud\store\fmt-ffc11ff1cc87fff6 and build again, which makes it anew; on a build server, delete its cache
-```
+**Message:** `a library in the store is damaged: delete <folder> and build again`
 
-**Cause:** a file changed and kept its size, which `mud` does not notice. A failing disk does that, or an interrupted copy.
+**Cause:** the linker cannot read a library that kept its size, which `mud` does not notice. A failing disk does that, or an interrupted copy. A file that is gone or cut short is made again without a question.
 
-**Fix:** delete the folder that `help` names.
+**Fix:** delete the folder that `help` names. On a build server, [delete the cache](continuous-integration.md#when-the-cache-is-damaged).
 
 ## Existing CMake projects
 
@@ -469,6 +469,14 @@ error: building `p1` failed
 **Cause:** code for the DLL runtime (`/MD`) and for the static one (`/MT`) is linked together, or debug with release.
 
 **Fix:** set [`msvc-runtime`](manifest.md#build) for the whole project. In a CMake project, give all targets that link libraries the same runtime.
+
+### `LNK1104` for a library that is there
+
+``LINK : fatal error LNK1104: cannot open file``, and then the path of a library in `mud`'s folder. A letter such as the `é` of `C:\Users\José` can look wrong in it.
+
+**Cause:** on Windows, a long link command goes into a file, in which the linker does not read such letters as they were written. It happens in larger projects, when the name of the user, and so the path of `mud`'s folder, has one.
+
+**Fix:** set `MUD_HOME` to a folder whose path has plain English letters only, such as `C:\mud`. The project's own folder can have any letters.
 
 ### `was ended by`
 

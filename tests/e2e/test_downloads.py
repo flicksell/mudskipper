@@ -3,7 +3,10 @@ configure". The configure runs offline; a download that gives its hash is fetche
 from a local server, and any other is named in the error."""
 
 import hashlib
+import base64
 import http.server
+import os
+import tarfile
 import threading
 import unittest
 
@@ -59,6 +62,50 @@ class Downloads(MudTestCase):
 
     def cached(self):
         return self.home / "downloads" / f"sha256-{HELPER_SHA256}"
+
+    @unittest.skipIf(os.name == "nt", "HOME is not where curl looks on Windows")
+    def test_a_private_archive_is_fetched_with_the_login_of_netrc(self):
+        archive = self.tmp / "lib.tar.gz"
+        source = self.make_project("private-lib", {"CMakeLists.txt": "project(private-lib C)\n"})
+        with tarfile.open(archive, "w:gz") as packed:
+            packed.add(source, "private-lib")
+        login = "Basic " + base64.b64encode(b"ada:secret").decode()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                known = self.headers.get("Authorization") == login
+                body = archive.read_bytes() if known else b""
+                self.send_response(200 if known else 401)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        url = f"http://127.0.0.1:{server.server_port}/lib.tar.gz"
+        proj = self.make_project("app", {"mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n'})
+        env = {**self.env(), "HOME": str(self.tmp)}
+        refused = self.mud("add", "private-lib", "--url", url, cwd=proj, env=env)
+        self.assertEqual(refused.code, 1, msg=repr(refused))
+        self.assertIn("~/.netrc", refused.err)
+        (self.tmp / ".netrc").write_text("machine 127.0.0.1 login ada password secret\n", encoding="utf-8")
+        self.assertOk(self.mud("add", "private-lib", "--url", url, cwd=proj, env=env))
+
+    @unittest.skipIf(os.name == "nt", "a shell script stands in for ssh")
+    def test_what_ssh_says_is_in_the_error(self):
+        ssh = self.tmp / "ssh.sh"
+        ssh.write_text("#!/bin/sh\nprintf 'Host key verification failed.\\r\\n' >&2\nexit 255\n", encoding="utf-8")
+        ssh.chmod(0o755)
+        proj = self.make_project("app", {"mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n'})
+        env = {**self.env(), "GIT_SSH_COMMAND": str(ssh)}
+        failed = self.mud("add", "lib", "--git", "git@example.com:ada/lib.git", cwd=proj, env=env)
+        self.assertEqual(failed.code, 1, msg=repr(failed))
+        self.assertIn("Could not read from remote repository: Host key verification failed", failed.err)
 
     def test_a_download_without_a_hash_is_named_with_what_to_do(self):
         # Ogre downloads pugixml with no hash in its configure.

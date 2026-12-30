@@ -6,7 +6,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <fstream>
-#include <initializer_list>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -443,31 +442,6 @@ std::uintmax_t content_length(std::string_view headers) {
 }
 
 std::string network_help(std::string_view reason) {
-  const auto says = [&](std::initializer_list<std::string_view> signs) {
-    return std::ranges::any_of(
-        signs, [&](std::string_view sign) { return reason.find(sign) != std::string_view::npos; });
-  };
-  if (says({"returned error: 407", "response 407", "Proxy Authentication Required"})) {
-    return "the proxy asks for a name and a password: set HTTPS_PROXY to "
-           "http://<name>:<password>@<proxy>:<port>, with a character such as @ or % in them "
-           "written as %40 or %25";
-  }
-  if (says({"returned error: 429", "returned error: 403"})) {
-    return "the server refuses for now, as GitHub does after many requests from one address: wait "
-           "some minutes and try again; if it stays so, check that you may read that address";
-  }
-  if (says({"SEC_E_UNTRUSTED_ROOT", "unable to get local issuer certificate",
-            "self-signed certificate", "self signed certificate"})) {
-    std::string help = "the certificate is of an authority that this machine does not trust: when a "
-                       "proxy of your company replaces certificates, install the company's authority";
-#ifdef _WIN32
-    if (reason.find("curl: (") == std::string_view::npos) {
-      help += ", and have git use the authorities of Windows: git config --global http.sslBackend "
-              "schannel";
-    }
-#endif
-    return help;
-  }
   for (const std::string_view sign :
        {"Could not resolve host", "Couldn't resolve host", "Failed to connect", "Couldn't connect",
         "Could not connect", "Connection timed out", "Operation timed out", "Connection refused",
@@ -481,6 +455,44 @@ std::string network_help(std::string_view reason) {
     if (reason.find(sign) != std::string_view::npos) {
       return install_help_for("ca-certificates", host_os_release());
     }
+  }
+  for (const std::string_view sign :
+       {"SSL certificate problem", "certificate verification failed", "certificate verify failed",
+        "certificate signer not trusted", "unable to get local issuer certificate",
+        "SEC_E_UNTRUSTED_ROOT", "curl: (60)"}) {
+    if (reason.find(sign) != std::string_view::npos) {
+      const std::string shown = "this machine does not trust the certificate it was shown: on a "
+                                "network that puts its own in place of the server's, ";
+#ifdef _WIN32
+      // Its curl reads no file of certificates that a variable names.
+      return shown + "install that network's certificate as a trusted root of Windows, and run "
+                     "`git config --global http.sslBackend schannel` for git";
+#else
+      return shown + "set CURL_CA_BUNDLE to the file with that network's certificate, and run "
+                     "`git config --global http.sslCAInfo <file>` for git";
+#endif
+    }
+  }
+  // "returned error: 429" of curl and git, "CONNECT tunnel failed, response 403" of a proxy.
+  const auto answered = [&](std::string_view status) {
+    return reason.find("error: " + std::string(status)) != std::string_view::npos ||
+           reason.find("response " + std::string(status)) != std::string_view::npos;
+  };
+  if (answered("407")) {
+    return "the proxy asks for a name and a password: set HTTPS_PROXY to "
+           "http://<name>:<password>@<proxy>:<port>, with a character such as @ or % in them "
+           "written as %40 or %25";
+  }
+  if (answered("429")) {
+    return "the server has had too many requests from here: try again later";
+  }
+  if (answered("401")) {
+    return "the server wants a login: put it into ~/.netrc, or for a git repository into git's "
+           "credential helper";
+  }
+  if (answered("403")) {
+    return "the server or a proxy refuses this: check the address, whether it needs a login, and "
+           "HTTPS_PROXY; GitHub also answers so after too many requests: then try again later";
   }
   for (const std::string_view sign :
        // curl's numbers, since its words change between versions: a part of the file only, too slow
@@ -543,7 +555,9 @@ Result<void> download(const std::string& url, const std::filesystem::path& dest)
   curl.program = "curl";
   // Fail on HTTP errors, print nothing but errors, follow redirects. A server that does not answer,
   // or sends nothing more, is given up on: a slow one may take as long as it needs.
-  curl.args = {"-fsSL",        "--connect-timeout", "30",         "--speed-limit",
+  // The user's ~/.netrc holds the logins for private servers, as it does for git.
+  curl.args = {"-fsSL",        "--netrc-optional",
+               "--connect-timeout", "30",         "--speed-limit",
                "1",            "--speed-time",      "60",         "--output",
                temporary.string(), "--url",         url};
   auto fetched = [&] {

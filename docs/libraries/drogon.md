@@ -19,10 +19,10 @@ In Drogon's own CMake file every database, and Redis too, is available only when
 
 ```toml
 [dependencies]
-drogon = { options = { BUILD_ORM = true, BUILD_POSTGRESQL = true } }
+drogon = { options = { BUILD_ORM = true, BUILD_POSTGRESQL = true, BUILD_MYSQL = false } }
 ```
 
-and then `mud add libpq`. Drogon looks for MySQL with a CMake module of its own, which does not say what library it means, so there the client is named in Drogon's own line, with `deps = ["mariadb-connector-c"]` beside `options`.
+and then `mud add libpq`. `BUILD_MYSQL = false` is for machines that have MySQL installed, which Drogon would find. Drogon looks for MySQL with a CMake module of its own, which does not say what library it means, so there the client is named in Drogon's own line, with `deps = ["mariadb-connector-c"]` beside `options`.
 
 These settings have not been measured with the entry. What was: Drogon's own repository, with everything on, builds with `mud` on Linux, macOS and Windows with PostgreSQL, SQLite and Redis, without MySQL ([how](../notes/wrapped-projects.md#drogon-and-userver)).
 

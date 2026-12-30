@@ -495,8 +495,8 @@ def proxies(report):
         s.run("git config --show-origin --get-all http.sslBackend", code="any")
         with no_servers():
             s.note("the machine does not know the company's authority yet")
-            s.run("mud doctor", has=["install the company's authority"])
-            first(s, "hello", code=1, has=["install the company's authority"])
+            s.run("mud doctor", has=["trusted root of Windows"])
+            first(s, "hello", code=1, has=["trusted root of Windows"])
             s.note("the company puts it into the machine's store, where the browser finds it")
             subprocess.run(["certutil", "-addstore", "-f", "Root", str(authority.certificate)], check=True,
                            stdout=subprocess.DEVNULL)
@@ -525,7 +525,7 @@ def proxies(report):
                   "Set-Content $env:USERPROFILE\\_curlrc 'ssl-no-revoke'")
             proxy.answer = status
             s.run("mud doctor")
-            first(s, "hello", code=1, has=["wait some minutes"])
+            first(s, "hello", code=1, has=["try again later"])
             s.run("mud index update", code="any")
             proxy.answer = None
             s.note("GitHub answers again")
@@ -534,7 +534,7 @@ def proxies(report):
             s.note("and not again")
             s.run("mud run", has=["hello from fmt"])
             s.run("mud add zlib")
-            s.run("mud build", code=1, has=["wait some minutes"])
+            s.run("mud build", code=1, has=["try again later"])
             s.run("mud update")
             s.run("mud add tinymath --git https://github.com/flicksell/tinymath --tag v1", code="any")
             s.run("mud add tinymath --url https://github.com/flicksell/tinymath/archive/v1.tar.gz", code="any")
@@ -966,7 +966,7 @@ def housekeeping(report):
         s.run("mud build --release")
         s.run("mud -C ../hello build")
         s.run("mud -C ../packed build")
-        moving, setting = commands_of("docs/how-it-works.md", "### Move it to another disk")
+        moving, setting = commands_of("docs/how-it-works.md", "### Move the folder")
         s.run(moving.replace("D:", drive) + " | Select-Object -Last 12", code="any")
         if store.exists():
             s.problem(moving, f"leaves {store} there")

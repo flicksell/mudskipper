@@ -28,8 +28,8 @@ Use `--branch <name>` or `--rev <40-character commit>` in place of `--tag`, or n
 ## From an archive
 
 ```mud
-$ mud add tinymath --url https://example.com/tinymath-1.0.0.tar.gz
-      Adding tinymath to dependencies
+$ mud add tinyjson --url https://example.com/tinyjson-1.0.0.tar.gz
+      Adding tinyjson to dependencies
 ```
 
 `mud` downloads the archive once and writes its SHA-256 into `mud.toml`; pass `--sha256 <hash>` to give the hash yourself. Zip files and tar files work, plain or compressed with gzip, bzip2, xz or zstd. A single folder at the top of the archive is stripped.
@@ -67,7 +67,7 @@ options = { GREETER_WITH_ICU = false, GREETER_INSTALL = true }
 targets = ["greeter::core"]
 ```
 
-**It needs something you do not want.** Turn the feature off with the library's own CMake option, in `options`. The option's name is in the library's `CMakeLists.txt`, under `~/.mud/src/<name>-*/`.
+**It needs something you do not want.** Turn the feature off with the library's own CMake option, in `options`. The option's name is in the library's `CMakeLists.txt`, under `~/.mud/src/<name>-*/` (on Windows, `%LOCALAPPDATA%\mud\src\<name>-*\`).
 
 **It installs a shared library.**
 
@@ -100,7 +100,7 @@ Look for an option such as `MYLIB_INSTALL`. When there is none, describe the lib
 
 **A folder of it is empty.** The library uses git submodules. Name those it needs with `submodules = ["third_party/foo"]`, or use `submodules = true` for all.
 
-**It uses another library that `mud` does not notice.** Name it with `deps = ["openblas"]`.
+**It uses another library that `mud` does not notice**, for example one that it asks `pkg-config` for. Name it with `deps = ["openblas"]`.
 
 All settings are in the [manifest reference](manifest.md#settings).
 

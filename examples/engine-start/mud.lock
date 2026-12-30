@@ -40,6 +40,7 @@ version = "1.0.2"
 git = "https://github.com/spnda/fastgltf"
 tag = "v1.0.2"
 rev = "b19b9b410bfe17be11cb64819b59ad1f6a9a18e2"
+deps = ["simdjson", "simdutf"]
 
 [options]
 FASTGLTF_DOWNLOAD_SIMDJSON = false
@@ -144,6 +145,12 @@ version = "4.4.2"
 git = "https://github.com/KhronosGroup/KTX-Software"
 tag = "v4.4.2"
 rev = "4d6fc70eaf62ad0558e63e8d97eb9766118327a6"
+
+[files]
+"lib/version.h" = "fed5e1beb1b39f58f060acd0e9acf3e8e06482d145b0a6b3f648cbc1520d1594"
+
+[options]
+KTX_GIT_VERSION_FULL = "v4.4.2"
 '''
 
 [[package]]
@@ -315,6 +322,7 @@ rev = "14a0f437cd0991f7615044b0664d2fc297e95363"
 build = "sources"
 
 [sources]
+deps = ["vulkan-headers"]
 headers = ["volk.h", "volk.c"]
 '''
 

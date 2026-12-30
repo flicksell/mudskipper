@@ -2,6 +2,7 @@
 `commands` (docs/contracts/backends.md)."""
 
 import os
+import shutil
 import sys
 import unittest
 
@@ -239,6 +240,28 @@ class DepsBackends(MudTestCase):
         err, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`be-commands` needs `mud-no-such-tool`, which is not installed", err)
         self.assertIn("mud-no-such-tool", help_line)
+
+    def test_commands_tool_in_another_folder(self):
+        """A tool is told by its content: where it is, which may be in the user's home, is not in
+        the key (store.md, "What the key holds")."""
+        self.registry({"be-commands": self.commands_entry(commands=commands(tools=TOOLS + ["mudtest-tool"]))})
+        proj = self.project("tool-moves", 'be-commands = "1"', "int main() { return 0; }\n")
+
+        def build(folder, content):
+            tool = self.tmp / folder / ("mudtest-tool.exe" if WINDOWS else "mudtest-tool")
+            tool.parent.mkdir()
+            tool.write_text(content)
+            tool.chmod(0o755)
+            env = self.env()
+            env["PATH"] = str(tool.parent) + os.pathsep + env["PATH"]
+            shutil.rmtree(proj / ".mud", ignore_errors=True)
+            self.assertOk(self.mud("build", cwd=proj, env=env))
+            return [entry.meta["key"] for entry in self.entries("be-commands")]
+
+        one = build("one", "a tool")
+        self.assertEqual(len(one), 1)
+        self.assertEqual(build("two", "a tool"), one)
+        self.assertEqual(len(build("three", "a newer tool")), 2)
 
     def test_commands_failure_names_the_command(self):
         if WINDOWS:

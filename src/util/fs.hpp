@@ -15,6 +15,9 @@
 namespace mud {
 
 Result<std::string> read_file(const std::filesystem::path& path);
+// `path`, of a file of the project, as messages name it: from the current folder when it is in it
+// or below, else whole.
+std::filesystem::path as_named(const std::filesystem::path& path);
 
 namespace internal {
 // What this process has done so far, for the tests of what a step costs: how many files it read
@@ -99,6 +102,10 @@ std::optional<std::filesystem::path> find_project_root(
 // that lead round in a circle end).
 std::vector<std::string> list_files(const std::filesystem::path& root,
                                     const std::set<std::string>& linked = {});
+
+// Whether `folder` is on a disk mounted with `noexec`, where no file counts as a program. Asked on
+// Linux only: elsewhere false.
+bool lets_no_program_run(const std::filesystem::path& folder);
 
 // `path` relative to `base` with '/' separators on every platform.
 std::string generic_relative(const std::filesystem::path& path, const std::filesystem::path& base);

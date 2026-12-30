@@ -84,7 +84,9 @@ def documents(report):
         if page == "docs/compilers.md":  # which is about a project that is there
             s.run("mud new any")
             s.cd("any")
-        follow(s, (REPO / page).read_text(encoding="utf-8"))
+        text = (REPO / page).read_text(encoding="utf-8")
+        # What comes after it on the page needs mud: housekeeping (week.py) uninstalls it.
+        follow(s, re.sub(r"^### Upgrade and uninstall\n.*?(?=^## )", "", text, flags=re.M | re.S))
     troubleshooting(report)
     older_toolset(report)
 

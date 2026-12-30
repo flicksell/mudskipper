@@ -3,5 +3,7 @@ description = "Entity component system for C++, header-only"
 licence = "MIT"
 categories = ["Game development"]
 git = "https://github.com/skypjack/entt"
+# Releases such as 3.15 remove names that 3.14 had.
+breaks-at = 2
 
 options = { ENTT_INSTALL = true }

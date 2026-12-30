@@ -2,13 +2,19 @@
 
 The first week of a game engine: a window, Vulkan, shaders, assets, physics, sound and tools, each from its own library and each used once. Direct3D 12 joins on Windows.
 
+On Linux, SDL needs the headers of the window system to build. On Debian and Ubuntu:
+
+```sh
+sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
+```
+
 `mud run` starts every part, runs two seconds of a ball that falls, says what each part found and stops. It opens no window, and a machine without a graphics card, a screen or a sound card passes too. On a Windows machine without a graphics card:
 
 ```mud
 $ mud run
 ...
 [2026-12-27 23:49:02.656] [info] window: SDL 3.4.22, driver dummy
-[2026-12-27 23:49:03.663] [info] assets: 4 vertices, 6 indices, an image of 64x64: 415 bytes as KTX 2, 4096 on the GPU
+[2026-12-27 23:49:03.663] [info] assets: 4 vertices, 6 indices, an image of 64x64: 407 bytes as KTX 2, 4096 on the GPU
 [2026-12-27 23:49:03.663] [info] shaders: mesh.frag binds 0.0 base_color and takes 80 bytes of push constants
 [2026-12-27 23:49:05.897] [warning] Vulkan: no Vulkan driver (failed_create_instance)
 [2026-12-27 23:49:07.409] [info] Direct3D: Direct3D 12 on Microsoft Basic Render Driver
@@ -19,12 +25,6 @@ $ mud run
 ```
 
 `mud test` checks the parts one by one.
-
-On Linux, SDL needs the headers of the window system to build. On Debian and Ubuntu:
-
-```sh
-sudo apt install xorg-dev libwayland-dev libxkbcommon-dev libegl-dev libgl-dev
-```
 
 | Part | Files | Libraries |
 |---|---|---|
