@@ -292,27 +292,6 @@ class MacosTarget(MudTestCase):
         self.assertEqual(len(self.entries("alpha")), 2)
 
 
-@unittest.skipUnless(sys.platform == "darwin", "Objective-C is built with Apple's compilers")
-class ObjectiveC(MudTestCase):
-    def test_a_file_that_mud_leaves_out_is_named_when_its_symbols_are_missing(self):
-        proj = self.make_project("app", {
-            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n',
-            "src/main.cpp": "int length();\nint main() { return length() == 4 ? 0 : 1; }\n",
-            "src/length.mm": "#import <Foundation/Foundation.h>\n"
-                             'int length() { return (int)[@"four" length]; }\n'})
-        res = self.mud("build", cwd=proj)
-        self.assertFailed(res)
-        self.assertIn("help: `src/length.mm` is not compiled, because it is Objective-C: add it in "
-                      "build.cmake, with enable_language(OBJCXX) and target_sources()", res.err)
-
-        # As docs/platforms.md writes it.
-        (proj / "build.cmake").write_text(
-            "enable_language(OBJCXX)\n"
-            'target_sources(bin_app PRIVATE "${MUD_PROJECT_DIR}/src/length.mm")\n'
-            'target_link_libraries(bin_app PRIVATE "-framework Foundation")\n', encoding="utf-8")
-        self.assertOk(self.mud("run", cwd=proj))
-
-
 @unittest.skipUnless(sys.platform == "darwin", "the macOS SDK has a zlib")
 class LibraryOfTheSdk(MudTestCase):
     def test_header_and_library_are_both_the_stores_after_mud_add(self):

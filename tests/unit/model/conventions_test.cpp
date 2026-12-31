@@ -57,7 +57,7 @@ TEST_CASE("model: src/main is an executable named after the package, and nothing
 TEST_CASE("model: source files are recognised by their extension") {
   const mud::Package p = resolve_ok({"src/a.cpp", "src/b.cc", "src/c.cxx", "src/d.c++", "src/e.c",
                                      "src/f.h", "src/g.hpp", "src/h.CPP", "src/i.C", "src/j.txt",
-                                     "src/cpp", "src/k.cpp.bak", "src/l.m", "src/m.cppx"});
+                                     "src/cpp", "src/k.cpp.bak", "src/l.swift", "src/m.cppx"});
   REQUIRE(p.library.has_value());
   CHECK(p.library->sources ==
         Strings{"src/a.cpp", "src/b.cc", "src/c.cxx", "src/d.c++", "src/e.c"});

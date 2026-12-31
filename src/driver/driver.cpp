@@ -1494,8 +1494,14 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
                            : fs::is_regular_file(library.prefix / "include" / file.name, error));
     });
   };
+  // A header writes `_` where its library's name has a `-`.
+  const auto dashed = [](std::string name) {
+    std::ranges::replace(name, '_', '-');
+    return name;
+  };
   const auto named = [&](const Dependency& dep) {
-    return std::ranges::find(names, dep.name) != names.end();
+    return std::ranges::any_of(
+        names, [&](const std::string& name) { return dashed(name) == dashed(dep.name); });
   };
   for (const auto& test : {std::function<bool(const Dependency&)>(installed),
                            std::function<bool(const Dependency&)>(
