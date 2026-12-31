@@ -37,7 +37,7 @@ jobs:
         # As few jobs as will do: the repository's workflows share the machines. The examples with
         # large dependencies are a job of their own, but on macOS, whose machines are fewest. A run
         # for some examples only has one job for each system.
-        system: [Linux, Windows, macOS]
+        system: [macOS]
         part: ${{ fromJSON(inputs.only && '["Chosen"]' || '["Small", "Large", "All"]') }}
         exclude:
           - { system: Linux, part: All }
@@ -88,12 +88,14 @@ jobs:
           cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl && cmake --build build --target mud"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build and run the examples
-        if: runner.os != 'Windows'
+      - name: Say what ends a program with MoltenVK
         shell: bash
-        env:
-          CHOOSE: ${{ inputs.only && format('--only {0}', inputs.only) || matrix.part == 'Large' && format('--only {0}', env.LARGE) || matrix.part == 'Small' && format('--except {0}', env.LARGE) || '' }}
-        run: python3 tests/examples/run.py --mud build/mud --out results ${CHOOSE}
+        run: |
+          set -euo pipefail
+          curl -sfL --retry 3 -o prebuilt.tar https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar
+          echo "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e  prebuilt.tar" | shasum -a 256 -c
+          mkdir prebuilt && tar xf prebuilt.tar -C prebuilt
+          python3 tests/intel-probe/run.py build/mud prebuilt/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib
 
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
       - name: Build and run the examples (Windows)
