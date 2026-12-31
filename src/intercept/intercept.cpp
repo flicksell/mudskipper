@@ -239,6 +239,7 @@ Result<std::string> state_text(const HookState& state) {
       {"MUD_TOOL_ALLOWLIST", &state.tool_allowlist},
       {"MUD_TOOLS_WHEN_REQUIRED", &state.tools_when_required},
       {"MUD_PACKAGE_NAMES_LOWER", &state.package_names},
+      {"MUD_LEFT_OUT", &state.left_out},
       {"MUD_PLATFORM_LIBRARIES", &state.platform_libraries},
       {"MUD_PLATFORM_HEADERS", &state.platform_headers},
       {"MUD_NOT_FOUND_BEFORE_PROJECT", &state.not_found_before_project},

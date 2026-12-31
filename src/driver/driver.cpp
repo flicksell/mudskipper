@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -100,7 +102,7 @@ std::string versioned(const Manifest& manifest) {
 }
 
 Result<Project> load_workspace_project(const BuildOptions& options) {
-  auto workspace = load_workspace(options.project_root);
+  auto workspace = load_workspace(options.project_root, {}, to_string(options.profile));
   if (!workspace) {
     return std::unexpected(workspace.error());
   }
@@ -154,6 +156,9 @@ Result<Project> load_as_written(const BuildOptions& options) {
     }
   }
   auto package = load_package(options.project_root);
+  if (package) {
+    choose_profile(package->manifest, to_string(options.profile));
+  }
   if (package && !has_manifest(options.project_root)) {
     // The toolchain file its package manager needs, which a mud.toml would name.
     if (auto toolchain = find_project_toolchain(options.project_root, true)) {
@@ -855,6 +860,13 @@ std::vector<std::string> left_to_machine(const Manifest& manifest,
       lines.push_back(kind + name);
     }
   }
+  // Not what the profile leaves out: that is found nowhere, so what a pattern let the machine answer
+  // for it before is not to stay in the cache, nor the other way round.
+  for (const Dependency& dep : manifest.left_out) {
+    for (std::string& line : lines) {
+      line += " but " + dep.name;
+    }
+  }
   return lines;
 }
 
@@ -1289,9 +1301,13 @@ std::vector<std::string> names_in(const std::vector<Dependency>& dependencies) {
 }
 
 Generated generate_project(const Project& project, const Graph& graph,
-                           const std::string& folder) {
+                           const std::string& folder, ProfileName profile) {
+  DependencyLinks links = dependency_links(graph);
+  if (project.package.manifest.by_profile) {
+    links.profile = to_string(profile);
+  }
   if (!project.workspace) {
-    return generate(project.package, dependency_links(graph), folder);
+    return generate(project.package, links, folder);
   }
   std::vector<GeneratedMember> members;
   for (const std::size_t i : project.workspace->dependencies_first()) {
@@ -1306,14 +1322,14 @@ Generated generate_project(const Project& project, const Graph& graph,
                            plan.dev_targets.end());
     std::vector<UnbuiltLink> own; // as this member's table says
     for (const Unbuilt& library : member.manifest.unbuilt) {
-      if (library.only_on.empty()) {
+      if (library.used_here()) {
         own.push_back({library.name, library.dev});
       }
     }
     link_unbuilt(out.targets, out.dev_targets, own);
     members.push_back(std::move(out));
   }
-  return generate_workspace(members, dependency_links(graph), folder);
+  return generate_workspace(members, links, folder);
 }
 
 // A member's library and a package of the store with one name would be one target.
@@ -1403,6 +1419,15 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
     }
     sources.push_back(std::move(source));
   }
+  std::map<std::string, std::string> left_out;
+  for (const LeftOut& dep : graph.left_out) {
+    NameSource source{dep.name, dep.find, {}};
+    if (!dep.url.empty()) {
+      source.urls.push_back(dep.url);
+    }
+    sources.push_back(std::move(source));
+    left_out[dep.name] = dep.profiles;
+  }
   auto names = make_name_map(*index, sources);
   if (!names) {
     names = make_name_map(*index, {});
@@ -1411,7 +1436,7 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
     return std::nullopt;
   }
   return wrapped::diagnose_configure_failure(package.manifest.name, requests, *names, this_os(),
-                                             host_os_release());
+                                             host_os_release(), left_out);
 }
 
 // What to say of a configure that failed after an optional lookup asked for a version that the store's
@@ -1568,14 +1593,90 @@ std::set<std::string> linked_names(const Project& project,
   return names;
 }
 
-// The help for a build of a native package that failed: which library of the index has a header or
-// a library that a step in Ninja's `output` did not find, when that is none of the dependencies of
-// the package the step is of. Else empty.
-std::string missing_dependency_help(const std::string& output, const Project& project) {
+// The one of `left_out`, dependencies the profile does not have, that a header or library is of: by
+// the package the index has for it, by its own name, or by what the last build of another profile
+// had in the store (`others`). Null when none is.
+const Dependency* left_out_with(const std::vector<Dependency>& left_out, const MissingFile& file,
+                                const std::optional<std::string>& package,
+                                const std::vector<StoreLibrary>& others) {
+  std::vector<std::string> names = candidates(file.name);
+  if (const std::size_t slash = file.name.find_first_of("/\\"); slash != std::string::npos) {
+    std::ranges::copy(candidates(file.name.substr(0, slash)), std::back_inserter(names));
+  }
+  const auto installed = [&](const Dependency& dep) {
+    return std::ranges::any_of(others, [&](const StoreLibrary& library) {
+      std::error_code error;
+      return library.meta.name == dep.name &&
+             (file.library ? library.stems.contains(file.name)
+                           : fs::is_regular_file(library.prefix / "include" / file.name, error));
+    });
+  };
+  const auto named = [&](const Dependency& dep) {
+    return std::ranges::find(names, dep.name) != names.end();
+  };
+  for (const auto& test : {std::function<bool(const Dependency&)>(installed),
+                           std::function<bool(const Dependency&)>(
+                               [&](const Dependency& dep) { return package == dep.name; }),
+                           std::function<bool(const Dependency&)>(named)}) {
+    if (const auto found = std::ranges::find_if(left_out, test); found != left_out.end()) {
+      return &*found;
+    }
+  }
+  return nullptr;
+}
+
+// The help for a configure that failed with `output` where a dependency the profile does not have
+// is missed: `output` names a target of it, or the package an optional lookup did not find. Else
+// empty.
+std::string left_out_configure_help(const std::string& output, const std::vector<Request>& requests,
+                                    const std::vector<LeftOut>& left_out) {
+  const auto lowered = [](std::string text) {
+    std::ranges::transform(text, text.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return text;
+  };
+  const std::string said = lowered(output);
+  const bool target = said.find("target was not found") != std::string::npos ||
+                      said.find("no target \"") != std::string::npos;
+  for (const LeftOut& dep : left_out) {
+    std::vector<std::string> names = dep.find;
+    names.push_back(dep.name);
+    for (const std::string& name : names) {
+      const std::string lower = lowered(name);
+      const std::string limited = std::string(names::manifest) + " has " + ticked(dep.name) +
+                                  " in the " + dep.profiles + " profile only: ";
+      if (target && said.find(lower + "::") != std::string::npos) {
+        return limited + "use its targets inside `if(TARGET <name>)`, or remove `profiles` from its "
+                         "entry";
+      }
+      if (said.find(lower) != std::string::npos &&
+          std::ranges::any_of(requests, [&](const Request& request) {
+            return request.kind == Request::Kind::find_package && !request.found &&
+                   lowered(request.name) == lower;
+          })) {
+        return limited + "find_package(" + name + ") finds nothing here. Use it only when it is "
+                         "found, or remove `profiles` from its entry";
+      }
+    }
+  }
+  return {};
+}
+
+// The help for a build that failed: which library has a header or a library that a step in Ninja's
+// `output` did not find, when that is none of the dependencies of the package the step is of. One
+// that mud.toml has in another profile only; for a native package, one of the index too. Else empty.
+std::string missing_dependency_help(const std::string& output, const Project& project,
+                                    const fs::path& project_root, ProfileName profile) {
   if (missing_files(output).empty()) {
     return {};
   }
   const PackageNamer namer;
+  std::vector<StoreLibrary> others;
+  for (const std::string_view other : names::profiles) {
+    if (other != to_string(profile) && project.package.manifest.by_profile) {
+      std::ranges::move(store_libraries(project_root, fs::path(other)), std::back_inserter(others));
+    }
+  }
   for (const std::string& step : failed_steps(output)) {
     // The step of a member names files in its folder of the build; of one that does not, the
     // selected members are all that is known.
@@ -1595,7 +1696,25 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
       const auto package = namer.package_for(file.name, file.library
                                                             ? MissingLookup::Kind::library
                                                             : MissingLookup::Kind::include_file);
-      if (package && !dependencies.contains(*package)) {
+      std::vector<Dependency> left_out = project.package.manifest.left_out;
+      if (project.workspace) {
+        left_out.clear();
+        for (const Member& member : project.workspace->members) {
+          if (members.empty() || std::ranges::find(members, member.manifest.name) != members.end()) {
+            std::ranges::copy(member.manifest.left_out, std::back_inserter(left_out));
+          }
+        }
+      }
+      if (const Dependency* out = left_out_with(left_out, file, package, others)) {
+        return ticked(file.name) + " belongs to " + ticked(out->name) + ", which " +
+               std::string(names::manifest) + " has in the " + profiles_text(out->profiles) +
+               " profile only: " +
+               (file.library ? "link it only when its target is there"
+                             : "put the code that needs it inside `#if __has_include(<" + file.name +
+                                   ">)`") +
+               ", or remove `profiles` from its entry";
+      }
+      if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
                std::string(names::tool) + " add " + *package +
                (!project.workspace     ? std::string()
@@ -2025,7 +2144,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
                  (compiler.target ? "# " + profile_key(profile) + "\n" : "")
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
-  Generated generated = generate_project(project, graph, work_folder(options));
+  Generated generated = generate_project(project, graph, work_folder(options), options.profile);
   // Whose folders the compiler and the linker search before the machine's: an isolated build has
   // the platform's (zlib in the macOS SDK), whose header would not be that of the library.
   std::vector<fs::path> searched_first;
@@ -2460,7 +2579,11 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       // (wrapped.md, "Lookups answered not found"), whatever the error is: shown before it, less
       // the one an error found otherwise already names. Nothing is added to the build by itself.
       const auto show_missing = [&](const Error* error) {
-        std::vector<MissingLookup> missing = missing_lookups(build_dir, dependency_names(graph));
+        std::set<std::string> known = dependency_names(graph);
+        for (const LeftOut& dep : graph.left_out) {
+          known.insert(dep.name); // has a help of its own
+        }
+        std::vector<MissingLookup> missing = missing_lookups(build_dir, known);
         std::erase_if(missing, [&](const MissingLookup& lookup) {
           return error != nullptr && names_missing(error->message, lookup, this_os());
         });
@@ -2599,7 +2722,11 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       // not why it stopped.
       const bool cause = !missing.empty() && (!missing.front().open || missing.front().mentioned ||
                                               missing.front().required);
-      std::string help = cause ? missing_help(missing.front()) : std::string();
+      std::string help = left_out_configure_help(result->out + result->err,
+                                                 configured_requests(build_dir), graph.left_out);
+      if (help.empty() && cause) {
+        help = missing_help(missing.front());
+      }
       if (help.empty() && open && !graph.packages.empty()) {
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
       }
@@ -2952,6 +3079,40 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
     }
   }
   return {};
+}
+
+// For a program or a test of a native package that does not link because nothing in it has a `main`:
+// what a program needs, and where the test library that the project uses keeps one. Else empty.
+std::string missing_main_help(const std::string& output, const Project& project) {
+  std::string target;
+  for (const std::string& step : failed_steps(output)) {
+    const bool lacks_main = step.find("undefined reference to `main'") != std::string::npos || // GNU
+                            step.find("undefined symbol: main\n") != std::string::npos ||      // LLVM
+                            step.find("unresolved external symbol main ") != std::string::npos ||
+                            (step.find("Undefined symbols") != std::string::npos &&            // Apple
+                             step.find("\"_main\", referenced from:") != std::string::npos);
+    if (lacks_main) {
+      const std::string_view line = std::string_view(step).substr(0, step.find_first_of("\r\n"));
+      target = fs::path(line.substr(0, line.find_last_not_of(' ') + 1)).stem().string();
+      break;
+    }
+  }
+  if (target.empty()) {
+    return {};
+  }
+  const std::string help = ticked(target) + " has no main()";
+  const std::set<std::string> dependencies = linked_names(project, project.selected);
+  if (target.starts_with("test_") && dependencies.contains("googletest")) {
+    return help + ": GoogleTest has one in a library of its own. Add targets = "
+                  "[\"GTest::gtest_main\"] to the entry of `googletest` in " +
+           std::string(names::manifest);
+  }
+  if (target.starts_with("test_") && dependencies.contains("doctest")) {
+    return help + ": doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is defined before "
+                  "its header is included";
+  }
+  return help + ": every file directly in src/bin/ and in tests/ is a program of its own; one that "
+                "several of them share belongs elsewhere under src/";
 }
 
 // Says whose the folder `dir` of the build is, and that it is the one built last.
@@ -3723,8 +3884,12 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       (void)refresh_compile_commands(options, build_dir);
       // Lookups the configure answered "not found" whose headers or libraries the failed
       // commands could not find (wrapped.md, "Lookups answered not found").
+      std::set<std::string> known = dependency_names(package.manifest);
+      for (const Dependency& dep : package.manifest.left_out) {
+        known.insert(dep.name); // missing_dependency_help is about it
+      }
       const std::vector<MissingLookup> explained =
-          explaining_lookups(missing_lookups(build_dir, dependency_names(package.manifest)), files);
+          explaining_lookups(missing_lookups(build_dir, known), files);
       for (const MissingLookup& lookup : explained) {
         status("Missing", missing_text(lookup));
       }
@@ -3751,10 +3916,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help = unstarted_program_help(built->out + built->err, build_dir, target->second.name,
                                       target->second.file, target->second.host);
       }
-      if (help.empty() && !is_wrapped(package)) {
-        help = missing_dependency_help(built->out + built->err, project);
-        if (help.empty() && !project.workspace) {
+      if (help.empty() && (!is_wrapped(package) || package.manifest.by_profile)) {
+        help = missing_dependency_help(built->out + built->err, project, options.project_root,
+                                       options.profile);
+        if (help.empty() && !project.workspace && !is_wrapped(package)) {
           help = left_out_source_help(built->out + built->err, options.project_root, package);
+        }
+        if (help.empty()) {
+          help = missing_main_help(built->out + built->err, project);
         }
       }
       failure.output = built->out + built->err;

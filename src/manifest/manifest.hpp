@@ -49,6 +49,8 @@ struct Dependency {
   // There also: each member that asks for a version of the index, and which. `version` is the
   // highest of them.
   std::vector<std::pair<std::string, std::string>> asked = {};
+  // The profiles that have it, in the order of names::profiles; empty for every one.
+  std::vector<std::string> profiles = {};
 };
 
 // An entry of [dependencies] or [dev-dependencies] for a library that mud does not build
@@ -72,6 +74,11 @@ struct Unbuilt {
   // The systems whose tables alone say where it is, when this one is not among them: the entry is
   // then not used here.
   std::vector<std::string> only_on = {};
+  // As a Dependency's. choose_profile leaves an entry that the profile does not have where it is and
+  // says so here: that mud does not build the library holds in every profile.
+  std::vector<std::string> profiles = {};
+  bool left_out = false;
+  bool used_here() const { return only_on.empty() && !left_out; }
   bool operator==(const Unbuilt&) const = default;
 };
 
@@ -131,6 +138,9 @@ struct Manifest {
   // needs it, without making it a dependency. Sorted by name; no name is also in the two above.
   std::vector<Dependency> overrides;
   std::vector<Unbuilt> unbuilt; // of both dependency tables, sorted by name
+  // Once choose_profile was called: the entries of the two tables that the profile does not have.
+  std::vector<Dependency> left_out = {};
+  bool by_profile = false; // some entry has `profiles`, whether this profile has it or not
 
   // [cmake]
   std::map<std::string, OptionValue> cmake_options;
@@ -156,6 +166,12 @@ struct Manifest {
   // path, or one that starts with `$env{NAME}`. As written; see resolve_toolchain.
   std::optional<std::string> toolchain;
 };
+
+// Leaves in the two tables of dependencies what `profile` has, and moves the rest to `left_out`
+// (manifest.md, "Dependencies of some profiles").
+void choose_profile(Manifest& manifest, std::string_view profile);
+// "dev": Dependency::profiles, for messages.
+std::string profiles_text(const std::vector<std::string>& profiles);
 
 // Whether the project's own CMake is built as CMake builds it on this machine, less what
 // [dependencies] answers: from-machine has "*", or there is no mud.toml (wrapped.md, "Open and

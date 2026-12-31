@@ -33,6 +33,7 @@ With path, the folder of prebuilt files, which may start with $env{NAME}:
   debug-libs    the same for the dev profile, in place of libs
   include       header folders; default: include, when there is one
 
+profiles = ["dev"] leaves it out of mud build --release.
 linux, macos and windows are tables of these for one system. An entry that says
 how for other systems only is left out on this one.
 

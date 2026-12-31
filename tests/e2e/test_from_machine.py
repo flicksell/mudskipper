@@ -377,6 +377,36 @@ class FromMachine(MudTestCase):
             self.assertEqual(ran.out, "7\n")
             self.assertRegex(ran.err, r"Finished dev in [0-9.]+s, isolated but for 1\n")
 
+    def test_one_of_some_profiles_only(self):
+        proj = self.app("", files={"src/main.cpp": """\
+#include <cstdio>
+#if __has_include(<basic_leaf.hpp>)
+#include <basic_leaf.hpp>
+int main() { std::printf("%d\\n", basic_leaf_value()); }
+#else
+int main() { std::puts("without"); }
+#endif
+"""})
+        added = self.mud("add", "basic-leaf", "--from-machine", "--profile", "dev", cwd=proj)
+        self.assertOk(added)
+        self.assertIn('basic-leaf = { from-machine = true, profiles = ["dev"] }\n',
+                      (proj / "mud.toml").read_text("utf-8"))
+        for _ in range(2):  # from one profile to the other and back
+            self.runs(proj, 7, ending=", isolated but for 1")
+            ran = self.mud("run", "--release", cwd=proj)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, "without\n")
+            self.assertRegex(ran.err, r"Finished release in [0-9.]+s, isolated\n")
+        self.assertOk(self.mud("status", cwd=proj))
+        tree = self.mud("tree", cwd=proj)
+        self.assertIn("basic-leaf (dev only) (from this machine)\n", tree.out)
+        # Its source holds in both: nothing that mud builds may bring a copy of its own.
+        (proj / "mud.toml").write_text(manifest('basic-mid = "1.0.0"\nbasic-leaf = { from-machine = true, '
+                                                'profiles = ["dev"] }'), "utf-8")
+        failed = self.mud("build", "--release", cwd=proj)
+        self.assertExit(failed, 2)
+        self.assertIn("`basic-mid` needs `basic-leaf`", failed.err)
+
     def test_remove_and_update(self):
         proj = self.app("basic-leaf = { from-machine = true }", "basic_leaf.hpp")
         refused = self.mud("update", "basic-leaf", cwd=proj)

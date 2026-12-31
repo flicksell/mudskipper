@@ -10,6 +10,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "deps/deps.hpp"
@@ -34,6 +35,7 @@ constexpr std::size_t max_paths = 100;
 // Where a tree starts: the project, or a member of a workspace.
 struct Top {
   std::string project;                           // "<name> v<version>", or the folder name
+  std::string name = {};                         // the member's; empty for a project
   std::vector<std::string> roots = {};           // [dependencies], sorted
   std::vector<std::string> dev_roots = {};       // [dev-dependencies], sorted
   std::vector<std::string> declared = {};        // FetchContent packages mud.toml lacks, sorted
@@ -52,7 +54,10 @@ struct Graph {
   std::map<std::string, std::string> elsewhere;
   // Libraries that mud does not build -> what the tree says of each: "from this machine".
   std::map<std::string, std::string> unbuilt;
+  // The dependencies with `profiles`, each with the Top::name it is one of -> those.
+  std::map<std::pair<std::string, std::string>, std::vector<std::string>> limited;
   bool recorded = false;                         // a build recorded its entries
+  std::string profile;                           // of that build
 };
 
 // "<name> <version>", "<name> <first 10 of the commit>", or "<name>" for an archive.
@@ -91,7 +96,7 @@ std::vector<std::string> names_of(const Manifest& manifest, bool dev,
   return names;
 }
 
-void add_unbuilt(Graph& graph, const Manifest& manifest) {
+void add_unbuilt(Graph& graph, const std::string& owner, const Manifest& manifest) {
   for (const Unbuilt& library : manifest.unbuilt) {
     std::string systems;
     for (const std::string& system : library.only_on) {
@@ -100,6 +105,19 @@ void add_unbuilt(Graph& graph, const Manifest& manifest) {
     graph.unbuilt[library.name] = !systems.empty()      ? systems + " only"
                                   : library.path.empty() ? "from this machine"
                                                          : "prebuilt";
+    if (!library.profiles.empty()) {
+      graph.limited[{owner, library.name}] = library.profiles;
+    }
+  }
+}
+
+void limit(Graph& graph, const std::string& owner, const Manifest& manifest) {
+  for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (const Dependency& dep : *deps) {
+      if (!dep.profiles.empty()) {
+        graph.limited[{owner, dep.name}] = dep.profiles;
+      }
+    }
   }
 }
 
@@ -112,10 +130,14 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
       graph.members.insert(name);
       graph.edges[name] = names_of(member.manifest, false, member.uses);
       graph.labels[name] = titled(member.manifest);
-      add_unbuilt(graph, member.manifest);
+      add_unbuilt(graph, name, member.manifest);
+      limit(graph, name, member.manifest);
+      for (const auto& [used, profiles] : member.use_profiles) {
+        graph.limited[{name, used}] = profiles;
+      }
       if (members.empty() || std::ranges::find(members, name) != members.end()) {
         graph.tops.push_back(
-            Top{titled(member.manifest), graph.edges[name],
+            Top{titled(member.manifest), name, graph.edges[name],
                 names_of(member.manifest, true, member.dev_uses)});
       }
     }
@@ -135,9 +157,10 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
     if (!manifest) {
       return std::unexpected(manifest.error());
     }
+    add_unbuilt(graph, {}, *manifest);
+    limit(graph, {}, *manifest);
     graph.tops.front() =
-        Top{titled(*manifest), names_of(*manifest, false), names_of(*manifest, true)};
-    add_unbuilt(graph, *manifest);
+        Top{titled(*manifest), {}, names_of(*manifest, false), names_of(*manifest, true)};
     for (const Dependency& dep : manifest->overrides) {
       graph.overridden.insert(dep.name);
     }
@@ -158,6 +181,7 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
   std::map<std::string, EntryMeta> metas;
   if (prefixes) {
     graph.recorded = true;
+    graph.profile = to_string(profile);
     for (const fs::path& prefix : *prefixes) {
       const auto text = read_file(prefix / names::entry_meta);
       if (!text) {
@@ -203,7 +227,7 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
     graph.tops.front().declared = std::move(declared);
   } else if (!declared.empty() && members.empty()) {
     // Which member's build.cmake declares each is not recorded.
-    graph.tops.push_back(Top{"workspace", {}, {}, std::move(declared)});
+    graph.tops.push_back(Top{"workspace", {}, {}, {}, std::move(declared)});
   }
   for (const auto& [name, children] : graph.edges) {
     everyone.insert(name);
@@ -227,12 +251,24 @@ bool built(const Graph& graph, const std::string& name) {
          graph.unbuilt.contains(name);
 }
 
-// The label with the marks of cli.md: (override), (FetchContent), (<systems> only), (not built).
-std::string marked(const Graph& graph, const std::string& name) {
+// Whether `name`, a dependency of `owner`, is not in the last build because of its `profiles`.
+bool left_out(const Graph& graph, const std::string& owner, const std::string& name) {
+  const auto limited = graph.limited.find({owner, name});
+  return graph.recorded && limited != graph.limited.end() &&
+         std::ranges::find(limited->second, graph.profile) == limited->second.end();
+}
+
+// The label with the marks of cli.md: (override), (FetchContent), (<profile> only), (<systems>
+// only), (not built). `owner`: what it is a dependency of.
+std::string marked(const Graph& graph, const std::string& owner, const std::string& name) {
   std::string text = graph.labels.at(name);
+  const auto limited = graph.limited.find({owner, name});
+  const std::string only =
+      limited == graph.limited.end() ? "" : " (" + profiles_text(limited->second) + " only)";
   if (graph.members.contains(name)) {
-    return text + " (member)";
+    return text + " (member)" + only;
   }
+  text += only;
   if (const auto unbuilt = graph.unbuilt.find(name); unbuilt != graph.unbuilt.end()) {
     return text + " (" + unbuilt->second + ")";
   }
@@ -248,15 +284,16 @@ std::string marked(const Graph& graph, const std::string& name) {
   }
   if (const auto systems = graph.elsewhere.find(name); systems != graph.elsewhere.end()) {
     text += " (" + systems->second + " only)";
-  } else if (!built(graph, name)) {
+  } else if (!built(graph, name) && !left_out(graph, owner, name)) {
     text += " (not built)";
   }
   return text;
 }
 
-void print_subtree(const Graph& graph, const std::string& name, std::size_t depth,
+void print_subtree(const Graph& graph, const std::string& owner, const std::string& name,
+                   std::size_t depth,
                    std::set<std::string>& shown, std::string& out) {
-  out += std::string(2 * depth, ' ') + marked(graph, name);
+  out += std::string(2 * depth, ' ') + marked(graph, owner, name);
   const auto children = graph.edges.find(name);
   if (children == graph.edges.end() || children->second.empty()) {
     out += "\n";
@@ -268,7 +305,7 @@ void print_subtree(const Graph& graph, const std::string& name, std::size_t dept
   }
   out += "\n";
   for (const std::string& child : children->second) {
-    print_subtree(graph, child, depth + 1, shown, out);
+    print_subtree(graph, name, child, depth + 1, shown, out);
   }
 }
 
@@ -331,6 +368,7 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
     for (const auto* list : {&top.roots, &top.dev_roots, &top.declared}) {
       for (const std::string& name : *list) {
         if (!built(graph, name) && !graph.elsewhere.contains(name) &&
+            !left_out(graph, top.name, name) &&
             std::ranges::find(unbuilt, name) == unbuilt.end()) {
           unbuilt.push_back(name);
         }
@@ -350,7 +388,9 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
 
   std::string out;
   if (why) {
-    std::vector<std::vector<std::string>> found; // the first max_paths, each after its title
+    // The first max_paths, each after its title, and the Top::name each starts from.
+    std::vector<std::vector<std::string>> found;
+    std::vector<std::string> owners;
     std::uint64_t total = 0;
     std::map<std::string, std::uint64_t> counts;
     for (const Top& top : graph.tops) {
@@ -365,6 +405,7 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
                       : total + more;
           std::vector<std::string> path = {top.project + table};
           paths_to(graph, start, *why, counts, path, found);
+          owners.resize(found.size(), top.name);
         }
       }
     }
@@ -376,10 +417,11 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
                                   : not_built,
                   exit_usage);
     }
-    for (const std::vector<std::string>& each : found) {
+    for (std::size_t i = 0; i < found.size(); ++i) {
+      const std::vector<std::string>& each = found[i];
       std::string text = each.front();
       for (std::size_t j = 1; j < each.size(); ++j) {
-        text += " -> " + marked(graph, each[j]);
+        text += " -> " + marked(graph, j == 1 ? owners[i] : each[j - 1], each[j]);
       }
       out += text + "\n";
     }
@@ -391,15 +433,15 @@ Result<int> tree_command(const fs::path& root, bool has_manifest,
     for (const Top& top : graph.tops) {
       out += (out.empty() ? "" : "\n") + top.project + "\n";
       for (const std::string& name : top.roots) {
-        print_subtree(graph, name, 1, shown, out);
+        print_subtree(graph, top.name, name, 1, shown, out);
       }
       for (const std::string& name : top.declared) {
-        print_subtree(graph, name, 1, shown, out);
+        print_subtree(graph, top.name, name, 1, shown, out);
       }
       if (!top.dev_roots.empty()) {
         out += "[dev-dependencies]\n";
         for (const std::string& name : top.dev_roots) {
-          print_subtree(graph, name, 1, shown, out);
+          print_subtree(graph, top.name, name, 1, shown, out);
         }
       }
     }

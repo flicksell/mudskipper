@@ -249,6 +249,7 @@ All keys are in the [manifest reference](manifest.md#cmake). In short:
 
 - `options` are the `-D` settings of your own project.
 - Names in the `-from-machine` lists are spelled as the project spells them; a `*` at the end matches any ending.
+- `profiles = ["dev"]` in the entry of a library keeps it [out of release builds](dependencies.md#only-in-dev-builds): `find_package` does not find it there, so look it up without `REQUIRED`. `dev` is the build type `Debug`, and `release` is `Release`.
 - `environment` lets variables of your shell through to an isolated build. Variables that would change which compiler or libraries are found are refused.
 - `[lib]`, `[[bin]]` and `[[test]]` tables add targets of `mud`'s beside the project's own. `conventions = true` finds them by [folder](new-project.md#where-files-go).
 

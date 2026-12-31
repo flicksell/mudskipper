@@ -380,7 +380,9 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
           continue;
         }
       }
-      const std::string version = "mud store" + version_of(dep.name);
+      const std::string version =
+          "mud store" + version_of(dep.name) +
+          (dep.profiles.empty() ? "" : ", " + profiles_text(dep.profiles) + " profile only");
       const bool in_project = locked != nullptr && (locked->in_tree || !locked->populate.empty());
       if (!in_project && !built.contains(dep.name)) {
         add_row(rows, seen, {dep.name, version + ", not built", ""});
@@ -430,6 +432,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
       }
       if (!at->version.empty()) source += " (" + at->version + ")";
     }
+    if (!library.profiles.empty()) source += ", " + profiles_text(library.profiles) + " profile only";
     if (outside) source += ", not isolated";
     add_row(rows, seen,
             {library.name, source,

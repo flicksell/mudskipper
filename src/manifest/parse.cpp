@@ -801,6 +801,11 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
   Context& ctx = parent.ctx;
   Settings settings;
   if (top != nullptr) {
+    if (spec.has("profiles")) {
+      ctx.fail(spec.at("profiles"), "unknown key " + spec.name_of("profiles") + " in " + spec.header,
+               "`profiles` holds on every system: write it in the entry of " + ticked(dep.name) +
+                   " itself");
+    }
     for (auto&& [key, value] : spec.table) {
       (void)value;
       if (const std::string help = system_table_refusal(key.str()); !help.empty()) {
@@ -923,6 +928,39 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
   return settings;
 }
 
+// `profiles` of a dependency (manifest.md, "Dependencies of some profiles").
+void read_profiles(const Section& parent, const Section& spec, std::string_view name,
+                   std::vector<std::string>& out) {
+  if (parent.path == "overrides" && spec.has("profiles")) {
+    spec.ctx.fail(spec.at("profiles"), spec.name_of("profiles") + " has no meaning in [overrides]",
+                  "an override adds no dependency: write `profiles` in the entry of the dependency "
+                  "that needs " + ticked(name));
+    return;
+  }
+  std::string known;
+  for (const std::string_view profile : names::profiles) {
+    known += (known.empty() ? "" : ", ") + std::string(profile);
+  }
+  const auto written = spec.strings("profiles", [&](const Region& where, std::string& item) {
+    if (std::ranges::find(names::profiles, item) == std::end(names::profiles)) {
+      spec.ctx.fail(where, spec.name_of("profiles") + " names a profile that does not exist: " +
+                               ticked(one_line(item)),
+                    "the profiles are: " + known);
+    }
+  });
+  if (!written) return;
+  if (written->empty()) {
+    spec.ctx.fail(spec.at("profiles"), spec.name_of("profiles") + " is empty",
+                  "name the profiles that have " + ticked(name) + " (" + known +
+                      "), or remove `profiles` to have it in all");
+    return;
+  }
+  for (const std::string_view profile : names::profiles) {
+    if (std::ranges::find(*written, profile) != written->end()) out.emplace_back(profile);
+  }
+  if (out.size() == std::size(names::profiles)) out.clear();
+}
+
 Dependency read_dependency(const Section& parent, const toml::key& key, const toml::node& value) {
   Context& ctx = parent.ctx;
   Dependency dep;
@@ -951,8 +989,9 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
                    "build", "deps", "sources", "commands", "submodules", "trim", "path", "linux",
-                   "macos", "windows"},
+                   "macos", "windows", "profiles"},
                   {"features", "default-features"});
+  read_profiles(parent, spec, dep.name, dep.profiles);
 
   const bool has_git = spec.has("git");
   const bool has_url = spec.has("url");
@@ -1169,7 +1208,11 @@ void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
     const bool of_machine = name == "pkg-config" || name == "components" || name == "targets" ||
                             (!of_system && (name == "find" || name == "find-variables"));
     if (either || (files ? of_files : of_machine)) continue;
-    if (!of_system && (name == "from-machine" || name == "path" ||
+    if (of_system && name == "profiles") {
+      refuse(name, "cannot be set for one system", "`profiles` holds on every system: write it in the "
+                                                   "entry itself");
+    }
+    if (!of_system && (name == "from-machine" || name == "path" || name == "profiles" ||
                        std::ranges::find(system_names, name) != std::end(system_names))) {
       continue;
     }
@@ -1193,7 +1236,7 @@ void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
     }
   }
   spec.check_keys({"from-machine", "path", "find", "find-variables", "components", "targets",
-                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows"},
+                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows", "profiles"},
                   {"features", "default-features"});
   if (ctx.error) return;
 
@@ -1292,6 +1335,7 @@ Unbuilt read_unbuilt(const Section& parent, const toml::key& key) {
              "give the folder of its files as `path`, or write `from-machine = true` for one that is "
              "installed on this machine");
   }
+  read_profiles(parent, spec, out.name, out.profiles);
   if (ctx.error) return out;
   read_unbuilt_keys(spec, false, out);
 
@@ -1690,6 +1734,34 @@ std::string generated_variable_help(const Manifest& manifest, std::string_view n
     }
   }
   return {};
+}
+
+void choose_profile(Manifest& manifest, std::string_view profile) {
+  for (auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
+    for (auto dep = deps->begin(); dep != deps->end();) {
+      manifest.by_profile = manifest.by_profile || !dep->profiles.empty();
+      if (dep->profiles.empty() || std::ranges::find(dep->profiles, profile) != dep->profiles.end()) {
+        ++dep;
+      } else {
+        manifest.left_out.push_back(std::move(*dep));
+        dep = deps->erase(dep);
+      }
+    }
+  }
+  std::ranges::sort(manifest.left_out, {}, &Dependency::name);
+  for (Unbuilt& library : manifest.unbuilt) {
+    manifest.by_profile = manifest.by_profile || !library.profiles.empty();
+    library.left_out = !library.profiles.empty() &&
+                       std::ranges::find(library.profiles, profile) == library.profiles.end();
+  }
+}
+
+std::string profiles_text(const std::vector<std::string>& profiles) {
+  std::string text;
+  for (const std::string& profile : profiles) {
+    text += (text.empty() ? "" : " and ") + profile;
+  }
+  return text;
 }
 
 bool is_open(const Manifest& manifest) {

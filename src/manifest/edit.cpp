@@ -96,6 +96,15 @@ std::string format_key(std::string_view key) {
   return quote_toml_string(key);
 }
 
+// The end of an entry's table: its `profiles`, when it has any, and the brace.
+std::string entry_end(const std::vector<std::string>& profiles) {
+  std::string out;
+  for (const std::string& profile : profiles) {
+    out += (out.empty() ? ", profiles = [" : ", ") + quote_toml_string(profile);
+  }
+  return out.empty() ? " }" : out + "] }";
+}
+
 Result<std::string> format_dependency(const Dependency& dependency) {
   if (!is_package_name(dependency.name)) {
     return fail("invalid dependency name " + ticked(dependency.name),
@@ -105,6 +114,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
   }
 
   const std::string key = format_key(dependency.name);
+  const std::string end = entry_end(dependency.profiles);
   if (!dependency.source) {
     std::string version = dependency.version.empty() ? "*" : dependency.version;
     if (version != "*" && !is_library_version(version)) {
@@ -113,7 +123,9 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                   "\"*\" for any",
                   exit_usage);
     }
-    return key + " = " + quote_toml_string(version);
+    return key + " = " +
+           (dependency.profiles.empty() ? quote_toml_string(version)
+                             : "{ version = " + quote_toml_string(version) + end);
   }
 
   if (const auto* git = std::get_if<GitSource>(&*dependency.source)) {
@@ -139,7 +151,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
       }
       line += ", rev = " + quote_toml_string(ascii_lower(git->rev));
     }
-    line += " }";
+    line += end;
     return line;
   }
 
@@ -148,7 +160,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
       return fail("path source for " + ticked(dependency.name) + " has an empty path", {},
                   exit_usage);
     }
-    return key + " = { path = " + quote_toml_string(path->path) + " }";
+    return key + " = { path = " + quote_toml_string(path->path) + end;
   }
 
   const auto& url = std::get<UrlSource>(*dependency.source);
@@ -160,7 +172,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                 {}, exit_usage);
   }
   return key + " = { url = " + quote_toml_string(url.url) +
-         ", sha256 = " + quote_toml_string(ascii_lower(url.sha256)) + " }";
+         ", sha256 = " + quote_toml_string(ascii_lower(url.sha256)) + end;
 }
 
 Result<toml::table> parse_toml_or_fail(std::string_view toml_text) {
@@ -542,7 +554,7 @@ Result<std::string> with_machine_library(std::string_view toml_text, const Unbui
     }
     line += "]";
   }
-  return with_entry(toml_text, library.dev, library.name, line + " }");
+  return with_entry(toml_text, library.dev, library.name, line + entry_end(library.profiles));
 }
 
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name) {

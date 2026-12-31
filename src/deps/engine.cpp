@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -537,6 +538,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   out.asked = dep.asked;
   out.settings = dep.settings;
   out.settles = dep.from_overrides;
+  out.profiles = dep.profiles;
   if (!dep.source) {
     return out;
   }
@@ -567,7 +569,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   return out;
 }
 
-// The three tables, sorted by name.
+// The three tables, and what the profile leaves out of the first two, sorted by name.
 std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   std::vector<ManifestDep> out;
   for (const Dependency& dep : manifest.dependencies) {
@@ -580,6 +582,11 @@ std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
     out.push_back(to_manifest_dep(dep, false));
     out.back().is_override = true;
     out.back().settles = true;
+  }
+  for (const Dependency& dep : manifest.left_out) {
+    out.push_back(to_manifest_dep(dep, false));
+    out.back().is_override = true;
+    out.back().left_out = true;
   }
   std::sort(out.begin(), out.end(),
             [](const ManifestDep& a, const ManifestDep& b) { return a.name < b.name; });
@@ -743,7 +750,8 @@ struct MudProject {
   fs::path cmake_dir; // wrapped mode: the folder of its top-level CMakeLists.txt
 };
 
-Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) {
+Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir,
+                                    ProfileName profile) {
   const auto as_failure = [&](Error error) {
     error.exit_code = exit_failure; // found once the source is fetched (cli.md, "Exit codes")
     return std::unexpected(about(name, std::move(error)));
@@ -752,6 +760,7 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir) 
   if (!manifest) {
     return as_failure(manifest.error());
   }
+  choose_profile(*manifest, to_string(profile));
   if (manifest->name.empty()) {
     return fail(ticked(name) + " is a workspace of several mud packages, not a package",
                 "name the folder of the one to use in the entry of " + ticked(name) +
@@ -891,6 +900,7 @@ private:
   Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
                                    const Pin& library_pin, const fs::path& library_dir);
   Result<LockedPackage> pin(const PackageSpec& spec);
+  void pin_left_out(const std::string& name);
   // For the help of a failed configure on Linux: what the index says that the machine needs first
   // for `name`, which the lockfile's copy of the entry leaves out; empty when it says nothing for
   // this distribution, or the build is for another system, whose packages are not this machine's.
@@ -1146,6 +1156,7 @@ private:
   // Entries of the manifest, and of those of libraries that are mud projects, that the index
   // builds on other systems only: pinned, never built here.
   std::set<std::string> elsewhere_;
+  std::vector<LeftOut> left_out_; // by the profile; some may turn out to be needed all the same
   Lockfile lockfile_;
   fs::path lock_path_;
   // Packages whose pin is so far only the lockfile's word (LockAnswer::proven).
@@ -1192,6 +1203,27 @@ private:
   Programs* wanted_programs_ = nullptr;
   ResolvedPackage no_entry_; // what ensure() then gives
 };
+
+// Every profile agrees on one mud.lock, so what this one leaves out is pinned too, as far as that
+// takes no network and says nothing: the build that uses it does the rest (lockfile.md).
+void Engine::pin_left_out(const std::string& name) {
+  const auto spec = spec_for(name);
+  if (!spec) {
+    return;
+  }
+  const LockedPackage* locked = lockfile_.find(name);
+  const std::string version = locked != nullptr ? locked->version : std::string();
+  const auto plan = deps::plan_pin(*spec, locked);
+  if (!plan || plan->action == deps::PinPlan::Action::keep ||
+      plan->action == deps::PinPlan::Action::resolve || !plan->proven) {
+    return;
+  }
+  if (spec->from_index && plan->package.version != version &&
+      !deps::choose_version(available_, name, spec->min_version)) {
+    return;
+  }
+  lockfile_.set(plan->package);
+}
 
 Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
   // A declaration is pinned already, and recorded once it is built.
@@ -1262,7 +1294,7 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
 Result<void> Engine::take_unbuilt(const std::string& library, MudProject& project) const {
   std::vector<Unbuilt> found_here;
   for (const Unbuilt& unbuilt : project.manifest.unbuilt) {
-    if (unbuilt.dev || !unbuilt.only_on.empty()) {
+    if (unbuilt.dev || !unbuilt.used_here()) {
       continue;
     }
     const ManifestDep* own = entry(unbuilt.name);
@@ -1370,7 +1402,7 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     const ManifestDep* own = deps::manifest_entry(entries_, name);
     return std::unexpected(deps::versions_apart(available_, name, {asked_by, minimum},
                                                 {ticked(library), version},
-                                                own != nullptr && !own->is_override));
+                                                own != nullptr && (!own->is_override || own->left_out)));
   }
   if (!higher_minimum) {
     return {};
@@ -1681,7 +1713,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   std::optional<MudProject> project;
   if ((backend.empty() || backend == "cmake") &&
       fs::is_regular_file(build.work_dir / names::manifest, error)) {
-    auto loaded = load_mud_project(name, build.work_dir);
+    auto loaded = load_mud_project(name, build.work_dir, request_.profile);
     if (!loaded) {
       return std::unexpected(loaded.error());
     }
@@ -4270,6 +4302,20 @@ Result<void> Engine::prepare(Lockfile lockfile) {
   std::vector<NameSource> sources;
   for (const ManifestDep& dep : entries_) {
     auto spec = spec_for(dep.name);
+    if (dep.left_out) {
+      const std::string profiles = profiles_text(dep.profiles);
+      const std::string skipped = ticked(dep.name) + ", which " + std::string(names::manifest) +
+                                  " has in the " + profiles + " profile only";
+      if (!on_host_ && said_.insert(skipped).second) {
+        status("Skipping", skipped);
+      }
+      left_out_.push_back(LeftOut{dep.name, profiles,
+                                  spec ? spec->settings.find : dep.settings.find,
+                                  dep.source ? dep.source->url : std::string()});
+      if (!spec) {
+        continue; // what is wrong with it is for the build that uses it to say
+      }
+    }
     if (!spec) {
       return std::unexpected(spec.error());
     }
@@ -4365,6 +4411,9 @@ Result<Graph> Engine::run() {
     // An override is pinned, fetched and built only when something in the graph needs it.
     for (const ManifestDep& dep : entries_) {
       if (dep.is_override && !wanted_overrides_.contains(dep.name)) {
+        if (dep.left_out) {
+          pin_left_out(dep.name);
+        }
         continue;
       }
       auto spec = spec_for(dep.name);
@@ -4458,12 +4507,14 @@ Result<Graph> Engine::run() {
     const std::map<std::string, std::string>& nested = graph.packages.back().meta.nested_machine;
     graph.machine.insert(nested.begin(), nested.end());
   }
+  std::ranges::copy_if(left_out_, std::back_inserter(graph.left_out),
+                       [&](const LeftOut& dep) { return !built_.contains(dep.name); });
   graph.machine.insert(machine_.begin(), machine_.end());
   if (host_) {
     graph.machine.insert(host_->machine_.begin(), host_->machine_.end());
   }
   for (const ManifestDep& dep : entries_) {
-    if (dep.is_override && !built_.contains(dep.name)) {
+    if (dep.is_override && !dep.left_out && !built_.contains(dep.name)) {
       graph.warnings.push_back(unused_override(dep.name));
     }
   }
@@ -4695,7 +4746,7 @@ Result<Graph> built_dependencies(const Manifest& manifest, const DepsRequest& re
   if (request.declared.empty() &&
       !fs::exists(lockfile_path(request.project_root), ignored) &&
       std::all_of(entries.begin(), entries.end(),
-                  [](const ManifestDep& dep) { return dep.is_override; })) {
+                  [](const ManifestDep& dep) { return dep.is_override && !dep.left_out; })) {
     Graph graph;
     for (const ManifestDep& dep : entries) {
       if (auto spec = deps::combine(dep.name, &dep, index->find(dep.name)); !spec) {
@@ -4754,6 +4805,18 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
       return std::unexpected(checked.error());
     }
     graph->unbuilt = std::move(*unbuilt);
+    // As a dependency that the profile leaves out: no answer to a lookup of the project's CMake.
+    for (const Unbuilt& library : manifest.unbuilt) {
+      if (library.left_out) {
+        const std::string profiles = profiles_text(library.profiles);
+        if (!request.on_host) {
+          status("Skipping", ticked(library.name) + ", which " + std::string(names::manifest) +
+                                 " has in the " + profiles + " profile only");
+        }
+        graph->left_out.push_back(LeftOut{library.name, profiles, library.find, {}});
+      }
+    }
+    std::ranges::sort(graph->left_out, {}, &LeftOut::name);
   }
   return graph;
 }
@@ -4817,6 +4880,10 @@ Result<HookState> hook_state(const Graph& graph, const Tools& tools, const Compi
   }
   HookState state = make_hook_state(packages, all, !tools.python.empty(), compiler);
   state.project = true;
+  for (const LeftOut& dep : graph.left_out) {
+    state.left_out.push_back(lower(dep.name));
+    std::ranges::transform(dep.find, std::back_inserter(state.left_out), lower);
+  }
   auto home = home_dir();
   if (!home) {
     return std::unexpected(home.error());
@@ -5036,6 +5103,7 @@ Result<Added> add_from_machine(const AddEntry& asked, const std::vector<Manifest
   Unbuilt library;
   library.name = asked.name;
   library.dev = asked.dev;
+  library.profiles = asked.profiles;
   if (const ManifestDep* there = deps::manifest_entry(entries, asked.name);
       there != nullptr || std::ranges::find(unbuilt, asked.name, &Unbuilt::name) != unbuilt.end()) {
     return fail(ticked(asked.name) + " is already in " + std::string(names::manifest),
@@ -5214,6 +5282,7 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
       }
       edits.text = std::move(*without);
       dep.dev = unbuilt->dev;
+      if (dep.profiles.empty()) dep.profiles = unbuilt->profiles;
       in_place_of[dep.name] = unbuilt->path.empty() ? "this machine's" : "the prebuilt one";
     }
     auto added = add_entry(request, *entry, std::move(dep), folder_edited, *index, edits);

@@ -292,3 +292,35 @@ TEST_CASE("an option of a name the generated file sets is refused by the manifes
   }
   CHECK(found > 10);
 }
+
+TEST_CASE("with dependencies of one profile, each profile has a file of its own") {
+  mud::Package package = header_only_package();
+  package.manifest.by_profile = true;
+  mud::DependencyLinks dev{{{"Tracy", false}}, {"Tracy::TracyClient"}, {}};
+  dev.profile = "dev";
+  mud::DependencyLinks release;
+  release.profile = "release"; // which leaves the only dependency out
+  const auto one = mud::generate(package, dev).files;
+  const auto other = mud::generate(package, release).files;
+  CHECK(one.at("CMakeLists.txt") == other.at("CMakeLists.txt"));
+  CHECK(contains(one.at("CMakeLists.txt"),
+                 "include(\"${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-deps.cmake\")\n"));
+  CHECK(contains(one.at("dev/mud-deps.cmake"), "find_package(\"Tracy\" CONFIG REQUIRED)"));
+  CHECK_FALSE(contains(other.at("release/mud-deps.cmake"), "find_package"));
+  CHECK(contains(other.at("release/mud-deps.cmake"), "set(MUD_DEP_TARGETS \"\")"));
+
+  const auto member = [&](std::vector<std::string> targets) {
+    return std::vector<mud::GeneratedMember>{{"hdr", package, std::move(targets), {}}};
+  };
+  const auto space = mud::generate_workspace(member(dev.targets), dev, ".mud").files;
+  mud::DependencyLinks none;
+  none.profile = "release";
+  const auto shipped = mud::generate_workspace(member({}), none, ".mud").files;
+  for (const char* shared : {"CMakeLists.txt", "member-hdr/CMakeLists.txt"}) {
+    CHECK(space.at(shared) == shipped.at(shared));
+  }
+  CHECK(contains(space.at("member-hdr/CMakeLists.txt"),
+                 "include(\"${CMAKE_SOURCE_DIR}/${MUD_PROFILE}/member-hdr.cmake\")\n"));
+  CHECK(contains(space.at("dev/member-hdr.cmake"), "Tracy::TracyClient"));
+  CHECK_FALSE(contains(shipped.at("release/member-hdr.cmake"), "Tracy"));
+}

@@ -207,7 +207,7 @@ Result<std::vector<UnbuiltLink>> unbuilt_links(const Manifest& manifest, const f
   if (!index) return std::unexpected(index.error());
   const std::vector<Installs> installs = load_installs();
   for (const Unbuilt& library : manifest.unbuilt) {
-    if (!library.only_on.empty()) continue;
+    if (!library.used_here()) continue;
     auto link = plan_unbuilt(library, *index, installs);
     if (!link) return std::unexpected(link.error());
     if (!library.path.empty()) {

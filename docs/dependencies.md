@@ -87,6 +87,68 @@ $ mud add doctest --dev
 
 This goes into `[dev-dependencies]`, which only your tests link. A project that uses your library never builds it.
 
+### Only in dev builds
+
+A profiler, a debug overlay or Vulkan's validation layers help you while you work and have no place in what you ship. Add such a library to one profile:
+
+```mud
+$ mud add tracy --profile dev
+    Updating index from https://github.com/flicksell/mudskipper-index (main)
+      Adding tracy 0.15.1 to dependencies, in the dev profile only
+```
+
+The line in `mud.toml` is
+
+```toml
+[dependencies]
+tracy = { version = "0.15.1", profiles = ["dev"] }
+```
+
+`mud build` has the library. `mud build --release` neither fetches, builds nor links it, and says so:
+
+```
+    Skipping `tracy`, which mud.toml has in the dev profile only
+```
+
+So the code has to do without it there. `__has_include` asks the compiler whether the header is there. It needs nothing from `mud` and works with every compiler that `mud` supports, in C too:
+
+```cpp
+#include <cstdio>
+
+#if __has_include(<tracy/Tracy.hpp>)
+#include <tracy/Tracy.hpp>
+#else
+#define ZoneScoped
+#endif
+
+int main() {
+  ZoneScoped;
+  std::puts("a frame");
+}
+```
+
+Put the `#if` into one header of your own when several files use the library. When you forget it, the release build stops, and the error says why:
+
+```
+/home/me/game/src/main.cpp:2:10: fatal error: 'tracy/Tracy.hpp' file not found
+error: building `game` failed
+  help: `tracy/Tracy.hpp` belongs to `tracy`, which mud.toml has in the dev profile only: put the code that needs it inside `#if __has_include(<tracy/Tracy.hpp>)`, or remove `profiles` from its entry
+```
+
+In `build.cmake`, ask for the library's target. Do the same for a library without a header, or one whose header this machine may have as well, and give the code a definition:
+
+```cmake
+if(TARGET Tracy::TracyClient)
+  target_compile_definitions(bin_game PRIVATE GAME_PROFILER)
+endif()
+```
+
+- **`mud.lock`** pins the library for both profiles, so that everybody gets the same version. A release build needs no network for it.
+- **Another library that needs it** brings it into the release build all the same, with the source and settings of your entry.
+- **In `[dev-dependencies]`** it is for the tests of that profile: `mud test --release` leaves it out.
+- **In an [existing CMake project](adopting.md)**, `find_package` does not find the library in the other profile, also when this machine has a copy. With `REQUIRED`, the configure stops and says why.
+- `mud status` and `mud tree` mark it: `tracy 0.15.1 (dev only)`.
+
 ## Add a library from somewhere else
 
 | Source | Command |

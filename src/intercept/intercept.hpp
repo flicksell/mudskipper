@@ -93,6 +93,10 @@ struct HookState {
   // Lower-cased CMake package names that mean a mud package. A lookup of one is answered from
   // the store or refused, even when the library ships its own Find module for it.
   std::vector<std::string> package_names;
+  // The project's own configure: lower-cased CMake package names of the dependencies that the
+  // profile leaves out (manifest.md, "Dependencies of some profiles"). A find_package of one is
+  // answered "not found", in an open configure and with from-machine too.
+  std::vector<std::string> left_out = {};
   // Set on Linux, where /usr holds more than the platform: the platform roots, and the library
   // names (`-l`) and header names (first component below an include folder) under them that
   // are the platform's; '*' at the end of a name stands for any ending. A find_library,

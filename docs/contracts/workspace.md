@@ -36,7 +36,7 @@ All of these exit with code 2, and name a `mud.toml` as every error does: from t
 A dependency on a member is an ordinary `path` dependency: `greet = { path = "../greet" }`. A `path` that lands on a member's folder, however it is written, means that member.
 
 - The entry's name is the member's package name; another name is an error. An entry with a member's name that means something else (the index, a repository, another folder) is an error whose help is the line for the member.
-- Such an entry has no settings: a member is built as its own `mud.toml` says.
+- Such an entry has no settings: a member is built as its own `mud.toml` says. It may have `profiles` ([manifest.md](manifest.md), "Dependencies of some profiles").
 - The member that is used must have a library.
 - `[dependencies]` between members must not form a cycle. `[dev-dependencies]` may close one: the tests of a library can use a member that uses the library.
 
@@ -45,7 +45,7 @@ A dependency on a member is an ordinary `path` dependency: `greet = { path = "..
 The `[dependencies]` and `[dev-dependencies]` of all members, less those that are members, are the roots of one graph, under the rules that hold for one project ([manifest.md](manifest.md), "Dependencies").
 
 - **Every member is in it, whichever is built**, and with its `[dev-dependencies]`: the workspace is configured once, tests included, and changing which member is built configures nothing again.
-- **One version and one build of each package.** The entries of two members for one package must have the same source and the same settings; if not, it is an error that names both members and the package. Entries that differ only in the lowest index version agree, and the higher one counts. A package that one member has in `[dependencies]` and another in `[dev-dependencies]` is linked by each as that member says.
+- **One version and one build of each package.** The entries of two members for one package must have the same source and the same settings; if not, it is an error that names both members and the package. Entries that differ only in the lowest index version agree, and the higher one counts. So do entries that differ in `profiles`: the graph has the package in the profiles of any of them, and each member links it in its own. A package that one member has in `[dependencies]` and another in `[dev-dependencies]` is linked by each as that member says.
 - **`[overrides]` of the root settles a package for the whole workspace.** It takes the place of every member's entry of that name, without a message, besides what it does in a project ([manifest.md](manifest.md), "Overrides"). A `path` in it that lands on a member means the member. The root's own `[dependencies]` and its `[overrides]` still may not share a name.
 - A `path` in a member's `mud.toml` is relative to that member. In `mud.lock` it is relative to the root.
 - A package of the store with the name of a member that has a library (something in the graph needs `greet`, and `greet` is a member) is an error, exit 1: both would be the CMake target `greet::greet`.

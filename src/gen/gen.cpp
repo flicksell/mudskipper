@@ -114,10 +114,16 @@ std::string unbuilt_text(const std::vector<UnbuiltLink>& libraries) {
   return out;
 }
 
+// Where in .mud/gen a file is whose text goes by the profile: both share that folder, so when
+// mud.toml has a dependency in one of them only (`profile` not empty), each has a copy of its own.
+std::string by_profile(const std::string& profile, const std::string& file) {
+  return profile.empty() ? file : profile + "/" + file;
+}
+
 // The files of `links` that are the same for a package and a workspace: mud-machine.cmake.
 void add_machine_file(Generated& generated, const DependencyLinks& links) {
   if (!links.unbuilt.empty()) {
-    generated.files[std::string(machine_file)] =
+    generated.files[by_profile(links.profile, std::string(machine_file))] =
         header_line() + std::string(embedded_file("src/gen/mud-machine.cmake").value_or(""));
   }
 }
@@ -137,6 +143,11 @@ std::string dep_targets_text(const std::vector<std::string>& targets,
 std::string deps_text(const DependencyLinks& links) {
   return header_line() + finds_text(links.finds) + unbuilt_text(links.unbuilt) +
          dep_targets_text(links.targets, links.dev_targets);
+}
+
+std::string deps_include(bool each_profile) {
+  return "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" +
+         by_profile(each_profile ? "${MUD_PROFILE}" : "", std::string(deps_file)) + "\")\n";
 }
 
 WarningFlags warning_flags(Warnings warnings) {
@@ -172,8 +183,9 @@ struct Shape {
 Shape shape_of(const Package& package) {
   Shape shape;
   const Manifest& manifest = package.manifest;
+  // Also when this profile leaves all of them out: the text is the same for each.
   shape.has_deps = !manifest.dependencies.empty() || !manifest.dev_dependencies.empty() ||
-                   !manifest.unbuilt.empty();
+                   !manifest.unbuilt.empty() || manifest.by_profile;
   shape.library = package.library ? &*package.library : nullptr;
   shape.header_only = shape.library && shape.library->lib_type == LibType::header_only;
   if (shape.library) {
@@ -472,7 +484,7 @@ std::string wrapped_text(const Package& package, const Shape& shape, std::string
     out += "enable_language(C)\n";
   }
   if (shape.has_deps) {
-    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
+    out += deps_include(manifest.by_profile);
   }
   out += targets_text(package, shape);
   if (!shape.targets.empty()) {
@@ -592,7 +604,7 @@ std::string native_text(const Package& package, const Shape& shape, bool install
   out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
   out += '\n' + package_settings(manifest, installable) + output_folders;
   if (shape.has_deps) {
-    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
+    out += deps_include(manifest.by_profile && !installable);
   }
   out += targets_text(package, shape, installable ? Form::installable : Form::project);
   out += settings_text(package, shape, enable_cxx, "");
@@ -649,19 +661,22 @@ std::string native_text(const Package& package, const Shape& shape, bool install
 
 Shape member_shape(const GeneratedMember& member) {
   Shape shape = shape_of(member.package);
-  shape.has_deps = !member.targets.empty() || !member.dev_targets.empty();
+  shape.has_deps = !member.targets.empty() || !member.dev_targets.empty() ||
+                   member.package.manifest.by_profile;
   return shape;
 }
 
 // docs/contracts/workspace.md, "The generated build": a member's own CMakeLists.txt.
-std::string member_text(const GeneratedMember& member) {
+std::string member_text(const GeneratedMember& member, bool each_profile) {
   const Shape shape = member_shape(member);
   const Manifest& manifest = member.package.manifest;
   std::string out = header_line();
   out += "set(MUD_PROJECT_DIR \"${MUD_MEMBER_DIR_" + manifest.name + "}\")\n\n";
   out += package_settings(manifest, false) + output_folders;
   if (shape.has_deps) {
-    out += '\n' + dep_targets_text(member.targets, member.dev_targets);
+    out += each_profile ? "\ninclude(\"${CMAKE_SOURCE_DIR}/${MUD_PROFILE}/" +
+                              member_part(manifest.name) + ".cmake\")\n"
+                        : '\n' + dep_targets_text(member.targets, member.dev_targets);
   }
   out += targets_text(member.package, shape, Form::member);
   out += settings_text(member.package, shape, shape.needs_cxx(member.package.script.has_value()), "");
@@ -879,7 +894,7 @@ Generated generate(const Package& package, const DependencyLinks& links,
 
   Generated generated;
   if (shape.has_deps) {
-    generated.files[std::string(deps_file)] = deps_text(links);
+    generated.files[by_profile(links.profile, std::string(deps_file))] = deps_text(links);
     add_machine_file(generated, links);
   }
   if (is_wrapped(package)) {
@@ -903,6 +918,7 @@ std::string member_part(std::string_view name) {
 
 Generated generate_workspace(const std::vector<GeneratedMember>& members,
                              const DependencyLinks& links, std::string_view work_dir) {
+  const std::string& profile = links.profile;
   Generated generated;
   bool cxx = false;
   bool c = false;
@@ -919,17 +935,21 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
                (member.dir == "." ? "" : "/" + cmake_escaped(member.dir)) + "\")\n";
     parts += "add_subdirectory(" + member_part(name) + ")\n";
-    generated.files[member_part(name) + "/CMakeLists.txt"] = member_text(member);
+    generated.files[member_part(name) + "/CMakeLists.txt"] = member_text(member, !profile.empty());
+    if (!profile.empty() && shape.has_deps) {
+      generated.files[by_profile(profile, member_part(name) + ".cmake")] =
+          header_line() + dep_targets_text(member.targets, member.dev_targets);
+    }
   }
   std::string out = root_head();
   out += project_dir_line("MUD_WORKSPACE_DIR", work_dir);
   out += "project(workspace LANGUAGES " + languages_of(cxx, c) + ")\n\n";
   out += folders;
-  if (!links.finds.empty() || !links.unbuilt.empty()) {
-    generated.files[std::string(deps_file)] =
+  if (!links.finds.empty() || !links.unbuilt.empty() || !profile.empty()) {
+    generated.files[by_profile(profile, std::string(deps_file))] =
         header_line() + finds_text(links.finds) + unbuilt_text(links.unbuilt);
     add_machine_file(generated, links);
-    out += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(deps_file) + "\")\n";
+    out += deps_include(!profile.empty());
   }
   if (tests) {
     out += "\nenable_testing()\n";

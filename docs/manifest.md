@@ -185,6 +185,14 @@ All optional, with any source. For a library of the index they are laid over the
 | `sources`, `commands` | table | The recipe for `build`, below | |
 | `linux`, `macos`, `windows` | table | Settings for that system only: any key of this table but `find` | [Cross-platform settings](cross-platform.md) |
 
+One more key belongs to the entry, not to the library, and works with any source:
+
+| Key | Type | Meaning | Example |
+|---|---|---|---|
+| `profiles` | array of strings | The [builds](new-project.md#dev-and-release) that have this library: `"dev"` for `mud build`, `"release"` for `mud build --release`. Default: both. See [Only in dev builds](dependencies.md#only-in-dev-builds) | `profiles = ["dev"]` |
+
+It cannot be empty, and has no place in `[overrides]` or in the table of one system. `mud` 0.1.1 and older do not know it and refuse the file.
+
 Without `targets`, `mud` links the only library target of the package or, of several, the one named after it (`fmt::fmt`, `zstd::libzstd_static`).
 
 These options are set for every library, and `options` can change them: `BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON`, `CMAKE_EXPORT_PACKAGE_REGISTRY=OFF`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`. These belong to `mud` and cannot be set: `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR` and names that start with `FETCHCONTENT_SOURCE_DIR_`.
@@ -318,6 +326,7 @@ With `path`, it is a folder of prebuilt files. `path` may start with `$env{NAME}
 | `include` | array of strings | Header folders. Default: `include`, when there is one |
 
 - `linux`, `macos` and `windows` are tables of these keys for one system, but for `find` and `find-variables`. An entry that names the library in such tables only is left out on other systems.
+- `profiles` works as for any library.
 - The settings above, such as `options`, say how `mud` builds a library, and are errors here. So is such an entry in `[overrides]`.
 - `mud` builds libraries only against libraries it built. When one needs a library that `mud.toml` takes from the machine, the build stops and says how to have both from one place.
 - In `build.cmake`, the library is the target `mud::<name>`.

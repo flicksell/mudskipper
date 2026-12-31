@@ -893,7 +893,8 @@ std::string version_help(const NameMap& map, const std::string& package, const s
 std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                                 const std::vector<Request>& requests,
                                                 const NameMap& map, Os os,
-                                                std::string_view os_release) {
+                                                std::string_view os_release,
+                                                const std::map<std::string, std::string>& left_out) {
   std::vector<const Request*> log;
   for (const Request& request : requests) {
     log.push_back(&request);
@@ -951,6 +952,16 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
       (failed->kind == Request::Kind::fetch_content && !failed->url.empty())
           ? map.package_for_url(failed->url, failed->ref, failed->name)
           : map.package_for_find(failed->name, failed->names);
+
+  if (const auto out = mapped ? left_out.find(*mapped) : left_out.end();
+      out != left_out.end() && failed->answer == Request::Answer::not_found) {
+    return Error{self + " requires the CMake package " + ticked(failed->name) + ", and " +
+                     std::string(names::manifest) + " has " + ticked(*mapped) + " in the " +
+                     out->second + " profile only",
+                 "look it up without REQUIRED and use it only when it is found, or remove "
+                 "`profiles` from the entry of " + ticked(*mapped),
+                 exit_failure};
+  }
 
   if (failed->answer == Request::Answer::store_rejected) {
     std::string what = ticked(failed->name);

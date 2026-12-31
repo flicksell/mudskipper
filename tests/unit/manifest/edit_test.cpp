@@ -313,3 +313,15 @@ TEST_CASE("manifest edit: without_dependency errors on missing entry and unsuppo
   err = edit_error(mud::without_dependency(dotted_inner, "fmt"));
   CHECK(has(err.help, "mud.toml"));
 }
+
+TEST_CASE("manifest edit: with_dependency writes the profiles of each form") {
+  const std::string base = "[dependencies]\n";
+  mud::Dependency index = index_dep("tracy", "0.15.1");
+  index.profiles = {"dev"};
+  CHECK(edit_ok(mud::with_dependency(base, false, index)) ==
+        base + "tracy = { version = \"0.15.1\", profiles = [\"dev\"] }\n");
+  mud::Dependency git = git_dep("plain", "https://example.com/p.git");
+  git.profiles = {"release"};
+  CHECK(edit_ok(mud::with_dependency(base, false, git)) ==
+        base + "plain = { git = \"https://example.com/p.git\", profiles = [\"release\"] }\n");
+}

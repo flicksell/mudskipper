@@ -28,15 +28,17 @@ The machine that runs the program needs a loader and a driver ([Supported system
 
 ### Validation
 
-`vulkan-validationlayers` in `[dependencies]` is all that a debug build needs beside the loader. Nothing links it: the loader opens it once the program has said where it is. The example does both in a few lines, and they are the same on each system:
+`vulkan-validationlayers = { version = "1.4.370.0", profiles = ["dev"] }` in `[dependencies]` is all that a debug build needs beside the loader. Nothing links it: the loader opens it once the program has said where it is. The example does both in a few lines, and they are the same on each system:
 
-- `build.cmake` finds the folder of the layer and gives it to debug builds only.
+- `build.cmake` finds the folder of the layer in the `dev` profile and gives it to the code as a definition.
 - `src/vulkan_files.cpp` puts it into `VK_ADD_LAYER_PATH` before the first call of Vulkan. So `mud run`, `mud test`, a debugger and the program started by hand all have it.
 - `src/gpu.cpp` asks vk-bootstrap for the layer and counts what it finds.
 
 On Windows the loader heeds that variable only in a program that does not run as an administrator.
 
-The layer is the largest library of the example to build, and a release build, which does not use it, builds it too: `mud.toml` has no dependencies by profile.
+The layer is the largest library of the example to build. With `profiles = ["dev"]` a release build neither builds nor needs it ([Only in dev builds](../dependencies.md#only-in-dev-builds)). Before, it was built for the release too.
+
+Tracy stays in both profiles: what a profiler measures counts in a release build, and `TRACY_ENABLE = false` makes its macros do nothing.
 
 ### macOS
 
@@ -88,14 +90,14 @@ On GitHub's machines (4 processors; 3 on macOS), with nothing in the store at fi
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| First build, debug | 12 min | 14 min | 14 min |
-| Then the first release build | 12 min | 23 min | 17 min |
+| First build, debug | 12 min | 22 min | 13 min |
+| Then the first release build | 8 min | 12 min | 8 min |
 | Fresh clone, libraries in the store | 10 to 12 s | 30 s | 16 to 24 s |
 | One shader changed | 2 s | 3 s | 3 s |
 
 The validation layer is the largest part of it. Before it, MoltenVK and shaderc were in the example, a first build took 3 to 7 minutes.
 
-The release build is as long as the debug one, since every library is built again for it.
+Every library is built again for the release build, but for the validation layer, which only debug builds have. With the layer in both, the first release build took 12, 23 and 17 minutes.
 
 In continuous integration, [keep the store between runs](../continuous-integration.md), or each run pays for the first build.
 

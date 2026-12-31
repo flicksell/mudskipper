@@ -1,0 +1,35 @@
+"""A text tool: counts words of any language with regular expressions and Unicode, and packs the result."""
+
+
+def play(me):
+    me.run("mud new words")
+    me.cd("words")
+    me.run("mud search regular", has=["re2"])
+    me.run("mud search utf-8", has=["utf8proc"])
+    me.run("mud add re2 utf8proc zstd", has=["Adding re2", "Adding utf8proc", "Adding zstd"])
+    me.take("include/words/words.hpp", "src/count.cpp", "src/pack.cpp", "src/main.cpp")
+    me.run("mud build", has=["Finished dev", "isolated"])
+    me.write("poem.txt", "Über allen Gipfeln\nist Ruh,\nin allen Wipfeln\nspürest du\nkaum einen Hauch\n")
+    me.run("mud run -- poem.txt counts.zst", has=["2 allen", "1 spürest", "1 über"])
+    me.run("mud run -- nothing.txt", code=1, has=["words: cannot read nothing.txt"])
+    me.run("mud add catch2 --dev", has=["Adding catch2"])
+    me.take("tests/words.cpp")
+    me.run("mud test", has=["100% tests passed"])
+
+    me.run("mud add nlohmann-json", has=["Adding nlohmann-json"])
+    me.take("src/main.cpp", version="later")
+    me.run("mud run -- poem.txt", has=['"allen": 2', '"über": 1'])
+    me.run("mud build --release", has=["Finished release"])
+    me.run(f"{me.program('words', 'release')} poem.txt", has=['"allen": 2'])
+    me.update()
+    me.run("mud tree --why abseil", has=["words v0.1.0 -> re2"])
+    me.run("mud remove nlohmann-json", has=["Removing nlohmann-json"])
+    me.take("src/main.cpp")
+    me.run("mud build", has=["Finished dev"])
+
+    me.rename("src/pack.cpp", "src/zstd_file.cpp")
+    me.run("mud build", has=["Configuring", "Finished dev"])
+    me.take("src/bin/unpack-words.cpp")
+    me.run("mud run --bin unpack-words", has=["2 allen"])
+    me.breaks("src/count.cpp", "std::map<std::string, int> counts;", "std::map<std::string, int> count;", ["counts"])
+    me.ends_the_day(["re2", "utf8proc", "zstd", "catch2"])

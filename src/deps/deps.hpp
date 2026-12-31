@@ -126,12 +126,22 @@ struct ResolvedPackage {
   std::vector<std::filesystem::path> shared = {};
 };
 
+// A dependency of mud.toml that the profile of the build does not have, and that nothing else in
+// the graph needs (manifest.md, "Dependencies of some profiles").
+struct LeftOut {
+  std::string name;
+  std::string profiles;           // profiles_text of its entry
+  std::vector<std::string> find;  // its CMake package names besides its own
+  std::string url;                // of its own source; empty for a package of the index
+};
+
 struct Graph {
   // Dependencies before dependents, ties by name. Packages the project's CMake declares are
   // here too, though in neither list below: the project links them itself.
   std::vector<ResolvedPackage> packages;
   std::vector<std::string> roots;        // the names in [dependencies], sorted
   std::vector<std::string> dev_roots;    // the names in [dev-dependencies], sorted
+  std::vector<LeftOut> left_out;         // sorted by name
   // Warnings about mud.toml that hold only once the project's configure has settled: an
   // [overrides] entry looks unused until a FetchContent declaration that needs it is seen.
   std::vector<std::string> warnings;
@@ -233,6 +243,7 @@ std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph);
 struct AddEntry {
   std::string name; // with `@<version>`, that version of the index
   bool dev = false;
+  std::vector<std::string> profiles = {}; // Dependency::profiles
   // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
   std::string git;
   std::string ref_kind; // "tag" | "branch" | "rev" | ""; only with `git`

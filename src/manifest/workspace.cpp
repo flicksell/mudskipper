@@ -133,7 +133,7 @@ std::string from_root(const std::string& dir, const std::string& path) {
 }
 
 Result<Member> read_member(const fs::path& folder, const std::string& dir,
-                           const std::string& text) {
+                           const std::string& text, std::string_view profile) {
   const std::string file = file_of(folder, dir);
   Member member;
   member.dir = dir;
@@ -177,6 +177,9 @@ Result<Member> read_member(const fs::path& folder, const std::string& dir,
       library.path = from_root(dir, library.path);
     }
   }
+  if (!profile.empty()) {
+    choose_profile(*manifest, profile);
+  }
   member.manifest = std::move(*manifest);
   return member;
 }
@@ -218,23 +221,36 @@ public:
 
   Result<void> add(Member& member) {
     Manifest& manifest = member.manifest;
-    for (const bool dev : {false, true}) {
+    workspace_.manifest.by_profile = workspace_.manifest.by_profile || manifest.by_profile;
+    enum class Table { dependencies, dev_dependencies, left_out };
+    for (const Table table : {Table::dependencies, Table::dev_dependencies, Table::left_out}) {
+      const bool dev = table == Table::dev_dependencies;
+      std::vector<Dependency>& deps = table == Table::left_out ? manifest.left_out
+                                      : dev                    ? manifest.dev_dependencies
+                                                               : manifest.dependencies;
       std::vector<Dependency> kept;
-      for (Dependency& dep : dev ? manifest.dev_dependencies : manifest.dependencies) {
+      for (Dependency& dep : deps) {
         auto used = member_meant(member, dep);
         if (!used) {
           return std::unexpected(used.error());
         }
         if (*used != nullptr) {
-          (dev ? member.dev_uses : member.uses).push_back(dep.name);
+          if (table == Table::left_out) {
+            kept.push_back(std::move(dep));
+          } else {
+            (dev ? member.dev_uses : member.uses).push_back(dep.name);
+            if (!dep.profiles.empty()) {
+              member.use_profiles[dep.name] = dep.profiles;
+            }
+          }
           continue;
         }
-        if (auto taken = take(member, dep, dev); !taken) {
+        if (auto taken = take(member, dep, dev, table == Table::left_out); !taken) {
           return taken;
         }
         kept.push_back(std::move(dep));
       }
-      (dev ? manifest.dev_dependencies : manifest.dependencies) = std::move(kept);
+      deps = std::move(kept);
     }
     for (const Unbuilt& library : manifest.unbuilt) {
       if (auto taken = take_unbuilt(member, library); !taken) {
@@ -253,7 +269,9 @@ public:
       combined.unbuilt.push_back(std::move(taken.first));
     }
     for (auto& [name, entry] : entries_) { // name order
-      (entry.dev ? combined.dev_dependencies : combined.dependencies)
+      (entry.left_out ? combined.left_out
+       : entry.dev    ? combined.dev_dependencies
+                      : combined.dependencies)
           .push_back(std::move(entry.dep));
     }
     std::erase_if(combined.overrides,
@@ -266,6 +284,7 @@ private:
     Dependency dep;
     std::string from; // the first member with it
     bool dev = true;  // no member has it in [dependencies]
+    bool left_out = true; // no member has it in the profile
   };
 
   // The member that `dep` of `member` is, or null when it is a package from elsewhere.
@@ -352,15 +371,23 @@ private:
   }
 
   // One entry for each package: those of two members agree, or the root's [overrides] says how.
-  Result<void> take(const Member& member, const Dependency& dep, bool dev) {
+  Result<void> take(const Member& member, const Dependency& dep, bool dev, bool left_out) {
     const auto settled = std::ranges::find(workspace_.manifest.overrides, dep.name,
                                            &Dependency::name);
     const bool overridden = settled != workspace_.manifest.overrides.end();
     const auto [it, first] = entries_.try_emplace(
-        dep.name, Entry{overridden ? *settled : dep, member.manifest.name, true});
+        dep.name, Entry{overridden ? *settled : dep, member.manifest.name});
     Entry& known = it->second;
     known.dep.from_overrides = overridden;
-    known.dev = known.dev && dev;
+    if (first) {
+      known.dep.profiles = dep.profiles;
+    } else if (known.dep.profiles != dep.profiles) {
+      known.dep.profiles.clear(); // of the two profiles there are, each has it
+    }
+    if (!left_out) { // what this profile does not have says nothing of where the others link it
+      known.dev = known.dev && dev;
+      known.left_out = false;
+    }
     if (!overridden && !dep.source && is_library_version(dep.version)) {
       known.dep.asked.emplace_back(member.manifest.name, dep.version);
     }
@@ -503,7 +530,8 @@ std::vector<std::string> members_below(const fs::path& folder) {
   return below;
 }
 
-Result<Workspace> load_workspace(const fs::path& root, const std::optional<EditedManifest>& edited) {
+Result<Workspace> load_workspace(const fs::path& root, const std::optional<EditedManifest>& edited,
+                                 std::string_view profile) {
   const auto text_of = [&](const std::string& dir) -> Result<std::string> {
     if (edited && edited->dir == dir) {
       return edited->text;
@@ -557,7 +585,7 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
     if (!text) {
       return std::unexpected(text.error());
     }
-    auto member = read_member(root, dir, *text);
+    auto member = read_member(root, dir, *text, profile);
     if (!member) {
       return std::unexpected(member.error());
     }

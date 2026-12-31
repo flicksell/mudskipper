@@ -1907,7 +1907,7 @@ function(_mud_find_begin name)
     # A build tool left to the machine is searched with the user's PATH (Homebrew's bison).
     # Not PkgConfig: its program is mud's choice, and pkg-config-from-machine leaves modules.
     _mud_machine_name(machine "${name}")
-    if(name STREQUAL "PkgConfig")
+    if(name STREQUAL "PkgConfig" OR lower IN_LIST MUD_LEFT_OUT)
       set(machine FALSE)
     endif()
     if(NOT machine AND name IN_LIST MUD_TOOL_ALLOWLIST)
@@ -1929,7 +1929,8 @@ function(_mud_find_begin name)
     set(own_entry -1)
     # A name that means a mud package is the store's to answer: the library's own Find module
     # for it would search the machine.
-    if(NOT mode STREQUAL "config" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER)
+    if(NOT mode STREQUAL "config" AND NOT lower IN_LIST MUD_PACKAGE_NAMES_LOWER
+        AND NOT lower IN_LIST MUD_LEFT_OUT)
       _mud_library_module(own module_dirs "${name}")
     endif()
     # A copy the project builds and has named to CMake's own module (dolphin's zlib, which its
@@ -3576,6 +3577,11 @@ function(_mud_open_lookup out name)
   _mud_keyword_values(names NAMES ${ARGN})
   _mud_known_name(k "${name}" ${names})
   if(k GREATER -1)
+    return()
+  endif()
+  get_property(MUD_LEFT_OUT GLOBAL PROPERTY _MUD_STATE_MUD_LEFT_OUT)
+  string(TOLOWER "${name}" lower)
+  if(lower IN_LIST MUD_LEFT_OUT)
     return()
   endif()
   get_property(depth GLOBAL PROPERTY _MUD_DEPTH)
