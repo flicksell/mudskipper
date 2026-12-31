@@ -72,6 +72,7 @@ setup = { windows = [
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ], macos = [
   "brew install -q libusb gtk+3",
+  "echo LIBRARY_PATH=$(brew --prefix)/lib >> \"$SWEEP_ENV\"",
 ] }
 from = "embedded"
 
@@ -162,8 +163,8 @@ repo = "https://github.com/apache/thrift"
 tag = "v0.25.0"
 systems = ["windows", "macos"]
 size = "medium"
-# Its tests do not compile with the newest Boost and compilers.
-options = { BUILD_TESTING = false, BUILD_PYTHON = false }
+# Its tests do not compile with the newest Boost and compilers, and those of its JavaScript need a browser.
+options = { BUILD_TESTING = false, BUILD_PYTHON = false, BUILD_JAVASCRIPT = false, BUILD_NODEJS = false }
 setup = { windows = [
   "choco install -y --no-progress winflexbison3",
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
