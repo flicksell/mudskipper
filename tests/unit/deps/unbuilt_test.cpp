@@ -87,7 +87,7 @@ TEST_CASE("unbuilt: what is said of one that is not there") {
   const std::string text = "openssl\nmissing\npackages OpenSSL openssl\nmodules openssl\n"
                            "said OpenSSL: it lacks a part\nsearched /nowhere-at-all\n";
   mud::Error error = mud::unbuilt_error(text, "4.1.1", mud::Os::linux_os, "ID=ubuntu\n");
-  CHECK(error.message == "this machine has no `openssl`: CMake finds no package `OpenSSL` and `openssl`, "
+  CHECK(error.message == "this machine has no `openssl`: CMake finds no package `OpenSSL`, "
                          "and pkg-config finds no module `openssl`; OpenSSL: it lacks a part");
   CHECK(error.help.starts_with("sudo apt install libssl-dev, or have mud build it"));
   CHECK(has(error.help, "`mud add openssl`"));

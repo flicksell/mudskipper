@@ -347,7 +347,15 @@ Error unbuilt_error(std::string_view text, const std::string& buildable, Os os,
                  "name them in its entry in mud.toml with `targets = [\"...\"]`: it has " +
                      listed(made)};
   }
-  const std::vector<std::string> packages = words("packages", ' ');
+  // One name as packages may spell it is said once.
+  std::vector<std::string> packages;
+  for (std::string& spelled : words("packages", ' ')) {
+    if (std::ranges::none_of(packages, [&](const std::string& known) {
+          return lowered(known) == lowered(spelled);
+        })) {
+      packages.push_back(std::move(spelled));
+    }
+  }
   const std::vector<std::string> modules = words("modules", ' ');
   const std::vector<std::string> library = about("library");
   std::string message = "this machine has no " + ticked(name) + ": ";
