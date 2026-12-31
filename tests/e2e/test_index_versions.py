@@ -1,10 +1,11 @@
 """Several versions of a library in the index: which one a build uses, withdrawn versions, and the
 patches and files the index has for one (docs/contracts/index.md, "Versions", "Patches and files")."""
 
+import json
 import re
 import shutil
 
-from mudtest import MudTestCase, read_entries, write_index
+from mudtest import MudTestCase, read_entries, remove_tree, write_index
 
 
 def manifest(deps, more=""):
@@ -73,6 +74,97 @@ class VersionsTestCase(MudTestCase):
         self.assertOk(res)
         self.assertEqual(res.out, f"{out}\n", msg=repr(res))
         return res
+
+
+class UpdateOfWhatLibrariesNeed(VersionsTestCase):
+    """`mud update` and the pins of libraries that only others need (lockfile.md)."""
+
+    MAIN = '#include <cstdio>\n#include "asks.hpp"\nint main() { std::printf("%d\\n", asks()); }\n'
+    ALONE = {
+        "CMakeLists.txt": ASKS["CMakeLists.txt"].replace("find_package(num@WANTED@ REQUIRED)\n", "")
+                                                .replace(" PUBLIC num::num", " PUBLIC"),
+        "asks.cpp": "int asks() { return 7; }\n",
+    }
+
+    def asks(self, version, needs_num=True):
+        files = ASKS | {"CMakeLists.txt": ASKS["CMakeLists.txt"].replace("@WANTED@", "")}
+        url, rev = self.repo("asks", {**files, **({} if needs_num else self.ALONE), "version": version}, f"v{version}")
+        return {"version": version, "git": url, "tag": f"v{version}", "rev": rev}
+
+    def index(self, *asks, num=("1.0",), measured=None):
+        """An index with these versions; `measured`: what its builds found that a version of asks needs."""
+        folder = self.registry({"asks": list(asks), "num": [self.numbers[version] for version in num]})
+        if measured is not None:
+            versions = {version: {"linux": {"result": "pass", "deps": needs}} for version, needs in measured.items()}
+            (folder / "measured").mkdir()
+            (folder / "measured" / "results.json").write_text(json.dumps({"runs": {}, "libraries": {
+                "asks": versions, "num": {version: {"macos": {"result": "pass"}} for version in num}}}), encoding="utf-8")
+
+    def setUp(self):
+        super().setUp()
+        self.numbers = {version: self.num(version) for version in ("1.0", "1.1")}
+        self.first = self.asks("1.0")
+        self.index(self.first)
+        self.proj = self.app('asks = "1.0"', main=self.MAIN)
+        self.runs(self.proj, 10)
+        self.lock = (self.proj / "mud.lock").read_bytes()
+        self.assertEqual(self.pinned(self.proj), "1.0")
+
+    def update(self, *names):
+        res = self.mud("update", *names, cwd=self.proj)
+        self.assertOk(res)
+        return res.err
+
+    def test_nothing_new_changes_nothing(self):
+        for state in ("built", "a new clone", "a new clone, measured"):
+            with self.subTest(state):
+                if state != "built":
+                    remove_tree(self.proj / ".mud")
+                if state.endswith("measured"):
+                    self.index(self.first, measured={"1.0": ["num"]})
+                self.assertEqual(self.update(), "    Updating nothing: mud.lock is up to date\n")
+                self.assertEqual((self.proj / "mud.lock").read_bytes(), self.lock)
+
+    def test_an_entry_that_changed_says_so(self):
+        self.index({**self.first, "targets": ["asks::asks"]})
+        self.assertEqual(self.update(), "    Updating asks 1.0: the index builds or links it in another way now\n")
+        self.runs(self.proj, 10)
+
+    def test_a_library_moves_and_the_one_it_needs_stays(self):
+        self.index(self.first, self.asks("1.1"))
+        self.assertEqual(self.update(), "    Updating asks 1.0 -> 1.1\n")
+        self.assertEqual(self.pinned(self.proj), "1.0")
+        self.runs(self.proj, 10)
+
+    def test_the_one_it_needs_moves_too(self):
+        self.index(self.first, num=("1.0", "1.1"))
+        self.assertEqual(self.update("asks"), "    Updating nothing: mud.lock is up to date\n")
+        self.assertEqual(self.update(), "    Updating num 1.0 -> 1.1\n")
+        self.assertEqual(self.pinned(self.proj), "1.1")
+
+    def test_what_a_removed_library_needed_goes(self):
+        self.assertOk(self.mud("remove", "asks", cwd=self.proj))
+        self.assertEqual(self.pinned(self.proj), "1.0")
+        self.assertEqual(self.update(), "    Removing num from mud.lock: no library of the project needs it any more\n")
+        self.assertFalse((self.proj / "mud.lock").exists())
+
+    def test_what_a_newer_version_does_not_need_goes_as_soon_as_that_is_known(self):
+        newer = self.asks("1.1", needs_num=False)
+        gone = "    Removing num from mud.lock: no library of the project needs it any more\n"
+        # By the index's builds: at once.
+        self.index(self.first, newer, measured={"1.0": ["num"], "1.1": []})
+        self.assertEqual(self.update("asks"), "    Updating asks 1.0 -> 1.1\n" + gone)
+        self.assertIsNone(self.pinned(self.proj))
+        self.runs(self.proj, 7)
+        # With an index that does not say it: once the project was built.
+        (self.proj / "mud.lock").write_bytes(self.lock)
+        self.index(self.first)
+        self.runs(self.proj, 10)
+        self.index(self.first, newer)
+        self.assertEqual(self.update(), "    Updating asks 1.0 -> 1.1\n")
+        self.assertEqual(self.pinned(self.proj), "1.0")
+        self.runs(self.proj, 7)
+        self.assertEqual(self.update(), gone)
 
 
 class WhichVersion(VersionsTestCase):
@@ -349,7 +441,8 @@ class Pinned(VersionsTestCase):
         self.index_repo({"num": [one, two]})
         res = self.mud("update", "num", cwd=proj, env=env)
         self.assertIn("Updating index", res.err)
-        self.assertIn("Updating num: the next build pins it again", res.err)
+        self.assertIn("Updating num 1.0 -> 2.0\n", res.err)
+        self.assertEqual(self.pinned(proj), "2.0")
         self.runs(proj, 20, env=env)
         self.assertEqual(self.pinned(proj), "2.0")
 

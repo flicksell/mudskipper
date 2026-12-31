@@ -43,7 +43,7 @@ def play(me):
     me.run("mud test", has=["100% tests passed"])
     me.run("mud build --release", has=["Finished release"])
     me.run(f"{me.program('catcher', 'release')} 60", has=["dummy: a picture of 32x24"])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud remove glm", has=["Removing glm"])
     me.take("src/game.cpp")
     me.run("mud build", has=["Finished dev"])

@@ -25,7 +25,7 @@
 
 - It is a preview. What a project or a command means may still change between versions; the [changelog](../CHANGELOG.md) says how.
 - The first build of a library takes as long as compiling it: seconds for fmt, half an hour for Qt. After that, all your projects reuse it.
-- Libraries are static, unless you [ask for a shared one](dependencies.md#use-a-shared-library). `mud` offers no prebuilt binaries.
+- Libraries are static, unless you [ask for a shared one](dependencies.md#use-a-shared-library). `mud` offers no prebuilt binaries, but can use [what is on your machine](dependencies.md#a-library-that-is-already-on-your-machine).
 
 ## Guides
 
@@ -52,7 +52,7 @@ Each guide does one job from start to end.
 - [Supported compilers](compilers.md)
 - [Limits](limits.md)
 
-`mud help <topic>` prints a short form of the reference without a network: `manifest`, `dependencies`, `existing-cmake`, `recipes`, `errors`, `platforms`.
+`mud help <topic>` prints a short form of the reference without a network: `manifest`, `dependencies`, `existing-cmake`, `from-machine`, `recipes`, `errors`, `platforms`.
 
 ## Background
 

@@ -6,6 +6,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- `find_library` and its kin with `REQUIRED`, whose variable `variables-from-machine` lists, stopped the configure before the machine was searched.
 - **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
 - **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`, or what to install on Windows. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
 - A private archive is fetched with the login in `~/.netrc`. It could not be fetched at all.
@@ -18,6 +19,7 @@ Fixed:
 - After `sudo mud build`, the error about libraries that belong to another user gives the command that makes them yours. In a folder that several people share, it says that each needs one of their own, and `mud doctor` finds both.
 - **Linux:** a program that cannot be started from a disk that lets no program run (`noexec`) gets an error that says so.
 - **Linux:** with `MUD_HOME` on a disk that lets no program run (`noexec`), the error says so. It said that the archive of CMake holds no program.
+- **macOS:** a debug build with `moltenvk` stopped at the first call of Vulkan with `Cereal Archive definitions incomplete`, now that libraries keep their assertions, and a release build was told of 16 descriptor sets where there are 8. MoltenVK was built with another version of SPIRV-Cross than its own. A project that has it in `mud.lock` needs `mud update moltenvk`.
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
 - **Windows: a second user, or a new session, with the same `MUD_HOME`** got a compiler that could compile nothing, because it was given the first one's folder for temporary files.
@@ -43,11 +45,14 @@ Fixed:
   - `mud add` says at once when the project asks CMake for a version that the index does not have. It took until all was built.
   - The error of a build that fails names the target, the variable or the other library that is the reason.
 - The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
-- A test or a program that does not link because it has no `main` gets an error that says where one comes from, such as `GTest::gtest_main` for GoogleTest ([Tests](docs/new-project.md#tests)).
+- A test or a program that does not link because it has no `main` gets an error that says so, and where doctest has one ([Tests](docs/new-project.md#tests)). Tests written with GoogleTest have one without a word in `mud.toml`; a project that has `googletest` already gets it with `mud update googletest`.
+- **`mud update` keeps the versions of the libraries that your libraries bring.** It took them out of `mud.lock`, and the next build chose again. Now they move as the others do, one that nothing needs any more is taken out with a line that says so, and with nothing new it says `mud.lock is up to date`.
 - `mud search http` lists the libraries for HTTP. It listed the whole index, because every address has `https` in it. `mud search http server` finds what has both words, and is no longer an error.
 
 New:
 
+- **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/dependencies.md#a-library-that-is-already-on-your-machine)). `mud` 0.1.1 refuses these keys.
+- **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([What `build.cmake` can do](docs/new-project.md#what-buildcmake-can-do)).
 - **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/dependencies.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
 - **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
 - **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.

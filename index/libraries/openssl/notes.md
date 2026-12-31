@@ -19,6 +19,8 @@ OpenSSL has no CMake options: its features are arguments of `Configure`. To chan
 ## Platforms
 
 - **Windows:** `Configure` is a Perl program. After installing Strawberry Perl, open a new terminal; `mud doctor` checks for it.
+- **For another system, or for both kinds of Mac:** its build knows only the machine it runs on. `mud` refuses it with a toolchain file, and in a project for `arm64;x86_64`.
+- **Static only:** you can't ask for a shared library.
 
 ## Warnings
 

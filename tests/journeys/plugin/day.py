@@ -28,7 +28,7 @@ def play(me):
     me.run(f"mud run -p host -- {folder} hello", has=["   reverse: olleh", "     shout: HELLO"])
     me.run("mud build --release", has=["Finished release"])
     me.run(f"{me.program('host', 'release')} {plugins(me, 'release')} hello", has=["shout: HELLO"])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud remove fmt -p host", has=["Removing fmt"])
     me.take("host/src/main.cpp")
     me.run("mud build", has=["Finished dev"])

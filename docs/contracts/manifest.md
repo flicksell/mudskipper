@@ -63,14 +63,14 @@ options = { MYAPP_GPU = true }  # CMake cache variables for the project's own co
 script = "build.cmake"          # escape hatch. Default: "build.cmake" if that file exists
 root = "CMakeLists.txt"         # wrapped mode: the project's own top-level CMakeLists.txt
 conventions = false             # wrapped mode only: apply the layout conventions
-from-machine = ["CURL", "Qt6*"] # wrapped mode: CMake packages that still come from the machine; ["*"]: everything does
-pkg-config-from-machine = ["gtk+-3.0"]  # wrapped mode: pkg-config modules, the same
-variables-from-machine = ["LIBMAD_*"]   # wrapped mode: the project's own find_library/find_path results
-environment = ["XML_CATALOG_FILES"]     # wrapped mode: environment variables the project's build reads
+from-machine = ["CURL", "Qt6*"] # CMake packages the project's own CMake takes from the machine; ["*"]: all it looks up
+pkg-config-from-machine = ["gtk+-3.0"]  # pkg-config modules, the same
+variables-from-machine = ["LIBMAD_*"]   # its own find_library/find_path/find_program results
+environment = ["XML_CATALOG_FILES"]     # environment variables the project's build reads
 toolchain = "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"  # the project's own toolchain file: a package manager's, or one that names what to build for (toolchain.md)
 ```
 
-The last five, but for `toolchain`, need `root`. They are adoption keys, specified in [wrapped.md](wrapped.md), "Adoption".
+The four lists that end in `-from-machine` or are `environment` say what the project's own CMake may take from the machine: its `CMakeLists.txt` with `root`, its `build.cmake` without. They are specified in [wrapped.md](wrapped.md), "Adoption", and, for a project without `root`, in [generated-cmake.md](generated-cmake.md), "What `build.cmake` may do". What the project's own code links from the machine is an entry of `[dependencies]` instead ([Libraries that `mud` does not build](#libraries-that-mud-does-not-build)).
 
 `[workspace]`, with `members` and `exclude`, makes the manifest the root of a workspace, specified in [workspace.md](workspace.md). In such a manifest `[package]` is optional; without it only `[workspace]` and `[overrides]` may be there.
 
@@ -101,8 +101,8 @@ near   = { path = "../near" }                                  # a folder on thi
 | `url` | An archive: zip (`.zip`, a NuGet `.nupkg`) or tar, plain or compressed with gzip, bzip2, xz or zstd, known by its content, whatever the URL's name. `sha256` is required |
 | `path` | A folder on this machine, relative to the folder of the `mud.toml` that names it; it may lie outside the project (`../mylib`). In a workspace, the folder of a member means that member ([workspace.md](workspace.md)). Any other is built where it is, never copied, and rebuilt when a file in it changes ([store.md](store.md), "Path sources"). It is not reproducible: `mud.lock` records only the path ([lockfile.md](lockfile.md)) |
 
-- More than one of `git`, `url` and `path` (``takes only one of `git`, `url` and `path` ``), `version` together with any of them, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
-- A `path` is written with `/`, like every path in the manifest: a `\` is an error, and so is `$<`. An absolute path is allowed. A folder that does not exist is an error (exit 1) found when the project is built, whose help says what the path is relative to.
+- More than one of `git`, `url`, `path` and `from-machine` (``takes only one of `git`, `url`, `path` and `from-machine` ``), `version` together with any of them, or a `tag`, `rev`, `branch` or `sha256` without its source, is an error.
+- A `path` is written with `/`, like every path in the manifest: a `\` is an error, and so is `$<`. An absolute path is allowed, and for a prebuilt library `$env{NAME}` at its start. A folder that does not exist is an error (exit 1) found when the project is built, whose help says what the path is relative to.
 - A dependency must have a CMake build with install rules, a `build` setting that says how to build it ([backends.md](backends.md)), or a `mud.toml` of its own: a library that is itself a `mud` project ([below](#a-mud-project-as-a-dependency)).
 - A name the index does not have, written without a source, is an error (exit 2) found when the project is built. Its help shows the `git` form.
 
@@ -143,6 +143,65 @@ options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
 - A dependency whose URL belongs to an index package of another name is an error (exit 2) found when the project is built ([index.md](index.md), "Name map").
 
 What these do during a build is specified in [interception.md](interception.md). Most dependencies need none of them.
+
+### Libraries that `mud` does not build
+
+The intended way to use a library is that `mud` builds it, from source, for this project. An entry can instead say that the library is there already: installed on this machine, or as prebuilt files. It is the exception, for what has no source (a vendor's SDK) or is not moved yet. It is allowed without a question or a flag; what is lost is said where it counts ("What is said", below). `mud` 0.1.1 and older refuse these keys as unknown.
+
+```toml
+[dependencies]
+openssl = { from-machine = true }                                         # the index knows its names
+cuda    = { from-machine = true, find = ["CUDAToolkit"], targets = ["CUDA::cudart"] }  # a CMake package
+gtk     = { from-machine = true, pkg-config = ["gtk4"] }                  # pkg-config modules
+sockets = { from-machine = true, windows = { libs = ["ws2_32"] } }        # libraries by name, on one system
+fmod    = { path = "vendor/fmod", libs = ["lib/libfmod.so"] }             # prebuilt files
+```
+
+`from-machine` is a source, as `version`, `git`, `url` and `path` are: an entry has one. Its only value is `true`. `libs`, `debug-libs` or `include` in an entry with a `path` say that the folder holds a library that is built.
+
+| Key | With | Meaning |
+|---|---|---|
+| `find` | `from-machine` | The CMake packages that give it, the first that this machine has. Default: the names the index has for the library |
+| `components` | `from-machine` | Components to ask those for |
+| `targets` | `from-machine` | The CMake targets to link. Default: "Which targets", below |
+| `find-variables` | `from-machine` | As for any dependency: variables set before the lookup |
+| `pkg-config` | `from-machine` | pkg-config modules, all of them |
+| `libs` | `from-machine` | Libraries by name, without `lib` and an ending: `ws2_32`, `Metal`. A framework of the SDK is one. The `include` folder beside the library's `lib` comes with it, where the compiler does not look by itself |
+| `libs` | `path` | Files, relative to `path`: `.a`, `.so` (also `.so.<n>`), `.dylib`, `.tbd`, `.lib`, `.dll`, and `.framework` folders. A `.dll` is put beside the programs, everything else is linked |
+| `debug-libs` | `path` | The same, in the `dev` profile, in place of `libs`. Default: `libs` |
+| `include` | `path` | Header folders, relative to `path`. Default: `include`, when there is one |
+| `linux`, `macos`, `windows` | both | A table with any of these keys but `find` and `find-variables`, laid over the others on that system |
+
+- `profiles` is as for any dependency ([below](#dependencies-of-some-profiles)): a profile that is not in it leaves the library out. The rules on one source hold in every profile all the same.
+- One of `find`, `pkg-config` and `libs` says where it is; two in one table are an error. A system's table replaces what the top level says.
+- **An entry whose `find`, `pkg-config`, `libs` and `include` are all in tables of other systems is not used on this one.** Of an entry with a `path`, `include` at the top level does not count for this rule: headers without a library link nothing. `libs = []` in a system's table says that the headers alone are used there.
+- With none of them and no such table, the index says how the library is found. A name the index does not have is then an error (exit 2) whose help gives the lines to write.
+- Every other key of a dependency says how `mud` builds a library, and is an error here.
+- `path` is as for any dependency, and may also start with `$env{NAME}`, followed by nothing or `/` and a path. Such a value is an error for a dependency that `mud` builds.
+- A folder or file that is not there is an error (exit 1), found before anything is configured. So is `$env{NAME}` when `NAME` is not set.
+- The names of the entry (its own and `find`) are claimed as those of a dependency are: no other entry may have them.
+
+**One name, one source.** A library of the machine never takes the place of one that `mud` builds, nor the reverse:
+
+- **`mud` builds libraries only against libraries it built.** When one of them requires a package whose entry is `from-machine` or prebuilt, that is an error (exit 2): `` `curl` needs `openssl`, which mud.toml takes from this machine ``. The help names both ways out: have `mud` build `openssl`, or take `curl` from the machine too. An optional lookup of such a package is answered "not found".
+- The same holds under another name. An entry whose CMake package, module or library a package of the build has too (`ssl = { from-machine = true, find = ["OpenSSL"] }` beside a `curl` that `mud` builds with its own `openssl`) is an error (exit 2) once the graph is known.
+- So nothing of such a library is in the store, in `mud.lock` or in any build key: an entry that is added, changed or removed builds no other library again.
+- It cannot be in `[overrides]` (exit 2), which says how `mud` builds a package.
+- A `mud` project that is a dependency cannot have one in `[dependencies]`, unless the project that uses it has a dependency of that name that `mud` builds, which then takes its place, or it is a library of the platform by its name (`libs = ["ws2_32"]`), which is passed on by name (exit 1): the store holds nothing of the machine. A member of a workspace can: it is built with the project.
+
+**Which targets.** `targets` when set: each must exist. Else the first of these that the lookup made: the `targets` of the index entry, all of them; with `components`, `<package>::<component>` for each; a target `<X>::<X>` or `<X>`, without regard to case, `<X>` being the entry's name or a name it is found by; the one library target that is so called but for a `lib` in front, a `static` or `shared` behind, and `-`, `_` and `.`, one that says neither first; the only library target. Else an error that lists the targets there are. For a library the index knows by pkg-config modules too, those are asked when CMake finds no package.
+
+**What is said.** An entry of this kind is named and counted, never hidden:
+
+| Where | What |
+|---|---|
+| The end of `Finished` | `isolated but for <N>`: `<N>` counts the entries whose library was found on the machine, a prebuilt one outside the project's folder included. Not the platform's own (a framework of the SDK, `ws2_32`), which any isolated build has. A prebuilt library inside the project comes with it: `isolated, with <N> prebuilt` |
+| After a configure | One `Using` line for each such library that `mud` could build, with the command that switches: ``Using openssl from this machine: `mud add openssl` has mud build it instead``. A library with no source for `mud` to build has none |
+| `mud add --from-machine` | The same, as a `Note` |
+| `mud status` | A row, with where it was found and the same command |
+| `mud tree` | `(from this machine)` or `(prebuilt)` behind the name |
+
+`mud` can build a library when the index has it for this system.
 
 ### Dependencies of some profiles
 

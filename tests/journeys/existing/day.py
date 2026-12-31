@@ -32,7 +32,7 @@ def play(me):
     me.run("mud run --bin json-count", has=["4 values"])
     me.run("mud run --bin json-tui -- --version", has=["1.4.2"])
     me.run("mud build --release", has=["Finished release"])
-    me.update()
+    me.run("mud update", has=["up to date"])
 
     me.rename("src/mytoggle.cpp", "src/toggle.cpp")
     me.edit("CMakeLists.txt", "src/mytoggle.cpp", "src/toggle.cpp")

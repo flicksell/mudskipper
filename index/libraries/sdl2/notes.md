@@ -21,6 +21,7 @@
 ## Platforms
 
 - **Linux:** windows and sound come from the machine. The store keeps what was built with the headers it found; a machine with other headers installed gets a build of its own.
+- **openSUSE and Alpine:** the packages for windows are those of [glfw](../glfw).
 - **macOS:** `libSDL2.a` itself names the frameworks it uses, so a project that links the file directly, without SDL2's target, gets them too.
 
 ## Warnings

@@ -391,7 +391,7 @@ What is not moved to `mud` yet keeps coming from where it came from before, by n
 
 ### Keys
 
-In `[cmake]`, wrapped mode only (each needs `root`):
+In `[cmake]`. Without `root` they are for `build.cmake` ([generated-cmake.md](generated-cmake.md), "What `build.cmake` may do"), and mean the same:
 
 | Key | Type | Meaning |
 |---|---|---|

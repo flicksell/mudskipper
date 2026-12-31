@@ -28,6 +28,7 @@
 #include "deps/failure.hpp"
 #include "deps/host_programs.hpp"
 #include "deps/plan.hpp"
+#include "deps/unbuilt.hpp"
 #include "deps/trim.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
@@ -808,6 +809,16 @@ public:
 
   Result<Graph> run();
 
+  // The libraries of the project's mud.toml that mud does not build: nothing is built against one.
+  void keep_apart(const std::vector<Unbuilt>& libraries) {
+    for (const Unbuilt& library : libraries) {
+      if (library.only_on.empty()) {
+        apart_from_.emplace(library.name, library.path.empty() ? "takes from this machine"
+                                                               : "has as prebuilt files");
+      }
+    }
+  }
+
   // Set when run() stopped because a library of the graph asked for another version of a package
   // than the one it had chosen: the graph is resolved again, with what is asked for by now
   // (index.md, "Which version a build uses").
@@ -882,6 +893,10 @@ private:
     const ManifestDep* own = entry(name);
     return own != nullptr && own->unindexed ? nullptr : index_.find(name);
   }
+  // What the mud project `library` does not build itself (manifest.md, "Libraries that `mud` does not
+  // build"): one that this project has built takes its place, and those of the platform are found by
+  // its own build. Any other is refused: the store holds nothing of the machine.
+  Result<void> take_unbuilt(const std::string& library, MudProject& project) const;
   Result<void> add_library_entries(const std::string& library, const Manifest& manifest,
                                    const Pin& library_pin, const fs::path& library_dir);
   Result<LockedPackage> pin(const PackageSpec& spec);
@@ -1164,6 +1179,7 @@ private:
   Layout layout_;
   fs::path hook_file_;
   std::map<std::string, ResolvedPackage> built_;
+  std::map<std::string, std::string> apart_from_; // keep_apart's names, and what mud.toml says of each
   std::vector<std::string> stack_; // packages being resolved, outermost first
   std::set<std::string> building_tools_; // the index's, for recipes: none is needed to build itself
   std::map<std::string, std::string> machine_; // machine_identity's answers
@@ -1275,6 +1291,39 @@ Result<LockedPackage> Engine::pin(const PackageSpec& spec) {
 
 // The [dependencies] of `library`, a mud project, join the graph as entries of their packages
 // (manifest.md, "A mud project as a dependency"). Its [dev-dependencies] and [overrides] do not.
+Result<void> Engine::take_unbuilt(const std::string& library, MudProject& project) const {
+  std::vector<Unbuilt> found_here;
+  for (const Unbuilt& unbuilt : project.manifest.unbuilt) {
+    if (unbuilt.dev || !unbuilt.used_here()) {
+      continue;
+    }
+    const ManifestDep* own = entry(unbuilt.name);
+    if (own == nullptr && unbuilt.path.empty() && !unbuilt.libs.empty()) {
+      found_here.push_back(unbuilt);
+      continue;
+    }
+    if (own == nullptr) {
+      return fail(ticked(library) + " has " + ticked(unbuilt.name) +
+                      (unbuilt.path.empty() ? " from the machine" : " as prebuilt files") +
+                      ", and a library that " + std::string(names::tool) +
+                      " builds holds nothing that it did not build",
+                  "to have " + std::string(names::tool) + " build " + unbuilt.name + " for it: " +
+                      build_instead(unbuilt.name) + "; or make " + library +
+                      " a member of a workspace with this project");
+    }
+    Dependency dependency;
+    dependency.name = unbuilt.name;
+    project.manifest.dependencies.push_back(dependency);
+    std::ranges::sort(project.manifest.dependencies, {}, &Dependency::name);
+  }
+  project.manifest.unbuilt = std::move(found_here);
+  if (project.package) {
+    project.package->manifest.dependencies = project.manifest.dependencies;
+    project.package->manifest.unbuilt = project.manifest.unbuilt;
+  }
+  return {};
+}
+
 Result<void> Engine::add_library_entries(const std::string& library, const Manifest& manifest,
                                          const Pin& library_pin, const fs::path& library_dir) {
   for (const Dependency& dependency : manifest.dependencies) {
@@ -1503,6 +1552,15 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (const auto it = built_.find(name); it != built_.end() && !wants_programs_of(name)) {
     return &it->second;
   }
+  // One name, one source (manifest.md, "Libraries that `mud` does not build").
+  if (const auto apart = apart_from_.find(name); apart != apart_from_.end() && !stack_.empty()) {
+    const std::string& by = stack_.back();
+    return fail(ticked(by) + " needs " + ticked(name) + ", which mud.toml " + apart->second,
+                std::string(names::tool) + " builds a library only against libraries it built: " +
+                    build_instead(name) + " has it build " + name + " too; or take " + by +
+                    " from this machine as well: " + by + " = { from-machine = true }",
+                exit_usage);
+  }
   // The lockfile pins a source that nothing gives any more: the version is chosen as for a package
   // without a pin.
   if (const auto library = library_entries_.find(name);
@@ -1660,6 +1718,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       return std::unexpected(loaded.error());
     }
     project = std::move(*loaded);
+    if (auto taken = take_unbuilt(name, *project); !taken) {
+      return std::unexpected(taken.error());
+    }
     if (auto added = add_library_entries(name, project->manifest, build.pin, build.work_dir);
         !added) {
       return std::unexpected(added.error());
@@ -1775,7 +1836,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                     (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
                 "set `subdir` to the folder that holds it; a library without a CMake build "
                 "needs a `build` recipe, in mud.toml or in the library's own " +
-                    std::string(names::package_file));
+                    std::string(names::package_file) +
+                    (build.pin.kind == Pin::Kind::path
+                         ? "; of one that is built already, name the files with `libs` and `include`"
+                         : ""));
   }
 
   // Everything in the build key but the dependencies.
@@ -4462,6 +4526,7 @@ struct ProjectFiles {
   std::string text;
   std::vector<ManifestDep> entries;
   bool workspace = false; // it has [workspace]: `entries` are the root's own
+  std::vector<Unbuilt> unbuilt = {};
 };
 
 Result<ProjectFiles> read_project(const fs::path& project_root) {
@@ -4478,6 +4543,7 @@ Result<ProjectFiles> read_project(const fs::path& project_root) {
   }
   files.entries = manifest_deps(*manifest);
   files.workspace = manifest->workspace.has_value();
+  files.unbuilt = manifest->unbuilt;
   return files;
 }
 
@@ -4644,8 +4710,10 @@ std::string machine_identity(const std::string& what, const fs::path& home) {
   return file_identity(what);
 }
 
-Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
-                                  const Compiler& compiler, const Tools& tools) {
+namespace {
+
+Result<Graph> built_dependencies(const Manifest& manifest, const DepsRequest& request,
+                                 const Compiler& compiler, const Tools& tools) {
   std::vector<ManifestDep> entries = manifest_deps(manifest);
   // The project's CMake may declare packages too: new ones, or those the lockfile records.
   std::error_code ignored;
@@ -4697,6 +4765,7 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   while (true) {
     Engine engine(entries, *index, compiler, tools, request, manifest.cpp, manifest.name, minimums,
                   asked_by, said);
+    engine.keep_apart(manifest.unbuilt);
     auto graph = engine.run();
     if (graph) {
       return graph;
@@ -4719,6 +4788,37 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
       return std::unexpected(index.error());
     }
   }
+}
+
+} // namespace
+
+Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
+                                  const Compiler& compiler, const Tools& tools) {
+  // First, since what is wrong with these is known before anything is built.
+  auto unbuilt = unbuilt_links(manifest, request.project_root, request.profile);
+  if (!unbuilt) {
+    return std::unexpected(unbuilt.error());
+  }
+  auto graph = built_dependencies(manifest, request, compiler, tools);
+  if (graph) {
+    if (auto checked = check_one_source(*unbuilt, graph->packages); !checked) {
+      return std::unexpected(checked.error());
+    }
+    graph->unbuilt = std::move(*unbuilt);
+    // As a dependency that the profile leaves out: no answer to a lookup of the project's CMake.
+    for (const Unbuilt& library : manifest.unbuilt) {
+      if (library.left_out) {
+        const std::string profiles = profiles_text(library.profiles);
+        if (!request.on_host) {
+          status("Skipping", ticked(library.name) + ", which " + std::string(names::manifest) +
+                                 " has in the " + profiles + " profile only");
+        }
+        graph->left_out.push_back(LeftOut{library.name, profiles, library.find, {}});
+      }
+    }
+    std::ranges::sort(graph->left_out, {}, &LeftOut::name);
+  }
+  return graph;
 }
 
 fs::path lockfile_path(const fs::path& project_root) {
@@ -4994,6 +5094,60 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
 
 } // namespace
 
+namespace {
+
+// Puts the entry of a library that is installed on this machine into `edits`.
+Result<Added> add_from_machine(const AddEntry& asked, const std::vector<ManifestDep>& entries,
+                               const std::vector<Unbuilt>& unbuilt, const Index& index,
+                               AddEdits& edits) {
+  Unbuilt library;
+  library.name = asked.name;
+  library.dev = asked.dev;
+  library.profiles = asked.profiles;
+  if (const ManifestDep* there = deps::manifest_entry(entries, asked.name);
+      there != nullptr || std::ranges::find(unbuilt, asked.name, &Unbuilt::name) != unbuilt.end()) {
+    return fail(ticked(asked.name) + " is already in " + std::string(names::manifest),
+                there != nullptr && there->is_override
+                    ? "[overrides] says how mud builds it: remove that entry first"
+                    : "to take it from this machine instead, run `mud remove " + asked.name +
+                          "` first",
+                exit_usage);
+  }
+  if (index.find(asked.name) == nullptr) {
+    // The one other name that needs no word more: this machine's pkg-config module of that name.
+    auto home = home_dir();
+    if (!home) {
+      return std::unexpected(home.error());
+    }
+    const auto modules = machine_pkg_config(*home / "pkgconfig" / "asked", {asked.name},
+                                            inherited_environment());
+    if (!modules) {
+      return std::unexpected(modules.error());
+    }
+    if (std::ranges::find(modules->modules, asked.name) == modules->modules.end()) {
+      return fail(ticked(asked.name) + " is neither in the index nor a pkg-config module of this machine",
+                  "write its entry in " + std::string(names::manifest) + ": " + asked.name +
+                      " = { from-machine = true, ... }, and " + how_to_find_help(asked.name),
+                  exit_usage);
+    }
+    library.pkg_config = {asked.name};
+  }
+  auto text = with_machine_library(edits.text, library);
+  if (!text) {
+    return std::unexpected(text.error());
+  }
+  if (auto manifest = parse_manifest(*text, names::manifest); !manifest) {
+    return std::unexpected(manifest.error()); // another entry has its name as a CMake package
+  }
+  edits.text = std::move(*text);
+  Added added{asked.name, asked.name, asked.dev ? "dev-dependencies" : "dependencies"};
+  added.from_machine = true;
+  added.buildable = version_to_build(index, asked.name, target_system());
+  return added;
+}
+
+} // namespace
+
 Result<AddResult> add_dependencies(const AddRequest& request) {
   auto project_lock = lock_project(request.project_root);
   if (!project_lock) {
@@ -5029,7 +5183,18 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
   }
   std::vector<const AddEntry*> wanted;
   for (const AddEntry& entry : request.entries) {
-    auto there = deps::already_there(entry, folder_edited, files->entries, *lockfile);
+    const auto unbuilt = std::ranges::find(files->unbuilt, entry.name, &Unbuilt::name);
+    if (entry.from_machine && unbuilt != files->unbuilt.end() && unbuilt->path.empty()) {
+      const Kept same{entry.name, entry.name + " from this machine",
+                      unbuilt->dev ? "dev-dependencies" : "dependencies"};
+      if (std::ranges::find(result.kept, same) == result.kept.end()) {
+        result.kept.push_back(same);
+      }
+      continue;
+    }
+    auto there = entry.from_machine
+                     ? std::nullopt
+                     : deps::already_there(entry, folder_edited, files->entries, *lockfile);
     if (!there) {
       wanted.push_back(&entry);
     } else if (std::ranges::find(result.kept, *there) == result.kept.end()) {
@@ -5066,6 +5231,20 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
                ? other->version
                : std::string();
   };
+  AddEdits edits{files->text, *lockfile}; // which version_here still asks below
+  // Those of the machine first: they pin nothing.
+  for (const AddEntry* asked : wanted) {
+    if (asked->from_machine) {
+      auto added = add_from_machine(*asked, files->entries, files->unbuilt, *index, edits);
+      if (!added) {
+        return std::unexpected(added.error());
+      }
+      result.entries.push_back(std::move(*added));
+    }
+  }
+  std::erase_if(wanted, [](const AddEntry* entry) { return entry->from_machine; });
+  // One that mud did not build so far is replaced by the one it builds, in the table it was in.
+  std::map<std::string, std::string> in_place_of;
   // Every name is checked before the first is pinned, which may take the network.
   std::vector<std::pair<const AddEntry*, ManifestDep>> planned;
   for (const AddEntry* asked : wanted) {
@@ -5094,12 +5273,23 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
                   "name it once, with the version you want", exit_usage);
     }
   }
-  AddEdits edits{files->text, std::move(*lockfile)};
   for (auto& [entry, dep] : planned) {
+    if (const auto unbuilt = std::ranges::find(files->unbuilt, dep.name, &Unbuilt::name);
+        unbuilt != files->unbuilt.end() && !dep.source) {
+      auto without = deps::edit_without_dependency(edits.text, dep.name);
+      if (!without) {
+        return std::unexpected(without.error());
+      }
+      edits.text = std::move(*without);
+      dep.dev = unbuilt->dev;
+      if (dep.profiles.empty()) dep.profiles = unbuilt->profiles;
+      in_place_of[dep.name] = unbuilt->path.empty() ? "this machine's" : "the prebuilt one";
+    }
     auto added = add_entry(request, *entry, std::move(dep), folder_edited, *index, edits);
     if (!added) {
       return std::unexpected(added.error());
     }
+    added->in_place_of = in_place_of[added->name];
     result.entries.push_back(std::move(*added));
   }
   const auto along = [](const AddEntry& entry) { return !entry.with.empty(); };
@@ -5176,10 +5366,23 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
       }
     }
   }
+  // Those that mud does not build have a line in mud.toml and nothing else.
+  std::vector<Removed> unbuilt;
+  std::erase_if(all, [&](const std::string& name) {
+    const auto library = std::ranges::find(files->unbuilt, name, &Unbuilt::name);
+    if (library == files->unbuilt.end()) {
+      return false;
+    }
+    if (std::ranges::find(unbuilt, name, &Removed::name) == unbuilt.end()) {
+      unbuilt.push_back(Removed{name, library->dev ? "dev-dependencies" : "dependencies"});
+    }
+    return true;
+  });
   auto removed = deps::plan_remove(all, files->entries);
   if (!removed) {
     return std::unexpected(removed.error());
   }
+  removed->insert(removed->begin(), unbuilt.begin(), unbuilt.end());
   auto lockfile = load_lockfile(project_root);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
@@ -5262,7 +5465,8 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
 }
 
 Result<UpdateResult> update_dependencies(const std::filesystem::path& project_root,
-                                                 const std::vector<std::string>& given) {
+                                         const std::vector<std::string>& given,
+                                         const BuiltPackages& built) {
   // Each name, and the version that `<name>@<version>` asks for.
   std::vector<std::string> names;
   std::map<std::string, std::string> versions;
@@ -5287,19 +5491,29 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       return std::unexpected(workspace.error());
     }
     files->entries = manifest_deps(workspace->manifest);
+    files->unbuilt = workspace->manifest.unbuilt;
   }
   auto lockfile = load_lockfile(project_root);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
   }
+  for (const std::string& name : names) {
+    if (const auto library = std::ranges::find(files->unbuilt, name, &Unbuilt::name);
+        library != files->unbuilt.end()) {
+      return fail(ticked(name) + (library->path.empty() ? " comes from this machine" : " is prebuilt") +
+                      ", so " + std::string(names::tool) + " has no version of it to update",
+                  "update it where it comes from; or, when the index has it, " + build_instead(name) +
+                      " has " + std::string(names::tool) + " build it",
+                  exit_usage);
+    }
+  }
   auto plan = deps::plan_update(names, files->entries, *lockfile);
   if (!plan) {
     return std::unexpected(plan.error());
   }
-  // A package that only the graph needs is dropped, and the next build pins it again; one whose
-  // version is named is pinned to that now.
+  // A package that only the graph needs, and whose version is named, is pinned to that.
   for (const auto& [name, version] : versions) {
-    if (std::erase(plan->drop, name) > 0) {
+    if (std::erase(plan->indirect, name) > 0) {
       plan->repin.push_back(name);
     } else if (std::ranges::find(plan->repin, name) == plan->repin.end()) {
       return fail(ticked(name) + " is pinned for a FetchContent declaration, which names its "
@@ -5312,12 +5526,11 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     const ManifestDep* dep = deps::manifest_entry(files->entries, name);
     return dep != nullptr && !dep->source;
   };
-  // What is dropped is pinned again by the next build, from the copy of the index on hand then.
-  const auto dropped_from_index = [&](const std::string& name) {
+  const auto pinned_from_index = [&](const std::string& name) {
     return !lockfile->find(name)->version.empty();
   };
   if (!versions.empty() || std::ranges::any_of(plan->repin, from_index) ||
-      std::ranges::any_of(plan->drop, dropped_from_index)) {
+      std::ranges::any_of(plan->indirect, pinned_from_index)) {
     refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
@@ -5325,19 +5538,6 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     return std::unexpected(index.error());
   }
   const Lockfile before = *lockfile;
-  // The next build would pin what is dropped at the newest version. One for which that may break
-  // code stays, at the newest that does not.
-  for (const std::string& name : std::vector<std::string>(plan->drop)) {
-    const ManifestDep* dep = deps::manifest_entry(files->entries, name);
-    const std::string& pinned = lockfile->find(name)->version;
-    const IndexEntry* newest = index->newest(name);
-    if (is_library_version(pinned) && newest != nullptr &&
-        !compatible_versions(newest->version, pinned, newest->breaks_at) &&
-        (dep == nullptr || (!dep->source && !deps::settles_version(*dep)))) {
-      std::erase(plan->drop, name);
-      plan->repin.push_back(name);
-    }
-  }
   UpdateResult result;
   // Says that `name`, now at `version`, stays below a newer one.
   const auto hold = [&](const std::string& name, const std::string& version) {
@@ -5345,7 +5545,8 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       result.held.push_back(Held{name, version, beyond->version});
     }
   };
-  for (const std::string& name : plan->repin) {
+  // Pins `name` at what mud.toml or the index says now.
+  const auto repin = [&](const std::string& name) -> Result<void> {
     const ManifestDep* dep = deps::manifest_entry(files->entries, name);
     const std::string minimum = dep != nullptr ? dep->version : std::string();
     const auto wanted = versions.find(name);
@@ -5385,7 +5586,7 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
         // of everything else.
         warning(entry.error().message + "; it stays pinned, since " + entry.error().help);
         hold(name, locked->version);
-        continue;
+        return {};
       }
       if (entry && (dep == nullptr || !deps::settles_version(*dep))) {
         hold(name, (*entry)->version);
@@ -5410,16 +5611,14 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       return std::unexpected(deps::qualify_dep_error(name, locked.error()));
     }
     lockfile->set(std::move(*locked));
-  }
-  for (const std::string& name : plan->drop) {
-    lockfile->erase(name);
-  }
-  // A declared tag, branch or default branch is asked for again; the declaration still says
-  // which.
-  for (const std::string& name : plan->redeclare) {
+    return {};
+  };
+  // Asks again for the tag, the branch or the default branch that the pin of `name` was asked for by:
+  // what asked for it, a declaration or the mud.toml of a library, still says which.
+  const auto resolve_again = [&](const std::string& name) -> Result<void> {
     LockedPackage locked = *lockfile->find(name);
     if (locked.source.kind != Pin::Kind::git || locked.source.ref_kind == "rev") {
-      continue;
+      return {};
     }
     auto resolved =
         resolve_git(GitRequest{locked.source.url, locked.source.ref_kind, locked.source.ref});
@@ -5429,6 +5628,51 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     locked.source = std::move(*resolved);
     remember_pinned(locked);
     lockfile->set(std::move(locked));
+    return {};
+  };
+  for (const std::string& name : plan->repin) {
+    if (auto pinned = repin(name); !pinned) {
+      return std::unexpected(pinned.error());
+    }
+  }
+  for (const std::string& name : plan->redeclare) {
+    if (auto resolved = resolve_again(name); !resolved) {
+      return std::unexpected(resolved.error());
+    }
+  }
+  // Then what only the graph needs, as each library is now: one that moved may need others.
+  const MeasuredNeeds measured = load_measured_needs();
+  const auto needed = [&] {
+    return deps::needed_packages(files->entries, *lockfile, *index, measured, built);
+  };
+  for (std::set<std::string> left(plan->indirect.begin(), plan->indirect.end());;) {
+    const auto now = needed();
+    const auto next = std::ranges::find_if(
+        left, [&](const std::string& one) { return !now || now->contains(one); });
+    if (next == left.end()) {
+      break;
+    }
+    const std::string name = *next;
+    left.erase(next);
+    if (pinned_from_index(name) && index->find(name) == nullptr) {
+      continue; // an index that lacks it says nothing newer
+    }
+    const LockedPackage& pinned = *lockfile->find(name);
+    const auto last = built.find(name);
+    auto moved = Result<void>();
+    if (pinned_from_index(name) || deps::manifest_entry(files->entries, name) != nullptr) {
+      moved = repin(name);
+    } else if (last != built.end() &&
+               last->second.source.starts_with(source_identity(pinned.source))) {
+      moved = resolve_again(name);
+    } // else only the lockfile says where it is from, which is no reason to ask there
+    if (!moved) {
+      return std::unexpected(moved.error());
+    }
+  }
+  if (const auto now = needed()) {
+    std::erase_if(lockfile->packages,
+                  [&](const LockedPackage& package) { return !now->contains(package.name); });
   }
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());

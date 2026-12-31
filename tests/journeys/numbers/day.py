@@ -1,7 +1,5 @@
 """A numeric program: the temperature along a rod, with a solver, a comparison and a benchmark."""
 
-GTEST = 'googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }'
-
 
 def play(me):
     me.run("mud new heat")
@@ -13,8 +11,6 @@ def play(me):
     me.run("mud run -- 4", has=["hottest at 0.75"], lacks=["Building", "Configuring"])
     me.run("mud add googletest --dev", has=["Adding googletest"])
     me.take("tests/rod.cpp")
-    me.run("mud test", code=1, has=["has no main()", "GTest::gtest_main"])
-    me.edit("mud.toml", 'googletest = "1.18.0"', GTEST)
     me.run("mud test", has=["100% tests passed"])
 
     me.run("mud add benchmark", has=["Adding benchmark"])
@@ -27,7 +23,7 @@ def play(me):
     me.run("mud add fmt", has=["Adding fmt"])
     me.take("src/main.cpp", version="later")
     me.run("mud run --bin heat", has=["  0.60   104.00 **************************"])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud remove fmt", has=["Removing fmt"])
     me.take("src/main.cpp")
     me.run("mud build", has=["Finished dev"])

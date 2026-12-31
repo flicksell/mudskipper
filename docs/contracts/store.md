@@ -267,6 +267,8 @@ What is not there has no member in the key: the build is that of a machine that 
 
 A CMake build that a library's build starts by itself (`ExternalProject`) is configured only then. What it takes from the platform goes into the metadata (`nested_machine`), and is checked when the entry is used and by a project that is up to date otherwise: a change is an error, whose help says to delete the entry.
 
+A library that `mud.toml` takes from the machine or has as prebuilt files ([manifest.md](manifest.md), "Libraries that `mud` does not build") is in no key: no library of the store is ever built against one.
+
 ### Known gaps
 
 - **Programs a CMake build ran** (`perl`, `awk`, `bison`) are recorded in the metadata (`tools_used`) and are not in the key; of Python only the path is. A configure that runs `${Python3_EXECUTABLE}` by itself, without a lookup and without naming it in the build, is not seen to use it. They make text that is compiled, so a newer one gives another entry nothing it needs; an entry built with a broken one has to be deleted.

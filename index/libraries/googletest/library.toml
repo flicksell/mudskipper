@@ -5,5 +5,8 @@ categories = ["Testing"]
 git = "https://github.com/google/googletest"
 
 find = ["GTest"]
+# gtest_main supplies main(), which is what a test file with only TESTs needs. A main() of the
+# program's own comes before it. Mocks need more: targets = ["GTest::gmock_main"].
+targets = ["GTest::gtest_main"]
 # The names a project that takes googletest through FetchContent links.
 aliases = { gtest = "GTest::gtest", gtest_main = "GTest::gtest_main", gmock = "GTest::gmock", gmock_main = "GTest::gmock_main" }

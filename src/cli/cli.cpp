@@ -122,6 +122,7 @@ const std::vector<Flag>& flags() {
       {"--url", true, {"add"}},
       {"--sha256", true, {"add"}},
       {"--path", true, {"add"}},
+      {"--from-machine", false, {"add"}},
   };
   return all;
 }
@@ -154,6 +155,7 @@ struct Args {
   std::optional<std::string> url;
   std::optional<std::string> sha256;
   std::optional<std::string> path;
+  bool from_machine = false;
   int ref_flags = 0;
   std::vector<std::string> positional;   // what follows the command and is not a flag
   std::vector<std::string> program_args; // `run`: what follows `--`
@@ -319,6 +321,8 @@ Result<Args> parse(int argc, char** argv) {
       args.sha256 = value;
     } else if (name == "--path") {
       args.path = value;
+    } else if (name == "--from-machine") {
+      args.from_machine = true;
     }
   }
 
@@ -417,7 +421,8 @@ std::string usage(std::string_view command) {
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
-           "       " + tool + " add <name> --path <folder> [--dev]\n\n"
+           "       " + tool + " add <name> --path <folder> [--dev]\n"
+           "       " + tool + " add <name>... --from-machine [--dev]\n\n"
            "Adds dependencies to " + manifest_name + " and pins them in " + lockfile_name + ".\n"
            "A name alone is a library of the index, at its newest version. Of several names\n"
            "all are added, or none when one cannot be; those that are there already stay as they are.\n"
@@ -433,6 +438,8 @@ std::string usage(std::string_view command) {
            "      --url <url>        Archive source\n"
            "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n"
            "      --path <folder>    A folder on disk, relative to the current folder\n"
+           "      --from-machine     Installed on this machine, and not built. The exception: the\n"
+           "                         build then depends on what this machine has\n"
            "  -p, --package <m>      In a workspace: the member <m> gets them\n";
   }
   if (command == "remove") {
@@ -1139,6 +1146,18 @@ Result<int> execute(const Args& args) {
                                flag + (args.path ? " <folder>" : " <url>"));
       }
     }
+    if (args.from_machine) {
+      if (args.git || args.url || args.path) {
+        return usage_error("`--from-machine` says where a library comes from, and so does " +
+                           ticked(args.git ? "--git" : args.url ? "--url" : "--path"));
+      }
+      for (const std::string& name : args.positional) {
+        if (name.find('@') != std::string::npos) {
+          return usage_error("`--from-machine` takes the version that this machine has",
+                             "leave out " + ticked(name.substr(name.find('@'))));
+        }
+      }
+    }
     if (args.ref_flags > 1) {
       return usage_error("at most one of `--tag`, `--branch` and `--rev` may be used");
     }
@@ -1259,6 +1278,7 @@ Result<int> execute(const Args& args) {
       AddEntry entry;
       entry.name = name;
       entry.dev = args.dev;
+      entry.from_machine = args.from_machine;
       entry.profiles = args.profiles;
       if (args.git) {
         entry.git = *args.git;
@@ -1282,7 +1302,7 @@ Result<int> execute(const Args& args) {
           return usage_error("`--path` needs a folder");
         }
         entry.path = (cwd / *args.path).lexically_normal(); // as the user's shell meant it
-      } else if (workspace != nullptr) {
+      } else if (workspace != nullptr && !args.from_machine) {
         // The name of a member means that member, as in Cargo.
         if (const Member* named = workspace->find(name); named != nullptr && named != member) {
           entry.path = member_folder(*root, named->dir);
@@ -1294,7 +1314,7 @@ Result<int> execute(const Args& args) {
     // together"). The last configure says what the project asks for.
     std::map<std::string, std::string> why;
     std::vector<std::string> doubts;
-    if (workspace == nullptr && !args.git && !args.url && !args.path &&
+    if (workspace == nullptr && !args.git && !args.url && !args.path && !args.from_machine &&
         fs::is_regular_file(*root / "CMakeLists.txt", fs_ignored)) {
       VersionAsked asked = version_asked(*root, args.positional);
       if (asked.refused) {
@@ -1325,11 +1345,17 @@ Result<int> execute(const Args& args) {
     }
     for (const Added& one : added->entries) {
       const auto reason = why.find(one.name);
-      status("Adding", one.label + " to " + one.table +
+      status("Adding", one.label + (one.from_machine ? " from this machine" : "") + " to " + one.table +
                            (args.profiles.empty()
                                 ? ""
                                 : ", in the " + profiles_text(args.profiles) + " profile only") +
+                           (one.in_place_of.empty() ? "" : ", in place of " + one.in_place_of) +
                            (reason == why.end() ? "" : ": " + reason->second));
+      if (!one.buildable.empty()) {
+        status("Note", ticked(tool + " add " + one.name) + " has " + tool + " build " + one.name + " " +
+                           one.buildable + " for this project instead, which is the same on every "
+                                           "machine");
+      }
       for (const auto& [key, name] : one.moved_from_machine) {
         status("Removing", name + " from [cmake] " + key + ": " + one.name + " answers it now");
       }
@@ -1374,7 +1400,7 @@ Result<int> execute(const Args& args) {
     return 0;
   }
   if (command == "update") {
-    auto updated = update_dependencies(*root, args.positional);
+    auto updated = update_dependencies(*root, args.positional, built_packages(*root));
     if (!updated) {
       return std::unexpected(updated.error());
     }
@@ -1383,14 +1409,16 @@ Result<int> execute(const Args& args) {
     }
     for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
-        status("Updating", entry.name + ": the next build pins it again, if a library still needs it");
+        status("Removing", entry.name + " from " + lockfile_name + ": no library of the project needs it any more");
       } else if (entry.before.empty()) {
         const std::string_view now = label_detail(entry.name, entry.after);
         status("Updating", now.empty() ? entry.name : entry.name + " " + std::string(now));
       } else {
         const std::string_view old = label_detail(entry.name, entry.before);
         const std::string_view now = label_detail(entry.name, entry.after);
-        status("Updating", entry.name + " " + std::string(old) + " -> " + std::string(now));
+        status("Updating", entry.name + " " + std::string(old) +
+                               (old == now ? ": the index builds or links it in another way now"
+                                           : " -> " + std::string(now)));
       }
     }
     for (const Held& one : updated->held) {

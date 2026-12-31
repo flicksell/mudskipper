@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "nlohmann/json.hpp"
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
@@ -209,7 +210,8 @@ std::string without_carriage_returns(std::string_view text) {
 } // namespace
 
 bool index_reads(std::string_view path) {
-  return path == installs_file || path == format_file || index_path(path).kind != IndexPath::Kind::none;
+  return path == installs_file || path == results_file || path == format_file ||
+         index_path(path).kind != IndexPath::Kind::none;
 }
 
 bool index_leads_through(std::string_view path) {
@@ -223,7 +225,8 @@ bool index_leads_through(std::string_view path) {
     rest.remove_prefix(end + 1);
   }
   if (parts[0] != "libraries") {
-    return path == installs_file || path == format_file || installs_file.starts_with(std::string(path) + "/");
+    return path == installs_file || path == results_file || path == format_file ||
+           installs_file.starts_with(std::string(path) + "/");
   }
   if (parts.size() < 3) {
     return true;
@@ -239,7 +242,7 @@ std::vector<std::string> index_read_patterns() {
   const std::string version = "/libraries/*/versions/*/";
   return {"/libraries/*/" + std::string(library_file), version + std::string(source_file),
           version + "patches/", version + "files/", "/" + std::string(installs_file),
-          "/" + std::string(format_file)};
+          "/" + std::string(results_file), "/" + std::string(format_file)};
 }
 
 Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
@@ -374,7 +377,7 @@ Result<std::vector<IndexFile>> read_index_dir(const std::filesystem::path& dir,
       !measured) {
     return std::unexpected(measured.error());
   }
-  for (const std::string_view file : {installs_file, format_file}) {
+  for (const std::string_view file : {installs_file, results_file, format_file}) {
     if (auto taken = take(std::string(file)); !taken) {
       return std::unexpected(taken.error());
     }
@@ -750,18 +753,54 @@ std::vector<Installs> parse_installs(std::string_view text) {
   return rows;
 }
 
-std::vector<Installs> load_installs() {
+namespace {
+
+// A file that the index's builds write, of the index in use: MUD_REGISTRY's folder, else the fetched
+// copy, else the built-in one. Empty when there is none.
+std::string measured_file(std::string_view file) {
   if (const auto env = get_env(names::env_registry); env && !env->empty()) {
-    return parse_installs(read_file(std::filesystem::path(*env) / installs_file).value_or(""));
+    return read_file(std::filesystem::path(*env) / file).value_or("");
   }
   if (const auto source = index_source(); source && *source) {
     if (const auto dir = fetched_index_dir(**source)) {
-      if (auto text = read_file(*dir / installs_file)) return parse_installs(*text);
+      if (auto text = read_file(*dir / file)) return std::move(*text);
     }
   }
-  return parse_installs(
-      embedded_file(std::string(embedded_index) + std::string(installs_file)).value_or(""));
+  return std::string(embedded_file(std::string(embedded_index) + std::string(file)).value_or(""));
 }
+
+} // namespace
+
+std::vector<Installs> load_installs() { return parse_installs(measured_file(installs_file)); }
+
+MeasuredNeeds parse_measured_needs(std::string_view json_text) {
+  using nlohmann::json;
+  MeasuredNeeds needs;
+  const json all = json::parse(json_text, nullptr, false);
+  const auto member = [](const json& object, const char* key) -> const json& {
+    static const json none = json::object();
+    const auto found = object.is_object() ? object.find(key) : object.end();
+    return object.is_object() && found != object.end() ? *found : none;
+  };
+  for (const auto& [name, versions] : member(all, "libraries").items()) {
+    if (!versions.is_object()) continue;
+    for (const auto& [version, systems] : versions.items()) {
+      if (!systems.is_object()) continue;
+      for (const auto& [system, one] : systems.items()) {
+        if (member(one, "result") != "pass") continue;
+        std::set<std::string>& all_needs = needs[{name, version}];
+        for (const char* key : {"deps", "tools"}) {
+          for (const json& need : member(one, key)) {
+            if (need.is_string()) all_needs.insert(need.get<std::string>());
+          }
+        }
+      }
+    }
+  }
+  return needs;
+}
+
+MeasuredNeeds load_measured_needs() { return parse_measured_needs(measured_file(results_file)); }
 
 namespace {
 
@@ -806,8 +845,8 @@ Result<std::string> load_index_digest() {
   }
   std::string input;
   for (const IndexFile& file : used->files) {
-    if (file.name == installs_file) {
-      continue; // names packages in what mud says, and changes no build
+    if (file.name == installs_file || file.name == results_file) {
+      continue; // measured: it changes no build
     }
     for (const std::string_view field : {std::string_view(file.name), std::string_view(file.text)}) {
       input += std::to_string(field.size()) + ':';

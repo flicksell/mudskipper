@@ -18,6 +18,34 @@ struct Generated {
   std::map<std::string, std::string> files;
 };
 
+// A library that mud does not build, as mud-deps.cmake asks for it (generated-cmake.md, "Libraries
+// that `mud` does not build"). It is linked as machine_target(name).
+struct UnbuiltLink {
+  std::string name;
+  bool dev = false;
+  // One that is installed. CMake packages, of which the first that is there counts, and failing that
+  // pkg-config modules, all of them; or libraries by name.
+  std::vector<std::string> finds = {};
+  std::vector<std::string> components = {};
+  std::vector<std::string> targets = {}; // that mud.toml names
+  std::vector<std::string> known = {};   // that the index names
+  std::map<std::string, std::string> find_variables = {};
+  std::vector<std::string> modules = {};
+  std::vector<std::string> libraries = {};
+  // A prebuilt one: its folder, absolute, given to the configure as prebuilt_variable(name), and
+  // relative to it the header folders and the files to link.
+  std::filesystem::path folder = {};
+  std::vector<std::string> include = {};
+  std::vector<std::string> files = {};
+};
+std::string machine_target(std::string_view name);
+std::string prebuilt_variable(std::string_view name);
+
+// The variables in which mud-machine.cmake looks libraries up by name start so.
+inline constexpr std::string_view machine_library_prefix = "MUD_FOUND_";
+// The file that finds these libraries, beside mud-deps.cmake.
+inline constexpr std::string_view machine_file = "mud-machine.cmake";
+
 // What the project's dependencies export. Filled by driver from deps' LinkPlan, field for field.
 struct DependencyLinks {
   struct Find {
@@ -28,6 +56,7 @@ struct DependencyLinks {
   std::vector<Find> finds;
   std::vector<std::string> targets;
   std::vector<std::string> dev_targets;
+  std::vector<UnbuiltLink> unbuilt = {}; // whose targets are in the lists above
   // The profile these are for, when the manifest says `by_profile`; else empty.
   std::string profile = {};
 };
@@ -68,14 +97,13 @@ struct GeneratedMember {
 std::string member_part(std::string_view name);
 
 // The members of a workspace as one CMake project: "CMakeLists.txt" with the project() and what
-// the members share, "mud-deps.cmake" with the lookups in `finds` when there are any, and
-// "<member_part>/CMakeLists.txt" for each member. In the order given. `profile`: as in
-// DependencyLinks, when any member's manifest says `by_profile`; the lookups, and what each member
-// links, are then in files of that profile's.
+// the members share, "mud-deps.cmake" with the lookups of `links` when there are any, and
+// "<member_part>/CMakeLists.txt" for each member. In the order given. With `links.profile`, when any
+// member's manifest says `by_profile`, the lookups, and what each member links, are in files of that
+// profile's.
 Generated generate_workspace(const std::vector<GeneratedMember>& members,
-                             const std::vector<DependencyLinks::Find>& finds,
-                             std::string_view work_dir = names::project_dir,
-                             const std::string& profile = {});
+                             const DependencyLinks& links,
+                             std::string_view work_dir = names::project_dir);
 
 // A native package built as another project's dependency (generated-cmake.md, "A package built
 // as a dependency"): its library alone, static unless header-only, with install rules and an
