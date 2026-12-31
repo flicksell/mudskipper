@@ -202,7 +202,29 @@ std::optional<std::string> quoted(std::string_view text) {
 
 } // namespace
 
-std::vector<LoggedFind> logged_finds(std::string_view configure_log) {
+namespace {
+
+// Whether `file` is one of the CMake files of the project in `root` itself: mud's own, and what is
+// built there, are in its .mud.
+bool own_file(const fs::path& root, const fs::path& file) {
+  const auto relative = root.empty() ? std::nullopt : inside(root, real_path(file));
+  return relative && !relative->starts_with(std::string(names::project_dir) + "/");
+}
+
+} // namespace
+
+fs::path project_source(const fs::path& home) {
+  const fs::path real = home.empty() ? home : real_path(home);
+  // <project>/.mud/gen, or in .mud/host or .mud/targets/<name>: mud wrote its CMakeLists.txt.
+  if (real.filename() == "gen") {
+    for (fs::path folder = real; folder.has_relative_path(); folder = folder.parent_path()) {
+      if (folder.filename() == names::project_dir) return folder.parent_path();
+    }
+  }
+  return real;
+}
+
+std::vector<LoggedFind> logged_finds(std::string_view configure_log, const fs::path& project) {
   std::vector<LoggedFind> finds;
   LoggedFind find;
   bool is_find = false;
@@ -218,7 +240,8 @@ std::vector<LoggedFind> logged_finds(std::string_view configure_log) {
       });
       const bool nested = std::ranges::any_of(
           frames, [](const std::string& f) { return f.ends_with(" (find_package)"); });
-      if (!nested && !fs::path(own).has_root_directory() && !own.starts_with("..")) {
+      if (!nested && (fs::path(own).has_root_directory() ? own_file(project, own)
+                                                         : !own.starts_with(".."))) {
         const auto same = std::ranges::find(finds, find.variable, &LoggedFind::variable);
         if (same == finds.end()) {
           finds.push_back(find);
@@ -363,7 +386,7 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
 
   const auto cache = cache_entries(build_dir);
   const auto home = cache.find("CMAKE_HOME_DIRECTORY");
-  const fs::path source = home == cache.end() ? fs::path() : real_path(home->second);
+  const fs::path source = home == cache.end() ? fs::path() : project_source(home->second);
   const std::string output = read_file(configure_output_file(hook_dir)).value_or("");
   ModulesThatLookForNothing modules(source);
   for (std::size_t i = 0; i < requests.size(); ++i) {
@@ -457,7 +480,7 @@ Result<void> record_open_finds(const fs::path& build_dir, const fs::path& projec
   const fs::path root = real_path(project_root);
   std::vector<std::pair<std::string, std::string>> machine;
   std::vector<MissingFind> missing;
-  for (const LoggedFind& find : logged_finds(log)) {
+  for (const LoggedFind& find : logged_finds(log, root)) {
     if (find.variable.starts_with("CMAKE_") || find.variable.starts_with("_CMAKE_") ||
         find.variable.starts_with(machine_library_prefix)) {
       continue;

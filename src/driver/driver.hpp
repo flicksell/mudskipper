@@ -240,8 +240,15 @@ struct LoggedFind {
   std::vector<std::string> names;
   std::string found; // empty: not found
 };
-// Those outside any find_package, each variable once, with its last result.
-std::vector<LoggedFind> logged_finds(std::string_view configure_log);
+// Those outside any find_package, each variable once, with its last result. `project`: the project's
+// folder, its links resolved, whose files the log names whole where CMake's source folder is
+// mud's own (.mud/gen).
+std::vector<LoggedFind> logged_finds(std::string_view configure_log,
+                                     const std::filesystem::path& project = {});
+
+// The folder of the project's own CMake files, for `home`, the CMAKE_HOME_DIRECTORY of its build:
+// that one, or the project's where mud wrote the CMakeLists.txt.
+std::filesystem::path project_source(const std::filesystem::path& home);
 
 // After an open configure: writes what the hook writes itself in an isolated one, the variables
 // found only on the machine and the finds that ended not found. `platform` holds the platform's

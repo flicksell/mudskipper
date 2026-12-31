@@ -5118,7 +5118,9 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
       }
       continue;
     }
-    auto there = deps::already_there(entry, folder_edited, files->entries, *lockfile);
+    auto there = entry.from_machine
+                     ? std::nullopt
+                     : deps::already_there(entry, folder_edited, files->entries, *lockfile);
     if (!there) {
       wanted.push_back(&entry);
     } else if (std::ranges::find(result.kept, *there) == result.kept.end()) {

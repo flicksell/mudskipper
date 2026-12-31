@@ -441,7 +441,8 @@ std::vector<MissingLookup> missing_among(const fs::path& build_dir,
                                          const PackageNamer& namer) {
   const fs::path hook_dir = build_dir / names::project_hook_dir;
   std::vector<MissingLookup> missing;
-  missing = project_lookups_not_found(requests, cache_value(build_dir, "CMAKE_HOME_DIRECTORY"));
+  missing = project_lookups_not_found(
+      requests, project_source(cache_value(build_dir, "CMAKE_HOME_DIRECTORY")).generic_string());
   for (MissingLookup& part : split_parts_not_found(requests, namer)) {
     add_missing(missing, std::move(part));
   }
