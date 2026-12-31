@@ -7,7 +7,7 @@
 | [`[package]`](#package) | Name, version, language standards |
 | [`[build]`](#build) | Warnings and definitions for this package's code |
 | [`[lib]`](#lib), [`[[bin]]`](#bin), [`[[test]]`](#test) | Targets, when the [folder layout](new-project.md#where-files-go) does not say enough |
-| [`[dependencies]`](#dependencies), `[dev-dependencies]` | Libraries |
+| [`[dependencies]`](#dependencies), `[dev-dependencies]` | Libraries, also [those that `mud` does not build](#libraries-that-mud-does-not-build) |
 | [`[overrides]`](#overrides) | Changes to libraries that other libraries bring |
 | [`[cmake]`](#cmake) | CMake options, custom CMake, existing CMake projects |
 | [`[workspace]`](#workspace) | Several packages in one build |
@@ -17,7 +17,7 @@ A complete example is [at the end](#example).
 ## General rules
 
 - An unknown table or key, or a value of the wrong type, is an error that names the line. `mud` exits with 2.
-- Paths are relative to the folder of `mud.toml`, use `/` on every system, and stay inside the project. A dependency's `path` and `[cmake] toolchain` may lead outside it.
+- Paths are relative to the folder of `mud.toml`, use `/` on every system, and stay inside the project. A dependency's `path` and `[cmake] toolchain` may lead outside it. The `path` of a prebuilt library and `toolchain` may start with an environment variable, as `$env{NAME}`.
 - The sequence `$<`, which CMake reads as a generator expression, is an error in paths, definitions and target names. Use `build.cmake` for those.
 - A definition is `"NAME"` or `"NAME=VALUE"`. The value reaches the compiler as you wrote it. A line break, `$(NAME)` and a `\` at the end are errors.
 
@@ -158,7 +158,7 @@ near  = { path = "../near" }
 | `sha256` | string | Required with `url` |
 | `path` | string | A folder on this machine. It may lie outside the project |
 
-- An entry has one of `version`, `git`, `url` and `path`. A table with none of them is a library of the index, at any version.
+- An entry has one of `version`, `git`, `url`, `path` and [`from-machine`](#libraries-that-mud-does-not-build). A table with none of them is a library of the index, at any version.
 - A name has lower-case letters, digits and `_ . + -`, and starts with a letter or digit.
 - A URL with a password or token is an error. See [Private repositories](dependencies.md#private-repositories).
 
@@ -290,6 +290,47 @@ A command is an array of arguments, run without a shell in the empty build folde
 
 `CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` and `PKG_CONFIG_LIBDIR` are set. On macOS and Linux, `CPPFLAGS` holds the include folders of `deps`, and `DESTDIR` is set for `install`.
 
+### Libraries that `mud` does not build
+
+The intended way is that `mud` builds a library for your project. This is for the exceptions: one that is installed on this machine, or that you have as prebuilt files. The build then depends on this machine, and the library is not built with your compiler and settings. [Dependencies](dependencies.md#a-library-that-is-already-on-your-machine) has an example of each. `mud` 0.1.1 and older do not know these keys.
+
+```toml
+[dependencies]
+openssl = { from-machine = true }
+gtk     = { from-machine = true, pkg-config = ["gtk4"] }
+fmod    = { path = "vendor/fmod", linux = { libs = ["lib/libfmod.so"] } }
+```
+
+With `from-machine = true`, the library is installed. One of these says where, or the index does:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `find` | array of strings | The names that `find_package` knows it by. The first that this machine has is taken |
+| `pkg-config` | array of strings | pkg-config modules, all of them |
+| `libs` | array of strings | Names of libraries that the compiler finds, such as `ws2_32`, or of macOS frameworks, such as `Metal` |
+
+For a CMake package, also:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `targets` | array of strings | The CMake targets to link. Default: those of `components`, else the one named after the library |
+| `components` | array of strings | Components to ask for |
+| `find-variables` | table | CMake variables to set before it is looked up |
+
+With `path`, it is a folder of prebuilt files. `path` may start with `$env{NAME}`, and the other paths are relative to it:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `libs` | array of strings | Files to link: `.a`, `.so`, `.dylib`, `.lib`, or a `.framework` folder. A `.dll` is put beside your programs |
+| `debug-libs` | array of strings | The same for `mud build`, when it needs others than `mud build --release` |
+| `include` | array of strings | Header folders. Default: `include`, when there is one |
+
+- `linux`, `macos` and `windows` are tables of these keys for one system, but for `find` and `find-variables`. An entry that names the library in such tables only is left out on other systems.
+- `profiles` works as for any library.
+- The settings above, such as `options`, say how `mud` builds a library, and are errors here. So is such an entry in `[overrides]`.
+- `mud` builds libraries only against libraries it built. When one needs a library that `mud.toml` takes from the machine, the build stops and says how to have both from one place.
+- In `build.cmake`, the library is the target `mud::<name>`.
+
 ## `[overrides]`
 
 Entries of the same form as `[dependencies]`, for libraries that other libraries bring. An override replaces the source or settings wherever the library is needed, and links nothing by itself. A name cannot be in `[overrides]` and in a dependency table. Only the `[overrides]` of the project you build count, not those of its libraries.
@@ -309,14 +350,19 @@ curl = { options = { CURL_ENABLE_SSL = false } }
 | `root` | string | | The `CMakeLists.txt` of an [existing CMake project](adopting.md) |
 | `toolchain` | string | | A CMake toolchain file, to [build for another system](cross-platform.md#build-for-another-system) or for [vcpkg or Conan](adopting.md#vcpkg-and-conan): a path, or `$env{NAME}/...` |
 
-The other keys need `root`:
+These say what the CMake code you write yourself may take from this machine: your `build.cmake`, or your own `CMakeLists.txt` with `root`. For a library that your code links, an [entry in `[dependencies]`](#libraries-that-mud-does-not-build) is enough.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `from-machine` | array of strings | `[]` | CMake packages taken from this machine. A `*` at the end matches any ending. `["*"]` takes everything from the machine that `[dependencies]` does not name |
-| `pkg-config-from-machine` | array of strings | `[]` | pkg-config modules taken from this machine |
-| `variables-from-machine` | array of strings | `[]` | Result variables of the project's own `find_library`, `find_path`, `find_file` and `find_program` calls that may search this machine |
-| `environment` | array of strings | `[]` | Environment variables passed to the project's build |
+| `from-machine` | array of strings | `[]` | CMake packages. A `*` at the end matches any ending. `["*"]` lets it find everything, in your own environment and with the network: the build is then not isolated |
+| `pkg-config-from-machine` | array of strings | `[]` | pkg-config modules |
+| `variables-from-machine` | array of strings | `[]` | Result variables of `find_library`, `find_path`, `find_file` and `find_program` calls that may search this machine |
+| `environment` | array of strings | `[]` | Environment variables passed to the build |
+
+One more needs `root`:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
 | `conventions` | boolean | `false` | Also find targets by [folder](new-project.md#where-files-go) |
 
 ```toml

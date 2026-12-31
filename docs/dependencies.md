@@ -222,6 +222,110 @@ Not every library can be a shared one:
 
 When a shared library was built against a static one, that one is inside it. If your program uses the inner library too, it has two copies: ask for the inner one as shared as well.
 
+## A library that is already on your machine
+
+The intended way is that `mud` builds each library from source, for your project. When that is not possible, or not yet, an entry in `mud.toml` can say that the library is there already: installed on this machine, or as files that somebody else built. You write no CMake for it.
+
+What you lose: the build depends on this machine, and another machine, or this one after an update, may give another version or none. And the library is not built with your compiler and settings.
+
+This needs `mud` newer than 0.1.1.
+
+### Installed, and in the index
+
+```toml
+[dependencies]
+openssl = { from-machine = true }
+```
+
+The index knows what the library is called. `mud add openssl --from-machine` writes that line. `mud add openssl` replaces it by the one that `mud` builds.
+
+### A CMake package
+
+Name what `find_package` calls it, and the targets to link:
+
+```toml
+[dependencies]
+cuda = { from-machine = true, find = ["CUDAToolkit"], targets = ["CUDA::cudart"] }
+qt   = { from-machine = true, components = ["Widgets", "Svg"] }
+```
+
+Without `targets`, `mud` takes the one that is named after the package, or those of the `components`. When it cannot tell, the error lists the targets there are.
+
+### A pkg-config module
+
+```toml
+[dependencies]
+gtk = { from-machine = true, pkg-config = ["gtk4"] }
+```
+
+### A library with only a name
+
+A library that the compiler finds by itself: one of the system, such as Windows' sockets or a framework of macOS, or one that a distribution installs with no more than a header. `libs` lists the names, here for each system:
+
+```toml
+[dependencies.sockets]
+from-machine = true
+windows = { libs = ["ws2_32"] }
+
+[dependencies.graphics]
+from-machine = true
+macos = { libs = ["Metal", "QuartzCore"] }
+```
+
+An entry that names libraries for some systems only is left out on the others. What belongs to the system itself, like these, is on every machine that has it and does not count as taken from yours.
+
+### Prebuilt files
+
+A vendor's SDK is a folder with headers and libraries. Name the folder with `path`, which may start with an environment variable, and the files in it with `libs`:
+
+```toml
+[dependencies.fmod]
+path = "$env{FMOD_SDK}/api/core"     # or a folder of the project: "vendor/fmod"
+include = ["inc"]
+
+[dependencies.fmod.windows]
+libs = ["lib/x64/fmod_vc.lib", "lib/x64/fmod.dll"]
+debug-libs = ["lib/x64/fmodL_vc.lib", "lib/x64/fmodL.dll"]
+
+[dependencies.fmod.macos]
+libs = ["lib/libfmod.dylib"]
+
+[dependencies.fmod.linux]
+libs = ["lib/x86_64/libfmod.so"]
+```
+
+`debug-libs` are used by `mud build`, `libs` by `mud build --release`, and by both when there are no `debug-libs`. `mud` puts a `.dll` beside your programs.
+
+### Everything
+
+```toml
+[cmake]
+from-machine = ["*"]
+```
+
+The project is then not isolated: it is built in your own environment, and its [`build.cmake`](new-project.md#custom-cmake-buildcmake) finds what CMake finds. `[dependencies]` still says what your code links.
+
+### What `mud` tells you
+
+`mud` counts such libraries at the end of each build, and `mud status` lists them. For one that it could build, it gives the command that switches. For one that nobody but its vendor can build, there is only the count:
+
+```mud
+$ mud add openssl --from-machine
+      Adding openssl from this machine to dependencies
+        Note `mud add openssl` has mud build openssl 4.1.1 for this project instead, which is the same on every machine
+$ mud build
+...
+       Using openssl from this machine: `mud add openssl` has mud build it instead
+    Finished dev in 0.87s, isolated but for 1
+$ mud status
+Package  From                                                                      To move it to mud
+openssl  this machine: /opt/homebrew/Cellar/openssl@4/4.1.0 (4.1.0), not isolated  mud add openssl
+```
+
+A library that `mud` builds never uses one of the machine: when `curl` is in `[dependencies]` and `openssl` is the machine's, the build stops and says so. Have `mud` build both, or take both from the machine.
+
+All the keys are in the [manifest reference](manifest.md#libraries-that-mud-does-not-build), and in `mud help from-machine`.
+
 ## Change a library that another one brings
 
 `[overrides]` changes the version, source or options of a library that you do not depend on yourself:

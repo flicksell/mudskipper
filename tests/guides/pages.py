@@ -186,6 +186,8 @@ def new_project(guide):
                 guide.told('grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake', has="glslang::glslang-standalone")
         elif block.heading == "Editor setup":
             guide.leave("a setting of VS Code: tests/first_hour/week.py asks clangd")
+        elif block.heading == "What `build.cmake` can do":
+            guide.leave("what a machine has installed: tests/e2e/test_from_machine.py")
         elif block.heading == "Settings for `build.cmake`":
             guide.new("mud new planets")
             guide.append("mud.toml")
@@ -246,6 +248,9 @@ def dependencies(guide):
             guide.append("mud.toml")
             guide.write("src/main.cpp", libs.FMT_MAIN)
             guide.expect("mud run", has="hello from fmt")
+        elif heading in ("Installed, and in the index", "A CMake package", "A pkg-config module",
+                         "A library with only a name", "Prebuilt files", "Everything", "What `mud` tells you"):
+            guide.leave("what a machine has installed: tests/e2e/test_from_machine.py makes one of each")
         elif heading == "Change a library that another one brings":
             guide.leave("a fork that is somebody's own")
         elif heading == "See what a project uses":

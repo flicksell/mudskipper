@@ -51,6 +51,8 @@ The `[dependencies]` and `[dev-dependencies]` of all members, less those that ar
 - A package of the store with the name of a member that has a library (something in the graph needs `greet`, and `greet` is a member) is an error, exit 1: both would be the CMake target `greet::greet`.
 - A dependency is built with the C++ standard the store gives it today; where that is the project's `cpp`, it is the highest `cpp` among the members.
 
+- A library that `mud` does not build ([manifest.md](manifest.md), "Libraries that `mud` does not build") may be in the table of any member, under the same rule: two members that name it write the same entry, and neither may have it built by `mud` while the other does not. Each member links it as its own table says. The lists of the machine in `[cmake]` of all members count together.
+
 `mud.lock` is the root's, with the entries of the whole graph and none for a member. A `mud.lock` in a member's folder is not read: a warning says so, once, when the workspace is configured.
 
 ## The generated build

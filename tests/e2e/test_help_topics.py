@@ -2,7 +2,7 @@
 
 from mudtest import MudTestCase
 
-TOPICS = ("dependencies", "errors", "existing-cmake", "manifest", "platforms", "recipes")
+TOPICS = ("dependencies", "errors", "existing-cmake", "from-machine", "manifest", "platforms", "recipes")
 
 
 class HelpTopicsTest(MudTestCase):
