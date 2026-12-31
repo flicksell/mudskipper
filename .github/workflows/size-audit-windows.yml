@@ -45,7 +45,13 @@ jobs:
           set(CMAKE_EXE_LINKER_FLAGS_INIT "/libpath:\"$dir\"")
           "@ | Out-File -Encoding ascii $env:RUNNER_TEMP\tc.cmake
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_TOOLCHAIN_FILE=$($env:RUNNER_TEMP.Replace('\','/'))/tc.cmake"
-          cmake --build build
+          # doctest prints both sides of a comparison, and this Clang cannot compile the printing of a file's time.
+          foreach ($f in Get-ChildItem tests\unit -Recurse -Filter *.cpp) {
+            $t = [IO.File]::ReadAllText($f.FullName)
+            $n = [regex]::Replace($t, '(?m)^(\s*(?:CHECK|REQUIRE))\((.*last_write_time.* (?:==|!=|<|>) .*)\);', '$1(($2));')
+            if ($n -ne $t) { [IO.File]::WriteAllText($f.FullName, $n); $f.Name }
+          }
+          cmake --build build -- -k 0
           if ($LASTEXITCODE) { exit 1 }
           New-Item -ItemType Directory -Force C:\cov | Out-Null
           build\mud.exe --version; Get-ChildItem C:\cov
