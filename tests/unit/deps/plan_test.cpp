@@ -1050,6 +1050,10 @@ TEST_CASE("refresh: a build refreshes the index only for what the lockfile does 
   mud::deps::ManifestDep override_dep = from_index("zlib");
   override_dep.is_override = true;
   CHECK_FALSE(refresh({override_dep}));
+  // What the profile leaves out is no reason to ask either, whatever the index lacks of it.
+  mud::deps::ManifestDep left_out = from_index("newlib", "3");
+  left_out.is_override = left_out.left_out = true;
+  CHECK_FALSE(refresh({left_out}));
 
   // A recorded entry needs the index's entry of that name: it does not stand in for one the
   // index lacks.

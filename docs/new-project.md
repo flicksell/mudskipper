@@ -124,6 +124,8 @@ Libraries have no debug information: it makes a large one several times larger o
 debug-dependencies = true
 ```
 
+A library that only one of the two should have, such as a profiler, gets [`profiles = ["dev"]`](dependencies.md#only-in-dev-builds) in its entry.
+
 ## Custom CMake: `build.cmake`
 
 For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist. This one belongs to a program called `tool`: it writes the version of the package into a copy of `src/version.cpp.in`, and turns a sanitizer on in the `dev` profile:

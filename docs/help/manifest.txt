@@ -38,6 +38,7 @@ sources = ["tools/*.cpp"]       optional: sources of this executable only
 members = ["greet", "apps/*"]   their folders (exclude = [...] leaves some out)
 [dependencies.<name>.windows]   OS-only settings (.linux, .macos, .windows);
                                 options may use { unset = true }
+x = {..., profiles = ["dev"]}   not in mud build --release (or ["release"])
 
 [cmake]
 options = { MYAPP_GPU = true }  cache variables for the project's configure
@@ -68,9 +69,6 @@ Example:
   name = "game"
   version = "0.1.0"
   cpp = 23
-
-  [build]
-  warnings = "all"
 
   [[bin]]
   name = "editor"

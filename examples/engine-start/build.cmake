@@ -21,9 +21,12 @@ foreach(shader IN LISTS shaders)
 endforeach()
 target_include_directories(${MUD_LIB} PRIVATE "${CMAKE_BINARY_DIR}")
 
-# Where the validation layer is, for debug builds, and the driver on macOS (src/vulkan_files.cpp).
-find_path(VALIDATION_LAYER VkLayer_khronos_validation.json PATH_SUFFIXES share/vulkan/explicit_layer.d bin REQUIRED)
-target_compile_definitions(${MUD_LIB} PRIVATE $<$<CONFIG:Debug>:VALIDATION_LAYER="${VALIDATION_LAYER}">)
+# Where the validation layer is, which mud.toml has in the dev profile only, and the driver on macOS
+# (src/vulkan_files.cpp).
+if(MUD_PROFILE STREQUAL "dev")
+  find_path(VALIDATION_LAYER VkLayer_khronos_validation.json PATH_SUFFIXES share/vulkan/explicit_layer.d bin REQUIRED)
+  target_compile_definitions(${MUD_LIB} PRIVATE VALIDATION_LAYER="${VALIDATION_LAYER}")
+endif()
 
 if(WIN32)
   target_link_libraries(${MUD_LIB} PUBLIC d3d12 dxgi)

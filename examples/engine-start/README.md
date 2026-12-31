@@ -42,6 +42,7 @@ Look at:
 - `build.cmake` compiles and optimizes the shaders during the build, with `glslc`, the compiler that comes with `shaderc`. Change `shaders/camera.glsl` and run `mud build`: the shaders that include it are compiled again.
 - `[dependencies.imgui.sources]` in `mud.toml` adds the SDL3 and Vulkan backends to Dear ImGui.
 - `src/vulkan_files.cpp` tells the Vulkan loader where the validation layer is and, on macOS, the driver. A Mac needs neither the Vulkan SDK nor Homebrew.
+- `profiles = ["dev"]` in `mud.toml` keeps the validation layer, which takes the longest to build, out of release builds. `build.cmake` looks for it in the `dev` profile only, and the code asks for what that defines.
 - `directx-headers` and `moltenvk` need no condition in `mud.toml`: `mud` leaves each out where it cannot be built, and `src/direct3d.cpp` asks for `_WIN32`.
 - `TRACY_ENABLE` in `mud.toml` turns the profiler on.
 

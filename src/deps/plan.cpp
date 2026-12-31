@@ -395,8 +395,8 @@ std::optional<IndexRefresh> index_refresh_for(const std::vector<ManifestDep>& en
                                               const Lockfile& lockfile, const Index& index) {
   std::optional<IndexRefresh> refresh;
   for (const ManifestDep& dep : entries) {
-    if (dep.source || dep.declared) {
-      continue;
+    if (dep.source || dep.declared || dep.left_out) {
+      continue; // what this build does not use is no reason to fetch the index
     }
     const bool any_version = !is_library_version(dep.version);
     const LockedPackage* locked = lockfile.find(dep.name);
@@ -529,6 +529,9 @@ std::optional<Kept> already_there(const AddEntry& request, const std::filesystem
       return std::nullopt;
     }
   }
+  if (!request.profiles.empty() && request.profiles != dep->profiles) {
+    return std::nullopt; // plan_add says what to write instead
+  }
   std::string text = name;
   if (locked != nullptr) {
     text = label(*locked);
@@ -594,6 +597,9 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
                   exit_usage);
     }
     std::string help = "edit its entry in mud.toml";
+    if (!request.profiles.empty() && request.profiles != existing->profiles) {
+      help = "write `profiles = [\"" + request.profiles.front() + "\"]` in its entry in mud.toml";
+    }
     if (from_index && !existing->source && request.name.find('@') != std::string::npos) {
       const auto entry = named_version(index, name, version);
       if (!entry) {
@@ -610,6 +616,7 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
   ManifestDep dep;
   dep.name = name;
   dep.dev = request.dev;
+  dep.profiles = request.profiles;
   if (!request.path.empty()) {
     // Written relative to the project when it can be, as `mud.toml` should hold it.
     const std::filesystem::path relative = request.path.lexically_relative(folder);

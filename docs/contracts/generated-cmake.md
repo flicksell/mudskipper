@@ -12,6 +12,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/CMakeLists.txt        the root CMake file, generated (native mode)
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
+  gen/<profile>/            that file for one profile, when a dependency has `profiles`
   gen/member-<name>/        a member's part of a workspace (workspace.md)
   toolchain/<profile>.cmake the toolchain file (see toolchain.md)
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
@@ -124,6 +125,7 @@ set(MUD_DEV_DEP_TARGETS "Catch2::Catch2")
 
 - Package and target names come from files a library installed, so they are quoted and escaped like any free-form value (rules 5 and 7).
 - An empty list is written as `""`.
+- **When a dependency has `profiles`** ([manifest.md](manifest.md), "Dependencies of some profiles"), what is looked up and linked differs by profile, and `.mud/gen` is shared by both. The file is then written as `gen/<profile>/mud-deps.cmake`, and included as `"${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-deps.cmake"`, so that no build changes what the other profile was configured from. In a workspace, what a member links is in `gen/<profile>/member-<name>.cmake`. The other generated files are the same for every profile: a package whose dependencies are all left out still has the `include`, the link lines and both lists, which are empty.
 - Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`. Of a package looked up with components, only the targets those components bring are; a target of another component is named in the dependency's `targets`.
 - A `find_package` in `build.cmake` for anything outside the dependency graph and the allowlists is answered "not found", as it would be inside a library.
 

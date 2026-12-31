@@ -153,10 +153,12 @@ Result<std::vector<Test>> parse_tests(std::string_view ctest_json);
 
 // Explains a failed configure of a wrapped project from the hook's request log, when a required
 // lookup caused it. Returns nothing when no required lookup failed, so the caller can show
-// CMake's own output. `os` and `os_release` choose the install hints.
+// CMake's own output. `os` and `os_release` choose the install hints. `left_out`: the dependencies
+// the profile does not have (manifest.md, "Dependencies of some profiles"), with the ones that do.
 std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                                 const std::vector<Request>& requests,
                                                 const NameMap& map, Os os,
-                                                std::string_view os_release = {});
+                                                std::string_view os_release = {},
+                                                const std::map<std::string, std::string>& left_out = {});
 
 } // namespace mud::wrapped

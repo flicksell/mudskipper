@@ -105,6 +105,11 @@ Result<std::string> format_dependency(const Dependency& dependency) {
   }
 
   const std::string key = format_key(dependency.name);
+  std::string profiles;
+  for (const std::string& profile : dependency.profiles) {
+    profiles += (profiles.empty() ? ", profiles = [" : ", ") + quote_toml_string(profile);
+  }
+  const std::string end = profiles.empty() ? " }" : profiles + "] }";
   if (!dependency.source) {
     std::string version = dependency.version.empty() ? "*" : dependency.version;
     if (version != "*" && !is_library_version(version)) {
@@ -113,7 +118,9 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                   "\"*\" for any",
                   exit_usage);
     }
-    return key + " = " + quote_toml_string(version);
+    return key + " = " +
+           (profiles.empty() ? quote_toml_string(version)
+                             : "{ version = " + quote_toml_string(version) + end);
   }
 
   if (const auto* git = std::get_if<GitSource>(&*dependency.source)) {
@@ -139,7 +146,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
       }
       line += ", rev = " + quote_toml_string(ascii_lower(git->rev));
     }
-    line += " }";
+    line += end;
     return line;
   }
 
@@ -148,7 +155,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
       return fail("path source for " + ticked(dependency.name) + " has an empty path", {},
                   exit_usage);
     }
-    return key + " = { path = " + quote_toml_string(path->path) + " }";
+    return key + " = { path = " + quote_toml_string(path->path) + end;
   }
 
   const auto& url = std::get<UrlSource>(*dependency.source);
@@ -160,7 +167,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                 {}, exit_usage);
   }
   return key + " = { url = " + quote_toml_string(url.url) +
-         ", sha256 = " + quote_toml_string(ascii_lower(url.sha256)) + " }";
+         ", sha256 = " + quote_toml_string(ascii_lower(url.sha256)) + end;
 }
 
 Result<toml::table> parse_toml_or_fail(std::string_view toml_text) {

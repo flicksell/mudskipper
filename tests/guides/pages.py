@@ -228,6 +228,8 @@ def dependencies(guide):
         elif heading == "Libraries for tests only":
             guide.new()
             guide.play()
+        elif heading == "Only in dev builds":
+            one_profile(guide, block)
         elif heading == "Add a library from somewhere else":
             guide.leave("a fork that is somebody's own")
         elif heading == "Change how a library is built":
@@ -277,6 +279,30 @@ def plain_manifest(guide, dependencies):
     """The project's mud.toml with the page's tables in place of its [dependencies]."""
     text = (guide.cwd / "mud.toml").read_text(encoding="utf-8")
     return text.split("[dependencies]")[0].rstrip() + "\n\n" + dependencies
+
+
+def one_profile(guide, block):
+    if block.lang == "mud":
+        guide.new("mud new game")
+        guide.play()
+    elif block.lang == "toml":
+        guide.wrote()
+    elif block.lang == "cpp":
+        guide.write("src/main.cpp")
+        guide.expect("mud run --release", has="a frame")
+        guide.expect("mud run", has="a frame")
+        guide.expect("mud tree", has="tracy 0.15.1 (dev only)")
+    elif block.lang == "cmake":
+        guide.write("src/main.cpp", "#ifdef GAME_PROFILER\n#include <tracy/Tracy.hpp>\n#endif\nint main() {}\n")
+        guide.write("build.cmake")
+        guide.expect("mud build --release")
+        guide.expect("mud build")
+    elif "error:" in block.text:
+        guide.write("src/main.cpp", "\n#include <tracy/Tracy.hpp>\nint main() { ZoneScoped; }\n")
+        # The line of the compiler is its own on each system.
+        guide.shows(guide.expect("mud build --release", code=1), only=lambda line: "fatal error" not in line)
+    else:
+        guide.shows(guide.expect("mud build --release"))
 
 
 def which_version(guide, block):

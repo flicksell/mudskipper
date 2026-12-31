@@ -133,6 +133,7 @@ Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It lea
 | Flag | Meaning |
 |---|---|
 | `--dev` | For tests only: write to `[dev-dependencies]` |
+| `--profile <name>` | [Only in builds of this profile](dependencies.md#only-in-dev-builds), `dev` or `release`: write `profiles` |
 | `--git <url>` | From a git repository. Without `--tag`, `--branch` or `--rev`, its default branch |
 | `--rev <commit>` | A full 40-character commit |
 | `--url <url>` | From an archive. Without `--sha256`, `mud` downloads it once to compute the hash |

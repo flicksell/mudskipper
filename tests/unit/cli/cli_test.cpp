@@ -125,7 +125,7 @@ TEST_CASE("cli: usage goes to stdout and succeeds") {
   CHECK(contains(mud_in(temp.path, {"help", "new"}).out, "--lib"));
   const std::string add_help = mud_in(temp.path, {"help", "add"}).out;
   for (const std::string flag :
-       {"--dev", "--git <url>", "--tag <tag>", "--branch <branch>", "--rev <commit>",
+       {"--dev", "--profile <name>", "--git <url>", "--tag <tag>", "--branch <branch>", "--rev <commit>",
         "--url <url>", "--sha256 <hash>"}) {
     CHECK(contains(add_help, flag));
   }

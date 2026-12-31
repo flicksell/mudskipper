@@ -126,7 +126,8 @@ near   = { path = "../near" }                                  # a folder on thi
 | `submodules` | `true` or array of strings | The git submodules fetched with its source: the submodules at these paths, or `true` for all of them, recursively. Default: none. Needs a `git` source, its own or the index's. Replaces the index's whole. See [store.md](store.md), "Submodules" |
 | `trim` | boolean | `false` keeps the dependency's shared build and its own tests, examples, benchmarks, docs and command-line tools as its defaults have them; by default `mud` switches off those it has options for ([interception.md](interception.md), "Trimming"). An option in `options` wins over trimming without it. Replaces the index's |
 | `features`, `default-features` | | *Reserved* (M3) |
-| `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find` (and no source or version). See [index.md](index.md), "Settings by system" |
+| `profiles` | array of strings | The profiles the project has this dependency in: `"dev"`, `"release"`. Default: every one. Not a setting of the library, so not a key of an index entry. See [Dependencies of some profiles](#dependencies-of-some-profiles) |
+| `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find` and `profiles` (and no source or version). See [index.md](index.md), "Settings by system" |
 
 ```toml
 [dependencies.curl]
@@ -142,6 +143,41 @@ options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
 - A dependency whose URL belongs to an index package of another name is an error (exit 2) found when the project is built ([index.md](index.md), "Name map").
 
 What these do during a build is specified in [interception.md](interception.md). Most dependencies need none of them.
+
+### Dependencies of some profiles
+
+```toml
+[dependencies]
+fmt = "12.2.1"
+tracy = { version = "0.15.1", profiles = ["dev"] }   # in `mud build`, not in `mud build --release`
+```
+
+`profiles` keeps apart what is for development and what is shipped: a profiler, validation layers, a debug overlay. A build of a profile that is not in the list **leaves the dependency out**. mud 0.1.1 and older do not know the key and refuse the file (``unknown key `dependencies.tracy.profiles` ``).
+
+- **Where it may stand.** In an entry of `[dependencies]` or `[dev-dependencies]`, a member's of a workspace too. Not in a `[dependencies.<name>.<system>]` table, since which system and which profile a build is for are two questions, and one answer holds on every system; and not in `[overrides]`, whose entries are no dependencies. Both are errors that say where it goes.
+- **Its value.** An array with at least one of the profiles there are ([toolchain.md](toolchain.md), "User-facing profiles"). Another name is an error that lists them, and so is an empty array: a dependency of no profile is one to remove. All of them together mean what no `profiles` means.
+- **Left out** means: not fetched, not built, not linked, not among `MUD_DEP_TARGETS`, and no answer to a lookup of the project's CMake. The build says so when it makes the dependencies ready: ``Skipping `tracy`, which mud.toml has in the dev profile only``.
+- **What else needs the package.** When another dependency of the profile needs a package that is left out, or the project's CMake declares it with `FetchContent`, the package is built after all, as part of the graph, and the entry steers it as one of `[overrides]` would: its source and settings hold, and its version is the lowest one accepted. So one package never has two builds for the reason that two profiles name it in two ways. It is then a package of the graph like any that a dependency pulls in: `mud`'s targets link it as part of that dependency, and a lookup of the project's CMake finds it.
+- **`mud.lock`** has one entry for it, for all profiles ([lockfile.md](lockfile.md), "Behaviour").
+- **The same in a library.** In the `mud.toml` of a library that is a `mud` project ([below](#a-mud-project-as-a-dependency)), `profiles` goes by the profile of the build it is part of.
+- **In a workspace** each member has the dependency in the profiles its own entry says; the graph has it in those of any member. Two members may differ in `profiles` and nothing else. An entry for another member may have `profiles` too, though no settings.
+- **In `[dev-dependencies]`** both hold: tests link it, in those profiles. `mud test --release` neither builds nor links one of `profiles = ["dev"]`.
+
+**The code** that uses such a library asks the compiler whether its header is there, which is the same with every compiler `mud` supports, in C and in C++ of every standard:
+
+```cpp
+#if __has_include(<tracy/Tracy.hpp>)
+#include <tracy/Tracy.hpp>
+#else
+#define ZoneScoped
+#endif
+```
+
+`mud` defines no macro of its own. A macro would be a second name to know for each library, would be missing wherever the code is compiled without `mud`, and says nothing that `__has_include` does not. What it cannot tell is a library without a header (a Vulkan layer), or a header that this machine has as well (`/usr/include`). For those, `build.cmake` asks for the target or the file and gives the code a definition: `if(TARGET Tracy::TracyClient)`.
+
+A failed step that lacks a header or a library of a dependency that is left out gets a help that says so, instead of `mud add`: `` `tracy/Tracy.hpp` belongs to `tracy`, which mud.toml has in the dev profile only: ...``. The dependency is known by the package the index says the header is of, by the header's own name, or by the files that the last build of another profile had of it.
+
+**A project's own CMake** ([wrapped.md](wrapped.md)) gets the answer it gets for a package that is not there: `find_package(tracy)` leaves `tracy_FOUND` false, `REQUIRED` fails with CMake's message and `mud`'s help. This holds in an open build too, where the lookup is otherwise the machine's: a release would be shipped with the machine's copy of a library that was kept out of it. (Only `find_package` is so answered: a `find_library` or a pkg-config module in an open build searches the machine as always.)
 
 ### Credentials
 
@@ -187,7 +223,7 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
   | `[package]`: `cpp`, `c`, `version` | Apply. The entry's `cpp` setting replaces its `cpp` |
   | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, and cannot be asked for as a shared one yet. `[cmake] toolchain` and `msvc-runtime` do not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
   | `[[bin]]`, `[[test]]`, executables and tests found by the layout conventions | Not built |
-  | `[dependencies]` | Join the graph, below |
+  | `[dependencies]` | Join the graph, below: those of the profile that is built ([Dependencies of some profiles](#dependencies-of-some-profiles)) |
   | `[dev-dependencies]` | Ignored, without a message |
   | `[overrides]` | Ignored, without a message, permanently ([Overrides](#overrides)) |
   | `[cmake] options` | Passed to its configure, under `mud`'s defaults ([interception.md](interception.md)) and the entry's `options` |
