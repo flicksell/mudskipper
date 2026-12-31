@@ -75,6 +75,8 @@ The network of your company or school uses a certificate of its own. Ask for the
 
 If the certificate is already installed on your Windows machine, run `git config --global http.sslBackend schannel` instead.
 
+In a small Debian or Ubuntu container, the list of certificates may be missing: `apt install ca-certificates`.
+
 ### The server refuses
 
 The message is `The requested URL returned error: 403`, `401` or `429`.
