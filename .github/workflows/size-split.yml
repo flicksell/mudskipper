@@ -1,0 +1,65 @@
+name: Size split
+on:
+  push:
+    branches: [size-audit]
+    paths: ['.github/workflows/size-split.yml']
+permissions:
+  contents: read
+concurrency:
+  group: size-split
+  cancel-in-progress: true
+jobs:
+  code:
+    name: Code by kind of project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: {CC: clang-19, CXX: clang++-19, MUD_TEST_NETWORK: "1"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: {persist-credentials: false}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q clang-19 llvm-19 lld-19 ninja-build
+      - name: Build
+        run: |
+          mkdir -p /tmp/cov /tmp/w && chmod 777 /tmp/cov
+          F="-fprofile-instr-generate=/tmp/cov/unknown-%8m.profraw -fcoverage-mapping -fprofile-update=atomic"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="$F" -DCMAKE_CXX_FLAGS="$F"
+          cmake --build build --target mud
+          sed "s#@MUD@#$PWD/build/mud#" .github/size-audit/mud-by-kind.sh > /tmp/w/mud; chmod 755 /tmp/w/mud
+          sed -i 's/^        self._registry = None$/        self._registry = None\n        os.environ["SA_TEST"] = self.id()/' tests/e2e/mudtest.py
+          grep -n SA_TEST tests/e2e/mudtest.py
+      - name: End-to-end tests
+        run: python3 tests/e2e/run.py --mud /tmp/w/mud --jobs 0 > e2e.log 2>&1 || tail -5 e2e.log
+      - name: Report
+        run: |
+          mkdir out; cp e2e.log /tmp/cov/tests.log out/; ls -la /tmp/cov
+          for k in pure bridge none unknown; do
+            ls /tmp/cov/$k-*.profraw > /dev/null 2>&1 || continue
+            llvm-profdata-19 merge --failure-mode=all -o $k.profdata /tmp/cov/$k-*.profraw
+            llvm-cov-19 export -format=lcov -instr-profile=$k.profdata build/mud -ignore-filename-regex='third_party|tests/|embedded_data' > out/$k.lcov
+          done
+          xz -T0 out/*.lcov
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: split-code, path: out, retention-days: 3}
+  hook:
+    name: Hook by kind of project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: {CC: gcc, CXX: g++, MUD_TEST_NETWORK: "1"}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: {persist-credentials: false}
+      - run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+      - run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug && cmake --build build --target mud
+      - name: End-to-end tests, traced
+        run: |
+          mkdir -p /tmp/trace && chmod 777 /tmp/trace
+          real=$(readlink -f "$(command -v cmake)")
+          sudo mv "$real" "$(dirname "$real")/cmake-real"
+          sudo cp .github/size-audit/cmake-by-kind.sh "$real"; sudo chmod 755 "$real"
+          python3 tests/e2e/run.py --mud build/mud --jobs 0 > e2e.log 2>&1 || tail -3 e2e.log
+      - run: |
+          mkdir out; cp e2e.log out/
+          for k in pure bridge library; do find /tmp/trace -name "$k-*.lines" -exec cat {} + | sort -n | uniq -c > out/$k.txt; done
+          find /tmp/trace -name '*.what' -exec cat {} + | sort > out/what.txt; wc -l out/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: split-hook, path: out, retention-days: 3}
