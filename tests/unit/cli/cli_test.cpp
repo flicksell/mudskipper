@@ -837,10 +837,11 @@ TEST_CASE("cli: search lists the libraries of the index that match, one line eac
   CHECK(all.out == "alpha  1.2.0  cmake     https://example.org/team/alpha\n"
                    "beta   2.0    cmake     https://example.org/beta-2.0.tar.gz\n"
                    "gamma  3      sources   https://example.org/team/gamma\n");
-  // By name, by a CMake package name, by source URL and by a further URL, case ignored.
+  // By name, by a CMake package name, by source URL and by a further URL, case ignored; a word with
+  // a slash in the whole of a URL.
   for (const auto& [text, expected] : std::vector<std::pair<std::string, std::string>>{
            {"GAM", "gamma"}, {"alphalib", "alpha"}, {"beta-2.0.tar", "beta"},
-           {"mirror.example", "alpha"}}) {
+           {"mirror.example.net/", "alpha"}}) {
     CAPTURE(text);
     const Outcome outcome = mud_in(temp.path, {"search", text});
     CHECK(outcome.code == 0);
@@ -848,13 +849,17 @@ TEST_CASE("cli: search lists the libraries of the index that match, one line eac
     CHECK(outcome.out.find('\n') == outcome.out.size() - 1);
   }
   CHECK(mud_in(temp.path, {"search", "team"}).out.find("beta") == std::string::npos);
+  // What nearly every URL has says nothing of a library, and several words are all looked for.
+  CHECK(mud_in(temp.path, {"search", "https"}).out == "");
+  CHECK(mud_in(temp.path, {"search", "example.org"}).out == "");
+  CHECK(mud_in(temp.path, {"search", "team", "alphalib"}).out.starts_with("alpha  "));
+  CHECK(mud_in(temp.path, {"search", "gamma", "alphalib"}).out == "");
 
   const Outcome none = mud_in(temp.path, {"search", "nothing"});
   CHECK(none.code == 0);
   CHECK(none.out == "");
   CHECK(none.err == "warning: no library in the index matches `nothing`\n");
   CHECK(mud_in(temp.path, {"-q", "search", "nothing"}).err == "");
-  CHECK(contains(usage_error(temp.path, {"search", "a", "b"}), "unexpected argument `b`"));
 }
 
 TEST_CASE("cli: info shows an index entry, and what the project pins for it") {

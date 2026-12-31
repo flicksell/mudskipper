@@ -207,7 +207,13 @@ jobs:
       # One only: the other takes four minutes here.
       - name: A journey (Windows)
         if: (success() || failure()) && matrix.part == 'unit tests'
-        run: python tests/journeys/play.py --mud build/mud.exe --out journeys plugin
+        shell: pwsh
+        env:
+          TEMP: D:\t # faster than C:, as for the end-to-end tests
+          TMP: D:\t
+        run: |
+          New-Item -ItemType Directory -Force D:\t | Out-Null
+          python tests/journeys/play.py --mud build/mud.exe --out journeys plugin
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)
