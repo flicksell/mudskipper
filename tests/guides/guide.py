@@ -73,7 +73,7 @@ SIDE_BY_SIDE = re.compile(r"\[\*/| Downloading ")
 def plain(text):
     for pattern, by in RULES:
         text = pattern.sub(by, text)
-    if WINDOWS:  # a source of mud's own for each program, as docs/getting-started.md says
+    if WINDOWS:  # a source of mud's own for each program, as docs/platforms.md says
         for of in set(re.findall(r"^\[\*/(\d+)\] .*mud-no-window", text, re.M)):
             text, own = re.subn(rf"^\[\*/{of}\] .*mud-no-window.*\n", "", text, flags=re.M)
             text = re.sub(rf"^\[\*/{of}\]", f"[*/{int(of) - own}]", text, flags=re.M)
@@ -116,9 +116,9 @@ class Problem(Exception):
 
 
 class Guide:
-    def __init__(self, page, mud, root, offline=False, small=False):
+    def __init__(self, page, mud, root, offline=False):
         self.page, self.mud, self.root = page, Path(mud), Path(root)
-        self.offline, self.small = offline, small
+        self.offline = offline
         self.text = (REPO / page).read_text(encoding="utf-8")
         self.blocks = code_blocks(self.text)
         self.block = self.blocks[0]  # the one being played

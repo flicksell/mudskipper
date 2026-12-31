@@ -84,9 +84,7 @@ def documents(report):
         if page == "docs/compilers.md":  # which is about a project that is there
             s.run("mud new any")
             s.cd("any")
-        text = (REPO / page).read_text(encoding="utf-8")
-        # What comes after it on the page needs mud: housekeeping (week.py) uninstalls it.
-        follow(s, re.sub(r"^### Upgrade and uninstall\n.*?(?=^## )", "", text, flags=re.M | re.S))
+        follow(s, (REPO / page).read_text(encoding="utf-8"))
     troubleshooting(report)
     older_toolset(report)
 
@@ -95,11 +93,8 @@ def follow(s, text):
     """Runs what a page shows for Windows: the lines after `$` in its transcripts, and its blocks
     for PowerShell; and writes the files it shows under their names."""
     file = None
-    for block in re.finditer(r"^```([\w-]*)\n(.*?)^```$|`([\w./-]+\.[ch]pp)`:$|^## Build `mud` from source$",
-                             text, re.M | re.S):
+    for block in re.finditer(r"^```([\w-]*)\n(.*?)^```$|`([\w./-]+\.[ch]pp)`:$", text, re.M | re.S):
         language, body = block[1], block[2]
-        if block[0].startswith("## Build"):
-            return
         if language is None:
             file = block[3]
         elif language == "cpp" and file:

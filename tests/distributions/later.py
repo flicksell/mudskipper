@@ -20,7 +20,7 @@ from run import FMT, Machine, System
 class Release(System):
     setup: str = ""  # what its user installs: a compiler, git and curl, by its package manager
     clang: str = ""  # Clang beside the default compiler, with libc++ where the system has it
-    asan: str = ""  # what AddressSanitizer needs beside the compiler, as docs/new-project.md says
+    asan: str = ""  # what AddressSanitizer needs beside the compiler, as docs/troubleshooting.md says
     extras: bool = False  # other shells, a German locale and a cross compiler
     cpp20: bool = True
 
@@ -265,7 +265,7 @@ class Later(Machine):
         self.cross()
 
     def cross(self):
-        """The toolchain file of docs/cross-platform.md, for the processor that this one is not."""
+        """The toolchain file of docs/cross-compile.md, for the processor that this one is not."""
         page = (run.REPO / "docs" / "cross-platform.md").read_text(encoding="utf-8")
         text = page.split("# cmake/arm64.cmake\n", 1)[1].split("```", 1)[0]
         self.step("for arm64", "mud new far && cd far && mud add fmt zlib && mkdir cmake && " + put("cmake/arm64.cmake", text) +

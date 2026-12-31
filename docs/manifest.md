@@ -1,397 +1,8 @@
-# Manifest reference (`mud.toml`)
+# `mud.toml` reference
 
-`mud.toml` describes a project and sits at its root. This page lists every table and key.
+`mud.toml` describes your project. This page lists everything you can write in it. To learn it step by step, read [A new project](new-project.md) and [Add libraries](dependencies.md).
 
-| Table | Holds |
-|---|---|
-| [`[package]`](#package) | Name, version, language standards |
-| [`[build]`](#build) | Warnings and definitions for this package's code |
-| [`[lib]`](#lib), [`[[bin]]`](#bin), [`[[test]]`](#test) | Targets, when the [folder layout](new-project.md#where-files-go) does not say enough |
-| [`[dependencies]`](#dependencies), `[dev-dependencies]` | Libraries, also [those that `mud` does not build](#libraries-that-mud-does-not-build) |
-| [`[overrides]`](#overrides) | Changes to libraries that other libraries bring |
-| [`[cmake]`](#cmake) | CMake options, custom CMake, existing CMake projects |
-| [`[workspace]`](#workspace) | Several packages in one build |
-
-A complete example is [at the end](#example).
-
-## General rules
-
-- An unknown table or key, or a value of the wrong type, is an error that names the line. `mud` exits with 2.
-- Paths are relative to the folder of `mud.toml`, use `/` on every system, and stay inside the project. A dependency's `path` and `[cmake] toolchain` may lead outside it. The `path` of a prebuilt library and `toolchain` may start with an environment variable, as `$env{NAME}`.
-- The sequence `$<`, which CMake reads as a generator expression, is an error in paths, definitions and target names. Use `build.cmake` for those.
-- A definition is `"NAME"` or `"NAME=VALUE"`. The value reaches the compiler as you wrote it. A line break, `$(NAME)` and a `\` at the end are errors.
-
-## `[package]`
-
-Required, except at the root of a workspace.
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `name` | string | required | Lower-case letters, digits, `_` and `-`, starting with a letter, at most 64 |
-| `version` | string | required | `MAJOR.MINOR.PATCH`, with an optional `-prerelease` |
-| `cpp` | integer | `20` | C++ standard: `11`, `14`, `17`, `20`, `23` or `26` |
-| `c` | integer | the compiler's | C standard: `99`, `11`, `17` or `23` |
-| `description` | string | | Not used by the build |
-| `license` | string | | Not used by the build |
-| `authors` | array of strings | | Not used by the build |
-| `repository` | string | | Not used by the build |
-
-```toml
-[package]
-name = "game"
-version = "0.1.0"
-cpp = 23
-```
-
-- Libraries are built with the same `cpp`, unless their entry sets another.
-- In a project with `[cmake] root`, leaving `cpp` out keeps the standard that the project's CMake files choose. Its libraries are then built with 20.
-- A library cannot have a name that CMake reserves (`all`, `clean`, `edit_cache`, `help`, `install`, `preinstall`, `rebuild_cache`, `test`) or the name of one of its dependencies.
-
-## `[build]`
-
-Applies to the code of this package only, but for the last two keys.
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `defines` | array of strings | `[]` | Definitions |
-| `warnings` | string | `"default"` | `"none"`, `"default"` or `"all"` |
-| `warnings-as-errors` | boolean | `false` | Stop on a warning |
-| `msvc-runtime` | string | `"dll"` | `"dll"` (`/MD`) or `"static"` (`/MT`), for this package and every library. Windows with MSVC or `clang-cl` only |
-| `debug-dependencies` | boolean | `false` | Build every library for debugging, with debug information and without optimisation, to step into it in a debugger. Only in the `dev` profile. The libraries are then slow, and their folders several times larger |
-
-```toml
-[build]
-warnings = "all"
-warnings-as-errors = true
-defines = ["GAME_TRACE=1"]
-```
-
-The flags `mud` passes:
-
-| Setting | GCC and Clang | MSVC and `clang-cl` |
-|---|---|---|
-| `"none"` | `-w` | `/w` |
-| `"default"` | `-Wall -Wextra` | `/W3` |
-| `"all"` | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` | `/W4` |
-| `warnings-as-errors` | `-Werror` | `/WX` |
-
-## `[lib]`
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `type` | string | `"static"`, or `"header-only"` without sources | `"static"`, `"shared"` or `"header-only"` |
-| `sources` | array of [patterns](#source-patterns) | Every source file under `src/` that belongs to no program or test | Files to compile. `[]` makes the library header-only |
-| `include` | array of strings | `["include"]` | Public header folders |
-| `defines` | array of strings | `[]` | Definitions for this library and for whoever uses it |
-
-```toml
-[lib]
-sources = ["core/**/*.cpp"]
-include = ["headers"]
-```
-
-`src/main.*` and everything in `src/bin/` stay out of the default sources. A shared library is built static when another project uses it as a dependency. On Windows a shared library exports no symbols by itself: mark them in the code, or set `WINDOWS_EXPORT_ALL_SYMBOLS` in `build.cmake`.
-
-## `[[bin]]`
-
-A program. Repeat the table for each one. With any `[[bin]]`, programs are no longer looked for in `src/main.*` and `src/bin/`.
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `name` | string | required | The program's name, under the rules of `package.name` |
-| `main` | string | required | The file with `main()` |
-| `sources` | array of [patterns](#source-patterns) | `[]` | More files, for this program only |
-
-```toml
-[[bin]]
-name = "calc-cli"
-main = "apps/cli.cpp"
-sources = ["apps/format.cpp"]
-```
-
-## `[[test]]`
-
-A test: a program that passes when it returns 0. It has the keys of `[[bin]]`. With any `[[test]]`, tests are no longer looked for in `tests/`.
-
-```toml
-[[test]]
-name = "arith"
-main = "checks/arith.cpp"
-```
-
-### Source patterns
-
-An entry of `sources` is a path or a pattern:
-
-| In a pattern | Stands for |
-|---|---|
-| `*` | Any characters within one file or folder name |
-| `?` | One character |
-| `**` | Any number of folders. It is a whole part of the path, as in `src/**/*.cpp` |
-
-There are no exclusions, braces or character sets. Only files with a source extension match (`.cpp`, `.cc`, `.cxx`, `.c++`, `.c`). An entry that matches no file is an error.
-
-## `[dependencies]`
-
-`[dependencies]` are linked by the library, every program and every test. `[dev-dependencies]` have the same form and are linked by tests only. A name can be in one of the two.
-
-### Sources
-
-An entry is a version, or a table with a source and settings:
-
-```toml
-[dependencies]
-fmt   = "12.2.1"
-zlib  = "*"
-curl  = { version = "8.24.0", options = { CURL_ENABLE_SSL = false } }
-mylib = { git = "https://example.com/mylib.git", tag = "v1.2" }
-other = { url = "https://example.com/other-1.0.tar.gz", sha256 = "<64 hexadecimal characters>" }
-near  = { path = "../near" }
-```
-
-| Key | Type | Meaning |
-|---|---|---|
-| `version` | string | From the index, at this version, or a higher one when [something else needs it](dependencies.md#which-version-you-get); `"*"` is the newest. `fmt = "12.2.1"` is short for `fmt = { version = "12.2.1" }` |
-| `git` | string | A git repository. Without `tag`, `branch` or `rev`, its default branch |
-| `tag`, `branch`, `rev` | string | At most one, with `git`. `rev` is a full 40-character commit |
-| `url` | string | An archive: zip, or tar plain or compressed with gzip, bzip2, xz or zstd |
-| `sha256` | string | Required with `url` |
-| `path` | string | A folder on this machine. It may lie outside the project |
-
-- An entry has one of `version`, `git`, `url`, `path` and [`from-machine`](#libraries-that-mud-does-not-build). A table with none of them is a library of the index, at any version.
-- A name has lower-case letters, digits and `_ . + -`, and starts with a letter or digit.
-- A URL with a password or token is an error. See [Private repositories](dependencies.md#private-repositories).
-
-### Settings
-
-All optional, with any source. For a library of the index they are laid over the index entry: `options`, `aliases`, `find-variables` and `vendor` are merged key by key, and any other setting replaces the entry's.
-
-| Key | Type | Meaning | Example |
-|---|---|---|---|
-| `options` | table | The library's CMake options. `{ unset = true }` removes one that a lower layer sets | `options = { PNG_FRAMEWORK = false }` |
-| `targets` | array of strings | The CMake targets to link | `targets = ["absl::strings"]` |
-| `cpp` | integer | Build this library with another C++ standard | `cpp = 17` |
-| `subdir` | string | The folder that holds its `CMakeLists.txt` | `subdir = "build/cmake"` |
-| `submodules` | array of strings, or `true` | Git submodules to fetch: these paths, or all. Default: none | `submodules = ["third_party/proto"]` |
-| `deps` | array of strings | Packages its CMake build needs and `mud` does not notice | `deps = ["openblas"]` |
-| `trim` | boolean | `false` keeps its shared build and its own tests, examples, docs and tools. Default: `true` | `trim = false` |
-| `find` | array of strings | More names that `find_package` calls it by | `find = ["glfw3"]` |
-| `module-only` | array of strings | Those of its names that CMake's own Find module answers | `module-only = ["ZLIB"]` |
-| `components` | array of strings | Components to ask for when its package defines no target without | `components = ["System", "Window"]` |
-| `aliases` | table | More target names for it: alias to target | `aliases = { zlibstatic = "ZLIB::ZLIB" }` |
-| `find-variables` | table | CMake variables to set before it is looked up | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
-| `vendor` | table of tables | Pinned sources for `FetchContent` requests it builds itself: `{ git, rev }` or `{ url, sha256 }` | `vendor = { imgui = { git = "...", rev = "..." } }` |
-| `build` | string | `"cmake"` (default), `"sources"`, `"autotools"`, `"meson"` or `"commands"` | `build = "autotools"` |
-| `sources`, `commands` | table | The recipe for `build`, below | |
-| `linux`, `macos`, `windows` | table | Settings for that system only: any key of this table but `find` | [Cross-platform settings](cross-platform.md) |
-
-One more key belongs to the entry, not to the library, and works with any source:
-
-| Key | Type | Meaning | Example |
-|---|---|---|---|
-| `profiles` | array of strings | The [builds](new-project.md#dev-and-release) that have this library: `"dev"` for `mud build`, `"release"` for `mud build --release`. Default: both. See [Only in dev builds](dependencies.md#only-in-dev-builds) | `profiles = ["dev"]` |
-
-It cannot be empty, and has no place in `[overrides]` or in the table of one system. `mud` 0.1.1 and older do not know it and refuse the file.
-
-Without `targets`, `mud` links the only library target of the package or, of several, the one named after it (`fmt::fmt`, `zstd::libzstd_static`).
-
-These options are set for every library, and `options` can change them: `BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON`, `CMAKE_EXPORT_PACKAGE_REGISTRY=OFF`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`. These belong to `mud` and cannot be set: `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR` and names that start with `FETCHCONTENT_SOURCE_DIR_`.
-
-### `sources` recipe
-
-Required with `build = "sources"`. `mud` compiles the files into a static library and exports it as `<name>::<name>`.
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `files` | array of patterns | required | C and C++ files to compile. `[]` for a header-only library |
-| `include` | array of strings | `["include"]`, or `["."]` when there is no such folder | Public header folders |
-| `headers` | array of patterns | every header under `include` | Headers to install |
-| `defines` | array of strings | `[]` | Definitions, also for users of the library |
-| `links` | array of strings | `[]` | System libraries that users link, such as `ws2_32`. On Linux, `m`, `pthread` and `dl` are always linked |
-| `deps` | array of strings | `[]` | Packages it is built against and links |
-
-- `[dependencies.<name>.sources.linux]`, `.macos` and `.windows` add `files`, `defines` and `links` on that system.
-- `[dependencies.<name>.sources.libraries.<Name>]` makes one more library from the same source, as `<name>::<Name>`. It takes `files`, `include`, `headers`, `defines` and `links`, and links the main library.
-- Headers are files ending in `.h`, `.hh`, `.hpp`, `.hxx`, `.inl` or `.ipp`, and files without an extension that start with a preprocessor directive.
-
-```toml
-[dependencies.inih]
-git = "https://github.com/benhoyt/inih"
-tag = "r63"
-build = "sources"
-
-[dependencies.inih.sources]
-files = ["ini.c"]
-headers = ["ini.h"]
-
-[dependencies.inih.sources.libraries.INIReader]
-files = ["cpp/INIReader.cpp"]
-include = ["cpp"]
-headers = ["cpp/INIReader.h"]
-```
-
-### `autotools` and `meson` recipes
-
-For a library with a configure script or a Meson build, the setting alone is a whole recipe: `build = "autotools"` or `build = "meson"`. `mud` runs the usual commands for a static library:
-
-| | `autotools` | `meson` |
-|---|---|---|
-| Configure | `configure` with `--prefix`, `--libdir`, `--disable-shared`, `--enable-static`, `--with-pic`, `--disable-dependency-tracking`, `--disable-doc`, `--disable-docs`, `--disable-nls` | `meson setup` with `--prefix`, `--libdir=lib`, `--buildtype=plain`, `--default-library=static`, `--wrap-mode=nodownload`, `--auto-features=disabled` |
-| Build | `make` | `meson compile` |
-| Install | `make install` | `meson install` |
-
-What differs goes into a `commands` table:
-
-```toml
-[dependencies.oldlib]
-url = "https://example.com/oldlib-1.0.tar.gz"
-sha256 = "<64 hexadecimal characters>"
-build = "autotools"
-
-[dependencies.oldlib.commands]
-args = ["--without-readline"]
-```
-
-| Key | Meaning |
-|---|---|
-| `args` | Arguments added to the configure command. Not together with `configure` |
-| `tools` | More programs the build starts |
-| `deps` | Packages to build first |
-| `configure`, `build`, `install` | Commands that replace that step |
-
-With Meson, every optional feature is off until an argument turns it on (`-Dpng=enabled`). `autotools` needs a Unix shell, so on Windows the library needs another recipe.
-
-On Linux and macOS, `options = { BUILD_SHARED_LIBS = true }` builds [a shared library](dependencies.md#use-a-shared-library) instead. With a toolchain file, both recipes build [for another system](cross-platform.md#build-for-another-system).
-
-### `commands` recipe
-
-Required with `build = "commands"`. No recipe of this kind, nor `autotools` or `meson`, can be combined with `vendor`, a `deps` outside the `commands` table, or `options` other than `BUILD_SHARED_LIBS`.
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `tools` | array of strings | `[]` | Programs the commands may start |
-| `deps` | array of strings | `[]` | Packages to build first |
-| `configure` | array of commands | `[]` | Commands that prepare the build |
-| `build` | array of commands | required | Commands that build |
-| `install` | array of commands | required | Commands that install into `{prefix}` |
-
-A command is an array of arguments, run without a shell in the empty build folder. Its first word is one of `tools`, or a path that starts with `{source}/` or `{build}/`.
-
-| Placeholder | Value |
-|---|---|
-| `{prefix}` | The folder the library is installed for |
-| `{destdir}` | The staging folder of the install. Empty on Windows |
-| `{source}`, `{build}` | The source folder and the build folder |
-| `{jobs}` | The number of parallel jobs |
-| `{cc}`, `{cxx}` | The compilers |
-| `{cflags}`, `{cxxflags}`, `{ldflags}` | Their flags |
-| `{deps.<name>}` | The folder of a package in `deps` |
-| `{{`, `}}` | A literal brace |
-
-`CC`, `CXX`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS` and `PKG_CONFIG_LIBDIR` are set. On macOS and Linux, `CPPFLAGS` holds the include folders of `deps`, and `DESTDIR` is set for `install`.
-
-### Libraries that `mud` does not build
-
-The intended way is that `mud` builds a library for your project. This is for the exceptions: one that is installed on this machine, or that you have as prebuilt files. The build then depends on this machine, and the library is not built with your compiler and settings. [Dependencies](dependencies.md#a-library-that-is-already-on-your-machine) has an example of each. `mud` 0.1.1 and older do not know these keys.
-
-```toml
-[dependencies]
-openssl = { from-machine = true }
-gtk     = { from-machine = true, pkg-config = ["gtk4"] }
-fmod    = { path = "vendor/fmod", linux = { libs = ["lib/libfmod.so"] } }
-```
-
-With `from-machine = true`, the library is installed. One of these says where, or the index does:
-
-| Key | Type | Meaning |
-|---|---|---|
-| `find` | array of strings | The names that `find_package` knows it by. The first that this machine has is taken |
-| `pkg-config` | array of strings | pkg-config modules, all of them |
-| `libs` | array of strings | Names of libraries that the compiler finds, such as `ws2_32`, or of macOS frameworks, such as `Metal` |
-
-For a CMake package, also:
-
-| Key | Type | Meaning |
-|---|---|---|
-| `targets` | array of strings | The CMake targets to link. Default: those of `components`, else the one named after the library |
-| `components` | array of strings | Components to ask for |
-| `find-variables` | table | CMake variables to set before it is looked up |
-
-With `path`, it is a folder of prebuilt files. `path` may start with `$env{NAME}`, and the other paths are relative to it:
-
-| Key | Type | Meaning |
-|---|---|---|
-| `libs` | array of strings | Files to link: `.a`, `.so`, `.dylib`, `.lib`, or a `.framework` folder. A `.dll` is put beside your programs |
-| `debug-libs` | array of strings | The same for `mud build`, when it needs others than `mud build --release` |
-| `include` | array of strings | Header folders. Default: `include`, when there is one |
-
-- `linux`, `macos` and `windows` are tables of these keys for one system, but for `find` and `find-variables`. An entry that names the library in such tables only is left out on other systems.
-- `profiles` works as for any library.
-- The settings above, such as `options`, say how `mud` builds a library, and are errors here. So is such an entry in `[overrides]`.
-- `mud` builds libraries only against libraries it built. When one needs a library that `mud.toml` takes from the machine, the build stops and says how to have both from one place.
-- In `build.cmake`, the library is the target `mud::<name>`.
-
-## `[overrides]`
-
-Entries of the same form as `[dependencies]`, for libraries that other libraries bring. An override replaces the source or settings wherever the library is needed, and links nothing by itself. A name cannot be in `[overrides]` and in a dependency table. Only the `[overrides]` of the project you build count, not those of its libraries.
-
-```toml
-[overrides]
-zlib = { git = "https://github.com/me/zlib", branch = "fix" }
-curl = { options = { CURL_ENABLE_SSL = false } }
-```
-
-## `[cmake]`
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `options` | table | `{}` | CMake cache variables for the project itself. Booleans become `ON` and `OFF` |
-| `script` | string | `"build.cmake"`, if it exists | A CMake file to include after `mud`'s targets |
-| `root` | string | | The `CMakeLists.txt` of an [existing CMake project](adopting.md) |
-| `toolchain` | string | | A CMake toolchain file, to [build for another system](cross-platform.md#build-for-another-system) or for [vcpkg or Conan](adopting.md#vcpkg-and-conan): a path, or `$env{NAME}/...` |
-
-These say what the CMake code you write yourself may take from this machine: your `build.cmake`, or your own `CMakeLists.txt` with `root`. For a library that your code links, an [entry in `[dependencies]`](#libraries-that-mud-does-not-build) is enough.
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `from-machine` | array of strings | `[]` | CMake packages. A `*` at the end matches any ending. `["*"]` lets it find everything, in your own environment and with the network: the build is then not isolated |
-| `pkg-config-from-machine` | array of strings | `[]` | pkg-config modules |
-| `variables-from-machine` | array of strings | `[]` | Result variables of `find_library`, `find_path`, `find_file` and `find_program` calls that may search this machine |
-| `environment` | array of strings | `[]` | Environment variables passed to the build |
-
-One more needs `root`:
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `conventions` | boolean | `false` | Also find targets by [folder](new-project.md#where-files-go) |
-
-```toml
-[cmake]
-root = "CMakeLists.txt"
-options = { VIEWER_BUILD_DOCS = false }
-from-machine = ["OpenSSL", "Qt6*"]
-```
-
-- Without `root`, `options` cannot set what `mud` sets itself, such as the language standard. Use `cpp` and `c`.
-- `environment` refuses variables that change which compiler or libraries are found, such as `PATH`, `CC`, `CFLAGS` and names that end in `_ROOT` or `_DIR`.
-- A name in `from-machine` that is also a dependency is an error, unless a pattern with `*` covers it.
-
-## `[workspace]`
-
-Makes this folder the root of a [workspace](workspaces.md).
-
-| Key | Type | Default | Meaning |
-|---|---|---|---|
-| `members` | array of strings | required | Folders with a `mud.toml`. `*` and `?` match within one part of the path |
-| `exclude` | array of strings | `[]` | Folders to leave out |
-
-Without a `[package]` beside it, only `[workspace]` and `[overrides]` may be in the file.
-
-## Reserved names
-
-`features` and `default-features` in a dependency, and `[profile.*]` tables, stop with `is not supported yet`.
-
-## Example
+A complete file looks like this:
 
 ```toml
 [package]
@@ -409,12 +20,9 @@ main = "tools/editor.cpp"
 [dependencies]
 fmt = "12"
 
-[dependencies.curl]
-version = "8"
-options = { CURL_USE_LIBPSL = false }
-
-[dependencies.curl.windows]
-options = { CURL_USE_OPENSSL = false, CURL_USE_SCHANNEL = true }
+[dependencies.spdlog]
+version = "1"
+options = { SPDLOG_NO_EXCEPTIONS = true }
 
 [dev-dependencies]
 doctest = "2"
@@ -422,3 +30,250 @@ doctest = "2"
 [cmake]
 options = { GAME_ENABLE_TRACE = false }
 ```
+
+| Table | Holds |
+|---|---|
+| [`[package]`](#package) | Name, version, C++ version |
+| [`[build]`](#build) | Warnings and definitions for your code |
+| [`[lib]`](#lib), [`[[bin]]`](#bin), [`[[test]]`](#test) | Your library, programs and tests, if your folders have [other names](new-project.md#your-own-folder-names) |
+| [`[dependencies]`](#dependencies), `[dev-dependencies]` | The libraries you use, also [those that `mud` doesn't build](#libraries-that-mud-does-not-build) |
+| [`[overrides]`](#overrides) | Changes to libraries that other libraries bring |
+| [`[cmake]`](#cmake) | Options for `build.cmake`, and settings for a CMake project |
+| [`[workspace]`](#workspace) | Several packages in one repository |
+
+## General rules
+
+- If you misspell a key, `mud` stops and names the line.
+- Paths start at the folder of `mud.toml`, use `/` on every system and stay inside the project. Only a library's `path` and `[cmake] toolchain` may lead outside. `toolchain`, and the `path` of compiled files, may start with an environment variable: `$env{NAME}`.
+- A definition is `"NAME"` or `"NAME=VALUE"`. CMake's `$<...>` doesn't work here; use [`build.cmake`](build-cmake.md) for that.
+
+## `[package]`
+
+Every project needs this table. Only the root of a [workspace](workspaces.md) can do without.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | Lower-case letters, digits, `_` and `-`. Starts with a letter, at most 64 characters |
+| `version` | string | required | `MAJOR.MINOR.PATCH`, with an optional `-prerelease` |
+| `cpp` | integer | `20` | C++ version: `11`, `14`, `17`, `20`, `23` or `26` |
+| `c` | integer | the compiler's | C version: `99`, `11`, `17` or `23` |
+| `description`, `license`, `repository` | string | | For people to read. `mud` doesn't use them |
+| `authors` | array of strings | | The same |
+
+- Your libraries are compiled with the same `cpp`, unless their entry sets another.
+- In a [CMake project](adopting.md), your CMake files choose the C++ version if you leave `cpp` out. Its libraries are then compiled as C++20.
+- A library can't have the name of a library it uses, or one that CMake keeps for itself: `all`, `clean`, `edit_cache`, `help`, `install`, `preinstall`, `rebuild_cache`, `test`.
+
+## `[build]`
+
+These settings are for your own code. Only the last two are for your libraries too.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `defines` | array of strings | `[]` | Definitions |
+| `warnings` | string | `"default"` | `"none"`, `"default"` or `"all"` |
+| `warnings-as-errors` | boolean | `false` | Stop on a warning |
+| `msvc-runtime` | string | `"dll"` | [The C++ runtime](cross-platform.md#programs-that-need-no-visual-c-redistributable) on Windows: `"dll"` (`/MD`) or `"static"` (`/MT`) |
+| `debug-dependencies` | boolean | `false` | Compile your libraries for debugging in dev builds, so that you can [step into them](library-settings.md#debug-a-library) |
+
+`warnings` stands for these compiler flags:
+
+| Setting | GCC and Clang | MSVC and `clang-cl` |
+|---|---|---|
+| `"none"` | `-w` | `/w` |
+| `"default"` | `-Wall -Wextra` | `/W3` |
+| `"all"` | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` | `/W4` |
+| `warnings-as-errors` | `-Werror` | `/WX` |
+
+## `[lib]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `type` | string | `"static"`, or `"header-only"` without sources | `"static"`, `"shared"` or `"header-only"` |
+| `sources` | array of [patterns](#source-patterns) | Everything in `src/` but `main` files and `src/bin/` | Files to compile. `[]` makes the library header-only |
+| `include` | array of strings | `["include"]` | Public header folders |
+| `defines` | array of strings | `[]` | Definitions for the library and whoever uses it |
+
+```toml
+[lib]
+sources = ["core/**/*.cpp"]
+include = ["headers"]
+```
+
+On Windows a shared library exports nothing by itself. Mark the functions in your code, or set `WINDOWS_EXPORT_ALL_SYMBOLS` in [`build.cmake`](build-cmake.md). When another project uses your library, it is built as a static one.
+
+## `[[bin]]`
+
+A program. Repeat the table for each one. Once you list one, `mud` no longer looks for programs in `src/`.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | required | The program's name, written like `package.name` |
+| `main` | string | required | The file with `main()` |
+| `sources` | array of [patterns](#source-patterns) | `[]` | More files, for this program only |
+
+```toml
+[[bin]]
+name = "calc-cli"
+main = "apps/cli.cpp"
+sources = ["apps/format.cpp"]
+```
+
+## `[[test]]`
+
+A test, with the same keys as `[[bin]]`. Once you list one, `mud` no longer looks for tests in `tests/`.
+
+```toml
+[[test]]
+name = "arith"
+main = "checks/arith.cpp"
+```
+
+### Source patterns
+
+In `sources` you can write a path or a pattern:
+
+| In a pattern | Stands for |
+|---|---|
+| `*` | Any characters within one file or folder name |
+| `?` | One character |
+| `**` | Any number of folders, as in `src/**/*.cpp` |
+
+Only source files match: `.cpp`, `.cc`, `.cxx`, `.c++` and `.c`. A pattern that matches no file is an error. You can't exclude files.
+
+## `[dependencies]`
+
+The libraries you use. Those in `[dev-dependencies]` are linked with your tests only.
+
+### Where a library comes from
+
+Write a version, or a table that says where the source is:
+
+```toml
+[dependencies]
+fmt   = "12.2.1"
+zlib  = "*"
+mylib = { git = "https://example.com/mylib.git", tag = "v1.2" }
+other = { url = "https://example.com/other-1.0.tar.gz", sha256 = "<64 hexadecimal characters>" }
+near  = { path = "../near" }
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `version` | string | From the index: this version, or a newer one if [another library needs it](dependencies.md#choose-a-version). `"*"` is the newest. `fmt = "12.2.1"` is short for `fmt = { version = "12.2.1" }` |
+| `git` | string | A git repository. Without `tag`, `branch` or `rev`, its default branch |
+| `tag`, `branch`, `rev` | string | With `git`, one of these. `rev` is a full 40-character commit |
+| `url` | string | A zip or tar archive |
+| `sha256` | string | Required with `url` |
+| `path` | string | A folder on your machine |
+
+A table with none of these is a library of the index, at any version. Don't put a password into a URL: see [Private repositories](dependencies.md#private-repositories).
+
+### Settings
+
+[Change how a library is built](library-settings.md) explains the common ones. A library of the index already has the settings it needs, and yours are added to them.
+
+| Key | Type | Meaning | Example |
+|---|---|---|---|
+| `profiles` | array of strings | Which [builds](library-settings.md#only-in-dev-builds) have this library, `"dev"` or `"release"`. Default: both | `profiles = ["dev"]` |
+| `options` | table | The library's CMake options. `{ unset = true }` removes one that the index sets | `options = { PNG_FRAMEWORK = false }` |
+| `targets` | array of strings | The CMake targets to link. Default: the only one, or the one named after the library | `targets = ["absl::strings"]` |
+| `cpp` | integer | Compile this library as another C++ version | `cpp = 17` |
+| `subdir` | string | The folder that holds its `CMakeLists.txt` | `subdir = "build/cmake"` |
+| `submodules` | array of strings, or `true` | Git submodules to download: these, or all of them | `submodules = ["third_party/proto"]` |
+| `deps` | array of strings | Other libraries it needs, when `mud` doesn't notice | `deps = ["openblas"]` |
+| `trim` | boolean | `false` also builds its tests, examples and tools | `trim = false` |
+| `find` | array of strings | More names that `find_package` calls it by | `find = ["glfw3"]` |
+| `module-only` | array of strings | Names for which CMake's own Find module is used | `module-only = ["ZLIB"]` |
+| `components` | array of strings | Components to ask its CMake package for | `components = ["System", "Window"]` |
+| `aliases` | table | More target names for it: alias to target | `aliases = { zlibstatic = "ZLIB::ZLIB" }` |
+| `find-variables` | table | CMake variables to set before it is looked up | `find-variables = { ZLIB_USE_STATIC_LIBS = true }` |
+| `vendor` | table of tables | Sources for what it downloads itself with `FetchContent` | `vendor = { imgui = { git = "...", rev = "..." } }` |
+| `build` | string | `"cmake"` (default), `"sources"`, `"autotools"`, `"meson"` or `"commands"` | `build = "autotools"` |
+| `sources`, `commands` | table | The [recipe](recipes.md) for `build` | |
+| `linux`, `macos`, `windows` | table | Settings for that system only: any of these but `find` | [Cross-platform settings](cross-platform.md) |
+
+`mud` 0.1.1 and older don't know `profiles` and refuse the file. It doesn't work in `[overrides]` or in the table for one system.
+
+`mud` sets these CMake options for every library, and you can change them in `options`: `BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON`, `CMAKE_EXPORT_PACKAGE_REGISTRY=OFF`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`.
+
+You can't set these, because `mud` needs them: `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR` and names that start with `FETCHCONTENT_SOURCE_DIR_`.
+
+### Libraries that `mud` does not build
+
+These are [already on your machine](from-machine.md), installed or as compiled files. That page has an example of each. `mud` 0.1.1 and older refuse these keys.
+
+An installed library has `from-machine = true`. If the index doesn't know it, add one of these:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `find` | array of strings | Names for `find_package`. The first one that your machine has is used |
+| `pkg-config` | array of strings | pkg-config modules, all of them |
+| `libs` | array of strings | Names of system libraries, such as `ws2_32`, or of Apple's frameworks, such as `Metal` |
+
+A CMake package can also have `components`, `targets` and `find-variables`, as [above](#settings). Without `targets`, those of the `components` are linked, or the one named after the library.
+
+Compiled files have a `path`, the folder they are in:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `libs` | array of strings | Files to link: `.a`, `.so`, `.dylib`, `.lib` or `.framework`. A `.dll` is copied beside your programs |
+| `debug-libs` | array of strings | The same for dev builds, if they need other files |
+| `include` | array of strings | Folders with headers. Default: `include`, if there is one |
+
+- `linux`, `macos` and `windows` hold these keys for one system, except `find` and `find-variables`. If a library has only such tables, it is left out on the other systems.
+- `profiles` works as for other libraries. `options` and the other settings don't, because `mud` doesn't build the library. It can't be in `[overrides]` either.
+- In `build.cmake`, the library is the target `mud::<name>`.
+
+## `[overrides]`
+
+Changes a [library that another one brings](library-settings.md#change-a-library-that-another-one-brings). The entries look like those in `[dependencies]`. A library can be in one of the two, not in both. The `[overrides]` of a library you use don't count, only your own.
+
+```toml
+[overrides]
+zlib = { git = "https://github.com/me/zlib", branch = "fix" }
+libpng = { options = { PNG_TOOLS = false } }
+```
+
+## `[cmake]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `options` | table | `{}` | CMake variables for your project, which [`build.cmake`](build-cmake.md#pass-a-setting-from-mudtoml) can read |
+| `script` | string | `"build.cmake"`, if it exists | The file with your own CMake |
+| `root` | string | | The `CMakeLists.txt` of your [CMake project](adopting.md) |
+| `toolchain` | string | | A CMake toolchain file, to [build for another system](cross-compile.md) or for [vcpkg or Conan](cmake-projects.md#vcpkg-and-conan): a path, or `$env{NAME}/...` |
+
+These say what your own CMake may take from your machine, in [`build.cmake`](build-cmake.md#look-something-up-on-your-machine) or in the `CMakeLists.txt` of a [CMake project](adopting.md). You don't need them for a library in `[dependencies]`.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `from-machine` | array of strings | `[]` | Packages to take from the machine, by the names your CMake files use. `"Qt6*"` means every name that starts so, and `["*"]` everything that isn't in `[dependencies]`. The build is then not isolated |
+| `pkg-config-from-machine` | array of strings | `[]` | The same for pkg-config modules |
+| `variables-from-machine` | array of strings | `[]` | The same for `find_library`, `find_path`, `find_file` and `find_program`, by the variable they set |
+| `environment` | array of strings | `[]` | Environment variables that your build may see |
+| `conventions` | boolean | `false` | Only with `root`: also look for programs and tests in [`src/` and `tests/`](new-project.md#where-files-go) |
+
+```toml
+[cmake]
+root = "CMakeLists.txt"
+options = { VIEWER_BUILD_DOCS = false }
+from-machine = ["OpenSSL", "Qt6*"]
+```
+
+You can't let variables such as `PATH`, `CC`, `CFLAGS` or names that end in `_ROOT` through with `environment`, because they change which compiler and libraries are found.
+
+## `[workspace]`
+
+Makes this folder the root of a [workspace](workspaces.md).
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `members` | array of strings | required | Folders with a `mud.toml`. `*` and `?` match within one part of the path |
+| `exclude` | array of strings | `[]` | Folders to leave out |
+
+If the file has no `[package]`, only `[workspace]` and `[overrides]` can be in it.
+
+## Reserved names
+
+`features`, `default-features` and `[profile.*]` don't exist yet. `mud` stops with `is not supported yet`.

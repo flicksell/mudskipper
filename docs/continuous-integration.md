@@ -1,10 +1,10 @@
-# Continuous integration
+# Build and test on GitHub Actions
 
-This guide builds and tests a `mud` project on GitHub Actions, on Linux, macOS and Windows. The same four steps work on any other service: install `mud`, restore its per-user folder, run `mud test`, save the folder.
+This page has a workflow that builds your project and runs its tests on Linux, macOS and Windows, each time you push. On another service, do the same: install `mud`, run `mud test`, and keep `mud`'s folder for the next run.
 
 ## A GitHub Actions workflow
 
-Save this as `.github/workflows/ci.yml`. `MUD_VERSION`, and the same version in the address below it, choose the [release](https://github.com/flicksell/mudskipper/releases) of `mud`: every run then uses that one until you change it.
+Save this as `.github/workflows/ci.yml`:
 
 ```yaml
 name: CI
@@ -70,40 +70,32 @@ jobs:
         run: git diff --exit-code mud.lock
 ```
 
-The runners have a compiler and git, and `mud` brings its own CMake and Ninja, so there is nothing else to install.
+The machines have a compiler and git already, so there is nothing else to install.
 
-`mud`'s own repository runs these steps on its [word-count example](../examples/word-count/), which has three libraries, [on the three systems](../.github/workflows/ci-example.yml). With an empty cache the two test steps take 39 s on Linux and 53 s on Windows. With the libraries restored they take 17 s and 38 s, in which only the project itself is compiled.
+- **To upgrade `mud`,** change the version in both places at the top. Until then, every run uses this one.
+- **Commit `mud.lock`.** The last step fails if you forgot to, so that every run builds the same versions.
+- **If a library needs a package of the system,** such as the window system on Linux, install it in a step before the tests. The library's page in the [index](../index/libraries/) has the command.
 
 ## What to cache
 
-`mud` keeps everything it can reuse in one folder, which `MUD_HOME` names.
+Compiling your libraries can take minutes. The workflow keeps them for the next run, which then compiles only your own code. `MUD_HOME` says where `mud` puts them, and these are the folders worth keeping:
 
-| Folder | Holds | Without it |
-|---|---|---|
-| `store/` | Built libraries | Every library is built again |
-| `src/` | Their sources | They are fetched again |
-| `tools/` | CMake and Ninja | They are downloaded again |
-| `pins/`, `resolved/` | Notes on commits checked and on what each library needs | The next build works them out again |
+| Folder | Holds |
+|---|---|
+| `store/` | Compiled libraries |
+| `src/` | Their source code |
+| `tools/` | CMake and Ninja |
+| `pins/`, `resolved/` | Notes that save time |
 
-A built library is used again only when its compiler, options, source and dependencies are the same, so a runner with an updated compiler builds the libraries anew. Keep a cache for each runner image, as the keys above do: `mud` does not record which Linux distribution a library was built on.
+Keep a cache for each kind of machine, as the workflow does. A library that was compiled on one Linux system may not work on another.
 
 ### When the cache is damaged
 
-`mud` finds a file that is missing or cut short, builds that library again and says so in a warning. A cache that was restored whole under its key is not saved again, so the warning, or an error, comes back in each run. Delete the cache, on the repository's *Actions* page under *Caches* or with `gh cache delete --all`: the next run saves a new one.
+If the same warning or error about a damaged library comes back in every run, delete the cache: on your repository's *Actions* page under *Caches*, or with `gh cache delete --all`.
 
-## Keep the build reproducible
+## In a container
 
-- Commit `mud.lock`. With it, a build uses the pinned commits and never fetches the index.
-- `mud test` adds a missing pin to `mud.lock` instead of failing. To catch a forgotten commit, check afterwards that the file is unchanged: `git diff --exit-code mud.lock`.
-- An existing CMake project without `from-machine` in its `mud.toml` takes nothing from the runner but its compiler and platform. With `from-machine`, install the listed packages in a step before the build.
-
-## System packages
-
-Libraries that open windows or play sound need the system's development packages on Linux. Install them before the test step, as in [Cross-platform settings](cross-platform.md#libraries-that-come-from-the-system).
-
-## In a container image
-
-Build in one stage, with `mud`'s folder in a cache mount, and copy the program into the next. After an edit, only your own code is compiled again:
+This builds your program in one image and copies it into a smaller one. The cache keeps your libraries between builds:
 
 ```dockerfile
 FROM debian:stable AS build
@@ -118,11 +110,13 @@ COPY --from=build /src/.mud/build/release/bin/hello /hello
 CMD ["/hello"]
 ```
 
-Put `.mud/` into `.dockerignore`. When a container builds in a folder of your machine, as a development container does, run it as your own user (`docker run -u $(id -u):$(id -g) -e HOME=/tmp ...`). Else `.mud/` belongs to root, and `mud` outside the container says that it cannot write there.
+Put `.mud/` into `.dockerignore`.
 
-## Tokens for private repositories
+If the container works in a folder of your own machine, run it as yourself, with `docker run -u $(id -u):$(id -g) -e HOME=/tmp ...`. Otherwise the files in `.mud/` belong to root, and you can't build outside the container.
 
-Do not put a token into `mud.toml`. Let git add it on the runner, from a secret:
+## Private repositories
+
+Keep the token in a secret, and give it to git before you build:
 
 ```yaml
       - name: Private libraries
