@@ -1,4 +1,4 @@
-# `mud.lock`
+# The lockfile, `mud.lock`
 
 `mud.lock` holds the exact version of every library in your project, so that everyone who builds it gets the same ones. `mud` writes it. You commit it, and don't edit it.
 

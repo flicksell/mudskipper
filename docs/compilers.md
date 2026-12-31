@@ -1,4 +1,4 @@
-# Compilers
+# Supported compilers
 
 `mud` uses the compiler you have: Apple's on macOS, `cc` and `c++` on Linux, and the newest Visual Studio on Windows. `mud doctor` shows which one that is. This page shows how to choose another, and which versions work.
 

@@ -40,7 +40,7 @@ An isolated build has no network while CMake configures. [Projects that download
 error: `CMakeLists.txt:2` calls find_package() before project(), before mud's toolchain and hook are loaded
 ```
 
-Move the line below `project()`. The same goes for lines that set the compiler or the toolchain file. If your project sets its own toolchain file, put it inside `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`.
+Move the line below `project()`. Do this for lines that set the compiler or the toolchain file, too. If your project sets its own toolchain file, put it inside `if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)`.
 
 ### CMake is too old for the project
 
