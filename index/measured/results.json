@@ -25,7 +25,8 @@
     "52776465978": {"date": "2026-12-30T16:18:47Z", "repository": "flicksell/mudskipper-index", "commit": "1970618da5b48a11bfc799f0f8b1842fdf6654d4", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52776400065": {"date": "2026-12-30T16:23:59Z", "repository": "flicksell/mudskipper-index", "commit": "0c53eae5230ac2097d72b466790ba92bf76e2458", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52790512680": {"date": "2026-12-30T16:59:41Z", "repository": "flicksell/mudskipper-index", "commit": "0c655fa0ac43ef2c418ae5a5d96dd6aa34327f32", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "53012490726": {"date": "2026-12-31T19:15:09Z", "repository": "flicksell/mudskipper-index", "commit": "78df538aaa68d54953b844a3053ec88a641d673f", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "53012490726": {"date": "2026-12-31T19:15:09Z", "repository": "flicksell/mudskipper-index", "commit": "78df538aaa68d54953b844a3053ec88a641d673f", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "53033560330": {"date": "2026-12-31T21:31:40Z", "repository": "flicksell/mudskipper-index", "commit": "3bd2ad65dfb933f759555af7c01cc4b15e199de2", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -337,9 +338,9 @@
     },
     "crow": {
       "1.3.5": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "5f4bcf8252a6", "deps": ["boost"], "seconds": 274.0, "targets": ["Crow::Crow"], "built": ["boost", "crow"], "disk_gib": [1.7, 0.9]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "5f4bcf8252a6", "deps": ["boost"], "seconds": 30.3, "targets": ["Crow::Crow"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "5f4bcf8252a6", "deps": ["boost"], "seconds": 652.7, "targets": ["Crow::Crow"], "built": ["boost", "crow"], "disk_gib": [1.8, 1.3]}
+        "linux": {"result": "pass", "run": "53033560330", "of": "a9fa7e742031", "deps": ["asio"], "seconds": 8.7, "targets": ["Crow::Crow"], "built": ["asio", "crow"], "disk_gib": [0.3, 0.2]},
+        "macos": {"result": "pass", "run": "53033560330", "of": "a9fa7e742031", "deps": ["asio"], "seconds": 19.6, "targets": ["Crow::Crow"], "built": ["asio", "crow"], "disk_gib": [0.3, 0.3]},
+        "windows": {"result": "pass", "run": "53033560330", "of": "a9fa7e742031", "deps": ["asio"], "seconds": 58.0, "targets": ["Crow::Crow"], "built": ["asio", "crow"], "disk_gib": [0.2, 0.2]}
       }
     },
     "cryptopp": {
@@ -742,9 +743,9 @@
     },
     "googletest": {
       "1.18.0": {
-        "linux": {"result": "pass", "run": "52150500888", "of": "ee64c88ea08c", "seconds": 12.0, "targets": ["GTest::gtest"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "ee64c88ea08c", "seconds": 9.4, "targets": ["GTest::gtest"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52150518388", "of": "ee64c88ea08c", "seconds": 16.0, "targets": ["GTest::gtest"], "disk_gib": [0.1, 0.1]}
+        "linux": {"result": "pass", "run": "53033560330", "of": "6315d29e87f3", "seconds": 9.1, "targets": ["GTest::gtest"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "53033560330", "of": "6315d29e87f3", "seconds": 8.6, "targets": ["GTest::gtest"], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "53033560330", "of": "6315d29e87f3", "seconds": 19.7, "targets": ["GTest::gtest"], "disk_gib": [0.1, 0.1]}
       }
     },
     "gperf": {

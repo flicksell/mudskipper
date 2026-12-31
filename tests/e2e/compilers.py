@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Runs the compiler subset (test_compilers.py) for one compiler and writes what happened as
-JSON, and turns a folder of such files into the table of docs/compilers.md.
+JSON, and turns a folder of such files into the table of docs/notes/compilers.md.
 
     python3 tests/e2e/compilers.py run --mud build/mud --system "Ubuntu 24.04" \\
         --label "GCC 14" --out results/gcc-14 [--jobs 4]
-    python3 tests/e2e/compilers.py table results/ docs/compilers.md
+    python3 tests/e2e/compilers.py table results/ docs/notes/compilers.md
 
 `run` uses CC, CXX and the MUD_TEST_* variables test_compilers.py describes, and exits 1 when a
 test failed. `table` reads every result.json under the folder and replaces the part of the page

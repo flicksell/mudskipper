@@ -12,12 +12,12 @@ machine.
   mud clean             empty .mud/ (keeps .mud/mud.lock) and drop the builds
                         of path dependencies
 
-That build is as reproducible as plain CMake. Move one library at a time:
+You can stop there, or move one library at a time to mud:
 
   mud add zlib          creates mud.toml: zlib from mud's store, pinned; the
                         rest still from this machine (from-machine = ["*"])
 
-Or isolate from the rest of the machine:
+Or keep the rest of the machine out from the start:
 
   mud init              observes configure and writes what it finds in
                         [cmake] from-machine; everything else is isolated

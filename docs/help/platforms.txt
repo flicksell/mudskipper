@@ -1,63 +1,57 @@
-platforms: macOS, Linux and Windows
+platforms: what mud needs on Linux, macOS and Windows
 
-mud runs on macOS and Linux (x86-64, arm64) and Windows (x86-64). On first
-use it downloads pinned CMake and Ninja into the per-user folder; set MUD_CMAKE
-and MUD_NINJA to use local copies. Without glibc (Alpine, NixOS) it uses the
-system's cmake and ninja. Store locations:
+mud runs on Linux and macOS (x86-64, arm64) and Windows (x86-64). You need a
+C++ compiler and git. mud doctor checks your machine and says what is missing.
 
-  macOS, Linux    ~/.mud
-  Windows         %LOCALAPPDATA%\mud
-  any             MUD_HOME, when set
+  macOS            xcode-select --install
+  Debian, Ubuntu   sudo apt install build-essential git curl
+  Fedora, RHEL     sudo dnf install gcc-c++ git
+  openSUSE         sudo zypper install gcc-c++ make git curl tar gzip
+  Arch             sudo pacman -S base-devel git curl
+  Alpine           apk add build-base git curl cmake ninja-build
+  Windows          winget install Microsoft.VisualStudio.2022.BuildTools
+                   --override "--wait --passive --add
+                   Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+                   and: winget install Git.Git
 
-Deleting build/, src/, or store/ frees disk space; builds recreate what they
-need. build/ holds scratch directories and logs of failed builds.
+mud downloads CMake and Ninja for itself the first time. On Alpine and NixOS it
+uses the system's. MUD_CMAKE and MUD_NINJA name your own.
+
+Some libraries need a package of the system. The error gives the command, and
+mud info <name> lists what a library needs.
+
+Where mud keeps the libraries it built:
+
+  macOS, Linux     ~/.mud
+  Windows          %LOCALAPPDATA%\mud
+  anywhere else    set MUD_HOME
+
+You can delete build/, src/ and store/ in it at any time. The next build makes
+again what it needs.
+
+Choose a compiler with CC and CXX. Without them, mud uses Apple's compiler on
+macOS, cc and c++ on Linux, and the newest Visual Studio on Windows.
+
+What an isolated build does not see:
+
+  everywhere       your CFLAGS, CPATH, PKG_CONFIG_PATH and the like
+  macOS            what Homebrew and MacPorts installed
+  Windows          MSYS2 and Cygwin
+
+It does use the libraries of the system itself, such as OpenGL, threads, X11 on
+Linux and Apple's frameworks.
 
 macOS
-  Compiler: Apple Clang via xcrun and the macOS SDK (xcode-select --install).
-  Isolated builds ignore /opt/homebrew, /usr/local, and non-SDK frameworks.
-  Tools search /usr/bin and /bin; list a tool in [cmake] from-machine or
-  variables-from-machine to use Homebrew's.
-  System allowlist adds Curses, Cups, GLUT, OpenCL, BLAS, LAPACK, and UUID.
-
-Linux
-  Compiler: c++ and cc on PATH (build-essential, gcc-c++, base-devel, or
-  build-base), or CC and CXX. Isolated builds use
-  PATH=/usr/bin:/bin:/usr/sbin:/sbin (so not on NixOS).
-  System allowlist adds X11, Wayland, ALSA, PulseAudio, PipeWire, EGL, GLX,
-  udev, DBus1, xkbcommon, and UUID; missing packages print apt, dnf, zypper,
-  pacman, or apk commands.
+  A program runs on the macOS it was built on and newer. For older ones:
+  [cmake] options = { CMAKE_OSX_DEPLOYMENT_TARGET = "13.0" }
 
 Windows
-  Compiler: MSVC via vswhere and cached vcvarsall.bat, so any terminal works
-  (Visual Studio with the workload "Desktop development with C++", or its Build
-  Tools: winget install Microsoft.VisualStudio.2022.BuildTools --override
-  "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools
-  --includeRecommended"), or clang-cl / Clang targeting MSVC via CC and CXX.
-  Git needs winget install Git.Git.
-  dev builds both project and dependencies as Debug (MSVC cannot mix /MDd and
-  /MD), dependencies without debug information; --release builds both Release.
-  Set [build] msvc-runtime = "static" for
-  /MT (wrapped projects follow their own CMake choice automatically).
-  commands recipes run in Visual Studio's env with no shell and install into
-  {prefix}. openssl needs Strawberry Perl (winget install
-  StrawberryPerl.StrawberryPerl; checked by mud doctor); luajit, libsodium,
-  and icu also have Windows recipes; Unix-only entries set systems = ["linux",
-  "macos"] and are skipped or reported on Windows.
-  Project find_program and tool modules search Visual Studio's PATH then your
-  PATH, skipping MSYS2/Cygwin. Install tools with winget/choco (WinFlexBison,
-  NASM, StrawberryPerl). PYTHONUTF8=1 is set automatically.
-  Keep a project's path under 145 characters, also where Windows allows long
-  paths: the compiler does not. For a library, set MUD_HOME to a short folder.
+  Any terminal works: mud finds Visual Studio by itself.
+  [build] msvc-runtime = "static" makes programs that need no Visual C++
+  Redistributable.
+  Keep a project's path under 145 characters. If the long path is in mud's own
+  folder, set MUD_HOME to a short one, such as C:\mud.
 
-Everywhere
-  Cross-platform system allowlist: Threads, OpenGL, OpenMP, Iconv, Intl,
-  Backtrace, and Vulkan. Vulkan lifts search restrictions to read VULKAN_SDK
-  (using store vulkan-headers if present); both OpenGL and Vulkan count as
-  platform packages.
-  pkg-config: isolated builds read only the store's .pc files (and the
-  platform's on Linux). mud has its own program for them: always on macOS,
-  and for a project on Linux or Windows where the machine has none.
-  CC and CXX choose the compiler. Isolated builds clear shell flags (CFLAGS,
-  CPATH, PKG_CONFIG_PATH); mud run and mud test pass your full environment.
-  Profiles: dev (default) and release (--release). Run mud doctor to verify
-  your compiler, SDK, CMake, Ninja, git, Perl (Windows), store, and index.
+Another system
+  mud build --toolchain <file> builds for Android, WebAssembly and others with a
+  CMake toolchain file.
