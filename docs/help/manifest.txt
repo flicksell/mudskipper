@@ -13,8 +13,7 @@ description, license, authors, repository    metadata only
 
 [build]                         for every target of this package
 defines = ["NAME", "NAME=VALUE"]
-links = ["Threads"]             system libraries: "ws2_32", "-framework Cocoa",
-                                or Threads, OpenGL, OpenMP, X11 on any system
+links = ["ws2_32", "Threads"]   system libraries; "-framework X", OpenGL, X11
 flags = [...]                   compiler flags for your code, never libraries
 warnings = "default"            "none" | "default" | "all"
 warnings-as-errors = false
@@ -25,23 +24,17 @@ debug-dependencies = false      true: dev's dependencies built to be debugged
 type = "static"                 "static" | "shared" | "header-only"
 sources = ["src/**/*.cpp"]      replaces the default; * ? **; each must match
 include = ["include"]           public include folders
-defines = ["NAME=VALUE"]        public: seen by users of the library
-links = [...]                   public too
+defines = ["NAME=VALUE"]        public, as links: for users of the library too
 
 [[bin]]                         repeatable; disables finding executables
 name = "tool"
 main = "src/tool.cpp"           source file that defines main()
-sources = ["tools/*.cpp"]       optional: sources of this executable only
-                                (also defines and links)
+sources = ["tools/*.cpp"]       of this one only, as defines and links
 
 [[test]]                        repeatable; same keys as [[bin]]
 
-[build.unix]
-flags = ["-fno-rtti"]
 [lib.windows]                   for one system: .windows .macos .linux .unix
-sources = ["src/*_win.cpp"]     (all but Windows), also of build, bin and test.
-links = ["ws2_32"]              Adds to the table. A file named here is left
-                                out on the other systems
+sources = ["src/*_win.cpp"]     (all but Windows). Also of build, bin, test
 
 [dependencies]                  linked into every target (mud help dependencies)
 [dev-dependencies]              linked into tests only
@@ -54,10 +47,8 @@ x = {..., profiles = ["dev"]}   not in mud build --release (or ["release"])
 x = {..., systems = ["linux"]}  on this system only (windows macos linux unix)
 
 [cmake]
-options = { MYAPP_GPU = true }  cache variables for the project's configure, and
-                                CMAKE_INTERPROCEDURAL_OPTIMIZATION = true (LTO)
-script = "build.cmake"          extra CMake after mud's targets (default:
-                                build.cmake if that file exists)
+options = { MYAPP_GPU = true }  cache variables for the project's configure
+script = "build.cmake"          extra CMake after mud's targets (the default)
 root = "CMakeLists.txt"         existing CMake project (mud help existing-cmake)
 conventions = false             with root: also apply folder layout below
 from-machine = ["OpenSSL"]      with root: CMake packages from this machine
@@ -71,9 +62,8 @@ Folder layout, used where [lib], [[bin]] or [[test]] does not override:
 
   src/main.cpp          executable named after the package
   src/bin/<name>.cpp    executable called <name>
-  other files in src/   library: .cpp .cc .cxx .c++ (C++) and .c (C),
-                        .m .mm on macOS, .S but on Windows, .asm on Windows
-                        (.rc and .manifest go into the programs there)
+  other files in src/   library: .cpp .cc .cxx .c++ .c, .m .mm on macOS, .S but
+                        on Windows, .asm .rc .manifest on Windows
   include/              library's public headers
   tests/<name>.cpp      test called <name>: passes when it exits 0
 
@@ -85,10 +75,6 @@ Example:
   name = "game"
   version = "0.1.0"
   cpp = 23
-
-  [[bin]]
-  name = "editor"
-  main = "tools/editor.cpp"
 
   [dependencies]
   fmt = "12"
