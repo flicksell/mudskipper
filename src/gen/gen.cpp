@@ -715,7 +715,8 @@ std::string config_text(const Package& package, const DependencyLinks& links) {
 
 } // namespace
 
-std::string search_first_text(const std::vector<std::filesystem::path>& prefixes) {
+std::string search_first_text(const std::vector<std::filesystem::path>& prefixes,
+                              const std::vector<std::filesystem::path>& needed) {
 #ifdef _WIN32
   const std::string include = "-I";
   const std::string library = "-LIBPATH:";
@@ -765,31 +766,44 @@ std::string search_first_text(const std::vector<std::filesystem::path>& prefixes
     out += "_mud_search_first(" + cmake_quoted(link) +
            "\n  CMAKE_EXE_LINKER_FLAGS CMAKE_SHARED_LINKER_FLAGS CMAKE_MODULE_LINKER_FLAGS)\n";
   }
-#ifndef _WIN32
   std::string folders;
-  for (const std::filesystem::path& prefix : prefixes) {
-    std::error_code ignored;
-    if (!std::filesystem::is_directory(prefix / "include", ignored)) continue;
-    folders += "\n  " + cmake_quoted((prefix / "include").generic_string());
+  std::size_t own = 0;
+  for (const auto* list : {&prefixes, &needed}) {
+    for (const std::filesystem::path& prefix : *list) {
+      std::error_code ignored;
+      if (!std::filesystem::is_directory(prefix / "include", ignored)) continue;
+      folders += "\n  " + cmake_quoted((prefix / "include").generic_string());
+      if (list == &prefixes) ++own;
+    }
   }
   if (!folders.empty()) {
     out += R"(
 # A folder of this machine that holds the headers of many libraries (Homebrew's, vcpkg's) may have
 # a dependency's too, and what a target is given comes before the flags above. A target that is
 # given such a folder, by itself or by what it links, gets the dependency's folder before it, both
-# as system folders: a plain -I comes before every one of those. Not a target that links this
-# machine's copy of the dependency, whose headers it needs.
+# as system folders: a plain -I comes before every one of those, with Visual C++ too. Not a target that links this
+# machine's copy of the dependency, whose headers it needs. The first `own` folders are the
+# dependencies'; the others are of what those were built against, which a target has to link (the
+# zlib of a libpng that has moved, for a target that includes zlib.h too).
+# And such a folder is given for one library and used for all: dhewm3 finds OpenAL's AL/al.h in the
+# folder it has for curl. When that one has moved, a target that uses a dependency still gets, after
+# all else, the folder beside each library that the project links from this machine. Not one that
+# holds a C library's headers too.
 function(_mud_library_stem out file)
   get_filename_component(name "${file}" NAME)
   string(REGEX REPLACE "^lib|([.][0-9]+)*[.](a|so|dylib|tbd)([.][0-9]+)*$" "" name "${name}")
+  if(name MATCHES "^(.+)[.][Ll][Ii][Bb]$") # SDL2-staticd.lib is SDL2d.lib where it is shared
+    string(REGEX REPLACE "(.)([-_]?static|_a)?d?$" "\\1" name "${CMAKE_MATCH_1}")
+    string(TOLOWER "${name}" name)
+  endif()
   set(${out} "${name}" PARENT_SCOPE)
 endfunction()
-function(_mud_shared_folders)
+function(_mud_shared_folders own)
   set(count 0)
   foreach(folder IN LISTS ARGN)
     file(GLOB headers_${count} RELATIVE "${folder}" "${folder}/*")
     set(stems_${count} "")
-    file(GLOB libraries "${folder}/../lib/*.a")
+    file(GLOB libraries "${folder}/../lib/*.a" "${folder}/../lib/*.lib")
     foreach(library IN LISTS libraries)
       _mud_library_stem(stem "${library}")
       list(APPEND stems_${count} "${stem}")
@@ -797,6 +811,8 @@ function(_mud_shared_folders)
     cmake_path(GET folder PARENT_PATH prefix_${count})
     math(EXPR count "${count} + 1")
   endforeach()
+  set(moved "")
+  set(beside "")
   set(queue "${CMAKE_CURRENT_SOURCE_DIR}")
   while(queue)
     list(POP_FRONT queue dir)
@@ -837,31 +853,99 @@ function(_mud_shared_folders)
           get_target_property(kind "${link}" TYPE)
           if(imported AND NOT kind STREQUAL "INTERFACE_LIBRARY")
             foreach(property IMPORTED_LOCATION IMPORTED_LOCATION_NOCONFIG IMPORTED_LOCATION_DEBUG
-                IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO)
+                IMPORTED_LOCATION_RELEASE IMPORTED_LOCATION_RELWITHDEBINFO
+                IMPORTED_IMPLIB IMPORTED_IMPLIB_NOCONFIG IMPORTED_IMPLIB_DEBUG
+                IMPORTED_IMPLIB_RELEASE IMPORTED_IMPLIB_RELWITHDEBINFO)
               get_target_property(file "${link}" ${property})
               if(file)
                 list(APPEND linked "${file}")
               endif()
             endforeach()
           endif()
+        elseif(NOT link IN_LIST seen)
+          # One that a directory of the project looked up for itself, as the hook noted it.
+          list(APPEND seen "${link}")
+          set(at "${dir}")
+          while(at)
+            foreach(kind FOLDERS LINKS FILES)
+              get_property(noted_${kind} GLOBAL PROPERTY "_MUD_IMPORTED_${at}_${link}_${kind}")
+            endforeach()
+            if(noted_FOLDERS OR noted_LINKS OR noted_FILES)
+              list(APPEND given ${noted_FOLDERS})
+              list(APPEND linked ${noted_FILES})
+              list(APPEND links ${noted_LINKS})
+              break()
+            endif()
+            get_property(at DIRECTORY "${at}" PROPERTY PARENT_DIRECTORY)
+          endwhile()
         endif()
       endwhile()
       list(REMOVE_DUPLICATES given)
+      set(uses FALSE)
+      foreach(folder IN LISTS ARGN)
+        cmake_path(GET folder PARENT_PATH prefix)
+        foreach(path IN LISTS given linked)
+          string(FIND "${path}" "${prefix}/" at)
+          if(at GREATER -1)
+            set(uses TRUE)
+          endif()
+        endforeach()
+      endforeach()
+      if(uses)
+        list(APPEND moved ${target})
+      endif()
+      foreach(library IN LISTS linked)
+        if(NOT library MATCHES "^(.+)/lib(64)?/[^/]+$")
+          continue()
+        endif()
+        set(prefix "${CMAKE_MATCH_1}")
+        if(prefix MATCHES "^(.+)/debug$") # vcpkg's
+          set(prefix "${CMAKE_MATCH_1}")
+        endif()
+        cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${prefix}" NORMALIZE in_source)
+        cmake_path(IS_PREFIX CMAKE_BINARY_DIR "${prefix}" NORMALIZE in_build)
+        if(((in_source OR in_build) AND NOT prefix MATCHES "/vcpkg_installed/") OR
+            "${prefix}/include" IN_LIST ARGN OR NOT IS_DIRECTORY "${prefix}/include" OR
+            EXISTS "${prefix}/include/stdio.h")
+          continue()
+        endif()
+        list(APPEND beside "${prefix}/include")
+      endforeach()
       set(first "")
       set(shared "")
       set(i 0)
       while(i LESS count)
-        list(GET ARGN ${i} own)
+        list(GET ARGN ${i} first_folder)
         set(machine FALSE)
+        set(linked_here FALSE)
         foreach(library IN LISTS linked)
           _mud_library_stem(stem "${library}")
           cmake_path(IS_PREFIX prefix_${i} "${library}" NORMALIZE ours)
-          if(stem IN_LIST stems_${i} AND NOT ours)
+          if(ours)
+            set(linked_here TRUE)
+          elseif(stem IN_LIST stems_${i})
             set(machine TRUE)
           endif()
         endforeach()
+        # Where its headers are: also in a folder of its include, which the target is given
+        # (freetype2, whose headers vcpkg has beside all others).
+        set(places "${first_folder}")
         foreach(folder IN LISTS given)
-          if(machine OR NOT IS_ABSOLUTE "${folder}" OR folder IN_LIST ARGN)
+          if(IS_ABSOLUTE "${folder}")
+            cmake_path(NORMAL_PATH folder)
+            cmake_path(IS_PREFIX first_folder "${folder}" within)
+            if(within AND NOT folder IN_LIST places)
+              list(APPEND places "${folder}")
+            endif()
+          endif()
+        endforeach()
+        cmake_path(GET prefix_${i} PARENT_PATH store)
+        foreach(folder IN LISTS given)
+          if(machine OR (i GREATER_EQUAL own AND NOT linked_here) OR NOT IS_ABSOLUTE "${folder}")
+            continue()
+          endif()
+          cmake_path(IS_PREFIX store "${folder}" NORMALIZE of_store)
+          if(of_store)
             continue()
           endif()
           cmake_path(IS_PREFIX CMAKE_SOURCE_DIR "${folder}" NORMALIZE in_source)
@@ -869,12 +953,18 @@ function(_mud_shared_folders)
           if((in_source OR in_build) AND NOT folder MATCHES "/vcpkg_installed/")
             continue() # the project's own
           endif()
-          foreach(header IN LISTS headers_${i})
-            if(EXISTS "${folder}/${header}")
-              list(APPEND first "${own}/.") # so written, it is mud's doing and no sign of use
-              list(APPEND shared "${folder}")
-              break()
+          foreach(place IN LISTS places)
+            set(headers "${headers_${i}}")
+            if(NOT place STREQUAL first_folder)
+              file(GLOB headers RELATIVE "${place}" "${place}/*")
             endif()
+            foreach(header IN LISTS headers)
+              if(EXISTS "${folder}/${header}")
+                list(APPEND first "${place}/.") # so written, it is mud's doing and no sign of use
+                list(APPEND shared "${folder}")
+                break()
+              endif()
+            endforeach()
           endforeach()
         endforeach()
         math(EXPR i "${i} + 1")
@@ -886,16 +976,24 @@ function(_mud_shared_folders)
       endif()
     endforeach()
   endwhile()
+  list(REMOVE_DUPLICATES beside)
+  foreach(target IN LISTS moved)
+    get_target_property(given ${target} INCLUDE_DIRECTORIES)
+    foreach(folder IN LISTS beside)
+      if(NOT folder IN_LIST given)
+        target_include_directories(${target} SYSTEM AFTER PRIVATE "${folder}")
+      endif()
+    endforeach()
+  endforeach()
 endfunction()
 get_property(_mud_deferred GLOBAL PROPERTY _MUD_SHARED_FOLDERS)
 if(NOT _mud_deferred)
   set_property(GLOBAL PROPERTY _MUD_SHARED_FOLDERS TRUE)
-  cmake_language(DEFER CALL _mud_shared_folders)" + folders + R"()
+  cmake_language(DEFER CALL _mud_shared_folders )" + std::to_string(own) + folders + R"()
 endif()
 unset(_mud_deferred)
 )";
   }
-#endif
   return out + '\n';
 }
 

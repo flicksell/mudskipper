@@ -224,6 +224,28 @@ class OpenBuild(MudTestCase):
                          msg=repr(ran))
         self.assertEqual(_said(ran, "help:"), [], msg=repr(ran))
 
+    def test_a_variable_that_a_lookup_left_not_found_names_it(self):
+        # OpenRCT2 on Windows: find_package(freetype REQUIRED), which CMake's FindFreetype.cmake lets
+        # through: what it says is Freetype_FOUND. Then what it did not find is linked.
+        self.index()
+        proj = self.make_project("reader", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(reader CXX)\n"
+                              "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(custompkg REQUIRED)\nadd_library(reader STATIC reader.cpp)\n"
+                              "target_link_libraries(reader ${CUSTOMPKG_LIBRARY})\n",
+            "Findcustompkg.cmake": "find_library(CUSTOMPKG_LIBRARY NAMES no_such_library)\n"
+                                   "include(FindPackageHandleStandardArgs)\n"
+                                   "find_package_handle_standard_args(CustomPkg DEFAULT_MSG "
+                                   "CUSTOMPKG_LIBRARY)\n",
+            "reader.cpp": "int reader;\n"})
+        ran = self.mud("build", cwd=proj)
+        self.assertNotEqual(ran.code, 0, msg=repr(ran))
+        self.assertIn("NOTFOUND", ran.err)
+        self.assertEqual(_said(ran, "help:"),
+                         ["help: CMake does not find `CUSTOMPKG_LIBRARY` on this machine: "
+                          "mud add basic-find"],
+                         msg=repr(ran))
+
     def test_a_module_that_never_says_it_found_anything_is_not_blamed(self):
         # FreeRDP's Findlibusb-1.0.cmake sets no libusb-1.0_FOUND, and CMake goes on after it.
         proj = self.make_project("quiet", {

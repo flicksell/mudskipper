@@ -255,7 +255,6 @@ class MoveOver(MudTestCase):
         self.assertIn("isolated: its headers, the build links no library of it",
                       self.rows(project, env)["tern"])
 
-    @unittest.skipIf(os.name == "nt", "the dependencies' folders come first there")
     def test_a_folder_with_the_headers_of_many_libraries(self):
         """The folder of a package manager, given for another library (vcpkg's, forgottenserver)."""
         env = self.machine()
@@ -284,6 +283,135 @@ class MoveOver(MudTestCase):
                 self.assertOk(self.mud("clean", cwd=project, env=env))
                 self.assertIn("nothing in the project's build uses it",
                               self.mud("build", cwd=project, env=env).err)
+
+    def test_an_own_module_that_is_asked_twice(self):
+        """thrift: libevent's package leaves LIBEVENT_LIBRARIES, which thrift's own module looks for
+        and then marks as advanced, with policies of an old CMake."""
+        url, _ = self.lib_repo("mv-gull", tag="v0")
+        text = (self.tmp / "libs" / "mv-gull" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-gull", {"CMakeLists.txt": text.replace(
+            '"set(CMAKE_FIND', '"set(GULL_LIBRARIES Gull::gull)\\nset(GULL_INCLUDE_DIRS '
+                               '\\"\\${CMAKE_CURRENT_LIST_DIR}/../../../include\\")\\nset(CMAKE_FIND')})
+        self.registry({"gull": {"version": "2.8.2", "git": url, "rev": rev, "find": ["Gull"]}})
+        project = self.make_project("twice", {
+            "CMakeLists.txt": HEAD.replace("3.20", "3.16") +
+                              "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(Gull QUIET)\nfind_package(Gull REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${GULL_LIBRARIES})\n"
+                              "target_include_directories(app PRIVATE ${GULL_INCLUDE_DIRS})\n",
+            "FindGull.cmake": "find_path(GULL_INCLUDE_DIRS gull_mix.h PATH_SUFFIXES BIRDS2)\n"
+                              "find_library(GULL_LIBRARIES NAMES gull)\n"
+                              "if(GULL_LIBRARIES AND GULL_INCLUDE_DIRS)\n  set(Gull_FOUND TRUE)\nelse()\n"
+                              "  set(Gull_FOUND FALSE)\nendif()\n"
+                              "mark_as_advanced(GULL_LIBRARIES GULL_INCLUDE_DIRS)\n",
+            "main.cpp": 'extern "C" {\n#include <gull_mix.h>\n}\nint main() { return gull_origin() == 0; }\n'})
+        self.assertOk(self.mud("add", "gull", cwd=project))
+        self.assertOk(self.mud("run", cwd=project))
+        self.assertRunsAgain(project, "")
+
+    @unittest.skipUnless(sys.platform == "darwin", "frameworks")
+    def test_a_framework_through_the_flags_of_pkg_config(self):
+        """weechat links ${LIBCURL_LDFLAGS}, a list: CMake takes the second word of `-framework
+        SystemConfiguration` for a library."""
+        url, _ = self.lib_repo("mv-finch", tag="v0")
+        text = (self.tmp / "libs" / "mv-finch" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-finch", {"CMakeLists.txt": text.replace(
+            "Libs: -L\\${libdir} -lfinch -ltern\n",
+            "Libs: -L\\${libdir} -lfinch -ltern\nLibs.private: -framework CoreFoundation\n")})
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "rev": rev}})
+        project = self.make_project("flags", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(FINCH REQUIRED finch)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${FINCH_LDFLAGS})\n"
+                              "target_include_directories(app PRIVATE ${FINCH_INCLUDE_DIRS})\n",
+            "main.cpp": "#include <finch.h>\n#include <CoreFoundation/CoreFoundation.h>\n#include <cstdio>\n"
+                        "int main() { std::printf(\"%d\\n\", CFAbsoluteTimeGetCurrent() > 0 ? finch_origin() : 0); }\n"})
+        self.assertOk(self.mud("add", "finch", cwd=project))
+        ran = self.mud("run", cwd=project)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+
+    def test_a_package_that_a_folder_of_the_project_looks_up_for_itself(self):
+        """Its targets are not seen from the top-level folder (zeal, coturn)."""
+        env = self.gadget()
+        config = self.gadgets / "lib" / "cmake" / "Gadget" / "GadgetConfig.cmake"
+        config.write_text("add_library(Gadget::gadget INTERFACE IMPORTED)\n"
+                          "set_target_properties(Gadget::gadget PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "
+                          f'"{self.prefix.as_posix()}/include")\nset(Gadget_FOUND TRUE)\n',
+                          encoding="utf-8")
+        env["CMAKE_PREFIX_PATH"] = os.pathsep.join([str(self.gadgets), str(self.prefix)])
+        main = MAIN.replace("int main", "#ifdef TERN_OF_THE_MACHINE\n#error \"the machine's\"\n#endif\nint main")
+        project = self.make_project("inner", {
+            "CMakeLists.txt": HEAD + "add_subdirectory(part)\n",
+            "part/CMakeLists.txt": "find_package(Gadget REQUIRED)\nfind_library(TERN_LIBRARY tern)\n" + APP +
+                                   "target_link_libraries(app PRIVATE Gadget::gadget ${TERN_LIBRARY})\n",
+            "part/main.cpp": main})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+
+    def test_headers_that_the_store_has_in_a_folder_of_their_own(self):
+        """As FreeType: include/freetype2 in the store, and vcpkg has them beside all others."""
+        env = self.machine()
+        url, rev = self.lib_repo("mv-gull", tag="v1")
+        self.registry({"gull": {"version": "2.8.2", "git": url, "tag": "v1", "rev": rev,
+                                "find": ["Gull"]}})
+        (self.prefix / "include" / "gull_mix.h").write_text("#error \"the machine's\"\n",
+                                                            encoding="utf-8")
+        project = self.make_project("apart", {
+            "CMakeLists.txt": HEAD + "add_library(Other::other INTERFACE IMPORTED)\n"
+                              "set_target_properties(Other::other PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "
+                              f'"{self.prefix.as_posix()}/include")\n'
+                              "find_package(Gull REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE Other::other Gull::gull)\n",
+            "main.cpp": 'extern "C" {\n#include <gull_mix.h>\n}\nint main() { return gull_origin() == 0; }\n'})
+        self.assertOk(self.mud("add", "gull", cwd=project, env=env))
+        self.assertOk(self.mud("run", cwd=project, env=env))
+
+    def test_a_header_found_in_the_folder_of_another_library(self):
+        """dhewm3 finds OpenAL's header in the folder that it was given for curl."""
+        env = self.machine()
+        shutil.copytree(self.prefix, self.tmp / "both")
+        both = self.tmp / "both"
+        (both / "include" / "gadget.h").write_text("#define GADGET 1\n", encoding="utf-8")
+        library = next(f for f in (both / "lib").iterdir() if "of_the_machine" in f.name)
+        gadget = both / "lib" / library.name.replace("tern_of_the_machine", "gadget")
+        library.rename(gadget)
+        env["CMAKE_PREFIX_PATH"] = str(both)
+        project = self.make_project("neighbours", {
+            "CMakeLists.txt": HEAD + "find_library(TERN_LIBRARY tern REQUIRED)\n"
+                              "find_path(TERN_INCLUDE_DIR tern.h)\nfind_library(GADGET_LIBRARY gadget)\n" +
+                              APP + "target_link_libraries(app PRIVATE ${TERN_LIBRARY} ${GADGET_LIBRARY})\n"
+                              "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIR})\n",
+            "main.cpp": "#include <gadget.h>\n" + MAIN})
+        before = self.mud("run", cwd=project, env=env)
+        self.assertOk(before)
+        self.assertEqual(before.out, "7\n")
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        after = self.mud("run", cwd=project, env=env)
+        self.assertOk(after)
+        self.assertEqual(after.out, "66\n", msg=repr(after))
+        self.assertRunsAgain(project, "66\n", env)
+
+    def test_the_headers_of_what_a_moved_library_needs(self):
+        """finch moves alone, and the project takes its tern through it: it is compiled with that
+        tern's header, not with the one in the package manager's folder (libheif: libpng, zlib)."""
+        env = self.machine()
+        url, rev = self.lib_repo("mv-finch", tag="v1")
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "tag": "v1",
+                                               "rev": rev}})
+        project = self.make_project("through", {
+            "CMakeLists.txt": HEAD + "find_package(finch REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE finch::finch)\n"
+                              f'target_include_directories(app PRIVATE "{self.prefix.as_posix()}/include")\n',
+            "main.cpp": "#include <finch.h>\n#include <tern.h>\n#ifdef TERN_OF_THE_MACHINE\n"
+                        "#error \"the machine's\"\n#endif\n#include <cstdio>\n"
+                        "int main() { std::printf(\"%d\\n\", tern_origin()); }\n"})
+        self.assertOk(self.mud("add", "finch", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n", msg=repr(ran))
 
     @unittest.skipIf(os.name == "nt", "the variables are those of GCC and Clang")
     def test_a_library_only_the_store_needs(self):
@@ -334,6 +462,70 @@ class MoveOver(MudTestCase):
                     self.assertOk(again)
                     self.assertNotIn("Configuring", again.err, msg=repr(again))
                     self.assertIn("isolated", self.rows(project, env)["finch"])
+
+    def test_what_a_static_library_needs(self):
+        """The machine's finch is shared and has its tern inside. The store's is static: a project
+        that finds the file by its name, or makes a target of it, links what finch needs too."""
+        url, rev = self.lib_repo("mv-finch", tag="v1")
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "tag": "v1",
+                                               "rev": rev}})
+        find = "find_library(FINCH_LIBRARY finch REQUIRED)\nfind_path(FINCH_INCLUDE_DIR finch.h)\n"
+        module = find + (
+            "include(FindPackageHandleStandardArgs)\n"
+            "find_package_handle_standard_args(Finch DEFAULT_MSG FINCH_LIBRARY)\n"
+            "add_library(Own::finch UNKNOWN IMPORTED)\n"
+            "set_target_properties(Own::finch PROPERTIES IMPORTED_LOCATION ${FINCH_LIBRARY}\n"
+            "  INTERFACE_INCLUDE_DIRECTORIES ${FINCH_INCLUDE_DIR})\n")
+        own = "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+        ways = {
+            "file": find + APP + "target_link_libraries(app PRIVATE ${FINCH_LIBRARY})\n"
+                    "target_include_directories(app PRIVATE ${FINCH_INCLUDE_DIR})\n",
+            "through": find + APP + "add_library(part STATIC part.cpp)\n"
+                       "target_link_libraries(part PUBLIC debug ${FINCH_LIBRARY}\n"
+                       "  optimized ${FINCH_LIBRARY})\n"
+                       "target_include_directories(part PUBLIC ${FINCH_INCLUDE_DIR})\n"
+                       "target_link_libraries(app PRIVATE part)\n",
+            "module": own + "find_package(Finch REQUIRED)\n" + APP +
+                      "target_link_libraries(app PRIVATE Own::finch)\n",
+            "folder": own + "add_subdirectory(inner)\n",
+        }
+        main = ("#include <finch.h>\n#include <cstdio>\n"
+                "int main() { std::printf(\"%d\\n\", finch_origin()); }\n")
+        for name, cmake in ways.items():
+            with self.subTest(name):
+                project = self.make_project(name, {
+                    "CMakeLists.txt": HEAD + cmake, "main.cpp": main, "part.cpp": "int part;\n",
+                    "FindFinch.cmake": module, "inner/main.cpp": main,
+                    "inner/CMakeLists.txt": "find_package(Finch REQUIRED)\n" + APP +
+                                            "target_link_libraries(app PRIVATE Own::finch)\n"})
+                self.assertOk(self.mud("add", "finch", cwd=project))
+                ran = self.mud("run", cwd=project)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "66\n", msg=repr(ran))
+                self.assertRunsAgain(project, "66\n")
+
+    def test_a_library_that_names_another_by_its_shared_target(self):
+        """libtiff after libjpeg-turbo: its package links libjpeg-turbo::jpeg, which the static
+        libjpeg-turbo calls ...::jpeg-static, and looks nothing up."""
+        index = {}
+        for name in ("stilt", "wader"):
+            url, rev = self.lib_repo("mv-" + name, tag="v1")
+            index[name] = {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}
+        self.registry(index)
+        for name, manifest in (("open", 'from-machine = ["*"]\n'), ("isolated", "")):
+            with self.subTest(name):
+                project = self.make_project(name, {
+                    "CMakeLists.txt": HEAD + "find_package(stilt)\nfind_package(wader REQUIRED)\n" +
+                                      APP + "target_link_libraries(app PRIVATE wader::wader)\n",
+                    "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n[cmake]\n'
+                                'root = "CMakeLists.txt"\n' + manifest,
+                    "main.cpp": "#include <wader.h>\n#include <cstdio>\n"
+                                "int main() { std::printf(\"%d\\n\", wader_origin()); }\n"})
+                self.assertOk(self.mud("add", "stilt", "wader", cwd=project))
+                ran = self.mud("run", cwd=project)
+                self.assertOk(ran)
+                self.assertEqual(ran.out, "66\n", msg=repr(ran))
+                self.assertRunsAgain(project, "66\n")
 
     def test_found_and_not_linked(self):
         """A package looked up for what is not a library: a program, a file."""
@@ -504,6 +696,105 @@ class MoveOver(MudTestCase):
                    "target_link_libraries(app PRIVATE ${TERN_LIBRARIES})\n"
                    "target_include_directories(app PRIVATE ${TERN_INCLUDE_DIRS})\n",
                    {"FindTern.cmake": FIND_MODULE.format(name="TERN", find="Tern")})
+
+    def test_vcpkg_and_a_module_with_names_of_its_own(self):
+        """vcpkg looks OpenSSL up into the variables of CMake's FindOpenSSL, which are not all named
+        after the package: LIB_EAY_DEBUG with Visual C++, OPENSSL_SSL_LIBRARY elsewhere (coturn)."""
+        url, rev = self.lib_repo("mv-seal", tag="v1")
+        self.registry({"seal": {"version": "4.1.0", "git": url, "tag": "v1", "rev": rev,
+                                "find": ["OpenSSL"], "targets": ["OpenSSL::SSL"]}})
+        machine = self.make_project("seal", {})
+        shutil.copytree(self.tmp / "libs" / "mv-seal", machine, dirs_exist_ok=True)
+        (machine / "ssl.c").write_text("int seal_origin(void) { return 7; }\n", encoding="utf-8")
+        env = self.env()
+        prefix = (self.tmp / "vcpkg").as_posix()
+        cmake = env.get("MUD_CMAKE", "cmake")
+        for command in (["-S", machine, "-B", machine / "b", "-G", "Ninja",
+                         f"-DCMAKE_INSTALL_PREFIX={prefix}", "-DCMAKE_BUILD_TYPE=Debug"],
+                        ["--build", machine / "b"], ["--install", machine / "b"]):
+            subprocess.run([cmake, *map(str, command)], env=env, check=True, capture_output=True)
+        names = ("LIB_EAY_DEBUG LIB_EAY_RELEASE SSL_EAY_DEBUG SSL_EAY_RELEASE" if os.name == "nt"
+                 else "OPENSSL_CRYPTO_LIBRARY OPENSSL_SSL_LIBRARY")
+        tools = self.make_project("tools", {
+            "vcpkg.cmake":
+                "include_guard(GLOBAL)\nmacro(find_package name)\n"
+                f"  foreach(variable {names})\n"
+                "    set(which crypto)\n"
+                "    if(variable MATCHES \"SSL_EAY|SSL_LIBRARY\")\n      set(which ssl)\n    endif()\n"
+                f"    find_library(${{variable}} NAMES lib${{which}} ${{which}} PATHS \"{prefix}/lib\""
+                " NO_DEFAULT_PATH)\n  endforeach()\n"
+                f"  find_path(OPENSSL_INCLUDE_DIR openssl/ssl.h PATHS \"{prefix}/include\""
+                " NO_DEFAULT_PATH)\n"
+                f"  set(OPENSSL_ROOT_DIR \"{prefix}\")\n"
+                "  _find_package(${name} ${ARGN})\n  unset(OPENSSL_ROOT_DIR)\nendmacro()\n"})
+        ways = {"toolchain": ("CMAKE_TOOLCHAIN_FILE", str(tools / "vcpkg.cmake"), ""),
+                # As Homebrew's openssl@3 is named, by the user or by the project.
+                "environment": ("OPENSSL_ROOT_DIR", prefix, ""),
+                "project": ("OTHER", "", f'set(OPENSSL_ROOT_DIR "{prefix}")\n')}
+        for way, (variable, value, line) in ways.items():
+            with self.subTest(way):
+                self.moves_seal(way, {**env, variable: value}, line)
+
+    def test_what_a_static_library_asks_its_users_to_define(self):
+        """libarchive's header takes its functions from a DLL without LIBARCHIVE_STATIC, which its
+        .pc file says and CMake's Find module does not (zeal)."""
+        url, rev = self.lib_repo("mv-seal", tag="v1")
+        self.registry({"seal": {"version": "4.1.0", "git": url, "tag": "v1", "rev": rev,
+                                "find": ["OpenSSL"], "targets": ["OpenSSL::SSL"]}})
+        ways = {"target": "find_package(OpenSSL REQUIRED)\n" + APP +
+                          "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
+                "file": "find_library(SEAL NAMES libssl ssl REQUIRED)\nfind_library(CRYPTO NAMES libcrypto "
+                        "crypto)\nfind_path(SEAL_INCLUDE openssl/ssl.h)\n" + APP +
+                        "target_link_libraries(app PRIVATE ${SEAL} ${CRYPTO})\n"
+                        "target_include_directories(app PRIVATE ${SEAL_INCLUDE})\n"}
+        for way, cmake in ways.items():
+            with self.subTest(way):
+                project = self.make_project(way, {
+                    "CMakeLists.txt": HEAD + cmake,
+                    "main.cpp": "#ifndef SEAL_STATIC\n#error \"the DLL's\"\n#endif\n"
+                                "#include <openssl/ssl.h>\nint main() { return seal_origin() != 66; }\n"})
+                self.assertOk(self.mud("add", "seal", cwd=project))
+                self.assertOk(self.mud("run", cwd=project))
+
+    def test_what_a_library_needs_that_cmakes_own_module_finds(self):
+        """CMake's FindLibArchive names no library that a static libarchive needs (zeal)."""
+        self.lib_repo("mv-seal", tag="v0")
+        text = (self.tmp / "libs" / "mv-seal" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-seal", {
+            "CMakeLists.txt": text + "find_package(tern REQUIRED)\n"
+                              "target_link_libraries(ssl PRIVATE tern::tern)\n",
+            "ssl.c": "#include <tern.h>\nint seal_origin(void) { return tern_origin(); }\n"})
+        url = "file://" + (self.tmp / "libs" / "mv-seal").as_posix()
+        self.registry({**self.index, "seal": {"version": "4.1.0", "git": url, "rev": rev, "deps": ["tern"],
+                                              "find": ["OpenSSL"], "targets": ["OpenSSL::SSL"]}})
+        ways = {"target": "find_package(OpenSSL REQUIRED)\n" + APP +
+                          "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
+                "file": "find_library(SEAL NAMES libssl ssl REQUIRED)\n"
+                        "find_path(SEAL_INCLUDE openssl/ssl.h)\n" + APP +
+                        "target_link_libraries(app PRIVATE ${SEAL})\n"
+                        "target_include_directories(app PRIVATE ${SEAL_INCLUDE})\n"}
+        for way, cmake in ways.items():
+            with self.subTest(way):
+                project = self.make_project(way, {
+                    "CMakeLists.txt": HEAD + cmake,
+                    "main.cpp": "#include <openssl/ssl.h>\nint main() { return seal_origin() != 66; }\n"})
+                self.assertOk(self.mud("add", "seal", cwd=project))
+                self.assertOk(self.mud("run", cwd=project))
+
+    def moves_seal(self, way, env, line):
+        project = self.make_project(way, {
+            "CMakeLists.txt": HEAD + line + "find_package(OpenSSL REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
+            "main.cpp": "#include <openssl/ssl.h>\n#include <cstdio>\n"
+                        "int main() { std::printf(\"%d\\n\", seal_origin()); }\n"})
+        before = self.mud("run", cwd=project, env=env)
+        self.assertOk(before)
+        self.assertEqual(before.out, "7\n")
+        self.assertOk(self.mud("add", "seal", cwd=project, env=env))
+        after = self.mud("run", cwd=project, env=env)
+        self.assertOk(after)
+        self.assertEqual(after.out, "66\n", msg=repr(after))
+        self.assertRunsAgain(project, "66\n", env)
 
     def test_a_copy_the_project_brings_along_stays(self):
         """The project points a Find module at a library it builds itself, for another one that it
