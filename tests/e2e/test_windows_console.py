@@ -213,7 +213,10 @@ class WindowsConsole(MudTestCase):
                 with self.subTest(name, profile=profile):
                     ran = self.mud("run", *profile, "--bin", name, cwd=proj, timeout=300)
                     self.assertNotEqual(ran.code, 0, msg=repr(ran))
-                    self.assertRegex(ran.err, rf"(?m)^error: `\.mud/build/\w+/bin/{name}(\.exe)?` was ended by {re.escape(by)}\n",
+                    # A stack that runs out can pass its guard page, and Windows then calls it an
+                    # access violation: either is a true account of this program.
+                    said = f"(?:{re.escape(violation)}|{re.escape(overflow)})" if name == "overflow" else re.escape(by)
+                    self.assertRegex(ran.err, rf"(?m)^error: `\.mud/build/\w+/bin/{name}(\.exe)?` was ended by {said}\n",
                                      msg=repr(ran))
         tested = self.mud("test", cwd=proj, timeout=300)
         self.assertExit(tested, 1)

@@ -12,6 +12,7 @@ on:
       - .github/actions/adoption-setup/**
       - tests/adoption/**
       - docs/adopting.md
+      - docs/cmake-projects.md
       - src/cli/adopt.cpp
       - src/driver/adopt.cpp
       - src/driver/open.cpp

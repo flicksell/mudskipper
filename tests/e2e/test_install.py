@@ -307,6 +307,24 @@ class WithDependencies(InstallCase):
         self.assertEqual(self.start(build / ("app" + EXE)), "good day 172\n")
 
 
+    def test_a_library_that_only_the_sources_use(self):
+        """build.cmake takes it off what the users link, as docs/ship.md says."""
+        project = self.with_dependencies()
+        # In a shared library pike is inside: nobody else needs it.
+        text = (project / "mud.toml").read_text().replace("[lib]\n", '[lib]\ntype = "shared"\n')
+        (project / "mud.toml").write_text(text)
+        (project / "build.cmake").write_text(
+            "get_target_property(links greet INTERFACE_LINK_LIBRARIES)\n"
+            "list(REMOVE_ITEM links pike::pike)\n"
+            'set_target_properties(greet PROPERTIES INTERFACE_LINK_LIBRARIES "${links}")\n'
+            "set_target_properties(greet PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)\n")
+        self.install(project)
+        for file in ("lib/cmake/greet/greetConfig.cmake", "lib/cmake/greet/greetTargets.cmake",
+                     "lib/pkgconfig/greet.pc"):
+            self.assertNotIn("pike", (self.out / file).read_text(), msg=file)
+        self.assertIn('find_dependency("raft")', (self.out / "lib/cmake/greet/greetConfig.cmake").read_text())
+
+
 class NotBuiltByMud(InstallCase):
     def test_a_library_of_this_machine(self):
         """It is not copied, and mud says so; the users of the library find their own."""

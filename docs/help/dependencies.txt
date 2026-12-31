@@ -54,16 +54,16 @@ One key is about your project, not the library: profiles = ["dev"] keeps it out
 of release builds (not fetched, built or linked). Guard the code with
 #if __has_include(<its/header.h>), and build.cmake with if(TARGET its::target).
 
-[overrides] steers a transitive dependency without linking it directly:
+[overrides] changes a library that another one brings:
 
   [overrides]
   zlib = { git = "https://github.com/me/zlib", branch = "fix" }
   libpng = { options = { PNG_TOOLS = false } }
 
-mud.lock pins the exact commit or archive hash (and index entry) of every
-package so every machine builds the same sources. Commit it; never edit it.
+mud.lock has the exact version of every library, so that every machine builds
+the same ones. Commit it, and don't edit it.
 
-  mud update          re-resolve tags, branches, and index entries
+  mud update          move libraries to newer versions
   mud update fmt      only fmt
   mud remove fmt      remove fmt from mud.toml and mud.lock
   mud status          list dependencies and where each comes from

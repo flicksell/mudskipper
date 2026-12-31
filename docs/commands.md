@@ -1,45 +1,39 @@
-# Command reference
+# Commands
 
-Every command and flag of `mud`, what it prints and how it exits. `mud help <command>` prints the short form in your terminal.
+Every command and flag of `mud`. In your terminal, `mud help <command>` prints the short form.
 
-```text
-mud [-C <dir>] [-v | -q] <command> [<arguments>]
-```
-
-| Command | Does |
+| Command | What it does |
 |---|---|
-| [`mud new <name>`](#mud-new) | Create a project in a new folder |
-| [`mud init`](#mud-init) | Create a project in the current folder |
-| [`mud build`](#mud-build) | Build everything |
-| [`mud run`](#mud-run) | Build, then run a program |
-| [`mud test`](#mud-test) | Build, then run the tests |
-| [`mud install`](#mud-install) | Build, then put the result into a folder |
-| [`mud clean`](#mud-clean) | Delete what `mud` generated |
-| [`mud add <name>...`](#mud-add) | Add libraries |
-| [`mud remove <name>`](#mud-remove) | Remove a library |
-| [`mud update`](#mud-update) | Resolve libraries again and rewrite `mud.lock` |
-| [`mud status`](#mud-status) | List the libraries and where each comes from |
-| [`mud tree`](#mud-tree) | Show which library needs which |
-| [`mud search <word>...`](#mud-search) | Search the index |
-| [`mud info <name>`](#mud-info) | Show a library of the index |
-| [`mud index update`](#mud-index-update) | Fetch the newest index |
-| [`mud doctor`](#mud-doctor) | Check the machine |
-| [`mud completions <shell>`](#mud-completions) | Print a shell completion script |
-| [`mud help`](#mud-help) | Print help |
+| [`mud new <name>`](#mud-new) | Makes a project in a new folder |
+| [`mud init`](#mud-init) | Makes a project in the folder you are in |
+| [`mud build`](#mud-build) | Builds everything |
+| [`mud run`](#mud-run) | Builds, then runs your program |
+| [`mud test`](#mud-test) | Builds, then runs your tests |
+| [`mud install`](#mud-install) | Builds, then puts the result into a folder for others |
+| [`mud clean`](#mud-clean) | Deletes what `mud` made |
+| [`mud add <name>...`](#mud-add) | Adds libraries |
+| [`mud remove <name>...`](#mud-remove) | Removes libraries |
+| [`mud update`](#mud-update) | Moves libraries to newer versions |
+| [`mud status`](#mud-status) | Shows where each library comes from |
+| [`mud tree`](#mud-tree) | Shows which library needs which |
+| [`mud search <word>...`](#mud-search) | Finds a library |
+| [`mud info <name>`](#mud-info) | Shows what is known about a library |
+| [`mud index update`](#mud-index-update) | Downloads the newest list of libraries |
+| [`mud doctor`](#mud-doctor) | Checks your machine |
+| [`mud completions <shell>`](#mud-completions) | Sets up completion in your shell |
+| [`mud help`](#mud-help) | Prints help |
 
 ## Flags of every command
 
 | Flag | Meaning |
 |---|---|
-| `-C <dir>` | Act as if started in `<dir>` |
-| `-v`, `--verbose` | Show the commands `mud` runs and the whole output of the build tools |
-| `-q`, `--quiet` | Print only errors and your program's output. Not together with `-v` |
-| `--help` | Show the usage of the command |
-| `--version` | Print the version, the commit and the target `mud` was built for |
+| `-C <dir>` | Work in `<dir>` |
+| `-v`, `--verbose` | Show the commands that run and their whole output |
+| `-q`, `--quiet` | Print only errors and your program's output |
+| `--help` | Show how to use the command |
+| `--version` | Print the version of `mud` |
 
-These may stand before or after the command; all other flags follow it. A long flag takes its value as `--flag value` or `--flag=value`.
-
-## Create
+## Make a project
 
 ### `mud new`
 
@@ -47,12 +41,12 @@ These may stand before or after the command; all other flags follow it. A long f
 mud new <name> [--lib] [--no-agents]
 ```
 
-Creates the folder `<name>` with `mud.toml`, `src/main.cpp`, `.gitignore` and `AGENTS.md`. The folder must not exist.
+Makes the folder `<name>` with a small program that builds.
 
 | Flag | Meaning |
 |---|---|
-| `--lib` | A library with a test in place of an application |
-| `--no-agents` | No `AGENTS.md` |
+| `--lib` | A library with a test, not a program |
+| `--no-agents` | Leave out `AGENTS.md` |
 
 ### `mud init`
 
@@ -60,17 +54,17 @@ Creates the folder `<name>` with `mud.toml`, `src/main.cpp`, `.gitignore` and `A
 mud init [--lib | --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]
 ```
 
-Does the same in the current folder, and leaves files that exist alone.
+Does the same in the folder you are in. It doesn't touch files that exist.
 
-In a folder with a `CMakeLists.txt` it writes no source files. It configures the project once, lists what the project found on this machine in `mud.toml`, and prints a table of it. When the project does not configure, it writes nothing. [Existing CMake projects](adopting.md#start-isolated-instead) explains the result.
+In a folder with a `CMakeLists.txt`, it writes a `mud.toml` that lists the libraries your project takes from the machine: see [CMake projects](cmake-projects.md#isolate-the-project-from-the-start).
 
 | Flag | Meaning |
 |---|---|
-| `--lib` | A library with a test in place of an application |
-| `--isolated` | With a `CMakeLists.txt`: look at nothing and list nothing |
-| `-D <name>=<value>` | With a `CMakeLists.txt`: an option of the project's CMake, as `cmake` takes it. It is kept in `mud.toml`. May be repeated |
-| `--name <name>` | The package name. Default: the name in `project()`, or the folder's |
-| `--no-agents` | No `AGENTS.md` |
+| `--lib` | A library with a test, not a program |
+| `--isolated` | For a CMake project: list nothing |
+| `-D <name>=<value>` | For a CMake project: an option for CMake, kept in `mud.toml` |
+| `--name <name>` | The project's name. Default: the name in `project()`, or the folder's |
+| `--no-agents` | Leave out `AGENTS.md` |
 
 ## Build
 
@@ -78,26 +72,24 @@ In a folder with a `CMakeLists.txt` it writes no source files. It configures the
 
 | Flag | Meaning |
 |---|---|
-| `--release` | Optimised build, in `.mud/build/release/` |
-| `-j <n>`, `--jobs <n>` | Parallel jobs, for libraries as well. Default: Ninja's |
-| `--toolchain <file>` | Build with this CMake toolchain file, [for another system](cross-platform.md#build-for-another-system), in `.mud/targets/<name of the file>/` |
-| `-p <member>`, `--package <member>` | In a [workspace](workspaces.md), the member to work on. `build` and `test` take several |
+| `--release` | Make a [release build](new-project.md#dev-and-release) |
+| `-j <n>`, `--jobs <n>` | Compile this many files at once |
+| `--toolchain <file>` | Build [for another system](cross-compile.md) |
+| `-p <member>`, `--package <member>` | In a [workspace](workspaces.md), the member to work on |
 
 ### `mud build`
 
-Builds the missing libraries, then every target of the project, and writes `compile_commands.json`. In a folder with a `CMakeLists.txt` and no `mud.toml`, builds the project as CMake does on this machine.
+Compiles your libraries if they are new, then your project. The last line tells you where the libraries came from:
 
-The last line says where the libraries came from:
-
-| `Finished dev in 1.06s, ...` | Meaning |
+| The line ends in | Meaning |
 |---|---|
-| `isolated` | Nothing came from this machine but the compiler and the platform, and nothing else can. Every project without its own CMake files is built so, unless its `mud.toml` says otherwise |
-| `isolated but for <N>` | The same, but for `<N>` that `mud.toml` takes from this machine: [libraries](dependencies.md#a-library-that-is-already-on-your-machine), and names listed under `[cmake]` |
-| `..., with <N> prebuilt` | `<N>` libraries are prebuilt files that come with the project |
-| `no library from this machine` | None came from this machine this time, but a later build may take one. To rule that out, delete `from-machine = ["*"]` from `mud.toml`, or run `mud init --isolated` when there is no `mud.toml` |
-| `not isolated` | Something came from this machine, or was downloaded with no hash: `mud status` lists it |
+| `isolated` | From `mud`. [Nothing on your machine was used](how-it-works.md#isolation) but the compiler and the system |
+| `isolated but for <N>` | The same, except `<N>` that your `mud.toml` [takes from your machine](from-machine.md) |
+| `..., with <N> prebuilt` | `<N>` libraries are compiled files that came with the project |
+| `no library from this machine` | From `mud`, but a later build could use one from the machine |
+| `not isolated` | Some came from your machine. `mud status` shows which |
 
-[Existing CMake projects](adopting.md) has an example of each.
+The last two are for [CMake projects](adopting.md), and for a `build.cmake` that [may look at everything](build-cmake.md#look-something-up-on-your-machine).
 
 ### `mud run`
 
@@ -105,7 +97,7 @@ The last line says where the libraries came from:
 mud run [--bin <name>] [-- <args>...]
 ```
 
-Builds, then runs a program in your current folder. What follows `--` is passed to it, and `mud` exits with its exit code. `--bin` picks one when there are several. In a project with its own CMake files, `--bin` takes a target name or a file name, and tests do not count as programs unless there is nothing else.
+Builds, then runs your program. What you write after `--` goes to the program. If you have several, choose one with `--bin`.
 
 ### `mud test`
 
@@ -113,26 +105,26 @@ Builds, then runs a program in your current folder. What follows `--` is passed 
 mud test [<name>...]
 ```
 
-Builds, then runs all tests, or those named. Names match exactly. It exits with 1 when a test fails, and with 0 when there are none.
+Builds, then runs all tests, or the ones you name.
 
 ### `mud install`
 
 ```text
-mud install --prefix <folder> [--profile <name>] [-j <n>] [--toolchain <file>] [-p <member>]...
+mud install --prefix <folder> [--profile <name>]
 ```
 
-Builds, then installs the programs, or the library with its headers, a CMake package and a `.pc` file. [Install what you built](new-project.md#install-what-you-built) says what goes where. It prints a line for each file, or for each folder of headers and the like; `-v` lists every file.
+Builds, then puts your program or library into a folder [that works without `mud`](ship.md). In a project with its own CMake files, it runs their `install()` commands.
 
 | Flag | Meaning |
 |---|---|
-| `--prefix <folder>` | Where to, from the current folder. Needed: there is no default |
-| `--profile <name>` | `release`, unless you say `dev` |
+| `--prefix <folder>` | The folder. You always have to give one |
+| `--profile <name>` | `release` or `dev`. Default: `release` |
 
-`-j`, `--toolchain` and `-p` are those of `mud build`. When `DESTDIR` is set, everything is written below that folder. In a workspace, a member's library is installed too when what you install needs it. In a project with its own CMake files, it runs the `install()` commands of those and adds nothing.
+It also takes `-j`, `--toolchain` and `-p`, as `mud build` does. If you set `DESTDIR`, everything is written below that folder. In a workspace, libraries of other members come along if they are needed.
 
 ### `mud clean`
 
-Deletes what is in `.mud/`, but for its lock file and its `.gitignore`, and `compile_commands.json`. From the store it deletes only libraries that this project names by `path`, and what was built against them. The pins of a CMake project without `mud.toml` (`.mud/mud.lock`) are kept.
+Deletes what is in `.mud/`, and `compile_commands.json`. Your libraries stay in [the store](how-it-works.md#the-store), so the next build is quick.
 
 ## Libraries
 
@@ -146,20 +138,19 @@ mud add <name> --path <folder>
 mud add <name>... --from-machine
 ```
 
-Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It leaves the rest of `mud.toml` as it was, comments included, and builds nothing. Of several names, all are added or, when one cannot be, none. One that is in `mud.toml` already stays as it is, and `mud` says so. A source (`--git`, `--url` or `--path`) goes with one name.
+[Adds libraries](dependencies.md) to `mud.toml`. The next build compiles them.
 
 | Flag | Meaning |
 |---|---|
-| `--dev` | For tests only: write to `[dev-dependencies]` |
-| `--profile <name>` | [Only in builds of this profile](dependencies.md#only-in-dev-builds), `dev` or `release`: write `profiles` |
-| `--git <url>` | From a git repository. Without `--tag`, `--branch` or `--rev`, its default branch |
-| `--rev <commit>` | A full 40-character commit |
-| `--url <url>` | From an archive. Without `--sha256`, `mud` downloads it once to compute the hash |
-| `--path <folder>` | From a folder, relative to the current one |
-| `--from-machine` | Installed on this machine, and [not built](dependencies.md#a-library-that-is-already-on-your-machine). `mud add <name>` later has `mud` build it |
+| `--dev` | For your tests only |
+| `--profile <name>` | For [`dev` or `release` builds](library-settings.md#only-in-dev-builds) only |
+| `--git <url>` | From a git repository |
+| `--tag`, `--branch`, `--rev` | Which version of the repository. `--rev` is a full 40-character commit. Default: its default branch |
+| `--url <url>` | From an archive |
+| `--sha256 <hash>` | The archive's checksum. Default: `mud` works it out |
+| `--path <folder>` | From a folder on your disk |
+| `--from-machine` | [Already installed](from-machine.md) on your machine. `mud add <name>` later has `mud` build it |
 | `-p <member>` | In a workspace, the member that gets them |
-
-In a CMake project without `mud.toml` it creates one that leaves everything else to the machine. When the library is listed under `from-machine`, it is taken off that list. What has to move together with it is added too, with the reason: see [Move one library](adopting.md#2-move-one-library).
 
 ### `mud remove`
 
@@ -167,7 +158,7 @@ In a CMake project without `mud.toml` it creates one that leaves everything else
 mud remove <name>... [-p <member>]
 ```
 
-Deletes the entries from `mud.toml` and `mud.lock`. What `mud add` brought along with one goes with it, and names that `mud add` took off `from-machine` go back there. It does not touch `[overrides]`.
+Removes libraries from `mud.toml`.
 
 ### `mud update`
 
@@ -175,25 +166,24 @@ Deletes the entries from `mud.toml` and `mud.lock`. What `mud add` brought along
 mud update [<name>[@<version>]...]
 ```
 
-Fetches the newest index, looks tags and branches up again, and rewrites `mud.lock`, for all libraries or those named. It builds nothing. A library of the index gets the newest version before a [breaking release](dependencies.md#breaking-releases). When there is a newer one beyond it, `mud` prints the command that takes it, `mud update <name>@<version>`. [Lockfile](lockfile.md#when-it-changes) has the details.
+[Moves your libraries to newer versions](dependencies.md#update), all of them or the ones you name. It doesn't take a release that may break your code, unless you name that version.
 
 ### `mud status`
 
-Lists each library and where it comes from, as of the last configure. For one that comes from this machine, the last column is the command that moves it to `mud`.
+Shows each library and where it comes from, as of the last build. In a CMake project, the last column is the command that moves a library to `mud`.
 
 | `From` | Meaning |
 |---|---|
-| `mud store <version>, isolated` | Built by `mud` |
-| `mud store <version>, not built` | Added, and not built yet |
-| `FetchContent, built by mud, isolated` | Declared by the project's CMake files, built by `mud` |
-| `FetchContent, built with the project` | Declared by the project's CMake files, pinned by `mud`, built in the project's own build |
-| `vendored: <folder>` | In the project's own tree |
-| `this workspace: <folder>` | Another member |
+| `mud store <version>, isolated` | Compiled by `mud` |
+| `mud store <version>, not built` | Added, but not compiled yet |
+| `FetchContent, ...` | Declared in your CMake files |
+| `vendored: <folder>` | In your own tree |
+| `this workspace: <folder>` | Another member of the workspace |
 | `the platform` | Part of the system |
-| `this machine: <folder>, not isolated` | Installed on this machine. A version in brackets is what it says of itself |
-| `prebuilt: <folder>` | Files that somebody else built; `not isolated` when they are outside the project |
-| `not used here: ...` | `mud.toml` names it for other systems only |
-| `not built here: ...` | The index builds it on other systems only |
+| `this machine: <folder>, not isolated` | Installed on your machine |
+| `prebuilt: <folder>` | Compiled files that somebody gave you |
+| `not used here: ...` | Your `mud.toml` has it for other systems only |
+| `not built here: ...` | Only for other systems |
 
 ### `mud tree`
 
@@ -201,9 +191,9 @@ Lists each library and where it comes from, as of the last configure. For one th
 mud tree [--why <name>]
 ```
 
-Shows the graph of the last build. `--why` prints every path from the project to `<name>`. Marks: `(override)`, `(FetchContent)`, `(member)`, `(from this machine)`, `(prebuilt)`, `(not built)`, and `(*)` for a library whose own dependencies are shown further up.
+Shows which library needs which, as of the last build. `--why` shows how one got into your project. `(*)` means that the rest is shown further up.
 
-## The index
+## Find a library
 
 ### `mud search`
 
@@ -211,7 +201,7 @@ Shows the graph of the last build. `--why` prints every path from the project to
 mud search [<word>...]
 ```
 
-Lists the libraries that have every `<word>` in their name, description, CMake package names or repository, or all libraries: name, version, how it is built, and what it is. `mud search http server` finds what has both words.
+Lists the libraries that have all the words in their name or description, such as `mud search http server`. Without a word, it lists them all.
 
 ### `mud info`
 
@@ -219,27 +209,28 @@ Lists the libraries that have every `<word>` in their name, description, CMake p
 mud info <name>
 ```
 
-Shows the index entry of a library and, in a project, what `mud.lock` pins for it.
+Shows a library's versions, licence and settings, and what you have to install first.
 
 ### `mud index update`
 
-Fetches the newest index. The other commands fetch it when they need to: `mud add` and `mud update` each time, and a build when a library is not pinned yet and the local copy is a day old or lacks it, or when a library asks for a version of another that the copy lacks.
+Downloads the newest list of libraries. You rarely need it: `mud add` and `mud update` do it for you.
 
-An older `mud` goes on working with a newer index. When the index gains something that it cannot read, it keeps the copy it has and says once how to get a newer `mud`; `mud doctor` says it too.
-
-## The tool
+## Help
 
 ### `mud doctor`
 
-Checks the compiler, the SDK, CMake, Ninja, git, the per-user folder, the index and the network. It downloads nothing. Each line starts with `ok`, `warn` or `fail`, and says what to do. It exits with 1 when a check fails.
+Checks your compiler, git, network and `mud`'s own folder. Each line starts with `ok`, `warn` or `fail`, and tells you what to do.
 
 ### `mud completions`
 
-```text
-mud completions <bash | zsh | fish | powershell>
-```
+Lets you complete commands and flags with the Tab key. Add the line for your shell to its start-up file:
 
-Prints a completion script. [Shell completion](new-project.md#shell-completion) says how to load it.
+| Shell | Line |
+|---|---|
+| bash | `eval "$(mud completions bash)"` |
+| zsh | `source <(mud completions zsh)`, after `compinit` |
+| fish | `mud completions fish \| source` |
+| PowerShell | `mud completions powershell \| Out-String \| Invoke-Expression` |
 
 ### `mud help`
 
@@ -248,28 +239,15 @@ mud help [<command> | <topic>]
 mud help --all
 ```
 
-The topics are `manifest`, `dependencies`, `existing-cmake`, `from-machine`, `recipes`, `errors` and `platforms`. `--all` prints every topic.
+The topics are `manifest`, `dependencies`, `existing-cmake`, `from-machine`, `recipes`, `errors` and `platforms`.
 
-## Output
+## In scripts
 
-Your program's output, test results and the text of `status`, `tree`, `search`, `info`, `doctor`, `help` and `completions` go to standard output. Everything `mud` says about its work, and the output of compilers, goes to standard error. So `mud run > out.txt` holds only what your program prints.
+What your program prints goes to standard output, and what `mud` says about its work to standard error. So `mud run > out.txt` keeps only your program's output.
 
-Errors look like this:
-
-```text
-error: `zlb` is not in the index
-  help: did you mean `zlib`?
-```
-
-Warnings start with `warning:` and never change the exit code.
-
-`mud` prints colours only to a terminal, and not when [`NO_COLOR`](environment.md) is set.
-
-## Exit codes
-
-| Code | Meaning |
+| Exit code | Meaning |
 |---|---|
-| 0 | Success |
-| 1 | The work failed: a compile error, a failing test, a download, a missing compiler, a library that does not build |
-| 2 | The command or the project is wrong: an unknown flag or name, no project, an invalid `mud.toml` or `mud.lock`, nothing to build |
+| 0 | It worked |
+| 1 | Something failed: your code, a test, a download, a library |
+| 2 | The command or `mud.toml` is wrong |
 | other | `mud run` only: the exit code of your program |

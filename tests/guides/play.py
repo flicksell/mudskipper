@@ -26,7 +26,7 @@ def play(name, given):
     function, _ = pages.PAGES[name]
     with tempfile.TemporaryDirectory(prefix="g", dir=given.scratch, ignore_cleanup_errors=True) as scratch:
         root = Path(scratch).resolve()
-        guide = Guide(name, given.mud, root / "g", given.offline, given.small)
+        guide = Guide(name, given.mud, root / "g", given.offline)
         started = time.monotonic()
         with guide.serving():
             try:

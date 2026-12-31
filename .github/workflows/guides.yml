@@ -31,8 +31,8 @@ jobs:
     env:
       PAGES: >-
         ${{ inputs.only || matrix.part == 'Examples' && 'examples' ||
-        matrix.part == 'Systems' && 'docs/troubleshooting.md docs/cross-platform.md docs/compilers.md docs/platforms.md' ||
-        'README.md docs/getting-started.md docs/new-project.md docs/dependencies.md docs/adding-libraries.md docs/adopting.md docs/workspaces.md docs/continuous-integration.md docs/examples.md' }}
+        matrix.part == 'Systems' && 'docs/troubleshooting.md docs/troubleshooting-libraries.md docs/troubleshooting-cmake.md docs/cross-platform.md docs/cross-compile.md docs/compilers.md' ||
+        'README.md docs/getting-started.md docs/install.md docs/new-project.md docs/build-cmake.md docs/editors.md docs/dependencies.md docs/from-machine.md docs/library-settings.md docs/adding-libraries.md docs/recipes.md docs/library-authors.md docs/adopting.md docs/cmake-projects.md docs/workspaces.md docs/continuous-integration.md docs/examples.md' }}
       GH_TOKEN: ''
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -48,7 +48,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qq zlib1g-dev
       - name: Emscripten
-        if: runner.os == 'Linux' && contains(env.PAGES, 'cross-platform')
+        if: runner.os == 'Linux' && contains(env.PAGES, 'cross-compile')
         run: |
           git clone --quiet --depth 1 --branch 7.0.5 https://github.com/emscripten-core/emsdk "$HOME/emsdk"
           test "$(git -C "$HOME/emsdk" rev-parse HEAD)" = 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd
@@ -73,7 +73,7 @@ jobs:
       # The table of docs/platforms.md: each distribution with its own line of it, in a container.
       # A program for all of them is linked as distributions.yml links it.
       - name: The install lines
-        if: ${{ !cancelled() && runner.os == 'Linux' && contains(env.PAGES, 'docs/platforms.md') }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.part == 'Systems' }}
         run: |
           mkdir -p dist/bin
           docker run --rm -v "$PWD:/src" -w /src alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -euc '

@@ -2,13 +2,32 @@
 
 [![CI](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml/badge.svg)](https://github.com/flicksell/mudskipper/actions/workflows/ci.yml)
 
-Adding a C++ library shouldn't be a project of its own.
+**Build C and C++ without writing CMake.**
 
-`mud` is a build and package tool for C and C++, on Linux, macOS and Windows. You name a library, and `mud` fetches its source, builds it with your compiler and has it ready to include. The exact source is pinned in `mud.lock`, and each library is built once for all your projects.
+`mud` is a build tool for C and C++. You list your libraries in a short `mud.toml`, and `mud` downloads them, compiles them with your compiler and links them into your program. The same project builds on Windows, macOS and Linux.
 
-**`mud` does not replace CMake: it runs it.** An existing project keeps its `CMakeLists.txt`, builds with no file changed, and can move one library at a time. A new project needs only a short `mud.toml`.
+## Install
 
-## A first session
+Linux and macOS:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
+```
+
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
+```
+
+This puts one program, `mud`, into `~/.local/bin`. You can also use a package manager:
+
+- Homebrew, on macOS and Linux: `brew install flicksell/mud/mud`
+- Scoop, on Windows: `scoop bucket add mud https://github.com/flicksell/scoop-mud`, then `scoop install mud`
+
+You also need a C++ compiler and git. Run `mud doctor` to see if anything is missing.
+
+## A first project
 
 ```mud
 $ mud new hello
@@ -45,48 +64,39 @@ $ mud run
 hello from fmt 120201
 ```
 
-## In an existing CMake project
+`mud add` wrote one line, `fmt = "12.2.1"`, into `mud.toml`. That is all the setup there is.
 
-Run `mud build` in the folder of the `CMakeLists.txt`. It builds the project as CMake does on your machine and changes none of its files. z3 and llama.cpp build this way on Linux, macOS and Windows; so do OpenCV and LLVM with Clang, with their CMake options set in a `mud.toml`.
+## What you get
 
-`mud add zlib` then takes zlib from `mud` instead of the machine, and `mud remove zlib` goes back. [Existing CMake projects](docs/adopting.md) shows each step.
+- **It works on every machine.** Your laptop and your build server compile the same library sources, whatever else is installed on them. `mud` prints `isolated` when a build used nothing from the machine but the compiler and the system itself.
+- **Each library is compiled once.** Your next project uses the copy that is already there.
+- **Tests need no setup.** Each file in `tests/` is a test, and `mud test` runs them all.
+- **You don't get stuck.** When `mud.toml` has no setting for what you need, write it in a [`build.cmake`](docs/build-cmake.md) beside it. That file is plain CMake.
 
-## Install
+## Already have a CMake project?
 
-Linux and macOS:
+Run `mud build` beside your `CMakeLists.txt`. The project builds as it is, with no file changed. Go further only if you want to:
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
-```
+1. **Build what you have.** You can stop here.
+2. **Move a library when you like.** `mud add zlib` makes your `find_package(ZLIB)` find the copy that `mud` built, and `mud remove zlib` goes back.
+3. **Drop the CMake files**, if you ever want to.
 
-Windows, in PowerShell:
+The [guide for CMake projects](docs/adopting.md) shows each step.
 
-```powershell
-irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
-```
+## Is it finished?
 
-This puts one program into `~/.local/bin`; run it again to upgrade.
+No, this is a preview. You can build programs, libraries and tests with it today, and `mud.toml` may still change before 1.0. [Limits](docs/limits.md) lists what is missing, and the [changelog](CHANGELOG.md) what is new.
 
-Or use a package manager, which installs the same program:
+## Read on
 
-- Homebrew, on macOS and Linux: `brew install flicksell/mud/mud`
-- Scoop, on Windows: `scoop bucket add mud https://github.com/flicksell/scoop-mud`, then `scoop install mud`
-
-You also need a C++ compiler and git. `mud doctor` says what is missing. [Getting started](docs/getting-started.md) has more, and how to build `mud` from source.
-
-This is a preview: see the [limits](docs/limits.md) and the [changelog](CHANGELOG.md).
-
-## Documentation
-
-- [Getting started](docs/getting-started.md): install, a first project, a library, a test
-- [Guides and reference](docs/index.md): the map of all pages
-- [Examples](docs/examples.md): small complete projects
-- [Limits](docs/limits.md): what `mud` does not do
-- `mud help` and `mud help <topic>`: the reference in your terminal
+- [Getting started](docs/getting-started.md): from nothing to a program with a library and a test
+- [Examples](docs/examples.md): small complete projects to copy from
+- [All documents](docs/index.md)
+- `mud help` shows the commands in your terminal
 
 ## Contributing
 
-To add a library to the index, see [Adding libraries to the index](docs/contributing-to-index.md). To work on `mud` itself, see [For contributors](docs/for-contributors.md). To report a bug or a vulnerability, see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+You can [add a library](docs/contributing-to-index.md) or [work on `mud` itself](docs/for-contributors.md). To report a bug or a vulnerability, see [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## Licence
 
