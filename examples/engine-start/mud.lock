@@ -211,7 +211,11 @@ rev = "db66022459ffb663aa2b50f6b018bc2e124f5edf"
 systems = ["macos"]
 
 [files]
-"CMakeLists.txt" = "f3bdebb0ff41fc784f6509f3304e28d637834ecf77effa8f5829ac4d0b645fdd"
+"CMakeLists.txt" = "0fcd6dd47c6c87235e67e6ba8be68ad3769af7761127b3cc05fd7c4b0e26950d"
+
+[vendor.moltenvk-spirv-cross]
+git = "https://github.com/KhronosGroup/SPIRV-Cross"
+rev = "6c09849fe88c48eaed08413aa022aaa136a3a057"
 
 [vendor.moltenvk-vulkan-headers]
 git = "https://github.com/KhronosGroup/Vulkan-Headers"
@@ -287,20 +291,6 @@ rev = "79524ddd08a4ec981b7fea76afd08ee05f83755d"
 
 [options]
 SPDLOG_FMT_EXTERNAL = true
-'''
-
-[[package]]
-name = "spirv-cross"
-version = "1.4.370.0"
-source = "git+https://github.com/KhronosGroup/SPIRV-Cross?tag=vulkan-sdk-1.4.370.0#9386697ee5848b5244ebd39009568822a9d915bb"
-entry = '''
-name = "spirv-cross"
-version = "1.4.370.0"
-git = "https://github.com/KhronosGroup/SPIRV-Cross"
-tag = "vulkan-sdk-1.4.370.0"
-rev = "9386697ee5848b5244ebd39009568822a9d915bb"
-find = ["SPIRV-Cross", "spirv_cross_core", "spirv_cross_glsl", "spirv_cross_hlsl", "spirv_cross_msl", "spirv_cross_cpp", "spirv_cross_reflect", "spirv_cross_util", "spirv_cross_c"]
-targets = ["spirv-cross-core"]
 '''
 
 [[package]]
