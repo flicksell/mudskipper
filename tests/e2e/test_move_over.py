@@ -688,6 +688,27 @@ class MoveOver(MudTestCase):
             with self.subTest(way):
                 self.moves_seal(way, {**env, variable: value}, line)
 
+    def test_what_a_static_library_asks_its_users_to_define(self):
+        """libarchive's header takes its functions from a DLL without LIBARCHIVE_STATIC, which its
+        .pc file says and CMake's Find module does not (zeal)."""
+        url, rev = self.lib_repo("mv-seal", tag="v1")
+        self.registry({"seal": {"version": "4.1.0", "git": url, "tag": "v1", "rev": rev,
+                                "find": ["OpenSSL"], "targets": ["OpenSSL::SSL"]}})
+        ways = {"target": "find_package(OpenSSL REQUIRED)\n" + APP +
+                          "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
+                "file": "find_library(SEAL NAMES libssl ssl REQUIRED)\nfind_library(CRYPTO NAMES libcrypto "
+                        "crypto)\nfind_path(SEAL_INCLUDE openssl/ssl.h)\n" + APP +
+                        "target_link_libraries(app PRIVATE ${SEAL} ${CRYPTO})\n"
+                        "target_include_directories(app PRIVATE ${SEAL_INCLUDE})\n"}
+        for way, cmake in ways.items():
+            with self.subTest(way):
+                project = self.make_project(way, {
+                    "CMakeLists.txt": HEAD + cmake,
+                    "main.cpp": "#ifndef SEAL_STATIC\n#error \"the DLL's\"\n#endif\n"
+                                "#include <openssl/ssl.h>\nint main() { return seal_origin() != 66; }\n"})
+                self.assertOk(self.mud("add", "seal", cwd=project))
+                self.assertOk(self.mud("run", cwd=project))
+
     def moves_seal(self, way, env, line):
         project = self.make_project(way, {
             "CMakeLists.txt": HEAD + line + "find_package(OpenSSL REQUIRED)\n" + APP +
