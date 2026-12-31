@@ -2,7 +2,11 @@ version = "1.4.2"
 tag = "v1.4.2"
 rev = "db66022459ffb663aa2b50f6b018bc2e124f5edf"
 
-# The file CMakeLists.txt says why.
+# The file CMakeLists.txt says why for both.
 [vendor.moltenvk-vulkan-headers]
 git = "https://github.com/KhronosGroup/Vulkan-Headers"
 rev = "e3b1eec08173d6b825cd3ac88c885a63b621504a"
+
+[vendor.moltenvk-spirv-cross]
+git = "https://github.com/KhronosGroup/SPIRV-Cross"
+rev = "6c09849fe88c48eaed08413aa022aaa136a3a057"

@@ -46,6 +46,7 @@ macOS has no Vulkan of its own; `moltenvk` puts it on top of Metal. Neither the 
 
 - **With volk,** as in the example, take it as a shared library: `moltenvk = { version = "1.4.2", options = { BUILD_SHARED_LIBS = true } }`. volk loads it by itself, or through `vulkan-loader`, which the validation layer needs. The loader is told where it is with `VK_ADD_DRIVER_FILES`.
 - **Without volk,** `mud add moltenvk` links it into the program, which then calls Vulkan's functions directly and is one file. The example does not show this way.
+- **In a debug build** MoltenVK has its assertions, as every library has. No Mac has run the debug build of the example since MoltenVK was corrected for them; the release build runs. If a program stops at the first call of Vulkan with `Cereal Archive definitions incomplete`, `mud.lock` names an older build of it: run `mud update moltenvk`. That build also says that there are 16 descriptor sets, and MoltenVK 1.4.2 has 8.
 - To give a program with the shared library to others, put `libMoltenVK.dylib` and its manifest into the application's bundle yourself. `mud` has no packaging command.
 
 ## Direct3D 12

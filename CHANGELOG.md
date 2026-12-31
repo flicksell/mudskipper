@@ -18,6 +18,7 @@ Fixed:
 - After `sudo mud build`, the error about libraries that belong to another user gives the command that makes them yours. In a folder that several people share, it says that each needs one of their own, and `mud doctor` finds both.
 - **Linux:** a program that cannot be started from a disk that lets no program run (`noexec`) gets an error that says so.
 - **Linux:** with `MUD_HOME` on a disk that lets no program run (`noexec`), the error says so. It said that the archive of CMake holds no program.
+- **macOS:** a debug build with `moltenvk` stopped at the first call of Vulkan with `Cereal Archive definitions incomplete`, now that libraries keep their assertions, and a release build was told of 16 descriptor sets where there are 8. MoltenVK was built with another version of SPIRV-Cross than its own. A project that has it in `mud.lock` needs `mud update moltenvk`.
 - **macOS:** a project on an exFAT disk builds without a warning about files in `.mud/` that are not `mud`'s. With `MUD_HOME` on such a disk nothing could be built, and CMake reported a parse error; now an error says so.
 - **macOS:** adding a toolchain file no longer says that another version of the same compiler is used.
 - **Windows: a second user, or a new session, with the same `MUD_HOME`** got a compiler that could compile nothing, because it was given the first one's folder for temporary files.

@@ -29,7 +29,7 @@ concurrency:
 jobs:
   examples:
     name: ${{ matrix.part }} on ${{ matrix.system }}
-    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-24.04' || matrix.system == 'Windows' && 'windows-latest' || 'macos-15' }}
+    runs-on: ${{ matrix.system == 'Linux' && 'ubuntu-24.04' || matrix.system == 'Windows' && 'windows-latest' || 'macos-15-intel' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
