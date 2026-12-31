@@ -87,7 +87,7 @@ Two `mud` processes never build the same library twice at once: the second waits
 
 `mud` calls a build isolated when it can take no library from your machine. Other tools call this a hermetic build. In `mud` it holds for the libraries, not for the compiler: each library is built from pinned source, with the compiler you have installed.
 
-An isolated build takes nothing from your machine but the compiler, the [platform's own libraries](platforms.md#libraries-of-the-platform) and [programs](platforms.md#programs-that-a-build-runs) that the build runs. Every library in the store is built this way, and so is every project with a `mud.toml`, unless it lists something in `from-machine`.
+An isolated build takes nothing from your machine but the compiler, the [platform's own libraries](platforms.md#libraries-of-the-platform) and [programs](platforms.md#programs-that-a-build-runs) that the build runs. Every library in the store is built this way, and so is every project with a `mud.toml`, unless that [takes a library from this machine](dependencies.md#a-library-that-is-already-on-your-machine) or lists something in `from-machine`. No library in the store is ever built against one of those.
 
 Four things keep the machine out:
 
@@ -128,7 +128,7 @@ For each lookup, the first of these that applies answers it:
 | In `[dependencies]`, or needed by one of those | The store |
 | Declared with `FetchContent_Declare` | The store, from the declared source |
 | Part of the platform, or a program | CMake's own search |
-| Listed in `from-machine` | CMake's own search, with your environment |
+| Listed in `from-machine`, or taken from this machine in `[dependencies]` | CMake's own search, with your environment |
 | Anything else, in a build that is not isolated | CMake's own search |
 | Anything else, in an isolated build | "Not found". If it is required, the build stops and says how to add it |
 

@@ -1804,7 +1804,10 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
                     (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
                 "set `subdir` to the folder that holds it; a library without a CMake build "
                 "needs a `build` recipe, in mud.toml or in the library's own " +
-                    std::string(names::package_file));
+                    std::string(names::package_file) +
+                    (build.pin.kind == Pin::Kind::path
+                         ? "; of one that is built already, name the files with `libs` and `include`"
+                         : ""));
   }
 
   // Everything in the build key but the dependencies.
@@ -5291,10 +5294,23 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
       }
     }
   }
+  // Those that mud does not build have a line in mud.toml and nothing else.
+  std::vector<Removed> unbuilt;
+  std::erase_if(all, [&](const std::string& name) {
+    const auto library = std::ranges::find(files->unbuilt, name, &Unbuilt::name);
+    if (library == files->unbuilt.end()) {
+      return false;
+    }
+    if (std::ranges::find(unbuilt, name, &Removed::name) == unbuilt.end()) {
+      unbuilt.push_back(Removed{name, library->dev ? "dev-dependencies" : "dependencies"});
+    }
+    return true;
+  });
   auto removed = deps::plan_remove(all, files->entries);
   if (!removed) {
     return std::unexpected(removed.error());
   }
+  removed->insert(removed->begin(), unbuilt.begin(), unbuilt.end());
   auto lockfile = load_lockfile(project_root);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
@@ -5402,10 +5418,21 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       return std::unexpected(workspace.error());
     }
     files->entries = manifest_deps(workspace->manifest);
+    files->unbuilt = workspace->manifest.unbuilt;
   }
   auto lockfile = load_lockfile(project_root);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
+  }
+  for (const std::string& name : names) {
+    if (const auto library = std::ranges::find(files->unbuilt, name, &Unbuilt::name);
+        library != files->unbuilt.end()) {
+      return fail(ticked(name) + (library->path.empty() ? " comes from this machine" : " is prebuilt") +
+                      ", so " + std::string(names::tool) + " has no version of it to update",
+                  "update it where it comes from; or, when the index has it, " + build_instead(name) +
+                      " has " + std::string(names::tool) + " build it",
+                  exit_usage);
+    }
   }
   auto plan = deps::plan_update(names, files->entries, *lockfile);
   if (!plan) {

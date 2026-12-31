@@ -158,7 +158,7 @@ TEST_CASE("manifest: a url dependency requires a 64-hex sha256") {
 
 TEST_CASE("manifest: source combinations and mismatched source keys are rejected") {
   CHECK(message(with_dep("fmt = { git = \"u\", url = \"v\", sha256 = \"" + valid_sha + "\" }")) ==
-        "mud.toml:5: `dependencies.fmt` takes only one of `git`, `url` and `path`");
+        "mud.toml:5: `dependencies.fmt` takes only one of `git`, `url`, `path` and `from-machine`");
   CHECK(message(with_dep(R"(fmt = { git = "u", version = "12" })")) ==
         "mud.toml:5: `dependencies.fmt.version` cannot be used with `git`");
   CHECK(message(with_dep("fmt = { url = \"u\", sha256 = \"" + valid_sha +
@@ -577,7 +577,7 @@ TEST_CASE("manifest: path dependency errors") {
         "mud.toml:5: `dependencies.a.path` contains `$<`, which CMake would read as a generator "
         "expression: `$<x>`");
   CHECK(message(with_dep(R"(a = { path = "a", git = "u" })")) ==
-        "mud.toml:5: `dependencies.a` takes only one of `git`, `url` and `path`");
+        "mud.toml:5: `dependencies.a` takes only one of `git`, `url`, `path` and `from-machine`");
   CHECK(message(with_dep(R"(a = { path = "a", version = "1" })")) ==
         "mud.toml:5: `dependencies.a.version` cannot be used with `path`");
   CHECK(message(with_dep(R"(a = { path = "a", tag = "v1" })")) ==

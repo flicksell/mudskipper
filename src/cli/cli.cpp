@@ -400,7 +400,8 @@ std::string usage(std::string_view command) {
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
-           "       " + tool + " add <name> --path <folder> [--dev]\n\n"
+           "       " + tool + " add <name> --path <folder> [--dev]\n"
+           "       " + tool + " add <name>... --from-machine [--dev]\n\n"
            "Adds dependencies to " + manifest_name + " and pins them in " + lockfile_name + ".\n"
            "A name alone is a library of the index, at its newest version. Of several names\n"
            "all are added, or none when one cannot be; those that are there already stay as they are.\n"
@@ -415,6 +416,8 @@ std::string usage(std::string_view command) {
            "      --url <url>        Archive source\n"
            "      --sha256 <hash>    Archive SHA-256 hash (with --url; computed if omitted)\n"
            "      --path <folder>    A folder on disk, relative to the current folder\n"
+           "      --from-machine     Installed on this machine, and not built. The exception: the\n"
+           "                         build then depends on what this machine has\n"
            "  -p, --package <m>      In a workspace: the member <m> gets them\n";
   }
   if (command == "remove") {

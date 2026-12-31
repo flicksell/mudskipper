@@ -166,6 +166,8 @@ The intended way is that `mud` builds each library from source, for your project
 
 What you lose: the build depends on this machine, and another machine, or this one after an update, may give another version or none. And the library is not built with your compiler and settings.
 
+This needs `mud` newer than 0.1.1.
+
 ### Installed, and in the index
 
 ```toml
@@ -173,7 +175,7 @@ What you lose: the build depends on this machine, and another machine, or this o
 openssl = { from-machine = true }
 ```
 
-`mud add openssl --from-machine` writes that line. `mud add openssl` replaces it by the one that `mud` builds.
+The index knows what the library is called. `mud add openssl --from-machine` writes that line. `mud add openssl` replaces it by the one that `mud` builds.
 
 ### A CMake package
 
@@ -243,13 +245,24 @@ The project is then not isolated: it is built in your own environment, and its [
 
 ### What `mud` tells you
 
-`mud` counts such libraries at the end of each build, and `mud status` lists them. For one that it could build, it gives the command that switches:
+`mud` counts such libraries at the end of each build, and `mud status` lists them. For one that it could build, it gives the command that switches. For one that nobody but its vendor can build, there is only the count:
 
-```text
-TODO
+```mud
+$ mud add openssl --from-machine
+      Adding openssl from this machine to dependencies
+        Note `mud add openssl` has mud build openssl 4.1.1 for this project instead, which is the same on every machine
+$ mud build
+...
+       Using openssl from this machine: `mud add openssl` has mud build it instead
+    Finished dev in 0.87s, isolated but for 1
+$ mud status
+Package  From                                                                      To move it to mud
+openssl  this machine: /opt/homebrew/Cellar/openssl@4/4.1.0 (4.1.0), not isolated  mud add openssl
 ```
 
 A library that `mud` builds never uses one of the machine: when `curl` is in `[dependencies]` and `openssl` is the machine's, the build stops and says so. Have `mud` build both, or take both from the machine.
+
+All the keys are in the [manifest reference](manifest.md#libraries-that-mud-does-not-build), and in `mud help from-machine`.
 
 ## Change a library that another one brings
 

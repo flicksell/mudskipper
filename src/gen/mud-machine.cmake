@@ -313,6 +313,7 @@ function(mud_machine_modules name)
   _mud_machine_modules(found "${name}" ${ARGN})
   if(NOT found)
     set(missing "")
+    find_package(PkgConfig QUIET) # its variables are of a function's scope
     foreach(module IN LISTS ARGN)
       string(MAKE_C_IDENTIFIER "MUD_MODULE_${name}_${module}" prefix)
       if(COMMAND pkg_check_modules)

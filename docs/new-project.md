@@ -184,6 +184,37 @@ target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}")
 
 The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. On Windows the store is `%LOCALAPPDATA%\mud\store`. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
 
+### What `build.cmake` can do
+
+It is ordinary CMake, run at the end, so it can do what CMake can: more targets, generated sources, another language, `install()` rules, commands that run while the project is built. A library needs none of it, not even one that is [installed on your machine or prebuilt](dependencies.md#a-library-that-is-already-on-your-machine): write it in `mud.toml`.
+
+The build is isolated, so what `build.cmake` looks up on your machine is not found until `mud.toml` says that it may be:
+
+```toml
+[cmake]
+from-machine = ["Doxygen", "CUDAToolkit"]   # find_package
+variables-from-machine = ["NVCC"]           # find_program(NVCC nvcc), find_library, find_path
+pkg-config-from-machine = ["gtk4"]          # pkg_check_modules
+environment = ["BUILD_NUMBER"]              # $ENV{BUILD_NUMBER}
+```
+
+Or take the whole project out of isolation:
+
+```toml
+[cmake]
+from-machine = ["*"]
+```
+
+Then nothing is held back from `build.cmake`: it finds what CMake finds, with your own environment and the network. That includes `ExternalProject` and downloads. Your `[dependencies]` still come from `mud`. Each build says `not isolated` at its end.
+
+What it cannot change, since it runs last:
+
+- Ninja does the building, and there are two kinds of build, debug and release.
+- The compiler is chosen before: with `CC` and `CXX`, or `[cmake] toolchain`.
+- It reaches your own code. How a library is built is said in its entry in `mud.toml`.
+
+A project that needs even that can have a `CMakeLists.txt` of its own and still take its libraries from `mud`: [Existing CMake projects](adopting.md).
+
 ### Settings for `build.cmake`
 
 To give `build.cmake` a setting from `mud.toml`, use `[cmake] options`:
