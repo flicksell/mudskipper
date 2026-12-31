@@ -284,6 +284,31 @@ class MoveOver(MudTestCase):
                 self.assertIn("nothing in the project's build uses it",
                               self.mud("build", cwd=project, env=env).err)
 
+    def test_an_own_module_that_is_asked_twice(self):
+        """thrift: libevent's package leaves LIBEVENT_LIBRARIES, which thrift's own module looks for
+        and then marks as advanced, with policies of an old CMake."""
+        url, _ = self.lib_repo("mv-gull", tag="v0")
+        text = (self.tmp / "libs" / "mv-gull" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-gull", {"CMakeLists.txt": text.replace(
+            '"set(CMAKE_FIND', '"set(GULL_LIBRARIES Gull::gull)\\nset(GULL_INCLUDE_DIRS '
+                               '\\"\\${CMAKE_CURRENT_LIST_DIR}/../../../include\\")\\nset(CMAKE_FIND')})
+        self.registry({"gull": {"version": "2.8.2", "git": url, "rev": rev, "find": ["Gull"]}})
+        project = self.make_project("twice", {
+            "CMakeLists.txt": HEAD.replace("3.20", "3.16") +
+                              "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(Gull QUIET)\nfind_package(Gull REQUIRED)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${GULL_LIBRARIES})\n"
+                              "target_include_directories(app PRIVATE ${GULL_INCLUDE_DIRS})\n",
+            "FindGull.cmake": "find_path(GULL_INCLUDE_DIRS gull_mix.h PATH_SUFFIXES BIRDS2)\n"
+                              "find_library(GULL_LIBRARIES NAMES gull)\n"
+                              "if(GULL_LIBRARIES AND GULL_INCLUDE_DIRS)\n  set(Gull_FOUND TRUE)\nelse()\n"
+                              "  set(Gull_FOUND FALSE)\nendif()\n"
+                              "mark_as_advanced(GULL_LIBRARIES GULL_INCLUDE_DIRS)\n",
+            "main.cpp": 'extern "C" {\n#include <gull_mix.h>\n}\nint main() { return gull_origin() == 0; }\n'})
+        self.assertOk(self.mud("add", "gull", cwd=project))
+        self.assertOk(self.mud("run", cwd=project))
+        self.assertRunsAgain(project, "")
+
     def test_a_package_that_a_folder_of_the_project_looks_up_for_itself(self):
         """Its targets are not seen from the top-level folder (zeal, coturn)."""
         env = self.gadget()
