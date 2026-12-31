@@ -4152,7 +4152,7 @@ if(_mud_record OR _mud_lacks)
       endif()
     endif()
     if(_mud_in_lookup EQUAL 0 AND NOT _mud_var MATCHES "^_?CMAKE_" AND
-        NOT _mud_var MATCHES "^pkgcfg_lib_" AND
+        NOT _mud_var MATCHES "^(pkgcfg_lib_|MUD_FOUND_)" AND
         ("${${_mud_var}}" STREQUAL "" OR "${${_mud_var}}" MATCHES "-NOTFOUND$"))
       cmake_path(IS_PREFIX CMAKE_ROOT "${CMAKE_CURRENT_LIST_FILE}" NORMALIZE _mud_cmake_own)
       if(NOT _mud_cmake_own)

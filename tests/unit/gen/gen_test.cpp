@@ -176,7 +176,8 @@ TEST_CASE("a workspace: one project(), and a part for each member") {
   app.tests = {test};
   app.script = "build.cmake";
   const mud::Generated generated =
-      mud::generate_workspace({lib, {".", app, {"hdr::hdr"}, {"check::check"}}}, {{"fmt"}});
+      mud::generate_workspace({lib, {".", app, {"hdr::hdr"}, {"check::check"}}},
+                              {{{"fmt"}}, {}, {}});
   REQUIRE(generated.files.size() == 4);
 
   const std::string& root = generated.files.at("CMakeLists.txt");

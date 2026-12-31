@@ -744,6 +744,54 @@ std::map<std::string, Pin> read_vendor(const Section& spec) {
   return out;
 }
 
+// `targets`, `find` and `components` of an entry; empty when not set.
+std::vector<std::string> read_targets(const Section& spec) {
+  return spec.strings("targets", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      spec.ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
+    } else if (item.find("$<") != std::string::npos) {
+      spec.ctx.fail(where,
+               spec.name_of("targets") +
+                   " contains `$<`, which CMake would read as a generator expression: " +
+                   ticked(one_line(item)));
+    } else if (!valid_cmake_target_name(item)) {
+      spec.ctx.fail(where,
+               spec.name_of("targets") + " has an invalid target name: " + ticked(one_line(item)),
+               "a target name starts with a letter, digit or `_` and continues with letters, "
+               "digits, `_`, `.`, `+`, `-` or `::`");
+    }
+  })
+      .value_or(std::vector<std::string>());
+}
+
+std::vector<std::string> read_find(const Section& spec) {
+  return spec.strings("find", [&](const Region& where, std::string& item) {
+    if (item.empty()) {
+      spec.ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
+    } else if (!valid_cmake_package_name(item)) {
+      spec.ctx.fail(where,
+               spec.name_of("find") + " has an invalid CMake package name: " +
+                   ticked(one_line(item)),
+               "a CMake package name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
+  })
+      .value_or(std::vector<std::string>());
+}
+
+std::vector<std::string> read_components(const Section& spec) {
+  return spec.strings("components", [&](const Region& where, std::string& item) {
+    if (!valid_cmake_package_name(item)) {
+      spec.ctx.fail(where,
+               spec.name_of("components") + " has an invalid component name: " +
+                   ticked(one_line(item)),
+               "a component name starts with a letter, digit or `_` and continues with "
+               "letters, digits, `_`, `.`, `+` or `-`");
+    }
+  })
+      .value_or(std::vector<std::string>());
+}
+
 // The settings of a dependency entry `spec`: its own keys (`top` null), or those of its
 // `[linux]`, `[macos]` or `[windows]` table, where `top` is the entry's own settings and `find`
 // is refused.
@@ -768,22 +816,7 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
   settings.options =
       spec.text_options("options", Section::ReservedCheck::dep_option, "option",
                         &settings.unset_options);
-  const auto targets = spec.strings("targets", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, spec.name_of("targets") + " must not contain an empty name");
-    } else if (item.find("$<") != std::string::npos) {
-      ctx.fail(where,
-               spec.name_of("targets") +
-                   " contains `$<`, which CMake would read as a generator expression: " +
-                   ticked(one_line(item)));
-    } else if (!valid_cmake_target_name(item)) {
-      ctx.fail(where,
-               spec.name_of("targets") + " has an invalid target name: " + ticked(one_line(item)),
-               "a target name starts with a letter, digit or `_` and continues with letters, "
-               "digits, `_`, `.`, `+`, `-` or `::`");
-    }
-  });
-  if (targets) settings.targets = *targets;
+  settings.targets = read_targets(spec);
   settings.cpp = spec.standard("cpp", cpp_standards);
 
   if (auto subdir = spec.string("subdir")) {
@@ -795,29 +828,8 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
     }
   }
 
-  const auto find = spec.strings("find", [&](const Region& where, std::string& item) {
-    if (item.empty()) {
-      ctx.fail(where, spec.name_of("find") + " must not contain an empty name");
-    } else if (!valid_cmake_package_name(item)) {
-      ctx.fail(where,
-               spec.name_of("find") + " has an invalid CMake package name: " +
-                   ticked(one_line(item)),
-               "a CMake package name starts with a letter, digit or `_` and continues with "
-               "letters, digits, `_`, `.`, `+` or `-`");
-    }
-  });
-  if (find) settings.find = *find;
-
-  const auto components = spec.strings("components", [&](const Region& where, std::string& item) {
-    if (!valid_cmake_package_name(item)) {
-      ctx.fail(where,
-               spec.name_of("components") + " has an invalid component name: " +
-                   ticked(one_line(item)),
-               "a component name starts with a letter, digit or `_` and continues with "
-               "letters, digits, `_`, `.`, `+` or `-`");
-    }
-  });
-  if (components) settings.components = *components;
+  settings.find = read_find(spec);
+  settings.components = read_components(spec);
 
   const auto module_only =
       spec.strings("module-only", [&](const Region& where, std::string& item) {
@@ -947,7 +959,8 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   const bool has_path = spec.has("path");
   if (has_git + has_url + has_path > 1) {
     ctx.fail(value.source(),
-             parent.name_of(dep.name) + " takes only one of `git`, `url` and `path`");
+             parent.name_of(dep.name) +
+                 " takes only one of `git`, `url`, `path` and `from-machine`");
     return dep;
   }
 
@@ -1000,6 +1013,12 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                  spec.name_of("path") +
                      " contains `$<`, which CMake would read as a generator expression: " +
                      ticked(one_line(*path)));
+      } else if (path->starts_with("$env{")) {
+        ctx.fail(spec.at("path"),
+                 spec.name_of("path") + " may start with `$env{NAME}` for a prebuilt library only: " +
+                     ticked(one_line(*path)),
+                 "name the files of a prebuilt library in `libs`; one that mud builds needs the "
+                 "folder itself, a git repository or an archive");
       } else {
         dep.source = PathSource{*path};
       }
@@ -1041,25 +1060,6 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   return dep;
 }
 
-// [dependencies], [dev-dependencies] or [overrides], sorted by name.
-std::vector<Dependency> read_dependencies(const Section& top, std::string_view key) {
-  std::vector<Dependency> deps;
-  const auto section = top.child(key);
-  if (!section) return deps;
-  for (auto&& [name, value] : section->table) {
-    deps.push_back(read_dependency(*section, name, value));
-  }
-  std::sort(deps.begin(), deps.end(),
-            [](const Dependency& a, const Dependency& b) { return a.name < b.name; });
-  return deps;
-}
-
-// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$, optionally followed by one '*'.
-bool valid_machine_pattern(std::string_view pattern) {
-  if (pattern.ends_with('*')) pattern.remove_suffix(1);
-  return valid_cmake_package_name(pattern);
-}
-
 // `cmake.toolchain`: a relative path inside the project, an absolute path, or `$env{NAME}`
 // followed by nothing or by `/` and a path. Empty when it is valid, else what is wrong.
 std::string toolchain_problem(std::string_view text) {
@@ -1089,6 +1089,266 @@ std::string toolchain_problem(std::string_view text) {
   return normalize_path(path);
 }
 
+// ------------------------------------------------------------ libraries mud does not build
+
+// The keys that make an entry one of a library that mud does not build, but for `from-machine`.
+constexpr std::string_view unbuilt_keys[] = {"pkg-config", "libs", "debug-libs", "include"};
+
+// Whether the entry `table` is one: by its own keys, or those of one of its systems.
+bool is_unbuilt(const toml::table& table) {
+  const auto has = [](const toml::table& keys) {
+    return std::ranges::any_of(unbuilt_keys,
+                               [&](std::string_view key) { return keys.contains(key); });
+  };
+  return table.contains("from-machine") || has(table) ||
+         std::ranges::any_of(system_names, [&](std::string_view system) {
+           const toml::node* node = table.get(system);
+           return node != nullptr && node->is_table() && has(*node->as_table());
+         });
+}
+
+// What is wrong with `file` as one of `libs` beside a `path`, by its ending, or an empty string.
+std::string library_file_problem(std::string_view file) {
+  const std::string name = ascii_lower(file.substr(file.rfind('/') + 1));
+  for (const std::string_view ending : {".a", ".so", ".dylib", ".tbd", ".lib", ".dll", ".framework"}) {
+    if (name.ends_with(ending) && name.size() > ending.size()) return {};
+  }
+  const std::size_t so = name.find(".so.");
+  if (so != std::string::npos && so > 0 &&
+      all_of(std::string_view(name).substr(so + 4), [](char c) { return is_digit(c) || c == '.'; })) {
+    return {};
+  }
+  return "is no library: " + ticked(one_line(file));
+}
+
+// `libs` or `debug-libs`: files relative to `path`, or names.
+std::optional<std::vector<std::string>> read_libs(const Section& spec, std::string_view key,
+                                                  bool files) {
+  return spec.strings(key, [&](const Region& where, std::string& item) {
+    if (!files) {
+      if (item.find_first_of("/\\") != std::string::npos) {
+        spec.ctx.fail(where, spec.name_of(key) + " names a file: " + ticked(one_line(item)),
+                      "with `from-machine` it takes names, such as \"ws2_32\"; for files, give their "
+                      "folder as `path` in place of `from-machine`");
+      } else if (!valid_cmake_package_name(item)) {
+        spec.ctx.fail(where, spec.name_of(key) + " has an invalid library name: " +
+                                 ticked(one_line(item)),
+                      "write the name without `-l`, such as \"ws2_32\" or \"Metal\"");
+      }
+      return;
+    }
+    const std::string written = item;
+    std::string problem = item.find("$<") != std::string::npos
+                              ? "contains `$<`, which CMake would read as a generator expression"
+                              : normalize_path(item);
+    if (problem.ends_with("the project")) {
+      problem.replace(problem.size() - 11, 11, "`path`");
+    }
+    if (!problem.empty()) {
+      spec.ctx.fail(where, spec.name_of(key) + " " + problem +
+                               (written.empty() ? "" : ": " + ticked(one_line(written))));
+    } else if (key != "include" && !(problem = library_file_problem(item)).empty()) {
+      spec.ctx.fail(where, spec.name_of(key) + " " + problem,
+                    "it takes .a, .so, .dylib, .tbd, .lib and .dll files and .framework folders");
+    }
+  });
+}
+
+// Lays the keys of `spec`, the entry itself or the table of one of its systems, over `out`.
+void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
+  Context& ctx = spec.ctx;
+  const bool files = !out.path.empty();
+  const auto refuse = [&](std::string_view key, std::string why, std::string help) {
+    ctx.fail(spec.at(key), spec.name_of(key) + " " + std::move(why), std::move(help));
+  };
+  for (auto&& [key, value] : spec.table) {
+    (void)value;
+    const std::string_view name = key.str();
+    const bool either = name == "libs";
+    const bool of_files = name == "debug-libs" || name == "include";
+    const bool of_machine = name == "pkg-config" || name == "components" || name == "targets" ||
+                            (!of_system && (name == "find" || name == "find-variables"));
+    if (either || (files ? of_files : of_machine)) continue;
+    if (!of_system && (name == "from-machine" || name == "path" ||
+                       std::ranges::find(system_names, name) != std::end(system_names))) {
+      continue;
+    }
+    if (of_files || of_machine) {
+      refuse(name, files ? "cannot be used with `path`" : "needs a `path`",
+             files ? "a prebuilt library is the files that `libs` and `include` name"
+                   : "it names files of a prebuilt library; one of the machine is found by its name");
+    } else if (of_system && (name == "find" || name == "find-variables")) {
+      refuse(name, "cannot be set for one system", "write it in the entry itself");
+    } else {
+      static constexpr Keys built = {"version", "git", "tag", "rev", "branch", "url", "sha256",
+                                     "options", "cpp", "subdir", "module-only", "aliases", "vendor",
+                                     "build", "deps", "sources", "commands", "submodules", "trim"};
+      if (std::ranges::find(built, name) != built.end()) {
+        refuse(name, std::string("says how ") + std::string(names::tool) +
+                         " builds a library, and this one is not built",
+               "remove it, or remove " +
+                   std::string(files ? "`libs` and `include`" : "`from-machine`") + " to have " +
+                   std::string(names::tool) + " build the library");
+      }
+    }
+  }
+  spec.check_keys({"from-machine", "path", "find", "find-variables", "components", "targets",
+                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows"},
+                  {"features", "default-features"});
+  if (ctx.error) return;
+
+  int ways = 0;
+  for (const std::string_view key : {"find", "pkg-config", "libs"}) ways += spec.has(key);
+  if (ways > 1) {
+    ctx.fail(spec.table.source(), spec.header + " takes only one of `find`, `pkg-config` and `libs`",
+             "each says where the library is");
+  }
+  if (ways > 0) { // it takes the place of what the entry itself says
+    out.find.clear();
+    out.pkg_config.clear();
+    out.libs.clear();
+    if (spec.has("libs")) out.debug_libs.reset();
+  }
+  if (auto find = read_find(spec); !find.empty()) out.find = std::move(find);
+  if (auto components = read_components(spec); !components.empty()) {
+    out.components = std::move(components);
+  }
+  if (auto targets = read_targets(spec); !targets.empty()) out.targets = std::move(targets);
+  if (spec.has("find-variables")) {
+    out.find_variables =
+        spec.text_options("find-variables", Section::ReservedCheck::find_variable, "variable");
+  }
+  if (auto modules = spec.strings("pkg-config", [&](const Region& where, std::string& item) {
+        if (!valid_cmake_package_name(item)) {
+          ctx.fail(where, spec.name_of("pkg-config") + " has an invalid module name: " +
+                              ticked(one_line(item)),
+                   "write the name `pkg-config --exists` takes, such as \"gtk4\"");
+        }
+      })) {
+    out.pkg_config = std::move(*modules);
+  }
+  if (auto libs = read_libs(spec, "libs", files)) out.libs = std::move(*libs);
+  if (auto libs = read_libs(spec, "debug-libs", files)) out.debug_libs = std::move(*libs);
+  if (auto include = read_libs(spec, "include", true)) out.include = std::move(*include);
+}
+
+// The entry `key` of `parent`, for which is_unbuilt holds (manifest.md, "Libraries that `mud` does
+// not build").
+Unbuilt read_unbuilt(const Section& parent, const toml::key& key) {
+  Context& ctx = parent.ctx;
+  Unbuilt out;
+  out.name = key.str();
+  out.dev = parent.path == "dev-dependencies";
+  const Section spec = *parent.child(out.name);
+  if (!is_package_name(out.name)) {
+    ctx.fail(key.source(), "invalid dependency name " + ticked(out.name) + " in " + parent.header,
+             "a dependency name starts with a lower-case letter or a digit and continues with "
+             "lower-case letters, digits, `_`, `.`, `+` or `-`");
+    return out;
+  }
+  if (parent.path == "overrides") {
+    ctx.fail(key.source(),
+             ticked(out.name) + " in [overrides] is a library that " + std::string(names::tool) +
+                 " does not build",
+             "[overrides] says how a library that others need is built; what your own code uses "
+             "goes into [dependencies]");
+    return out;
+  }
+  const bool machine = spec.has("from-machine");
+  if (machine) {
+    if (const auto value = spec.boolean("from-machine"); value && !*value) {
+      ctx.fail(spec.at("from-machine"), spec.name_of("from-machine") + " can only be `true`",
+               "leave it out to have " + std::string(names::tool) + " build the library");
+    }
+  }
+  int sources = 0;
+  for (const std::string_view source : {"git", "url", "path", "from-machine"}) {
+    sources += spec.has(source);
+  }
+  if (sources > 1) {
+    ctx.fail(spec.table.source(), parent.name_of(out.name) +
+                                      " takes only one of `git`, `url`, `path` and `from-machine`");
+    return out;
+  }
+  if (spec.has("path")) {
+    if (auto path = spec.text("path")) {
+      std::string problem;
+      if (path->starts_with("$env{")) {
+        problem = toolchain_problem(*path);
+      } else if (path->find('\\') != std::string::npos) {
+        problem = "must use `/` as the separator";
+      } else if (path->find("$<") != std::string::npos) {
+        problem = "contains `$<`, which CMake would read as a generator expression";
+      }
+      if (!problem.empty()) {
+        ctx.fail(spec.at("path"),
+                 spec.name_of("path") + " " + problem + ": " + ticked(one_line(*path)));
+      }
+      out.path = std::move(*path);
+    }
+  } else if (!machine) {
+    ctx.fail(spec.table.source(),
+             parent.name_of(out.name) + " names a library that is built already, and not where it is",
+             "give the folder of its files as `path`, or write `from-machine = true` for one that is "
+             "installed on this machine");
+  }
+  if (ctx.error) return out;
+  read_unbuilt_keys(spec, false, out);
+
+  // Each system's table is laid over what the entry itself says, and all of them are checked.
+  const Unbuilt top = out;
+  const auto placed = [](const Unbuilt& entry, const Section& written) {
+    return !entry.find.empty() || !entry.pkg_config.empty() || !entry.libs.empty() ||
+           written.has("libs");
+  };
+  const bool anywhere = placed(top, spec);
+  std::vector<std::string> systems;
+  bool here = false;
+  for (const std::string_view system : system_names) {
+    const auto table = spec.child(system);
+    if (!table) continue;
+    Unbuilt on = top;
+    read_unbuilt_keys(*table, true, on);
+    if (placed(on, *table) || table->has("include")) {
+      systems.emplace_back(system);
+      here = here || system == ctx.system;
+    }
+    if (system == ctx.system) out = std::move(on);
+  }
+  if (!anywhere && !systems.empty() && !here) out.only_on = std::move(systems);
+  if (ctx.error || !out.only_on.empty()) return out;
+  if (!out.path.empty() && out.libs.empty() && out.debug_libs) {
+    ctx.fail(spec.table.source(), parent.name_of(out.name) + " has `debug-libs` and no `libs`",
+             "`libs` are what `--release` links; without `debug-libs`, both builds do");
+  }
+  return out;
+}
+
+// [dependencies], [dev-dependencies] or [overrides], sorted by name. The libraries that mud does not
+// build go into `unbuilt`.
+std::vector<Dependency> read_dependencies(const Section& top, std::string_view key,
+                                          std::vector<Unbuilt>& unbuilt) {
+  std::vector<Dependency> deps;
+  const auto section = top.child(key);
+  if (!section) return deps;
+  for (auto&& [name, value] : section->table) {
+    if (value.is_table() && is_unbuilt(*value.as_table())) {
+      unbuilt.push_back(read_unbuilt(*section, name));
+    } else {
+      deps.push_back(read_dependency(*section, name, value));
+    }
+  }
+  std::sort(deps.begin(), deps.end(),
+            [](const Dependency& a, const Dependency& b) { return a.name < b.name; });
+  return deps;
+}
+
+// ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$, optionally followed by one '*'.
+bool valid_machine_pattern(std::string_view pattern) {
+  if (pattern.ends_with('*')) pattern.remove_suffix(1);
+  return valid_cmake_package_name(pattern);
+}
+
 // A CMake variable name, ending in '*' or not.
 bool valid_variable_pattern(std::string_view pattern) {
   if (pattern.ends_with('*')) pattern.remove_suffix(1);
@@ -1096,8 +1356,8 @@ bool valid_variable_pattern(std::string_view pattern) {
          all_of(pattern, [](char c) { return is_alnum(c) || c == '_'; });
 }
 
-// [cmake] from-machine, pkg-config-from-machine, variables-from-machine and toolchain
-// (docs/adopting.md).
+// [cmake] from-machine, pkg-config-from-machine, variables-from-machine, environment and toolchain
+// (docs/adopting.md; generated-cmake.md, "What `build.cmake` may do").
 void read_adoption(const Section& cmake, Manifest& manifest) {
   Context& ctx = cmake.ctx;
   struct List {
@@ -1269,7 +1529,7 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
                "[" + std::string(key.str()) + "] needs [package], which this workspace root lacks",
                "put it in the mud.toml of a member, or make the root a package with [package]");
     }
-    manifest.overrides = read_dependencies(top, "overrides");
+    manifest.overrides = read_dependencies(top, "overrides", manifest.unbuilt);
     return manifest;
   }
   if (!top.has("package")) ctx.fail(Region{}, "missing required table [package]");
@@ -1279,29 +1539,43 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
   manifest.bins = read_exes(top, "bin");
   manifest.tests = read_exes(top, "test");
 
-  manifest.dependencies = read_dependencies(top, "dependencies");
-  manifest.dev_dependencies = read_dependencies(top, "dev-dependencies");
+  // The names in one of the tables, sorted, whoever builds the library.
+  const auto names_in = [&](std::string_view key) {
+    std::vector<std::string> names;
+    const toml::node* node = root.get(key);
+    if (node != nullptr && node->is_table()) {
+      for (auto&& [name, value] : *node->as_table()) {
+        (void)value;
+        names.emplace_back(name.str());
+      }
+    }
+    std::ranges::sort(names);
+    return names;
+  };
+  manifest.dependencies = read_dependencies(top, "dependencies", manifest.unbuilt);
+  manifest.dev_dependencies = read_dependencies(top, "dev-dependencies", manifest.unbuilt);
   if (const auto dev = top.child("dev-dependencies")) {
-    for (const Dependency& dep : manifest.dependencies) {
-      if (!dev->has(dep.name)) continue;
+    for (const std::string& name : names_in("dependencies")) {
+      if (!dev->has(name)) continue;
       ctx.fail(
-          dev->at(dep.name),
-          "dependency " + ticked(dep.name) + " is in both [dependencies] and [dev-dependencies]",
+          dev->at(name),
+          "dependency " + ticked(name) + " is in both [dependencies] and [dev-dependencies]",
           "keep it in [dependencies] only: tests link those too");
     }
   }
-  manifest.overrides = read_dependencies(top, "overrides");
+  manifest.overrides = read_dependencies(top, "overrides", manifest.unbuilt);
   if (const auto overrides = top.child("overrides")) {
-    for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
-      for (const Dependency& dep : *deps) {
-        if (!overrides->has(dep.name)) continue;
-        ctx.fail(overrides->at(dep.name),
-                 ticked(dep.name) + " is in both [overrides] and [" +
-                     (deps == &manifest.dependencies ? "dependencies" : "dev-dependencies") + "]",
+    for (const std::string_view table : {"dependencies", "dev-dependencies"}) {
+      for (const std::string& name : names_in(table)) {
+        if (!overrides->has(name)) continue;
+        ctx.fail(overrides->at(name),
+                 ticked(name) + " is in both [overrides] and [" + std::string(table) + "]",
                  "put its settings on the dependency itself and remove it from [overrides]");
       }
     }
   }
+
+  std::ranges::sort(manifest.unbuilt, {}, &Unbuilt::name);
 
   // Two dependencies must not claim the same CMake package name (case-insensitive).
   if (!ctx.error) {
@@ -1315,21 +1589,19 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
                      " both claim CMake package name " + ticked(one_line(cmake_name)));
       }
     };
-    const auto check_claims = [&](std::string_view table_key,
-                                  const std::vector<Dependency>& deps) {
+    const auto check_claims = [&](std::string_view table_key) {
       const toml::node* table_node = top.table.get(table_key);
       if (!table_node || !table_node->is_table()) return;
       const toml::table& tbl = *table_node->as_table();
-      for (const Dependency& dep : deps) {
-        const toml::node* dep_node = tbl.get(dep.name);
-        if (!dep_node) continue;
-        claim(dep.name, dep.name, dep_node->source());
+      for (const std::string& name : names_in(table_key)) {
+        const toml::node* dep_node = tbl.get(name);
+        claim(name, name, dep_node->source());
         if (const toml::table* dep_table = dep_node->as_table()) {
           if (const toml::node* find_node = dep_table->get("find")) {
             if (const toml::array* find_arr = find_node->as_array()) {
               for (const toml::node& elem : *find_arr) {
                 if (const auto* s = elem.as_string()) {
-                  if (!s->get().empty()) claim(dep.name, s->get(), elem.source());
+                  if (!s->get().empty()) claim(name, s->get(), elem.source());
                 }
               }
             }
@@ -1337,9 +1609,9 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
         }
       }
     };
-    check_claims("dependencies", manifest.dependencies);
-    check_claims("dev-dependencies", manifest.dev_dependencies);
-    check_claims("overrides", manifest.overrides);
+    for (const std::string_view table : {"dependencies", "dev-dependencies", "overrides"}) {
+      check_claims(table);
+    }
   }
 
   if (const auto cmake = top.child("cmake")) {
@@ -1375,12 +1647,6 @@ Manifest read_manifest(Context& ctx, const toml::table& root) {
         ctx.fail(cmake->at("conventions"), "`cmake.conventions` needs `cmake.root`");
       }
       manifest.conventions = *conventions;
-    }
-    for (const char* key :
-         {"from-machine", "pkg-config-from-machine", "variables-from-machine", "environment"}) {
-      if (cmake->has(key) && !manifest.root) {
-        ctx.fail(cmake->at(key), "`cmake." + std::string(key) + "` needs `cmake.root`");
-      }
     }
   }
   if (!ctx.error) check_machine_names(top, manifest);

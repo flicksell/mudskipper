@@ -218,7 +218,8 @@ project_cmake_files(const std::filesystem::path& project_root);
 void project_files_changed();
 
 // A lookup of the project's own CMake: not one nested in another lookup, nor one of a
-// FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart.
+// FetchContent source's (in a `_deps` folder of the build folder), which mud builds apart, nor one
+// that mud makes for the dependencies (mud-deps.cmake).
 bool own_lookup(const Request& request);
 
 // A build tool of the allowlist that an isolated build finds as well: one in a folder

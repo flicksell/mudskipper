@@ -17,6 +17,7 @@
 
 #include "deps/downloads.hpp"
 #include "driver/driver.hpp"
+#include "gen/gen.hpp"
 #include "intercept/intercept.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
@@ -325,7 +326,9 @@ const std::vector<fs::path>& project_cmake_files(const fs::path& project_root) {
 }
 
 bool own_lookup(const Request& request) {
-  return request.depth == 0 && !has_component(fs::path(request.from), "_deps");
+  const fs::path from(request.from);
+  return request.depth == 0 && !has_component(from, "_deps") &&
+         from.filename() != names::deps_file; // mud's own, for the dependencies
 }
 
 bool tool_from_platform(const Request& request) {
@@ -455,7 +458,10 @@ Result<void> record_open_finds(const fs::path& build_dir, const fs::path& projec
   std::vector<std::pair<std::string, std::string>> machine;
   std::vector<MissingFind> missing;
   for (const LoggedFind& find : logged_finds(log)) {
-    if (find.variable.starts_with("CMAKE_") || find.variable.starts_with("_CMAKE_")) continue;
+    if (find.variable.starts_with("CMAKE_") || find.variable.starts_with("_CMAKE_") ||
+        find.variable.starts_with(machine_library_prefix)) {
+      continue;
+    }
     if (find.found.empty()) {
       missing.push_back({find.kind, find.variable, find.names});
     } else if (place_of(root, find.found).machine && !platform_result(find, platform, roots)) {

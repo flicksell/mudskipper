@@ -51,6 +51,30 @@ struct Dependency {
   std::vector<std::pair<std::string, std::string>> asked = {};
 };
 
+// An entry of [dependencies] or [dev-dependencies] for a library that mud does not build
+// (manifest.md, "Libraries that `mud` does not build"): one installed on this machine
+// (`from-machine`), or, with a `path`, prebuilt files. In no other list of the manifest, so that
+// nothing that pins, builds or stores a library sees it.
+struct Unbuilt {
+  std::string name;
+  bool dev = false;
+  std::string path; // as written; it may start with `$env{NAME}`. Empty: `from-machine`
+  // What applies on one system. Of a machine library at most one of `find`, `pkg_config` and
+  // `libs` is set; none: the index says how it is found.
+  std::vector<std::string> find;
+  std::vector<std::string> components;
+  std::vector<std::string> targets;
+  std::map<std::string, std::string> find_variables;
+  std::vector<std::string> pkg_config;
+  std::vector<std::string> libs; // names; with `path`, files relative to it
+  std::optional<std::vector<std::string>> debug_libs; // in `dev`, in place of `libs`
+  std::optional<std::vector<std::string>> include;
+  // The systems whose tables alone say where it is, when this one is not among them: the entry is
+  // then not used here.
+  std::vector<std::string> only_on;
+  bool operator==(const Unbuilt&) const = default;
+};
+
 enum class LibType { static_lib, shared_lib, header_only };
 enum class Warnings { none, standard, all }; // "none" | "default" | "all"
 
@@ -106,6 +130,7 @@ struct Manifest {
   // [overrides]: entries of the same form that settle a package wherever the dependency graph
   // needs it, without making it a dependency. Sorted by name; no name is also in the two above.
   std::vector<Dependency> overrides;
+  std::vector<Unbuilt> unbuilt; // of both dependency tables, sorted by name
 
   // [cmake]
   std::map<std::string, OptionValue> cmake_options;
@@ -114,8 +139,9 @@ struct Manifest {
   // whether the layout conventions apply. `conventions` is true only with `root`.
   std::optional<std::string> root;
   bool conventions = false;
-  // Adoption (docs/adopting.md): CMake package names and pkg-config modules that are left to
-  // CMake's own search of the machine, as without mud, until they are moved to [dependencies].
+  // CMake package names and pkg-config modules that the project's own CMake (build.cmake, or its
+  // CMakeLists.txt until they are moved to [dependencies], docs/adopting.md) finds with CMake's own
+  // search of the machine, as without mud.
   // An entry may end in '*', which stands for any ending; "*" alone, for every package: see
   // is_open. In manifest order.
   std::vector<std::string> from_machine;
@@ -146,6 +172,14 @@ bool machine_pattern_matches(std::string_view pattern, std::string_view name);
 Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& project_root,
                                                 std::string_view toolchain);
 
+// The same for any path that may start with `$env{NAME}`: the text with the variable's value, or the
+// name of the variable when it is not set.
+struct EnvPath {
+  std::string text;
+  std::string unset;
+};
+EnvPath expand_env_path(std::string_view path);
+
 // `file_name` is used in error messages only. Errors carry exit_usage. Every system's settings
 // of a dependency are checked; it holds those that apply on `system`.
 Result<Manifest> parse_manifest(std::string_view toml_text, std::string_view file_name,
@@ -168,6 +202,8 @@ std::string generated_variable_help(const Manifest& manifest, std::string_view n
 Result<std::string> with_dependency(std::string_view toml_text, bool dev,
                                     const Dependency& dependency);
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name);
+// The same for a library that is installed on the machine, of which only `pkg_config` is written.
+Result<std::string> with_machine_library(std::string_view toml_text, const Unbuilt& library);
 
 // The manifest text with the entries in `names` removed from the array `cmake.<key>`
 // (`from-machine` or `pkg-config-from-machine`). Every other byte is unchanged. An entry that is

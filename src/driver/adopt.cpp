@@ -151,7 +151,7 @@ std::vector<FoundModule> found_modules(const fs::path& build_dir) {
     }
   }
   for (const auto& [key, name] : names) {
-    if (name.empty()) continue;
+    if (name.empty() || key.starts_with("MUD_MODULE_")) continue; // mud-machine.cmake's own
     const auto prefix = prefixes.find(key);
     const auto library = asked.find(key + "=" + name);
     FoundModule module{name, prefix == prefixes.end() ? "" : prefix->second,
@@ -391,6 +391,7 @@ std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>&
                            request.answer == Request::Answer::tool) &&
                           !request.found);
     if (request.kind != Request::Kind::find_package || !refused) continue;
+    if (fs::path(request.from).filename() == names::deps_file) continue; // mud's own
     // A tool the machine lacks: one to install, never a package of the index.
     const auto kind = request.answer == Request::Answer::tool ? MissingLookup::Kind::tool
                                                               : MissingLookup::Kind::find_package;

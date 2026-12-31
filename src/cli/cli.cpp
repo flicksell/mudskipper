@@ -121,6 +121,7 @@ const std::vector<Flag>& flags() {
       {"--url", true, {"add"}},
       {"--sha256", true, {"add"}},
       {"--path", true, {"add"}},
+      {"--from-machine", false, {"add"}},
   };
   return all;
 }
@@ -152,6 +153,7 @@ struct Args {
   std::optional<std::string> url;
   std::optional<std::string> sha256;
   std::optional<std::string> path;
+  bool from_machine = false;
   int ref_flags = 0;
   std::vector<std::string> positional;   // what follows the command and is not a flag
   std::vector<std::string> program_args; // `run`: what follows `--`
@@ -315,6 +317,8 @@ Result<Args> parse(int argc, char** argv) {
       args.sha256 = value;
     } else if (name == "--path") {
       args.path = value;
+    } else if (name == "--from-machine") {
+      args.from_machine = true;
     }
   }
 
@@ -1117,6 +1121,18 @@ Result<int> execute(const Args& args) {
                                flag + (args.path ? " <folder>" : " <url>"));
       }
     }
+    if (args.from_machine) {
+      if (args.git || args.url || args.path) {
+        return usage_error("`--from-machine` says where a library comes from, and so does " +
+                           ticked(args.git ? "--git" : args.url ? "--url" : "--path"));
+      }
+      for (const std::string& name : args.positional) {
+        if (name.find('@') != std::string::npos) {
+          return usage_error("`--from-machine` takes the version that this machine has",
+                             "leave out " + ticked(name.substr(name.find('@'))));
+        }
+      }
+    }
     if (args.ref_flags > 1) {
       return usage_error("at most one of `--tag`, `--branch` and `--rev` may be used");
     }
@@ -1237,6 +1253,7 @@ Result<int> execute(const Args& args) {
       AddEntry entry;
       entry.name = name;
       entry.dev = args.dev;
+      entry.from_machine = args.from_machine;
       if (args.git) {
         entry.git = *args.git;
         if (args.tag) {
@@ -1259,7 +1276,7 @@ Result<int> execute(const Args& args) {
           return usage_error("`--path` needs a folder");
         }
         entry.path = (cwd / *args.path).lexically_normal(); // as the user's shell meant it
-      } else if (workspace != nullptr) {
+      } else if (workspace != nullptr && !args.from_machine) {
         // The name of a member means that member, as in Cargo.
         if (const Member* named = workspace->find(name); named != nullptr && named != member) {
           entry.path = member_folder(*root, named->dir);
@@ -1270,7 +1287,7 @@ Result<int> execute(const Args& args) {
     // What has to move with them goes along in one step (wrapped.md, "Packages that move
     // together"). The last configure says what the project asks for.
     std::map<std::string, std::string> why;
-    if (workspace == nullptr && !args.git && !args.url && !args.path &&
+    if (workspace == nullptr && !args.git && !args.url && !args.path && !args.from_machine &&
         fs::is_regular_file(*root / "CMakeLists.txt", fs_ignored)) {
       for (const MovesAlong& other : packages_along(*root, args.positional)) {
         AddEntry entry;
@@ -1295,8 +1312,14 @@ Result<int> execute(const Args& args) {
     }
     for (const Added& one : added->entries) {
       const auto reason = why.find(one.name);
-      status("Adding", one.label + " to " + one.table +
+      status("Adding", one.label + (one.from_machine ? " from this machine" : "") + " to " + one.table +
+                           (one.in_place_of.empty() ? "" : ", in place of " + one.in_place_of) +
                            (reason == why.end() ? "" : ": " + reason->second));
+      if (!one.buildable.empty()) {
+        status("Note", ticked(tool + " add " + one.name) + " has " + tool + " build " + one.name + " " +
+                           one.buildable + " for this project instead, which is the same on every "
+                                           "machine");
+      }
       for (const auto& [key, name] : one.moved_from_machine) {
         status("Removing", name + " from [cmake] " + key + ": " + one.name + " answers it now");
       }
