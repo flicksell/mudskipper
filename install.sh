@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
 #
 # MUD_INSTALL_DIR   the folder to install into (default: ~/.local/bin)
-# MUD_DOWNLOAD_URL  the folder that holds the archives (default: the latest release); for one
+# MUD_DOWNLOAD_URL  the folder that holds the archives (default: the newest release); for one
 #                   release: https://github.com/flicksell/mudskipper/releases/download/<tag>
 #
 # Everything happens in main, called on the last line: a download cut short runs nothing.
@@ -28,7 +28,6 @@ sha256_of() {
 }
 
 main() {
-  base=${MUD_DOWNLOAD_URL:-https://github.com/flicksell/mudskipper/releases/latest/download}
   dir=${MUD_INSTALL_DIR:-$HOME/.local/bin}
 
   # One static binary for each Linux architecture; one universal binary for macOS.
@@ -50,6 +49,17 @@ main() {
   tmp=$(mktemp -d 2>/dev/null || mktemp -d -t mud-install)
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 1' HUP INT TERM
+
+  base=${MUD_DOWNLOAD_URL:-}
+  if [ -z "$base" ]; then
+    # Not GitHub's own releases/latest, which leaves pre-releases out.
+    newest=https://raw.githubusercontent.com/flicksell/mudskipper/main/.github/release/newest.txt
+    tag=$(curl -fsSL --proto-redir =https --retry 3 "$newest") || fail "cannot download $newest, which names the newest release"
+    case $tag in
+      v[0-9]*) base=https://github.com/flicksell/mudskipper/releases/download/$tag ;;
+      *) fail "$newest names no release" ;;
+    esac
+  fi
 
   say "downloading $base/$archive"
   curl -fsSL --proto-redir =https --retry 3 -o "$tmp/$archive" "$base/$archive" || fail "cannot download $base/$archive"

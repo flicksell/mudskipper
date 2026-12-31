@@ -1,0 +1,34 @@
+name: Newest release
+
+# Keeps .github/release/newest.txt on main at the newest published release, which is what the install
+# scripts install (docs/notes/release.md, "The newest release"). Once a day as well, so that a run
+# that failed or never started is made up for.
+on:
+  release:
+    types: [published, unpublished, deleted]
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: newest-release
+
+jobs:
+  newest:
+    name: Name the newest release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main # not the commit of the release
+          persist-credentials: false
+      - name: Write newest.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release/newest.py
