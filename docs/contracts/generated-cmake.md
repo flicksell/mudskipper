@@ -12,6 +12,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/CMakeLists.txt        the root CMake file, generated (native mode)
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
+  gen/mud-machine.cmake     what mud-deps.cmake calls for libraries mud does not build; only with some
   gen/member-<name>/        a member's part of a workspace (workspace.md)
   toolchain/<profile>.cmake the toolchain file (see toolchain.md)
   build/<profile>/          CMake's build directory. <profile> is "dev" or "release"
@@ -125,9 +126,27 @@ set(MUD_DEV_DEP_TARGETS "Catch2::Catch2")
 - Package and target names come from files a library installed, so they are quoted and escaped like any free-form value (rules 5 and 7).
 - An empty list is written as `""`.
 - Every imported target of every package looked up here is visible to `build.cmake`, which can link one that is not a default: `target_link_libraries(test_x PRIVATE GTest::gmock)`. Of a package looked up with components, only the targets those components bring are; a target of another component is named in the dependency's `targets`.
-- A `find_package` in `build.cmake` for anything outside the dependency graph and the allowlists is answered "not found", as it would be inside a library.
+- A `find_package` in `build.cmake` for anything outside the dependency graph and the allowlists is answered "not found", as it would be inside a library, unless mud.toml leaves it to the machine ("What `build.cmake` may do", below).
 
 *To be re-proven on Linux in milestone 1:* link order. The spike linked through the macOS linker, which does not care.
+
+### Libraries that `mud` does not build
+
+For an entry that is `from-machine` or prebuilt ([manifest.md](manifest.md), "Libraries that `mud` does not build") `mud-deps.cmake` includes `mud-machine.cmake`, which is the same text in every project, and calls one of its commands. Each makes the target `mud::<name>`, which is in the two lists after the store's:
+
+```cmake
+include("${CMAKE_CURRENT_LIST_DIR}/mud-machine.cmake")
+mud_machine_package("openssl" FIND "OpenSSL" "openssl" "OPENSSL" "Openssl" MODULES "openssl" KNOWN "OpenSSL::SSL" "OpenSSL::Crypto")
+mud_machine_modules("gtk" "gtk4")
+mud_machine_libraries("sockets" "ws2_32")
+mud_prebuilt("fmod" INCLUDE "include" LIBS "lib/libfmod.so")
+```
+
+- `mud_machine_package` is a macro that calls `find_package` for each name of `FIND` in turn, where the file is included, so that the variables the package sets are there for `build.cmake`. It then looks for the modules of `MODULES`, and chooses the targets.
+- The folder of a prebuilt library is absolute and differs between machines, so it is not in the file: the configure passes `-DMUD_PREBUILT_<name>=<folder>`.
+- For the lookups the hook is told what `[cmake] from-machine`, `pkg-config-from-machine` and `variables-from-machine` would tell it ([interception.md](interception.md), "Left to the machine"): the names of `FIND`, the modules, and the variables `MUD_FOUND_*`, in which the libraries are found.
+- What was found is written to `machine.txt` in the hook folder, a line for each library: its name, whether it is the platform's, its version and its files. What was not found, or gives no target to link, is written to `machine-error.txt`, and the configure stops; `mud` makes its error of that.
+- The files found are in `.mud/state.json` with what each was. When one is changed or gone, the project is configured again from an empty cache.
 
 ## Variables available to `build.cmake`
 
@@ -143,6 +162,26 @@ set(MUD_DEV_DEP_TARGETS "Catch2::Catch2")
 | `MUD_DEP_TARGETS` | The dependency targets every target links. Defined only with dependencies |
 | `MUD_DEV_DEP_TARGETS` | The dependency targets only tests link. Defined only with dependencies |
 | `MUD_AS_DEPENDENCY` | `TRUE` when the package is built as another project's dependency (below); not defined otherwise. Its executables and tests do not exist then, so a script that changes one guards that part with `if(NOT MUD_AS_DEPENDENCY)` |
+
+## What `build.cmake` may do
+
+`build.cmake` is the escape hatch: ordinary CMake, run at the end of the generated file. What an isolated build keeps from it, and what gives it back:
+
+| In `build.cmake` | Isolated | Given back by |
+|---|---|---|
+| `find_package` of a package that is no dependency | Not found | Its name in `[cmake] from-machine` |
+| `pkg_check_modules` of such a module | Not found | Its name in `pkg-config-from-machine` |
+| `find_library`, `find_path`, `find_file`, `find_program` | The platform's only | The variable's name in `variables-from-machine` |
+| `$ENV{NAME}`, and the environment of what the build runs | `mud`'s own few variables | `NAME` in `environment`, but for those that say where things are found |
+| A program that a command runs by its name | Those of `/usr/bin` and `/bin`; on Windows the user's `PATH` | `find_program` with its variable listed, and the path it gives |
+| `FetchContent` | Built by `mud`, pinned | nothing to give back |
+| `ExternalProject`, `file(DOWNLOAD)` without a hash | No network | `from-machine = ["*"]` |
+
+**`from-machine = ["*"]` gives all of it back**: the build is then an open one ([wrapped.md](wrapped.md), "Open and isolated builds"), configured and built in the user's own environment, with CMake's own search and the network. `[dependencies]` still come from the store. `Finished` ends with `not isolated`.
+
+`install()` rules, `add_custom_command`, more targets, `enable_language` and `add_subdirectory` work in both. What no setting changes, because the file runs after `project()` and the targets: the generator is Ninja; the build types are `Debug` and `Release`; the compiler is chosen before it (`CC` and `CXX`, or `[cmake] toolchain`); and it reaches the project's targets, never how a library of the store is built, which its entry in `mud.toml` says. A project that needs more than that writes its own `CMakeLists.txt` and names it in `[cmake] root`.
+
+In a workspace, which is configured once, the lists of all members count together, and `"*"` in one opens the whole build.
 
 ## `[build]` settings
 
