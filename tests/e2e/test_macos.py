@@ -305,7 +305,7 @@ class ObjectiveC(MudTestCase):
         self.assertIn("help: `src/length.mm` is not compiled, because it is Objective-C: add it in "
                       "build.cmake, with enable_language(OBJCXX) and target_sources()", res.err)
 
-        # As docs/platforms.md writes it.
+        # As docs/cross-compile.md writes it.
         (proj / "build.cmake").write_text(
             "enable_language(OBJCXX)\n"
             'target_sources(bin_app PRIVATE "${MUD_PROJECT_DIR}/src/length.mm")\n'

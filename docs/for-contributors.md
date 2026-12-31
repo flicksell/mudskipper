@@ -1,30 +1,8 @@
-# For contributors
+# Work on `mud` itself
 
-How to work on `mud` itself: the specification, the tests, the documentation site and the notes. To add a library to the index, see [Adding libraries to the index](contributing-to-index.md).
+This page is for people who want to change `mud`. To add a library, see [Add a library to the index](contributing-to-index.md).
 
-## Contracts
-
-The specification of `mud` is in `docs/contracts/`. The code follows it: when behaviour changes, change the contract first.
-
-| Contract | Specifies |
-|---|---|
-| [Overview](contracts/README.md) | The modules and the rules for code |
-| [Manifest](contracts/manifest.md) | `mud.toml`, folder layout, targets |
-| [Command line](contracts/cli.md) | Commands, output, exit codes, environment variables |
-| [Workspaces](contracts/workspace.md) | Several packages in one build |
-| [Lockfile](contracts/lockfile.md) | `mud.lock` and what is checked in it |
-| [Library index](contracts/index.md) | `index/`, how layers of settings combine, `mud-package.toml` |
-| [Build backends](contracts/backends.md) | `sources` and `commands` recipes |
-| [Store](contracts/store.md) | The per-user folder, sources, build keys, locks |
-| [Toolchain](contracts/toolchain.md) | Compiler detection, build profile, environment |
-| [Dependency interception](contracts/interception.md) | How lookups are answered, trimming, leak checks |
-| [Existing CMake projects](contracts/wrapped.md) | Open and isolated builds, `FetchContent`, `mud init` |
-| [Generated CMake](contracts/generated-cmake.md) | `.mud/` and the files in it |
-| [Testing](contracts/testing.md) | The kinds of tests and their rules |
-
-## Running the tests
-
-Build `mud` and `mud_unit`, then run unit, golden, and end-to-end tests through CTest:
+## Build it and run the tests
 
 ```sh
 cmake -S . -B build -G Ninja
@@ -32,32 +10,54 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Useful test options:
+Some shorter ways:
 
-- Run end-to-end tests in parallel: `python3 tests/e2e/run.py --mud build/mud --jobs 0`
-- Run the unit tests in parallel: `python3 tests/unit/run.py build/mud_unit`
-- Run one e2e file: `python3 tests/e2e/run.py --mud build/mud --file test_deps_cli.py`
-- Update golden test outputs after an intentional `gen` change: `MUD_UPDATE_GOLDEN=1 ./build/mud_unit`
-- Run the library corpus runner on selected libraries (needs network): `python3 tests/corpus/run.py --mud build/mud --only fmt,zlib`
+| To | Run |
+|---|---|
+| Run the end-to-end tests side by side | `python3 tests/e2e/run.py --mud build/mud --jobs 0` |
+| Run one file of them | `python3 tests/e2e/run.py --mud build/mud --file test_deps_cli.py` |
+| Run the unit tests side by side | `python3 tests/unit/run.py build/mud_unit` |
+| Update the expected CMake files after you changed `gen` | `MUD_UPDATE_GOLDEN=1 ./build/mud_unit` |
+| Build some libraries of the index (needs a network) | `python3 tests/corpus/run.py --mud build/mud --only fmt,zlib` |
 
-## Building and checking the documentation site
+## The rules
 
-The static documentation site is generated from `docs/` and `index/` by [`site/build.py`](../site/build.py) (Python 3.11+ standard library only). Pages link relative to each other, so a built page can also be opened as a file:
+What `mud` does is written down in `docs/contracts/`, and the code follows it. If you change how something behaves, change its contract first.
+
+| Contract | About |
+|---|---|
+| [Overview](contracts/README.md) | The modules, and the rules for code |
+| [Manifest](contracts/manifest.md) | `mud.toml`, folders, targets |
+| [Command line](contracts/cli.md) | Commands, output, exit codes, environment variables |
+| [Workspaces](contracts/workspace.md) | Several packages in one build |
+| [Lockfile](contracts/lockfile.md) | `mud.lock` |
+| [Library index](contracts/index.md) | The files of the index, and `mud-package.toml` |
+| [Build backends](contracts/backends.md) | Recipes |
+| [Store](contracts/store.md) | Where libraries are kept, and when one is built again |
+| [Toolchain](contracts/toolchain.md) | Compilers, build settings, environment |
+| [Dependency interception](contracts/interception.md) | How `find_package` and the like are answered |
+| [Existing CMake projects](contracts/wrapped.md) | CMake projects, `FetchContent`, `mud init` |
+| [Generated CMake](contracts/generated-cmake.md) | `.mud/` and the files in it |
+| [Testing](contracts/testing.md) | The kinds of tests |
+
+## The documents
+
+They are the files in `docs/`, and the [website](https://mudbuild.github.io/docs/) is made from them. Check your changes with:
 
 ```sh
 python3 site/build.py --out _site --check
 ```
 
-To preview locally in a browser, pass `--serve` instead of `--check`.
+`tests/guides/` types the commands of each page and compares what `mud` prints. To play one page:
 
-Each library of the index has a page, written by [`site/libraries.py`](../site/libraries.py) from `index/`: its files, its example, and what the index's builds measured. `docs/libraries/<name>.md`, optional, adds notes and warnings by hand, shown under "Notes". Keep one short, start headings at `###`, and state only what a run or the library's files show. Links are relative to `docs/libraries/`, where `<other>.md` is the page of another library.
+```sh
+python3 tests/guides/play.py --mud build/mud --out transcripts docs/workspaces.md
+```
 
-A page shows a result only while the library and its example are what was measured. `--check` fails when a page says that a library works where the measurements do not.
+`mud help <topic>` prints the files in `docs/help/`. Change them together with the page they belong to.
 
-`index/` is a copy. `python3 tools/refresh-index.py` takes the newest commit of the [index's repository](https://github.com/flicksell/mudskipper-index), where libraries and measurements change.
+`index/` is a copy of the [index's repository](https://github.com/flicksell/mudskipper-index). `python3 tools/refresh-index.py` takes the newest one.
 
 ## Notes
 
-[`docs/notes/`](notes/) holds design notes and the records of larger runs, each as of its date. The contracts say what holds.
-
-[`PLAN.md`](../PLAN.md) has the roadmap.
+[`docs/notes/`](notes/) has design notes and the results of larger test runs, each from its date. [`PLAN.md`](../PLAN.md) has the plans.

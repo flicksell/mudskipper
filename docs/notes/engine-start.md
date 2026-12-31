@@ -24,7 +24,7 @@ Each part builds, links and runs in debug and release, without a screen:
 
 Build without the Vulkan SDK: `vulkan-headers` has the headers and `volk` loads the functions while the program runs. Set `VK_NO_PROTOTYPES` in `[build] defines`, or a header that includes Vulkan's before volk declares functions nobody links.
 
-The machine that runs the program needs a loader and a driver ([Supported systems](../platforms.md#libraries-of-the-platform)). `vulkan-loader` is a loader of the project's own, which volk finds in `mud run` and `mud test`. A build server needs no driver: the example says that there is none and passes. To test with one on Linux without a graphics card, install `mesa-vulkan-drivers`, which draws on the processor.
+The machine that runs the program needs a loader and a driver ([Supported systems](../libraries/volk.md)). `vulkan-loader` is a loader of the project's own, which volk finds in `mud run` and `mud test`. A build server needs no driver: the example says that there is none and passes. To test with one on Linux without a graphics card, install `mesa-vulkan-drivers`, which draws on the processor.
 
 ### Validation
 
@@ -36,7 +36,7 @@ The machine that runs the program needs a loader and a driver ([Supported system
 
 On Windows the loader heeds that variable only in a program that does not run as an administrator.
 
-The layer is the largest library of the example to build. With `profiles = ["dev"]` a release build neither builds nor needs it ([Only in dev builds](../dependencies.md#only-in-dev-builds)). Before, it was built for the release too.
+The layer is the largest library of the example to build. With `profiles = ["dev"]` a release build neither builds nor needs it ([Only in dev builds](../library-settings.md#only-in-dev-builds)). Before, it was built for the release too.
 
 Tracy stays in both profiles: what a profiler measures counts in a release build, and `TRACY_ENABLE = false` makes its macros do nothing.
 
@@ -62,7 +62,7 @@ HLSL: `shaderc` compiles it to SPIR-V for Vulkan. DXIL, which Direct3D 12 takes,
 `shaderc` brings the compiler `glslc`, and `build.cmake` runs it during the build. The example turns each file of `shaders/` into the words of an array, optimized, and compiles it again when it or a file it includes changes. `spirv-reflect` reads the bindings back, by their names because of `-g`: `-O` alone leaves names out.
 
 - To compile while the engine runs, for hot reload, use the functions of `shaderc`.
-- `glslang` alone has a compiler too ([Programs that come with a library](../new-project.md#programs-that-come-with-a-library)), which does not optimize. `spirv-tools` has `spirv-opt`, `spirv-val` and others for SPIR-V from any compiler: `find_program(SPIRV_OPT spirv-opt REQUIRED)` in `build.cmake`.
+- `glslang` alone has a compiler too ([Programs that come with a library](../build-cmake.md#generate-a-source-file)), which does not optimize. `spirv-tools` has `spirv-opt`, `spirv-val` and others for SPIR-V from any compiler: `find_program(SPIRV_OPT spirv-opt REQUIRED)` in `build.cmake`.
 
 ## Debug and release
 
@@ -109,7 +109,7 @@ A console's SDK comes with a CMake toolchain file, and `mud` needs no more than 
 mud build --toolchain "$CONSOLE_SDK/console.cmake"
 ```
 
-The build for the console has a folder of its own, `.mud/targets/console/`, so it stands beside the one for your machine. A project that is only for a console names the file in `mud.toml` instead ([Build for another system](../cross-platform.md#build-for-another-system)).
+The build for the console has a folder of its own, `.mud/targets/console/`, so it stands beside the one for your machine. A project that is only for a console names the file in `mud.toml` instead ([Build for another system](../cross-compile.md)).
 
 This was tried on macOS with a file for a made-up system called `Console`, with its own `Platform/Console.cmake`, compiler flags, sysroot and file ending:
 

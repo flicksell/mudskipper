@@ -22,10 +22,13 @@ class Guides(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "win32", "takes three minutes there: guides.yml plays it")
     def test_troubleshooting(self):
-        self.play("docs/troubleshooting.md")
+        self.play("docs/troubleshooting.md", "docs/troubleshooting-libraries.md", "docs/troubleshooting-cmake.md")
 
     def test_adding_libraries(self):
-        self.play("docs/adding-libraries.md")
+        self.play("docs/adding-libraries.md", "docs/recipes.md", "docs/library-authors.md")
+
+    def test_build_cmake(self):
+        self.play("docs/build-cmake.md")
 
     def test_workspaces(self):
         self.play("docs/workspaces.md")

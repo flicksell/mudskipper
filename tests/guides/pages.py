@@ -103,26 +103,31 @@ def readme(guide):
 def getting_started(guide):
     for block in guide:
         if block.heading == "Install":
-            if "install." in block.text and "raw.github" in block.text:
-                install(guide)
-            else:
-                packaged(guide)
+            install(guide)
         elif block.heading == "Check the installation":
             # The compiler, Apple's git and what else belongs to a Mac are another machine's elsewhere.
             guide.play(only=lambda line: MACOS or not re.match(r"ok +(compiler|xcode|git) ", line))
-        elif block.heading == "Upgrade and uninstall":
-            guide.leave("the rest of the page needs mud: tests/first_hour/week.py uninstalls it")
-        elif block.heading == "Build `mud` from source":
-            guide.leave("what every run of the CI does")
         elif block.lang == "mud":
             guide.play()
         elif block.lang == "toml":
             guide.wrote()
-            guide.told("mud search fmt" if "`mud search fmt`" in guide.text else "mud search json", where="mud search <text>")
+            if "[dependencies]" in block.text:
+                guide.told("mud search json")
         elif guide.named():
             guide.write(guide.named())
         elif block.lang == "cpp":
             guide.write("src/main.cpp")
+
+
+@page("docs/install.md")
+def installing(guide):
+    for block in guide:
+        if block.heading == "Uninstall":
+            guide.leave("tests/first_hour/week.py uninstalls it")
+        elif block.heading == "Build `mud` from source":
+            guide.leave("what every run of the CI does")
+        else:
+            packaged(guide)
 
 
 CALC = {"src/bin/one.cpp": "int main() {}\n", "src/bin/two.cpp": "int main() {}\n"}
@@ -147,7 +152,7 @@ def new_project(guide):
             guide.play()
             guide.write("tests/fails.cpp", '#include <cassert>\n#include <cstdio>\nint main() { std::puts("said so"); std::fflush(stdout); assert(1 == 2); }\n')
             guide.expect("mud test fails", code=1, has=["said so", "1 == 2"])
-        elif block.heading == "Language standard and warnings":
+        elif block.heading == "C++ version and warnings":
             guide.new("mud new game")
             guide.write("mud.toml")
             guide.write("src/main.cpp", "static_assert(__cplusplus > 202002L || _MSVC_LANG > 202002L);\nint main() { return GAME_TRACE - 1; }\n".replace("_MSVC_LANG", "_MSVC_LANG" if WINDOWS else "0"))
@@ -161,45 +166,65 @@ def new_project(guide):
             guide.write("checks/arith.cpp", "#include <calc.hpp>\nint main() { return add(1, -1); }\n")
             guide.expect("mud run")
             guide.expect("mud test", has="100% tests passed out of 1")
-        elif block.heading == "Dev and release":
-            guide.new("mud new stepped")
-            guide.append("mud.toml")
-            guide.expect("mud build")
-            guide.told("mud build --release")
         elif block.heading == "Custom CMake: `build.cmake`":
-            guide.new("mud new tool")
-            guide.write("src/version.cpp.in", 'const char* version() { return "@MUD_PACKAGE_VERSION@"; }\n')
-            guide.write("src/main.cpp", '#include <cstdio>\nconst char* version();\nint main() { std::puts(version()); }\n')
+            guide.new()
             guide.write("build.cmake")
-            guide.expect("mud run", has="0.1.0")
-        elif block.heading == "Programs that come with a library":
-            if guide.offline:
-                guide.leave("glslang is fetched")
-                continue
-            guide.new("mud new tool")
-            guide.expect("mud add glslang")
-            guide.write("shaders/mesh.vert", "#version 450\nvoid main() { gl_Position = vec4(0); }\n")
-            guide.write("src/main.cpp", '#include <cstdint>\n#include "mesh.vert.h"\nint main() { return mesh_vert[0] == 0x07230203 ? 0 : 1; }\n')
-            guide.write("build.cmake")
-            guide.expect("mud run")
-            if not WINDOWS:
-                guide.told('grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake', has="glslang::glslang-standalone")
-        elif block.heading == "Editor setup":
-            guide.leave("a setting of VS Code: tests/first_hour/week.py asks clangd")
-        elif block.heading == "Settings for `build.cmake`":
-            guide.new("mud new planets")
-            guide.append("mud.toml")
-            guide.write("build.cmake", 'if(NOT LARGE_PLANET_KM EQUAL 25000)\n  message(FATAL_ERROR "not set")\nendif()\n')
-            guide.expect("mud build")
+            guide.expect("mud run", has="Hello from hello!")
+            guide.told("mud build --release")
     guide.told("mud clean")
-    for shell in ("bash", "zsh", "fish", "powershell"):
-        guide.told(f"mud completions {shell}")
     guide.new(None, "initialised")
     guide.told("mud init")
     guide.new(None, "initialised-library")
     guide.told("mud init --lib")
     guide.new(None, "My App")
     guide.told("mud init --name my-app")
+
+
+@page("docs/build-cmake.md", network=False)
+def build_cmake(guide):
+    main = "int main() {}\n"
+    for block in guide:
+        heading = block.heading
+        if heading == "Set a flag":
+            guide.new()
+            guide.write("build.cmake")
+            guide.expect("mud run", has="Hello from hello!")
+        elif heading == "Link a library of the system":
+            guide.new("mud new tool")
+            guide.write("build.cmake")
+            guide.expect("mud build")
+        elif heading == "Generate a source file":
+            guide.new("mud new tool")
+            guide.write("src/version.cpp.in", 'const char* version() { return "@MUD_PACKAGE_VERSION@"; }\n')
+            guide.write("src/main.cpp", '#include <cstdio>\nconst char* version();\nint main() { std::puts(version()); }\n')
+            guide.write("build.cmake")
+            guide.expect("mud run", has="0.1.0")
+        elif heading == "Use Objective-C and Apple's frameworks":
+            if not MACOS:
+                guide.leave("for macOS")
+                continue
+            guide.new("mud new viewer")
+            guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
+            guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
+            guide.write("build.cmake")
+            guide.expect("mud run")
+        elif heading == "Pass a setting from `mud.toml`":
+            guide.new("mud new planets")
+            guide.append("mud.toml")
+            guide.write("build.cmake", 'if(NOT "${LARGE_PLANET_KM}" EQUAL 25000)\n  message(FATAL_ERROR "not set")\nendif()\n')
+            guide.expect("mud build")
+        elif heading == "Names you can use":
+            guide.new()
+            guide.write("build.cmake")
+            guide.write("src/main.cpp", 'static_assert(sizeof(GAME_NAME) == 5);\n' + main)
+            guide.write("tests/one.cpp", 'static_assert(sizeof(GAME_NAME) == 5);\n' + main)
+            guide.expect("mud test", has="100% tests passed out of 1")
+
+
+@page("docs/editors.md")
+def editors(guide):
+    for _ in guide:
+        guide.leave("a setting of VS Code: tests/first_hour/week.py asks clangd")
 
 
 @page("docs/dependencies.md")
@@ -209,7 +234,7 @@ def dependencies(guide):
         if heading == "Find a library":
             guide.new()
             guide.play()
-        elif heading == "Add a library from the index":
+        elif heading == "Add it":
             if block.lang == "mud":
                 guide.play()
                 guide.told("mud info fmt", has="11.2.0")
@@ -218,51 +243,23 @@ def dependencies(guide):
                 guide.write("mud.toml", plain_manifest(guide, block.text))
                 guide.played()
                 guide.expect("mud build")
-                guide.new(where="named")
-                guide.told("mud add fmt@11.2.0")
-                guide.expect("mud build")
                 guide.new(where="several")
                 guide.told("mud add fmt nlohmann-json")
-        elif heading == "Which version you get":
-            which_version(guide, block)
-        elif heading == "Libraries for tests only":
+        elif heading == "For tests only":
             guide.new()
             guide.play()
-        elif heading == "Only in dev builds":
-            one_profile(guide, block)
-        elif heading == "Add a library from somewhere else":
-            guide.leave("a fork that is somebody's own")
-        elif heading == "Change how a library is built":
-            if guide.small:
-                guide.leave("Drogon takes minutes to build")
-                continue
-            if LINUX and os.environ.get("GITHUB_ACTIONS"):  # as platforms.md says, and mud's own advice
-                guide.run("sudo apt install uuid-dev")
-            using(guide, "drogon", block.text, "#include <drogon/drogon.h>\nint main() { return drogon::app().isRunning() ? 1 : 0; }\n")
-            guide.played()
-            guide.expect("mud run")
-        elif heading == "Use a shared library":
-            guide.new()
-            guide.append("mud.toml")
-            guide.write("src/main.cpp", libs.FMT_MAIN)
-            guide.expect("mud run", has="hello from fmt")
-        elif heading == "Change a library that another one brings":
-            guide.leave("a fork that is somebody's own")
-        elif heading == "See what a project uses":
-            guide.new()
-            guide.expect("mud add fmt")
-            guide.expect("mud build")
-            guide.play()
+        elif heading == "Choose a version":
+            choose_version(guide, block)
         elif heading == "Update":
             libs.tinymath(guide)
             guide.new()
-            guide.told("mud add tinymath --git https://example.com/tinymath.git --branch main", where="with `--branch main`")
+            guide.expect("mud add tinymath --git https://example.com/tinymath.git --branch main")
             guide.expect("mud build")
             libs.tinymath(guide, "// changed\n")
             guide.play()
         elif heading == "Breaking releases":
             guide.new()
-            guide.expect("mud add fmt@11.2.0")
+            guide.told("mud add fmt@11.2.0")
             guide.shows(guide.expect("mud update"))
             guide.told("mud update fmt@12.2.1")
         elif heading == "Withdrawn versions":
@@ -271,8 +268,44 @@ def dependencies(guide):
             guide.new()
             guide.expect("mud add fmt")
             guide.play()
+        elif heading == "See what you use":
+            guide.new()
+            guide.expect("mud add fmt")
+            guide.expect("mud build")
+            guide.play()
+        elif heading == "Use a shared library":
+            guide.new()
+            guide.append("mud.toml")
+            guide.write("src/main.cpp", libs.FMT_MAIN)
+            guide.expect("mud run", has="hello from fmt")
         elif heading == "Private repositories":
             guide.leave("needs somebody's token")
+
+
+@page("docs/library-settings.md")
+def library_settings(guide):
+    for block in guide:
+        heading = block.heading
+        if heading == "Turn a feature on or off":
+            using(guide, "spdlog", block.text, '#include <spdlog/spdlog.h>\nint main() { spdlog::info("logged"); }\n')
+            guide.played()
+            guide.expect("mud run", has="logged")
+        elif heading == "Use your own copy":
+            guide.leave("a fork that is somebody's own")
+        elif heading == "Change a library that another one brings":
+            a_library_that_asks(guide)
+            guide.new()
+            guide.write("mud.toml", plain_manifest(guide, '[dependencies]\nmylib = { git = "https://example.com/mylib.git" }\n\n' + block.text))
+            guide.played()
+            guide.expect("mud build")
+            guide.expect("mud tree", has="fmt 11.2.0")
+        elif heading == "Only in dev builds":
+            one_profile(guide, block)
+        elif heading == "Debug a library":
+            guide.new("mud new stepped")
+            guide.expect("mud add fmt")
+            guide.append("mud.toml")
+            guide.expect("mud build")
 
 
 def plain_manifest(guide, dependencies):
@@ -305,24 +338,23 @@ def one_profile(guide, block):
         guide.shows(guide.expect("mud build --release"))
 
 
-def which_version(guide, block):
+def a_library_that_asks(guide):
+    guide.library("mylib", {
+        "mud.toml": '[package]\nname = "mylib"\nversion = "0.1.0"\n\n[dependencies]\nfmt = "12.2.1"\nzlib = "1.4"\n',
+        "include/mylib.hpp": "int mylib();\n", "src/mylib.cpp": "int mylib() { return 1; }\n"})
+
+
+def choose_version(guide, block):
     if "Raising" in block.text:
-        guide.library("mylib", {
-            "mud.toml": '[package]\nname = "mylib"\nversion = "0.1.0"\n\n[dependencies]\nfmt = "12.2.1"\nzlib = "1.4"\n',
-            "include/mylib.hpp": "int mylib();\n", "src/mylib.cpp": "int mylib() { return 1; }\n"})
+        a_library_that_asks(guide)
         guide.new()
         guide.write("mud.toml", plain_manifest(guide, '[dependencies]\nzlib = "1.3.1"\nmylib = { git = "https://example.com/mylib.git" }\n'))
         guide.shows(guide.expect("mud build"))
-    elif block.text.startswith("error"):
+    else:
         guide.new()
         guide.write("mud.toml", plain_manifest(guide, '[dependencies]\nfmt = "11.2.0"\nmylib = { git = "https://example.com/mylib.git" }\n'))
         guide.shows(guide.expect("mud build", code=True))
         guide.told("mud update fmt@12.2.1")
-        guide.expect("mud build")
-    else:
-        guide.new()
-        guide.write("mud.toml", plain_manifest(guide, '[dependencies]\nmylib = { git = "https://example.com/mylib.git" }\n\n' + block.text))
-        guide.played()
         guide.expect("mud build")
 
 
@@ -350,9 +382,8 @@ def failing_library(guide, block):
 
 @page("docs/adding-libraries.md", network=False)
 def adding_libraries(guide):
-    files = libs.tinymath(guide)
+    libs.tinymath(guide)
     guide.archive("tinyjson-1.0.0", libs.cmake_library("tinyjson"))
-    recipe = ""
     for block in guide:
         heading = block.heading
         if heading == "From a git repository":
@@ -388,51 +419,61 @@ def adding_libraries(guide):
                    "noinst": 'build = "sources"\nsources = { files = ["noinst.cpp"] }'}[name]
             guide.write("mud.toml", plain_manifest(guide, f'[dependencies.{name}]\ngit = "https://example.com/{name}.git"\n{fix}\n'))
             guide.expect("mud build")
-        elif heading == "A library that is only source files":
-            if "netlib" in block.text:
-                guide.library("netlib", {"src/net.c": "int net(void) { return 7; }\n", "include/net.h": "int net(void);\n"})
-                text = '[dependencies.netlib]\ngit = "https://example.com/netlib.git"\nbuild = "sources"\n\n' + block.text
-                using(guide, "netlib", text, 'extern "C" {\n#include <net.h>\n}\nint main() { return net() - 7; }\n')
-            else:
-                libs.cdict(guide, "v1.0.0")
-                using(guide, "cdict", block.text, 'extern "C" {\n#include <cdict.h>\n}\nint main() { return cdict() - 7; }\n')
-            guide.played()
-            guide.expect("mud run")
-        elif heading == "A library with a configure script or a Meson build":
-            if "sha256" in block.text:
-                recipe = block.text
-                libs.oldlib(guide)
-            else:
-                recipe += "\n" + block.text.replace('deps = ["zlib"]\n', "" if guide.offline else 'deps = ["zlib"]\n')
-            if WINDOWS:
-                guide.leave("no configure script runs on Windows, as the page says")
-                continue
-            sha = hashlib.sha256((guide.server / "oldlib-1.0.tar.gz").read_bytes()).hexdigest()
-            using(guide, "oldlib", recipe.replace("<64 hexadecimal characters>", sha).replace("https://example.com", guide.url),
-                  'extern "C" {\n#include <oldlib.h>\n}\nint main() { return oldlib() - 7; }\n')
-            guide.played()
-            guide.expect("mud run")
-        elif heading == "A library with its own build script":
-            if WINDOWS:
-                guide.leave("there is no make on Windows, as the page says")
-                continue
-            libs.mk(guide)
-            using(guide, "mk", block.text, 'extern "C" {\n#include <mk.h>\n}\nint main() { return mk() - 7; }\n')
-            guide.played()
-            guide.expect("mud run")
-        elif heading == "For library authors: `mud-package.toml`":
-            if "YOURLIB" in block.text:
-                files = libs.greeter_files("yourlib")
-            else:
-                files = libs.CDICT
-            guide.new(None, f"author-{block.line}")
-            for path, text in files.items():
-                guide.write(f"yourlib/{path}", text)
-            guide.write("yourlib/mud-package.toml")
-            guide.expect("mud new scratch")
-            guide.run("cd scratch")
-            guide.expect("mud add yourlib --path ../yourlib")
-            guide.expect("mud build")
+        elif heading == "A library without CMake":
+            recipe(guide, block)
+
+
+def recipe(guide, block):
+    """A library with a build of its own, as the page writes its entry."""
+    name = re.search(r"dependencies\.(\w+)", block.text)[1]
+    mains = {name: f'extern "C" {{\n#include <{name}.h>\n}}\nint main() {{ return {name}() - 7; }}\n' for name in ("cdict", "oldlib", "mk")}
+    text = block.text
+    if name == "cdict":
+        libs.cdict(guide, "v1.0.0")
+    elif name == "netlib":
+        guide.library("netlib", {"src/net.c": "int net(void) { return 7; }\n", "include/net.h": "int net(void);\n"})
+        mains[name] = 'extern "C" {\n#include <net.h>\n}\nint main() { return net() - 7; }\n'
+        text = '[dependencies.netlib]\ngit = "https://example.com/netlib.git"\nbuild = "sources"\n\n' + text
+    elif name == "inih":
+        if guide.offline:
+            return guide.leave("inih is fetched")
+        mains[name] = "#include <INIReader.h>\nint main() { return INIReader(\"none.ini\").ParseError() == 0; }\n"
+    elif WINDOWS:
+        return guide.leave("no configure script and no make on Windows, as the page says")
+    elif name == "oldlib":
+        libs.oldlib(guide)
+        sha = hashlib.sha256((guide.server / "oldlib-1.0.tar.gz").read_bytes()).hexdigest()
+        text = text.replace("<64 hexadecimal characters>", sha).replace("https://example.com", guide.url)
+        if guide.offline:
+            text = text.replace('deps = ["zlib"]\n', "")
+    else:
+        libs.mk(guide)
+    using(guide, name, text, mains[name])
+    guide.played()
+    guide.expect("mud run")
+
+
+@page("docs/recipes.md", network=False)
+def recipes(guide):
+    for block in guide:
+        recipe(guide, block)
+
+
+@page("docs/library-authors.md", network=False)
+def library_authors(guide):
+    for block in guide:
+        if block.lang == "sh":
+            guide.leave("the address of somebody's own library")
+            continue
+        files = libs.greeter_files("yourlib") if "YOURLIB" in block.text else libs.CDICT
+        guide.new(None, f"author-{block.line}")
+        for path, text in files.items():
+            guide.write(f"yourlib/{path}", text)
+        guide.write("yourlib/mud-package.toml")
+        guide.expect("mud new scratch")
+        guide.run("cd scratch")
+        guide.told("mud add yourlib --path ../yourlib")
+        guide.expect("mud build")
 
 
 @page("docs/adopting.md")
@@ -440,26 +481,28 @@ def adopting(guide):
     machine_zlib(guide)
     for block in guide:
         heading = block.heading
-        if heading == "Existing CMake projects":
+        if block.lang == "cmake":
             guide.new(None, "viewer")
             guide.write("CMakeLists.txt")
             guide.write("main.cpp", libs.VIEWER_MAIN)
-        elif heading in ("1. Build it unchanged", "3. Go back"):
-            guide.play()
-        elif heading == "2. Move one library":
-            if "mud add qt" in block.text:
-                guide.leave("Qt takes half an hour to build; its two entries are in tests/e2e/test_move_over.py")
-            elif block.lang == "mud":
-                guide.play()
-            else:
-                guide.wrote()
-        elif heading == "4. Isolate the build":
+        elif heading == "When every library has moved":
             guide.expect("mud add zlib")
             guide.expect("mud build", has="delete `from-machine")
             text = (guide.cwd / "mud.toml").read_text(encoding="utf-8")
             guide.write("mud.toml", text.replace('from-machine = ["*"]\n', ""))
             guide.play()
-        elif heading == "Start isolated instead":
+        elif block.lang == "mud":
+            guide.play()
+        else:
+            guide.wrote()
+
+
+@page("docs/cmake-projects.md")
+def cmake_projects(guide):
+    for block in guide:
+        heading = block.heading
+        if heading == "Isolate the project from the start":
+            machine_zlib(guide)
             guide.new(None, "isolated/viewer")
             guide.write("CMakeLists.txt", libs.VIEWER)
             guide.write("main.cpp", libs.VIEWER_MAIN)
@@ -469,7 +512,7 @@ def adopting(guide):
             guide.new(None, "fc")
             guide.write("CMakeLists.txt", libs.FC)
             guide.write("main.cpp", libs.TINYMATH_MAIN)
-            guide.expect("mud init --isolated")
+            guide.told("mud init --isolated")
             guide.play()
         elif heading == "vcpkg and Conan":
             vcpkg = os.environ.get("VCPKG_INSTALLATION_ROOT")
@@ -482,12 +525,12 @@ def adopting(guide):
             guide.write("vcpkg.json", '{ "name": "ported", "version": "1.0", "dependencies": ["fmt", "nlohmann-json"] }\n')
             guide.write("CMakeLists.txt", libs.PORTED)
             guide.write("main.cpp", libs.PORTED_MAIN)
-            guide.expect("mud init")
+            guide.told("mud init")
             guide.wrote()
             guide.expect("mud run", has="hello from fmt")
             guide.told("mud add fmt")
             guide.expect("mud run", has="hello from fmt")
-        elif heading == "Settings for an existing project":
+        elif heading == "Options and other settings":
             guide.leave("one of each key: tests/e2e/test_wrapped_manifest.py")
 
 
@@ -538,6 +581,8 @@ def entry(heading):
 
 
 @page("docs/troubleshooting.md", network=False)
+@page("docs/troubleshooting-libraries.md", network=False)
+@page("docs/troubleshooting-cmake.md", network=False)
 def troubleshooting(guide):
     """Each entry: the situation, the message the page quotes, what it says to do, and the end of it.
     An entry gets its blocks one after another, or none when the page has the message in its text."""
@@ -578,6 +623,7 @@ BY_HAND = {  # entries that are no message of mud's, or need a machine in a stat
     "It fails after `mud add`": "advice, not a message",
     "`LNK2038` or `__imp_` symbols on Windows": "tests/e2e/test_msvc_runtime.py",
     "Tests that register themselves do not run": "advice, not a message",
+    "The sanitizer's library is missing": "needs Fedora: tests/distributions/later.py",
 }
 
 
@@ -627,9 +673,11 @@ def several(guide, block):
 def beside(guide, block):
     guide.new()
     guide.write("CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(hello CXX)\nadd_executable(hello src/main.cpp)\n")
-    guide.shows(guide.expect("mud build", code=2))
-    guide.append("mud.toml", '[cmake]\nroot = "CMakeLists.txt"\n')
-    guide.expect("mud build")
+    if block.lang == "toml":
+        guide.append("mud.toml")
+        guide.expect("mud build")
+    else:
+        guide.shows(guide.expect("mud build", code=2))
 
 
 @entry("Git tracks files in `.mud/`")
@@ -1046,15 +1094,11 @@ def cross_compiler():
 def cross_platform(guide):
     for block in guide:
         heading = block.heading
-        if heading == "Library options for one system":
-            if "curl" in block.text and guide.small:
-                guide.leave("curl brings OpenSSL")
-                continue
-            name = "curl" if "curl" in block.text else "fmt"
-            using(guide, name, block.text)
+        if heading == "Different library settings":
+            using(guide, "fmt", block.text)
             guide.played()
             guide.expect("mud build")
-        elif heading == "Another recipe on one system":
+        elif heading == "Build a library in another way on one system":
             libs.mk(guide)
             using(guide, "mk", block.text, 'extern "C" {\n#include <mk.h>\n}\nint main() { return mk() - 7; }\n')
             guide.played()
@@ -1066,7 +1110,19 @@ def cross_platform(guide):
             guide.new("mud new z")
             guide.expect("mud add pthreads4w")
             guide.play()
-        elif heading == "Build for another system":
+        elif heading == "Programs that need no Visual C++ Redistributable":
+            guide.new("mud new static")
+            guide.expect("mud add fmt")
+            guide.append("mud.toml")
+            guide.write("src/main.cpp", libs.FMT_MAIN)
+            guide.expect("mud run", has="hello from fmt")
+
+
+@page("docs/cross-compile.md")
+def cross_compile(guide):
+    for block in guide:
+        heading = block.heading
+        if heading == "Linux on ARM":
             if block.lang == "cmake":
                 documented_packages(guide, "sudo apt install g++-aarch64-linux-gnu")
             if not cross_compiler():
@@ -1108,7 +1164,7 @@ def cross_platform(guide):
             guide.new("mud new armed")
             guide.write(guide.named())
             guide.expect("mud build --toolchain cmake/windows-arm64.cmake", has="Finished dev for Windows")
-        elif heading == "Programs your build runs":
+        elif heading == "Programs that your build runs":
             if not cross_compiler():
                 guide.leave("needs the cross compiler that the page names")
             elif block.lang == "cmake":
@@ -1119,25 +1175,21 @@ def cross_platform(guide):
                 guide.write("cmake/arm64.cmake", toolchain)
             else:
                 guide.play()
-        elif heading == "Your own code":
-            guide.new("mud new tool")
-            guide.write("build.cmake")
-            guide.expect("mud build")
-        elif heading == "The C runtime on Windows":
-            guide.new("mud new static")
-            guide.expect("mud add fmt")
-            guide.append("mud.toml")
-            guide.write("src/main.cpp", libs.FMT_MAIN)
-            guide.expect("mud run", has="hello from fmt")
-        elif heading == "Libraries that come from the system":
-            if not LINUX:
-                guide.leave("for Linux")
+        elif heading == "Older Macs, and both kinds of Mac":
+            if not MACOS:
+                guide.leave("for macOS")
                 continue
-            guide.sh()
-            for library in ("glfw", "sdl2", "sdl3"):
-                guide.new(f"mud new window-{library}")
-                guide.expect(f"mud add {library}")
-                guide.expect("mud build")
+            guide.new("mud new older")
+            guide.append("mud.toml")
+            guide.expect("mud build")
+            guide.expect("otool -l .mud/build/dev/bin/older", has="minos 13.0")
+            line = 'CMAKE_OSX_ARCHITECTURES = "arm64;x86_64"'
+            if f"`{line}`" not in guide.text:
+                guide.problem(line, "the page no longer says this")
+            guide.new("mud new both")
+            guide.append("mud.toml", f"[cmake]\noptions = {{ {line} }}\n")
+            guide.expect("mud build")
+            guide.expect("lipo -archs .mud/build/dev/bin/both", has="x86_64 arm64")
 
 
 @page("docs/compilers.md")
@@ -1157,24 +1209,6 @@ def compilers(guide):
                 guide.leave("this machine's Clang is too old for its Visual Studio, as the page says one can be")
                 continue
         guide.sh()
-
-
-@page("docs/platforms.md")
-def platforms(guide):
-    for block in guide:
-        if not MACOS:
-            guide.leave("for macOS")
-        elif block.heading == "Frameworks and Objective-C":
-            guide.new("mud new viewer")
-            guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
-            guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
-            guide.write("build.cmake")
-            guide.expect("mud run")
-        else:
-            guide.new("mud new older")
-            guide.append("mud.toml")
-            guide.expect("mud build")
-            guide.expect("otool -l .mud/build/dev/bin/older", has="minos 13.0")
 
 
 @page("docs/continuous-integration.md")

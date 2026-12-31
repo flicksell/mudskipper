@@ -332,8 +332,8 @@ def editors(report):
 
     def studios(report):
         s = Session(report, "111 Visual Studio and CLion", "PowerShell", home() / "studio")
-        s.note("docs/new-project.md, `Editor setup`: " +
-               (REPO / "docs/new-project.md").read_text(encoding="utf-8").split("## Editor setup")[1].split("##")[0])
+        s.note("docs/editors.md: " +
+               (REPO / "docs/editors.md").read_text(encoding="utf-8"))
         s.run("mud new opened")
         s.cd("opened")
         s.run("mud add fmt")
@@ -1031,7 +1031,7 @@ def housekeeping(report):
         s.note("not a command of mud's pages: Scoop itself")
         s.run("irm get.scoop.sh -OutFile C:\\first-hour\\scoop.ps1; C:\\first-hour\\scoop.ps1 -RunAsAdmin")
         s.env["PATH"] += f";{home()}\\scoop\\shims"
-        for line in re.findall(r"^scoop .*$", (REPO / "docs/getting-started.md").read_text(encoding="utf-8"), re.M):
+        for line in re.findall(r"^scoop .*$", (REPO / "docs/install.md").read_text(encoding="utf-8"), re.M):
             s.run(line)
         s.run("mud --version")
         s.cd("scooped")
@@ -1043,7 +1043,7 @@ def housekeeping(report):
         s.run("scoop update; scoop update mud")
         s.run("scoop uninstall mud")
         s.run("mud --version", code="any")
-        s.note("what docs/getting-started.md says is left, and how it goes")
+        s.note("what docs/install.md says is left, and how it goes")
         s.run('Remove-Item -Recurse -Force "$env:LOCALAPPDATA\\mud"')
         s.run("Test-Path $env:LOCALAPPDATA\\mud; Get-ChildItem ~\\scoop\\apps -Name", has=["False"])
 
