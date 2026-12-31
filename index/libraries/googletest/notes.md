@@ -1,11 +1,6 @@
 ## Use it
 
-Add it with `mud add googletest --dev`. Every file in `tests/` is a program and needs a `main`. GoogleTest has one in a library of its own, which you name in `mud.toml`:
-
-```toml
-[dev-dependencies]
-googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }
-```
+Add it with `mud add googletest --dev`. A file in `tests/` that has only `TEST`s builds and runs: GoogleTest's own `main` is linked for you. A test file with a `main` of its own keeps that one.
 
 ## If you need more
 
