@@ -229,8 +229,10 @@ class Person:
         self.commands.append((line, shown.code, shown.seconds))
         if shown.code not in (code if isinstance(code, (set, range)) else {code}):
             self.problem(line, f"exit {shown.code}")
+        # A console of Windows breaks a long line where its window ends, and may keep the last screenful only.
+        whole = shown.text.replace("\n", "") if WINDOWS else ""
         for part in has:
-            if part not in shown.text:
+            if part not in shown.text and part not in whole:
                 self.problem(line, f"does not say `{part}`")
         for part in lacks:
             if part in shown.text:
