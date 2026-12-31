@@ -41,6 +41,7 @@ def play(me):
     me.run("mud update", has=["up to date"])
     me.run("mud tree", has=["crow", "asio", "spdlog", "fmt"])
     me.run("mud remove spdlog", has=["Removing spdlog"])
+    me.run("mud update", has=["Removing fmt from mud.lock"])  # which only spdlog needed
     me.run("mud build", code=1, has=["main.cpp", "spdlog/spdlog.h", "mud add spdlog"])
     me.take("src/main.cpp")
     me.run("mud build", has=["Finished dev"])
