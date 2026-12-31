@@ -1,0 +1,39 @@
+[package]
+name = "jolt"
+version = "5.7.0"
+cpp = 17
+
+[build]
+msvc-runtime = "static"
+
+[lib]
+sources = [
+  "Jolt/RegisterTypes.cpp",
+  "Jolt/AABBTree/*.cpp",
+  "Jolt/Compute/*.cpp",
+  "Jolt/Compute/CPU/*.cpp",
+  "Jolt/Core/*.cpp",
+  "Jolt/Geometry/*.cpp",
+  "Jolt/Math/*.cpp",
+  "Jolt/ObjectStream/*.cpp",
+  "Jolt/Physics/**/*.cpp",
+  "Jolt/Renderer/*.cpp",
+  "Jolt/Shaders/*.cpp",
+  "Jolt/Skeleton/*.cpp",
+  "Jolt/TriangleSplitter/*.cpp",
+]
+include = ["."]
+defines = ["JPH_OBJECT_LAYER_BITS=16", "JPH_OBJECT_STREAM", "JPH_DEBUG_RENDERER", "JPH_PROFILE_ENABLED", "JPH_USE_CPU_COMPUTE"]
+
+[[bin]]
+name = "hello-world"
+main = "HelloWorld/HelloWorld.cpp"
+
+[[bin]]
+name = "performance-test"
+main = "PerformanceTest/PerformanceTest.cpp"
+
+[[test]]
+name = "unit-tests"
+main = "UnitTests/UnitTestFramework.cpp"
+sources = ["UnitTests/**/*.cpp"]

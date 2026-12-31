@@ -1,0 +1,18 @@
+set(gen "${CMAKE_CURRENT_BINARY_DIR}/gen")
+configure_file("${MUD_PROJECT_DIR}/src/cmark_version.h.in" "${gen}/cmark_version.h")
+include(GenerateExportHeader)
+generate_export_header(cmark EXPORT_FILE_NAME "${gen}/cmark_export.h")
+target_include_directories(cmark PUBLIC "${gen}")
+foreach(target IN LISTS MUD_TARGETS)
+  target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:CMARK_DEBUG_NODES> $<$<BOOL:${MSVC}>:_CRT_SECURE_NO_WARNINGS>)
+endforeach()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+function(spec_test name file)
+  add_test(NAME ${name} COMMAND Python3::Interpreter "${MUD_PROJECT_DIR}/test/spec_tests.py"
+    --no-normalize --spec "${MUD_PROJECT_DIR}/test/${file}" --program "$<TARGET_FILE:bin_cmark>${ARGN}")
+endfunction()
+spec_test(spectest_executable spec.txt)
+spec_test(smartpuncttest_executable smart_punct.txt " --smart")
+spec_test(regressiontest_executable regression.txt)
+add_test(NAME html_normalization COMMAND Python3::Interpreter -m doctest "${MUD_PROJECT_DIR}/test/normalize.py")

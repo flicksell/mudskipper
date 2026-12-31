@@ -1,0 +1,50 @@
+name: Without CMake files
+
+# Six projects built with their own CMake files and from mud.toml alone (docs/notes/no-cmake.md).
+on:
+  push:
+    branches: [no-cmake]
+    paths: [.github/workflows/no-cmake.yml, tests/no-cmake/**]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.projects }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15-intel]
+        projects: [ninja cmark uncrustify ccache, JoltPhysics llama.cpp]
+        include:
+          - { os: ubuntu-24.04, projects: qt }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-mud
+      - name: Build and compare
+        shell: bash
+        env:
+          PROJECTS: ${{ matrix.projects }}
+          PYTHONUTF8: 1
+        run: |
+          git config --global core.autocrlf false
+          base="$RUNNER_TEMP"; [ "$RUNNER_OS" = Windows ] && base="$(cygpath -m "$RUNNER_TEMP")"
+          export WORK="$base/w" MUD_HOME="$base/mud"
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          if [ "$PROJECTS" = qt ]; then
+            $py tests/no-cmake/probes.py qt
+          else
+            case "$PROJECTS" in ninja*) $py tests/no-cmake/probes.py;; esac
+            $py tests/no-cmake/run.py $PROJECTS
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && matrix.projects != 'qt'
+        with:
+          name: out-${{ matrix.os }}-${{ strategy.job-index }}
+          path: out
+          retention-days: 7
