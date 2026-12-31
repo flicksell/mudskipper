@@ -15,7 +15,7 @@ Released: [0.1.0](https://github.com/flicksell/mudskipper/releases/tag/v0.1.0), 
 | `mud-universal-apple-darwin.tar.gz` | `macos-15-intel`, Apple Clang, `arm64;x86_64` | macOS 11 or later, Apple Silicon and Intel |
 | `mud-x86_64-pc-windows-msvc.zip` | `windows-latest`, MSVC, `/MT` | 64-bit Windows 10 and 11 (x86-64) |
 
-The names carry no version, so that `https://github.com/flicksell/mudskipper/releases/latest/download/<archive>` always names the newest one; `mud --version` says which it is.
+The names carry no version: the address does, `https://github.com/flicksell/mudskipper/releases/download/<tag>/<archive>`, and `mud --version` says it.
 
 Sizes, from run [52123039734](https://github.com/flicksell/mudskipper/actions/runs/52123039734) (2026-12-27, version 0.1.0). A week before they were a little over half that:
 
@@ -107,11 +107,19 @@ It proves where an archive was built, not that the commit is good, and it would 
 - [`install.sh`](https://github.com/flicksell/mudskipper/blob/main/install.sh) (Linux, macOS): `curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh`
 - [`install.ps1`](https://github.com/flicksell/mudskipper/blob/main/install.ps1) (Windows): `irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex`
 
-Both choose the archive for the system, download it and its `.sha256` from the latest release, refuse it when the checksum differs, follow a redirect to HTTPS only (`install.sh`), install into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), and print the line that puts that folder on `PATH` when it is not there; they change no profile and need no root or administrator. Run again, they put the new program in the place of the old one, once it has shown its version, and say which it replaced. At the end they print the command that uninstalls `mud` and its folder of libraries and tools. `MUD_INSTALL_DIR` names another folder; `MUD_DOWNLOAD_URL` another place for the archives (one release: `https://github.com/flicksell/mudskipper/releases/download/v0.1.0`; the tests: a `file://` folder or a local web server). Settings are environment variables because `irm | iex` cannot pass arguments.
+Both choose the archive for the system, download it and its `.sha256` from the newest release (below), refuse it when the checksum differs, follow a redirect to HTTPS only (`install.sh`), install into `~/.local/bin` (`%USERPROFILE%\.local\bin` on Windows), and print the line that puts that folder on `PATH` when it is not there; they change no profile and need no root or administrator. Run again, they put the new program in the place of the old one, once it has shown its version, and say which it replaced. At the end they print the command that uninstalls `mud` and its folder of libraries and tools. `MUD_INSTALL_DIR` names another folder; `MUD_DOWNLOAD_URL` another place for the archives (one release: `https://github.com/flicksell/mudskipper/releases/download/v0.1.0`; the tests: a `file://` folder or a local web server). Settings are environment variables because `irm | iex` cannot pass arguments.
 
 Everything is in one function called on the last line, so a download that stops early runs nothing. The smoke tests check that, at seven cut points, and check that a wrong checksum installs nothing. `install.ps1` is tested in Windows PowerShell 5.1 and PowerShell 7.
 
 The scripts at these addresses are those of `main`; `/v0.1.0/` in place of `/main/` gives those of a release, as the CI guide does.
+
+## The newest release
+
+While `mud` is a preview, its releases are marked as pre-releases, and what GitHub calls the latest release leaves those out: with nothing but pre-releases, `releases/latest` is a page without a release, and `releases/latest/download/<archive>` and the API's `/releases/latest` answer 404. So nothing here asks for it. [`.github/release/newest.txt`](https://github.com/flicksell/mudskipper/blob/main/.github/release/newest.txt) on `main` holds the tag of the newest published release, pre-release or not, and all read that: the two install scripts, the Homebrew tap, the Scoop bucket, and `tools/muds.sh` of the index.
+
+**Nobody writes it by hand.** [`newest.yml`](https://github.com/flicksell/mudskipper/blob/main/.github/workflows/newest.yml) does, with a commit to `main`, when a release is published, unpublished or deleted, and once a day, which makes up for a run that failed. It takes the highest version that is published, never a draft. So between a new version in `CMakeLists.txt` and the publishing of its release, the scripts install the one before; if the file is not written, they go on doing so. A test (`tests/e2e/test_release.py`) fails when the file names a release that is not published.
+
+The other ways are worse. GitHub's list of releases has the pre-releases, but its API answers 60 times an hour for an address without a login, which a company or a university shares, and JSON is hard to read in plain `sh`. A tag is there hours before its release.
 
 ## Package managers
 
@@ -123,7 +131,7 @@ Each installs the program from the released archives and builds nothing.
 | Scoop (Windows) | `scoop bucket add mud https://github.com/flicksell/scoop-mud`, then `scoop install mud` | [`flicksell/scoop-mud`](https://github.com/flicksell/scoop-mud), `bucket/mud.json` |
 | winget (Windows) | `winget install Flicksell.Mudskipper`, once it is accepted | not proposed yet: below |
 
-**They follow a release by themselves.** `release.yml` does nothing for them, since its token cannot write to another repository. Instead `update.yml` in each of the two looks at the newest published release every six hours. When that is newer than what the formula or manifest has, it writes the version, the addresses and the SHA-256 values from the `.sha256` files, checks them against those GitHub computed for the archives, and commits with that repository's own token. Then `install.yml` installs `mud` with the commands above, on macOS and on Linux (x86-64, arm64), or on Windows, and runs `mud --version`, `mud new hello` and `mud run`. It also does so every Monday. A failed run changes nothing for users, or says that the channel is broken: GitHub mails it. A draft or a pre-release is not taken.
+**They follow a release by themselves.** `release.yml` does nothing for them, since its token cannot write to another repository. Instead `update.yml` in each of the two looks every six hours at which release is the [newest](#the-newest-release). When that is newer than what the formula or manifest has, it writes the version, the addresses and the SHA-256 values from the `.sha256` files, checks them against those GitHub computed for the archives, and commits with that repository's own token. Then `install.yml` installs `mud` with the commands above, on macOS and on Linux (x86-64, arm64), or on Windows, and runs `mud --version`, `mud new hello` and `mud run`. It also does so every Monday. A failed run changes nothing for users, or says that the channel is broken: GitHub mails it. A draft is not taken; a pre-release is.
 
 GitHub stops the schedules of a public repository that had no commit for 60 days. Each `update.yml` therefore enables both workflows again when it runs, which is said to start that count anew; it is not proven here. So start the two by hand after publishing (step 4 below), which also saves the wait.
 
@@ -151,9 +159,9 @@ git diff HEAD
 The version is in one place: `project(mudskipper VERSION x.y.z)` in `CMakeLists.txt`.
 
 1. On `main`: the new version there; an entry in `CHANGELOG.md` (what is under "Unreleased" gets the version as its heading); the text of the release in `docs/notes/release-x.y.z.md`, with full addresses for its links; the version in the workflow of `docs/continuous-integration.md`. `tests/e2e/test_release.py` fails until they agree. Wait for CI to pass. (Dry run: `gh workflow run release.yml --ref main`. It does all but the release and keeps the archives as artifacts of the run.)
-2. Tag that commit and push the tag: `git tag -a vx.y.z -m "mud x.y.z" && git push origin vx.y.z`. The workflow stops at once when the tag is not the version, then builds and tests every archive and makes a **draft** release with the archives, their checksums and that text. It never publishes.
-3. On GitHub, open the draft under Releases, read it, and press Publish. From then on the install scripts install it.
-4. Homebrew and Scoop follow within six hours. To have it at once, and to see that they work: `gh workflow run update.yml --repo flicksell/homebrew-mud` and `gh workflow run update.yml --repo flicksell/scoop-mud`. If one says that the workflow is disabled, `gh workflow enable update.yml --repo <the same>` first.
+2. Tag that commit and push the tag: `git tag -a vx.y.z -m "mud x.y.z" && git push origin vx.y.z`. The workflow stops at once when the tag is not the version, then builds and tests every archive and makes a **draft** release with the archives, their checksums and that text, marked as a pre-release. It never publishes.
+3. On GitHub, open the draft under Releases, read it, leave "Set as a pre-release" on, and press Publish. That starts `newest.yml`, which writes the version into `.github/release/newest.txt` on `main` within a minute or two (so `git pull` before the next push), and five minutes later at most, the time GitHub keeps the old file, the install scripts install it. To check: `curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/.github/release/newest.txt` prints `vx.y.z`. If it does not, `gh workflow run newest.yml`.
+4. Homebrew and Scoop follow within six hours of that. To have it at once, and to see that they work: `gh workflow run update.yml --repo flicksell/homebrew-mud` and `gh workflow run update.yml --repo flicksell/scoop-mud`. If one says that the workflow is disabled, `gh workflow enable update.yml --repo <the same>` first.
 5. The winget manifests, so long as they are not proposed: the commands under "Package managers".
 
 A machine that GitHub does not find within 15 minutes cancels its job (`macos-15` was scarce in December 2026), and then no draft is made. `gh run rerun <run> --failed` runs that job and the rest again, with the same archives.
