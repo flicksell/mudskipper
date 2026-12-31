@@ -8,9 +8,9 @@ Someone with a CMake project builds it with `mud build` as it is, and then moves
 
 | | Linux, on 26 December | Windows, before | Windows, after | macOS, before | macOS, after |
 |---|---:|---:|---:|---:|---:|
-| Projects with a move | 26 | 13 | 19 | 6 | 9 |
-| Moves tried | 44 | 51 | 65 | 24 | 44 |
-| **Build** | 35 | **41** | **63** | **22** | **42** |
+| Projects with a move | 26 | 13 | 19 | 6 | 10 |
+| Moves tried | 44 | 51 | 65 | 24 | 50 |
+| **Build** | 35 | **41** | **63** | **22** | **48** |
 | of those, after what the error says was done | not tried | - | 3 | - | - |
 | of those, nothing in the project uses the library | 1 | 0 | 0 | 0 | 5 |
 | Stop | 9 | 10 | 2 | 2 | 2 |
@@ -22,7 +22,7 @@ What stops: SFML on both systems (SimpleNES), libevent on Windows (coturn), and 
 
 **The five that nothing uses** are fheroes2's on macOS (`flac`, `fluidsynth`, `libvorbis`, `libxmp`, `opusfile`): `mud status` offers them because Homebrew's SDL2_mixer asks pkg-config for them, and after the add `mud build` says that nothing uses them. They should not be offered. In WeeChat `mud build` says that cJSON is also still taken from the machine through pkg-config, which was not looked into. No other move leaves the machine's copy in the link.
 
-**Not measured.** Luanti on Windows: a port of vcpkg's does not build there. Qt was not tried in PCSX2 and zeal: it takes hours to build. On macOS eleven of the twenty projects have no result after the change (ccache and i2pd moved all of their nine libraries before it): Homebrew no longer has ready-made packages for Intel Macs, so a setup takes an hour or more there, and GitHub gave out few Macs with Apple silicon.
+**Not measured.** Luanti on Windows: a port of vcpkg's does not build there. Qt was not tried in PCSX2 and zeal: it takes hours to build. On macOS ten of the twenty projects have no result after the change (i2pd moved its three libraries before it): Homebrew no longer has ready-made packages for Intel Macs, so a setup takes an hour or more there, and GitHub gave out few Macs with Apple silicon.
 
 Linux after the change, two libraries each in SuperTux, fheroes2, melonDS, lwan and forgottenserver: 9 of 10 build, and the tenth is a stop from before (forgottenserver's Boost).
 
