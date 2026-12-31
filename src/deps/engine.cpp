@@ -5443,9 +5443,15 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     if (pinned_from_index(name) && index->find(name) == nullptr) {
       continue; // an index that lacks it says nothing newer
     }
-    auto moved = pinned_from_index(name) || deps::manifest_entry(files->entries, name) != nullptr
-                     ? repin(name)
-                     : resolve_again(name);
+    const LockedPackage& pinned = *lockfile->find(name);
+    const auto last = built.find(name);
+    auto moved = Result<void>();
+    if (pinned_from_index(name) || deps::manifest_entry(files->entries, name) != nullptr) {
+      moved = repin(name);
+    } else if (last != built.end() &&
+               last->second.source.starts_with(source_identity(pinned.source))) {
+      moved = resolve_again(name);
+    } // else only the lockfile says where it is from, which is no reason to ask there
     if (!moved) {
       return std::unexpected(moved.error());
     }

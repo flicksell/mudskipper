@@ -113,10 +113,12 @@ class OverridesTest(MudTestCase):
         self.assertIn("error: `basic-leaf` is in [overrides]", added.err)
         self.assertEqual((proj / "mud.toml").read_text(encoding="utf-8"), manifest(overridden))
 
-        # `update` drops it as it drops any indirect package; the next build pins the fork again.
+        # `update` keeps the fork: a library still needs it, and nothing about it is new.
+        before = self.lock(proj)
         updated = self.mud("update", "basic-leaf", cwd=proj)
         self.assertOk(updated)
-        self.assertNotIn('name = "basic-leaf"', self.lock(proj))
+        self.assertEqual(updated.err, "    Updating nothing: mud.lock is up to date\n")
+        self.assertEqual(self.lock(proj), before)
         res = self.mud("run", cwd=proj)
         self.assertOk(res)
         self.assertEqual(res.out, "mid=107\n", msg=repr(res))
