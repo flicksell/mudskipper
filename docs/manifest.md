@@ -82,7 +82,7 @@ The flags `mud` passes:
 | `"all"` | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` | `/W4` |
 | `warnings-as-errors` | `-Werror` | `/WX` |
 
-On Windows your code also gets three things that other compilers do by themselves:
+With MSVC and `clang-cl`, your code also gets three things that other compilers do by themselves:
 
 | | Why | To go back |
 |---|---|---|
