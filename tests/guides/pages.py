@@ -12,6 +12,7 @@ import shutil
 import tarfile
 import traceback
 import zipfile
+from pathlib import Path
 
 import libs
 from guide import LINUX, MACOS, REPO, WINDOWS, Problem, plain
