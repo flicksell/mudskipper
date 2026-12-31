@@ -115,6 +115,8 @@ foreach(file IN LISTS files loaders)
     set(copy TRUE)
   endif()
   if(NOT apple)
+    unset(old) # READ_ELF leaves what the file before had when this one has none
+    unset(new)
     file(READ_ELF "${path}" RPATH old RUNPATH new CAPTURE_ERROR ignored)
     if(copy AND (old OR new))
       file(RPATH_SET FILE "${path}" NEW_RPATH "$ORIGIN")
