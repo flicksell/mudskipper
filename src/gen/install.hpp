@@ -17,6 +17,12 @@ struct InstallDependency {
   std::string config;                // the lines of <name>Config.cmake that find it
   std::vector<std::string> modules;  // its pkg-config modules
   std::vector<std::string> libraries; // without any: the names for `-l`
+  // Of one that mud does not build (UnbuiltLink), how mud-machine.cmake found it: `package`, the
+  // first of `finds` that is there, else its modules; `modules`; `libraries`; or `prebuilt`, which
+  // nobody else can find. `config` is then empty: what was found is known at the configure.
+  std::string kind = {};
+  std::vector<std::string> finds = {};
+  std::vector<std::string> components = {};
 };
 
 // A file of the project, and the folder below the prefix that it goes to.
@@ -31,7 +37,7 @@ struct InstallData {
   std::vector<InstallDependency> dependencies; // the direct ones
   // What the library links in mud's build besides: what those need in turn.
   std::vector<std::string> other_targets;
-  // The shared libraries of the store that go along, with the links beside them.
+  // The shared libraries of the store, and prebuilt ones, that go along, with the links beside them.
   std::vector<std::filesystem::path> shared;
   // Whether a shared library of the project, or of a member it uses, goes into `lib`.
   bool own_shared = false;

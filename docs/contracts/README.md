@@ -50,7 +50,7 @@ Each module is one directory under `src/` with one public header named after it.
 | `intercept` | `intercept/intercept.hpp` | The hook (`mud-hook.cmake`), what it is told and what it reports, the allowlists |
 | `inspect` | `inspect/inspect.hpp` | Target discovery, target selection (`default_targets`, `select_targets`), the leak checks |
 | `gen` | `gen/gen.hpp` | `Package` + what its dependencies export → text of the generated CMake files. A pure function |
-| `deps` | `deps/deps.hpp` | The dependency engine: lockfile upkeep, the discovery loop, building entries; `add`, `remove`, `update` |
+| `deps` | `deps/deps.hpp`, `deps/unbuilt.hpp` | The dependency engine: lockfile upkeep, the discovery loop, building entries; `add`, `remove`, `update`. And the libraries of `mud.toml` that are not built: how each is found, and what is said of it |
 | `driver` | `driver/driver.hpp` | Write generated files, run CMake configure and build, run binaries and tests |
 | `cli` | `cli/cli.hpp` | Argument parsing, command dispatch, all user-facing text |
 

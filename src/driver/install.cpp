@@ -9,6 +9,7 @@
 #include <system_error>
 #include <utility>
 
+#include "deps/unbuilt.hpp"
 #include "gen/gen.hpp"
 #include "inspect/inspect.hpp"
 #include "toolchain/toolchain.hpp"
@@ -106,6 +107,7 @@ bool is_mud_library(const ResolvedPackage& package) {
 }
 
 struct Part {
+  std::string name;
   fs::path dir;          // the build folder whose rules run
   std::string component; // only these; empty for all
 };
@@ -155,7 +157,7 @@ std::vector<Part> parts_of(const Workspace& workspace, const std::vector<Package
   for (const std::size_t i : workspace.dependencies_first()) {
     const std::string& name = workspace.members[i].manifest.name;
     if (parts.contains(name)) {
-      out.push_back({build_dir / member_part(name), whole.contains(name) ? "" : "mud-library"});
+      out.push_back({name, build_dir / member_part(name), whole.contains(name) ? "" : "mud-library"});
     }
   }
   return out;
@@ -173,6 +175,28 @@ std::string script_text(const std::vector<Part>& parts, const fs::path& manifest
   return out + "list(REMOVE_DUPLICATES CMAKE_INSTALL_MANIFEST_FILES)\n"
                "list(JOIN CMAKE_INSTALL_MANIFEST_FILES \"\\n\" files)\n"
                "file(WRITE " + cmake_quoted(manifest.generic_string()) + " \"${files}\\n\")\n";
+}
+
+// The libraries of [dependencies] that mud does not build.
+std::set<std::string> linked_unbuilt(const Manifest& manifest) {
+  std::set<std::string> names;
+  for (const Unbuilt& library : manifest.unbuilt) {
+    if (!library.dev && library.used_here()) names.insert(library.name);
+  }
+  return names;
+}
+
+// Says which libraries of this machine what was installed needs: they stay where they are.
+void say_left(const fs::path& build_dir, const std::set<std::string>& linked) {
+  for (const FoundUnbuilt& found : read_found_unbuilt(build_dir / names::project_hook_dir)) {
+    const bool inside = !found.files.empty() &&
+                        std::ranges::all_of(found.files, [](const std::string& file) { return file.ends_with(".a"); });
+    if (found.origin == FoundUnbuilt::Origin::machine && linked.contains(found.name) && !inside) {
+      status("Leaving", found.name + " out: it is this machine's" +
+                            (found.folder.empty() ? "" : " (" + found.folder + ")") +
+                            ", and has to be installed wherever this is used");
+    }
+  }
 }
 
 std::vector<std::string> lines_of(const fs::path& file) {
@@ -229,6 +253,24 @@ void say_installed(const std::vector<std::string>& files, const std::set<std::st
 
 } // namespace
 
+namespace {
+void add_with_links(std::vector<fs::path>& out, const fs::path& library) {
+  out.push_back(library);
+  std::error_code error;
+  for (const fs::directory_entry& entry : fs::directory_iterator(library.parent_path(), error)) {
+    if (entry.path() != library && fs::equivalent(entry.path(), library, error)) {
+      out.push_back(entry.path());
+    }
+  }
+}
+
+bool is_shared_file(const std::string& file) {
+  const std::string name = fs::path(file).filename().string();
+  return name.ends_with(".so") || name.find(".so.") != std::string::npos ||
+         name.ends_with(".dylib") || bare(fs::path(name).extension().string()) == "dll";
+}
+} // namespace
+
 std::vector<fs::path> shared_with_links(const Graph& graph, const std::vector<std::string>& roots) {
   std::vector<fs::path> out;
   std::set<std::string> seen;
@@ -238,17 +280,23 @@ std::vector<fs::path> shared_with_links(const Graph& graph, const std::vector<st
     open.pop_back();
     if (package == nullptr || !seen.insert(package->name).second) continue;
     open.insert(open.end(), package->deps.begin(), package->deps.end());
-    for (const fs::path& library : package->shared) {
-      out.push_back(library);
-      std::error_code error;
-      for (const fs::directory_entry& entry : fs::directory_iterator(library.parent_path(), error)) {
-        if (entry.is_symlink(error) && fs::equivalent(entry.path(), library, error)) {
-          out.push_back(entry.path());
-        }
-      }
-    }
+    for (const fs::path& library : package->shared) add_with_links(out, library);
   }
   std::ranges::sort(out);
+  return out;
+}
+
+InstallDependency install_dependency(const UnbuiltLink& library) {
+  InstallDependency out;
+  out.label = library.name;
+  out.targets = {machine_target(library.name)};
+  out.kind = !library.folder.empty() ? "prebuilt"
+             : !library.finds.empty() ? "package"
+             : !library.modules.empty() ? "modules" : "libraries";
+  out.finds = library.finds;
+  out.components = library.components;
+  out.modules = library.modules;
+  if (out.kind == "libraries") out.libraries = library.libraries;
   return out;
 }
 
@@ -341,6 +389,23 @@ InstallData install_data(const Package& package, const fs::path& folder, const G
   }
   loaded.insert(loaded.end(), roots.begin(), roots.end());
   data.shared = shared_with_links(graph, loaded);
+  std::set<std::string> own = linked_unbuilt(member != nullptr ? member->manifest : package.manifest);
+  std::set<std::string> below;
+  if (member != nullptr) {
+    for (const std::string& name : used_by(*workspace, member->manifest.name)) {
+      below.merge(linked_unbuilt(workspace->find(name)->manifest));
+    }
+  }
+  for (const UnbuiltLink& library : graph.unbuilt) {
+    const bool direct_one = own.contains(library.name);
+    if (direct_one) data.dependencies.push_back(install_dependency(library));
+    if (library.folder.empty() || !(direct_one || below.contains(library.name))) continue;
+    for (const std::string& file : library.files) {
+      if (is_shared_file(file)) add_with_links(data.shared, library.folder / fs::path(file));
+    }
+  }
+  std::ranges::sort(data.shared);
+  data.shared.erase(std::ranges::unique(data.shared).begin(), data.shared.end());
   return data;
 }
 
@@ -364,8 +429,9 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
     return std::unexpected(tools.error());
   }
   const fs::path& build_dir = built->build_dir;
-  std::vector<Part> parts = {{build_dir, ""}};
-  std::string name = built->package.manifest.name;
+  const std::string name = built->package.manifest.name;
+  std::vector<Part> parts = {{name, build_dir, ""}};
+  std::set<std::string> unbuilt = linked_unbuilt(built->package.manifest);
   if (const auto text = read_file(options.project_root / names::manifest)) {
     if (const auto own = parse_workspace(*text, names::manifest); own && *own) {
       auto workspace = load_workspace(options.project_root, {}, to_string(options.profile));
@@ -373,6 +439,14 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
       auto members = load_members(*workspace);
       if (!members) return std::unexpected(members.error());
       parts = parts_of(*workspace, *members, options.members, build_dir);
+      unbuilt.clear();
+      for (const Part& part : parts) {
+        std::set<std::string> all = used_by(*workspace, part.name);
+        all.insert(part.name);
+        for (const std::string& one : all) {
+          unbuilt.merge(linked_unbuilt(workspace->find(one)->manifest));
+        }
+      }
     }
   }
   const fs::path manifest = build_dir / "install_manifest.txt";
@@ -423,6 +497,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
   }
   status("Installing", ticked(name) + " in " + place);
   say_installed(files, copies);
+  say_left(build_dir, unbuilt);
   for (const Part& part : parts) {
     for (const std::string& line : lines_of(part.dir / "mud-install" / "warnings.txt")) {
       warning(line);

@@ -226,6 +226,11 @@ std::string install_text(const Package& package, const InstallData& data) {
     out += "set(" + start + "_config " + cmake_quoted(one.config) + ")\n";
     out += set_list(start + "_modules", one.modules);
     out += set_list(start + "_libraries", one.libraries);
+    out += "set(" + start + "_kind " + cmake_quoted(one.kind) + ")\n";
+    if (!one.kind.empty()) {
+      out += set_list(start + "_finds", one.finds);
+      out += set_list(start + "_components", one.components);
+    }
   }
   out += "set(_mud_dependencies" + all + ")\n\n";
   out += embedded_file("src/gen/mud-install.cmake").value_or("");

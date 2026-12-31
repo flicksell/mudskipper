@@ -55,6 +55,8 @@ and one that does not asks `pkg-config --cflags --libs greet`.
 | Installs a CMake package | `find_dependency` of it, with the components linked | The module it installs, in `Requires`; without one, `-l<library>` |
 | Installs a `.pc` file and no CMake package (`mud` wrote one, or it has a `commands` recipe) | `pkg_check_modules`, and its target made from that when the user's build has none | The module |
 | Has neither: `mud` builds it from its sources, or wrote its package | Its CMake package when the user has one; else `find_path` and `find_library`, by a header and the library's name | `-l<library>`, or nothing when it is headers only |
+| Is taken from this machine (`from-machine = true`) | `find_dependency` of the package that was found, `pkg_check_modules` of its modules, or the names in `libs`. The export links the real targets, not `mud::<name>` | Its `pkg-config` modules, or `-l<name>`; else a warning |
+| Is prebuilt (`path` with `libs`) | Nothing, and a warning: nobody else can find it | Nothing |
 | Another `mud` project | `find_dependency` of it: it is installed the same way | Its name |
 | A package of the platform that `build.cmake` links (`Threads::Threads`, `OpenGL::GL`) | `find_dependency` of the part before the `::`, when `build.cmake` found a package of that name | `-pthread` for `Threads::Threads`; else a warning |
 | A bare name or a flag (`m`, `ws2_32`, `-framework Cocoa`) | As it is | `-l<name>`, or as it is |
@@ -90,7 +92,13 @@ A static library is inside the program. A shared one (`options = { BUILD_SHARED_
 - **Not for a static library without programs**: its users bring their own.
 - A library that finds files by its own place (Qt's plug-ins) is copied without them.
 
-**Libraries of the machine are not copied.** One that `build.cmake` finds there is the platform's to provide. When `mud.toml` can take a library from the machine, the output is to name each such library here.
+**Libraries of the machine are not copied** (`from-machine = true`, [manifest.md](manifest.md), "Libraries that `mud` does not build"): they are the system's to provide. A line names each that is not the platform's, unless only static archives of it were linked, which are inside:
+
+```
+     Leaving openssl out: it is this machine's (/opt/homebrew/lib), and has to be installed wherever this is used
+```
+
+Nothing is said of what `build.cmake` finds there itself. **Shared libraries among prebuilt files** (`path` with `libs`) are copied as those of the store are.
 
 ## 4. The profile
 

@@ -94,6 +94,15 @@ class InstallCase(MudTestCase):
         self.assertTrue(works, msg="it was built")
         return build
 
+    def plain_library(self, name, prefix, shared=False):
+        """A fixture library as the user of an installed one has it: built by CMake alone."""
+        source = self.tmp / "plain" / name
+        self._copy_lib(name, source)
+        self.cmake(source, {}, f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}",
+                   f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}", f"-DOTTER_BUILD_SHARED={'ON' if shared else 'OFF'}")
+        cmake = self.env().get("MUD_CMAKE", "cmake")
+        subprocess.run([cmake, "--install", str(source / "build-Release")], check=True, capture_output=True)
+
     def compiler_env(self):
         """The user's environment; on Windows that of a Visual Studio prompt."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("MUD_")}
@@ -264,15 +273,6 @@ class SharedForCMake(InstallCase):
 
 
 class WithDependencies(InstallCase):
-    def plain_library(self, name, version, prefix):
-        """A fixture library as the user of an installed one has it: built by CMake alone."""
-        source = self.tmp / "plain" / name
-        self._copy_lib(name, source)
-        self.cmake(source, {}, f"-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}",
-                   f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}", "-DOTTER_BUILD_SHARED=OFF")
-        cmake = self.env().get("MUD_CMAKE", "cmake")
-        subprocess.run([cmake, "--install", str(source / "build-Release")], check=True, capture_output=True)
-
     def with_dependencies(self):
         """greet links raft, which brings otter, and pike, whose package mud wrote."""
         index = {}
@@ -298,13 +298,70 @@ class WithDependencies(InstallCase):
         self.away(project, self.home)
         theirs = self.tmp / "theirs"
         for name in ("sh-otter", "sh-raft"):
-            self.plain_library(name, "1.4.2", theirs)
+            self.plain_library(name, theirs)
         prefixes = f"-DCMAKE_PREFIX_PATH={self.out.as_posix()};{theirs.as_posix()}"
         said = self.cmake("lacking", self.consumer(), prefixes, works=False)
         self.assertIn("it needs pike 1.4.2, which was not found", said)
-        self.plain_library("sh-pike", "1.4.2", theirs)
+        self.plain_library("sh-pike", theirs)
         build = self.cmake("consumer", self.consumer(), prefixes)
         self.assertEqual(self.start(build / ("app" + EXE)), "good day 172\n")
+
+
+class NotBuiltByMud(InstallCase):
+    def test_a_library_of_this_machine(self):
+        """It is not copied, and mud says so; the users of the library find their own."""
+        theirs = self.tmp / "theirs"
+        self.plain_library("sh-otter", theirs)
+        self.plain_library("sh-pike", theirs)
+        entries = 'otter = { from-machine = true, find = ["otter"], targets = ["otter::otter"] }\n'
+        if not WINDOWS:
+            entries += 'pike = { from-machine = true, pkg-config = ["pike"] }\n'
+            self.make_project("theirs/lib/pkgconfig", {
+                "pike.pc": f"Name: pike\nDescription: pike\nVersion: 1\n"
+                           f"Cflags: -I{theirs}/include\nLibs: -L{theirs}/lib -lpike\n"})
+        files = dict(GREET)
+        files["mud.toml"] += "\n[dependencies]\n" + entries
+        files["src/greet.cpp"] = "#include <greet/greet.hpp>\n#include <otter.h>\n" + (
+            "int greet_answer() { return otter_answer(); }\n" if WINDOWS else
+            "#include <pike.h>\nint greet_answer() { return otter_answer() + pike_answer(); }\n")
+        files["tests/greet.cpp"] = "int main() {}\n"
+        found = {"CMAKE_PREFIX_PATH": str(theirs), "PKG_CONFIG_PATH": str(theirs / "lib/pkgconfig")}
+        project = self.make_project("greet", files)
+        self.install(project, env={**self.env(), **found})
+        config = (self.out / "lib/cmake/greet/greetConfig.cmake").read_text()
+        self.assertIn("find_dependency(otter)", config)
+        self.away(project, self.home)
+        prefixes = f"-DCMAKE_PREFIX_PATH={self.out.as_posix()};{theirs.as_posix()}"
+        build = self.cmake("consumer", self.consumer(), prefixes)
+        self.assertEqual(self.start(build / ("app" + EXE)), f"good day {42 if WINDOWS else 72}\n")
+
+    def test_prebuilt_files_go_along(self):
+        project = self.make_project("app", {
+            "src/main.cpp": '#include <otter.h>\n#include <cstdio>\n'
+                            'int main() { std::printf("%d\\n", otter_answer()); }\n'})
+        vendor = project / "third_party/otter"
+        self.plain_library("sh-otter", vendor, shared=True)
+        libs = ("bin/otter.dll", "lib/otter.lib") if WINDOWS else \
+            ("lib/libotter.dylib" if sys.platform == "darwin" else "lib/libotter.so",)
+        (project / "mud.toml").write_text(
+            '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+            f'otter = {{ path = "third_party/otter", libs = [{", ".join(map(repr, libs))}] }}\n'.replace("'", '"'))
+        self.install(project)
+        self.away(project, self.home)
+        self.assertEqual(self.start(self.out / "bin" / ("app" + EXE)), "42\n")
+
+    @unittest.skipIf(WINDOWS, "a static library and one for a DLL have the same name there")
+    def test_what_a_program_needs_of_this_machine(self):
+        theirs = self.tmp / "theirs"
+        self.plain_library("sh-otter", theirs, shared=True)
+        project = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        'otter = { from-machine = true, find = ["otter"], targets = ["otter::otter"] }\n',
+            "src/main.cpp": "#include <otter.h>\nint main() { return otter_answer() == 42 ? 0 : 1; }\n"})
+        ran = self.install(project, env={**self.env(), "CMAKE_PREFIX_PATH": str(theirs)})
+        self.assertIn(f"  Leaving otter out: it is this machine's ({theirs / 'lib'}), and has to be "
+                      "installed wherever this is used\n".strip(), ran.err)
+        self.assertEqual(self.installed(), {"bin/app"})
 
 
 class ForOthers(InstallCase):

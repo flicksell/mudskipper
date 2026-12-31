@@ -749,7 +749,7 @@ TEST_CASE("cli: new and init write AGENTS.md unless asked not to, and never over
 
 TEST_CASE("cli: help <topic> prints a page of the reference, and --all prints every page") {
   test::TempDir temp;
-  const std::vector<std::string> topics = {"dependencies", "errors",    "existing-cmake",
+  const std::vector<std::string> topics = {"dependencies", "errors",    "existing-cmake", "from-machine",
                                            "manifest",     "platforms", "recipes"};
   const std::string usage_text = mud_in(temp.path, {"help"}).out;
   CHECK(contains(usage_text, "Help topics"));

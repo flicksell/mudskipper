@@ -509,7 +509,8 @@ std::vector<std::string> machine_environment_names(
                                     "PKG_CONFIG_PATH",
                                     "PKG_CONFIG_LIBDIR",
                                     "PKG_CONFIG_SYSROOT_DIR",
-                                    "VULKAN_SDK"};
+                                    "VULKAN_SDK",
+                                    "CUDA_PATH"}; // CMake's FindCUDAToolkit reads it
   for (const auto& [name, value] : environment) {
     const bool identifier =
         !name.empty() && !std::isdigit(static_cast<unsigned char>(name[0])) &&

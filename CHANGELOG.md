@@ -6,6 +6,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- `find_library` and its kin with `REQUIRED`, whose variable `variables-from-machine` lists, stopped the configure before the machine was searched.
 - **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
 - **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`, or what to install on Windows. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
 - A private archive is fetched with the login in `~/.netrc`. It could not be fetched at all.
@@ -43,6 +44,8 @@ Fixed:
 New:
 
 - **`mud install --prefix <folder>`** puts what you built where others can use it: programs in `bin`, with the shared libraries that `mud` built for them, or a library with its headers, a CMake package for `find_package` and a `.pc` file for pkg-config. Nobody needs `mud` to use the result ([Install what you built](docs/new-project.md#install-what-you-built)).
+- **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/dependencies.md#a-library-that-is-already-on-your-machine)). `mud` 0.1.1 refuses these keys.
+- **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([What `build.cmake` can do](docs/new-project.md#what-buildcmake-can-do)).
 - **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/dependencies.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
 - **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
 - **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.

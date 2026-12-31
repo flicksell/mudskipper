@@ -22,6 +22,9 @@ std::vector<std::filesystem::path> shared_with_links(const Graph& graph,
 // How the users of a library find `package`, a dependency of it.
 InstallDependency install_dependency(const ResolvedPackage& package);
 
+// The same of one that mud does not build.
+InstallDependency install_dependency(const UnbuiltLink& library);
+
 // What is installed of `package`, whose files are in `folder`. In a workspace `workspace` is it and
 // `member` the package's entry there; else both are null.
 InstallData install_data(const Package& package, const std::filesystem::path& folder,
