@@ -7,7 +7,7 @@ HEAD = '[package]\nname = "a"\nversion = "1.2.3"\n'
 MODULES = '''target_sources(a PUBLIC FILE_SET CXX_MODULES BASE_DIRS "${MUD_PROJECT_DIR}/src" FILES "${MUD_PROJECT_DIR}/src/m.cppm")
 set_target_properties(a bin_a PROPERTIES CXX_SCAN_FOR_MODULES ON)
 '''
-Q = {"src/window.h": '#include <QWidget>\nclass Window : public QWidget { Q_OBJECT\npublic: int n = 0;\npublic slots: void hit() { ++n; }\nsignals: void go(); };\n',
+Q = {"src/window.h": '#include <QWidget>\nclass Window : public QWidget {\n  Q_OBJECT\npublic: int n = 0;\npublic slots: void hit() { ++n; }\nsignals: void go(); };\n',
      "src/main.cpp": '#include "window.h"\n#include "ui_form.h"\n#include <QApplication>\n#include <QFile>\nint main(int c, char** v) { qputenv("QT_QPA_PLATFORM", "offscreen"); QApplication a(c, v); Window w; Ui::Form f; f.setupUi(&w);\n'
                      'QObject::connect(&w, &Window::go, &w, &Window::hit); emit w.go(); return w.n == 1 && QFile::exists(":/x.txt") ? 0 : 1; }\n',
      "src/window.cpp": '#include "window.h"\n', "x.txt": "x\n",
@@ -33,7 +33,7 @@ PROBES = {
     "qt-ui-listed": (Q, 'find_package(Qt6 REQUIRED COMPONENTS Widgets)\nset_target_properties(bin_a PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)\n'
               'target_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/res.qrc" "${MUD_PROJECT_DIR}/src/window.h" "${MUD_PROJECT_DIR}/src/form.ui")\n', "qt"),
     "qt-all-targets": (Q, 'find_package(Qt6 REQUIRED COMPONENTS Widgets)\nset_target_properties(${MUD_TARGETS} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)\n'
-              'target_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/res.qrc" "${MUD_PROJECT_DIR}/src/window.h")\n', "qt"),
+              'target_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/res.qrc" "${MUD_PROJECT_DIR}/src/window.h" "${MUD_PROJECT_DIR}/src/form.ui")\n', "qt"),
 }
 want = sys.argv[1:]
 for name, (files, script, system) in PROBES.items():

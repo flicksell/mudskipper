@@ -1,5 +1,0 @@
-if(MSVC)
-  foreach(target IN LISTS MUD_TARGETS)
-    target_compile_options(${target} PRIVATE /utf-8)
-  endforeach()
-endif()

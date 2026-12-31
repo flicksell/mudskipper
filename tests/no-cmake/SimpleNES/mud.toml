@@ -15,3 +15,4 @@ include = ["include", "vendor/miniaudio"]
 git = "https://github.com/SFML/SFML"
 tag = "2.6.2"
 targets = ["sfml-graphics", "sfml-window", "sfml-audio", "sfml-system"]
+components = ["system", "window", "graphics", "audio"]
