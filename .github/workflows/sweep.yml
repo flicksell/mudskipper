@@ -31,6 +31,11 @@ on:
         required: false
         default: "windows-latest"
         type: string
+      macos-image:
+        description: "The macOS runner (empty: macos-15, or macos-15-intel for `moves`)"
+        required: false
+        default: ""
+        type: string
       isolated:
         description: "No plain CMake first: builds that take nothing from the machine"
         required: false
@@ -65,12 +70,13 @@ jobs:
           SHARDS: ${{ inputs.shards }}
           FILE: ${{ inputs.file }}
           WINDOWS_IMAGE: ${{ inputs.windows-image }}
+          MACOS_IMAGE: ${{ inputs.macos-image }}
           MODE: ${{ inputs.isolated && '--isolated' || '' }} ${{ inputs.moves && '--moves' || '' }}
         run: |
           set -euo pipefail
           python3 tests/sweep/test_run.py
           python3 tests/sweep/test_moved.py
-          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}" --windows-image "${WINDOWS_IMAGE}" ${MODE})
+          matrix=$(python3 tests/sweep/run.py --plan --file "${FILE}" --only "${PROJECTS}" --systems "${SYSTEMS}" --shards "${SHARDS}" --windows-image "${WINDOWS_IMAGE}" --macos-image "${MACOS_IMAGE}" ${MODE})
           # One matrix per system, empty for a system with nothing to build.
           python3 - "${matrix}" >> "${GITHUB_OUTPUT}" <<'PY'
           import json, sys

@@ -105,10 +105,12 @@ def select(projects: list[dict], only: str) -> list[dict]:
 
 
 def plan(projects: list[dict], systems: list[str], shards: int, control: bool = True,
-         windows_image: str = "windows-latest", moves: bool = False) -> list[dict]:
+         windows_image: str = "windows-latest", moves: bool = False,
+         macos_image: str = "") -> list[dict]:
     """Matrix entries: each large or huge project in a job of its own, the rest in shards
     balanced by size. With the control build every project is built twice. The moves of every
-    library (moved.py) have a job for each project, on macOS on an Intel Mac: there are more."""
+    library (moved.py) have a job for each project, on macOS on an Intel Mac: there are more. (But
+    Homebrew has nothing ready made for those: a project with much of it needs Apple silicon.)"""
     builds = 2 if control else 1
     include = []
     for system in systems:
@@ -136,7 +138,7 @@ def plan(projects: list[dict], systems: list[str], shards: int, control: bool = 
                             "timeout": min(JOB_MINUTES, caps * builds + 30)})
     for entry in include:
         entry["id"] = entry["system"] + "-" + re.sub(r"[^A-Za-z0-9._-]+", "-", entry["label"])
-        entry["os"] = {"linux": "ubuntu-24.04", "macos": "macos-15-intel" if moves else "macos-15",
+        entry["os"] = {"linux": "ubuntu-24.04", "macos": macos_image or ("macos-15-intel" if moves else "macos-15"),
                        "windows": windows_image}[entry["system"]]
     return include
 
@@ -896,6 +898,7 @@ def main() -> int:
     ap.add_argument("--isolated", action="store_true",
                     help="no plain CMake; a mud.toml that takes nothing from the machine")
     ap.add_argument("--moves", action="store_true", help="--plan for moved.py --every")
+    ap.add_argument("--macos-image", default="", help="the same for macOS")
     ap.add_argument("--windows-image", default="windows-latest",
                     help="the runner of the Windows jobs of --plan")
     ap.add_argument("--mud")
@@ -917,7 +920,7 @@ def main() -> int:
             raise SystemExit(f"unknown or no systems: {sorted(unknown)}")
         print(json.dumps({"include": plan(select(projects, args.only), systems, args.shards,
                                            not args.isolated, args.windows_image,
-                                           args.moves)}))
+                                           args.moves, args.macos_image)}))
         return 0
     if args.merge:
         if not args.out:

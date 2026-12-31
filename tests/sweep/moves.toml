@@ -134,7 +134,7 @@ setup = { windows = [
   "printf '%s\n' OPENALDIR=C:/dhewm3-libs/x86_64-w64-mingw32 SDL2DIR=C:/dhewm3-libs/x86_64-w64-mingw32 >> \"$SWEEP_ENV\"",
 ], macos = [
   "brew install -q sdl2 openal-soft",
-  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openal-soft)\" >> \"$SWEEP_ENV\"",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openal-soft)\" \"CPATH=$(brew --prefix openal-soft)/include\" >> \"$SWEEP_ENV\"",
 ] }
 from = "new"
 
@@ -148,7 +148,7 @@ root = "build"
 run = ["--bin", "i2pd", "--", "--version"]
 setup = { windows = [
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows boost-beast boost-json boost-url boost-atomic boost-filesystem boost-program-options boost-asio boost-property-tree boost-date-time boost-foreach openssl zlib",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows boost-beast boost-dynamic-bitset boost-algorithm boost-lexical-cast boost-logic boost-json boost-url boost-atomic boost-filesystem boost-program-options boost-asio boost-property-tree boost-date-time boost-foreach openssl zlib",
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ], macos = [
   "brew install -q boost openssl@3 miniupnpc",
@@ -162,6 +162,8 @@ repo = "https://github.com/apache/thrift"
 tag = "v0.25.0"
 systems = ["windows", "macos"]
 size = "medium"
+# Its tests do not compile with the newest Boost and compilers.
+options = { BUILD_TESTING = false, BUILD_PYTHON = false }
 setup = { windows = [
   "choco install -y --no-progress winflexbison3",
   "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
@@ -174,31 +176,16 @@ setup = { windows = [
 from = "library"
 
 [[project]]
-name = "openrct2"
-repo = "https://github.com/OpenRCT2/OpenRCT2"
-tag = "v0.5.8"
-systems = ["windows"]
-size = "large"
-tests = false
-# It links SDL2::SDL2-static with Visual C++.
-options = { VCPKG_TARGET_TRIPLET = "x64-windows-static-md" }
-run = ["--bin", "openrct2-cli", "--", "--version"]
-setup = { windows = [
-  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
-  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows-static-md sdl2 freetype libpng libzip zlib zstd curl openssl nlohmann-json speexdsp libflac libogg libvorbis icu",
-  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
-] }
-from = "new"
-
-[[project]]
 name = "numcpp"
 repo = "https://github.com/dpilger26/NumCpp"
 tag = "Version_2.18.0"
-systems = ["windows"]
+systems = ["windows", "macos"]
 size = "small"
 setup = { windows = [
   "choco install -y --no-progress boost-msvc-14.3 --version=1.87.0",
   "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q boost",
 ] }
 from = "scientific"
 
@@ -216,18 +203,6 @@ setup = { windows = [
   "brew install -q sfml@2 && brew link sfml@2",
 ] }
 from = "emulator"
-
-[[project]]
-name = "julius"
-repo = "https://github.com/bvschaik/julius"
-tag = "v1.8.0"
-systems = ["macos"]
-size = "small"
-tests = false
-setup = { macos = [
-  "brew install -q sdl2 sdl2_mixer libpng",
-] }
-from = "game"
 
 [[project]]
 name = "pcsx2"
@@ -413,3 +388,12 @@ setup = { windows = [
   "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
 ] }
 from = "gui"
+
+[[project]]
+name = "clipboard"
+repo = "https://github.com/Slackadays/Clipboard"
+tag = "0.10.0"
+systems = ["windows"]
+size = "medium"
+run = ["--bin", "cb", "--", "--help"]
+from = "cli"

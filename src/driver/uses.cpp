@@ -881,6 +881,33 @@ std::string mixed_copies_help(std::string_view output, const PackageNamer& namer
   return help;
 }
 
+std::string made_for_help(std::string_view output, const std::vector<Request>& requests,
+                          const std::vector<StoreLibrary>& store,
+                          const std::set<std::string>& moved,
+                          const std::set<std::string>& dependencies, const PackageNamer& namer) {
+  if (!namer.map) return {};
+  const std::string said = lowered(output);
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::find_package || !own_lookup(request) || !request.found ||
+        request.answer != Request::Answer::machine || request.where.empty() ||
+        !said.contains(lowered(request.name))) {
+      continue;
+    }
+    const auto package = namer.map->package_for_find(request.name, request.names);
+    if (!package || dependencies.contains(*package)) continue;
+    for (const StoreLibrary& library : store) {
+      if (!moved.contains(library.meta.name)) continue;
+      for (const ExportedPackage& exported : library.meta.packages) {
+        if (!made_for(request.where, exported.find)) continue;
+        return ticked(request.name) + " of this machine was made for this machine's " +
+               ticked(library.meta.name) + ", and may not go with " + std::string(names::tool) +
+               "'s: " + std::string(names::tool) + " add " + *package;
+      }
+    }
+  }
+  return {};
+}
+
 std::string missing_target_help(std::string_view output, const PackageNamer& namer,
                                 const std::set<std::string>& dependencies) {
   // "Target "app" links to:", an empty line, the target, an empty line, "but the target was not

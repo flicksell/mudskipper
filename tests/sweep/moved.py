@@ -351,7 +351,8 @@ def move_every(project, mud, folder, log, cap, env, store, build, result, built,
                 if re.match(r"\s*(error|help|Missing)\b", l))[:1200] or sweep.first_error(text)[:300]
             trial["first"] = sweep.first_error(text)[:600]
             trial["way_back"] = f"mud remove {package}`" in trial["error"]
-            for file in (build / "CMakeCache.txt", build / "build.ninja"):
+            for file in (build / "CMakeCache.txt", build / "build.ninja",
+                         folder / ".mud" / "toolchain" / "dev-first.cmake"):
                 if file.exists():
                     shutil.copy(file, out / f"{project['name']}-{package}-{file.name}")
         say(json.dumps(trial, indent=1) + ("" if ok else "\n" + "\n".join(text.splitlines()[-60:])))

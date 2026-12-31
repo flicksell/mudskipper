@@ -3612,6 +3612,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
           !lacking.empty()) {
         help += (help.empty() ? "" : "; ") + lacking;
       }
+      if (help.empty() && open) {
+        std::set<std::string> added = dependency_names(package.manifest);
+        if (const auto last = state.built_with.find(profile_name); last != state.built_with.end()) {
+          for (const std::string& name : last->second) added.erase(name);
+        }
+        help = made_for_help(built->out + built->err, configured_requests(build_dir),
+                             store_libraries(options.project_root, build_dir), added,
+                             dependency_names(package.manifest), PackageNamer{});
+      }
       if (help.empty()) {
         help = in_use_help(built->out + built->err);
       }

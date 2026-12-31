@@ -286,6 +286,28 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("add", "heron", cwd=project, env=env))
         self.assertOk(self.mud("add", "gull@1.0.0", cwd=project, env=env))
 
+    def test_a_library_of_the_machine_made_for_its_copy_of_a_moved_one(self):
+        # nemo-speech: this machine's protobuf calls functions of this machine's abseil.
+        env = self.machine_of({
+            "Gull": "add_library(Gull::gull INTERFACE IMPORTED)\nset(Gull_FOUND TRUE)\n",
+            "Heron": "add_library(Heron::heron INTERFACE IMPORTED)\nset_target_properties(Heron::heron "
+                     "PROPERTIES INTERFACE_LINK_LIBRARIES Gull::gull)\nset(Heron_FOUND TRUE)\n"})
+        project = self.make_project("made-for", {
+            "CMakeLists.txt": HEAD + "find_package(Gull REQUIRED)\nfind_package(Heron REQUIRED)\n"
+                              "add_executable(app main.c)\ntarget_link_libraries(app PRIVATE Heron::heron)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        self.assertOk(self.mud("add", "gull", cwd=project, env=env))
+        (project / "main.c").write_text("int heron_of_another_gull(void);\n"
+                                        "int main(void) { return heron_of_another_gull(); }\n",
+                                        encoding="utf-8")
+        failed = self.mud("build", cwd=project, env=env)
+        self.assertExit(failed, 1)
+        _, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`Heron` of this machine was made for this machine's `gull`, and may not go with "
+                      "mud's: mud add heron; ", help_line)
+        self.assertIn(UNDO, help_line)
+
     def test_a_version_that_the_projects_own_module_judges(self):
         # As SimpleNES, which brings a FindSFML.cmake: mud cannot know what it takes.
         env = self.machine()

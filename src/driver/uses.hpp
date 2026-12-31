@@ -154,6 +154,14 @@ VersionAsked version_asked(const std::filesystem::path& project_root,
 // "SDL2_mixer::SDL2_mixer" does not agree"), else empty.
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer);
 
+// What to say when a build fails after `moved` came to mud and what it says names a library of this
+// machine that was made for this machine's copy of one of them: protobuf for abseil, whose names
+// hold its version. Such a library has to move too. Empty when there is none.
+std::string made_for_help(std::string_view output, const std::vector<Request>& requests,
+                          const std::vector<StoreLibrary>& store,
+                          const std::set<std::string>& moved,
+                          const std::set<std::string>& dependencies, const PackageNamer& namer);
+
 // What to say when CMake stops at a target that the project links and that the package of
 // `dependencies` it belongs to does not have: libevent::openssl of a libevent built without OpenSSL.
 // Empty when `output` says nothing of the kind.
