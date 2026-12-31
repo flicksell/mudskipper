@@ -66,10 +66,12 @@ Applies to the code of this package only, but for the last two keys.
 warnings = "all"
 warnings-as-errors = true
 defines = ["GAME_TRACE=1"]
+
+[build.unix]
 flags = ["-Wno-unused-parameter"]
 ```
 
-`flags` are for your code. Libraries never get them. To give flags to C++ files only, or to turn on link-time optimisation, see [CMake's own settings](#cmakes-own-settings).
+`flags` are for your code. Libraries never get them. Compilers have different flags, so write them [for one system](#for-one-system-only). To give flags to C++ files only, or to turn on link-time optimisation, see [CMake's own settings](#cmakes-own-settings).
 
 The flags `mud` passes:
 
@@ -153,8 +155,8 @@ links = ["ws2_32"]
 [lib.unix]
 sources = ["src/*_posix.cpp"]
 
-[build.linux]
-flags = ["-fvisibility=hidden"]
+[build.macos]
+links = ["-framework Cocoa"]
 ```
 
 - A file that such a table names is left out on the other systems, also when `src/*.cpp` matches it.

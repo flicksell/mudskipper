@@ -147,6 +147,11 @@ def new_project(guide):
             guide.play()
             guide.write("tests/fails.cpp", '#include <cassert>\n#include <cstdio>\nint main() { std::puts("said so"); std::fflush(stdout); assert(1 == 2); }\n')
             guide.expect("mud test fails", code=1, has=["said so", "1 == 2"])
+        elif block.heading == "Language standard and warnings" and "[package]" not in block.text:
+            guide.new("mud new flags")
+            guide.append("mud.toml")
+            guide.write("src/main.cpp", "#include <thread>\n#if defined(__GXX_RTTI) || defined(_CPPRTTI)\n#error rtti\n#endif\nint main() { std::thread([] {}).join(); }\n")
+            guide.expect("mud run")
         elif block.heading == "Language standard and warnings":
             guide.new("mud new game")
             guide.write("mud.toml")
@@ -184,6 +189,15 @@ def new_project(guide):
             guide.expect("mud run")
             if not WINDOWS:
                 guide.told('grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake', has="glslang::glslang-standalone")
+        elif block.heading == "C++20 modules":
+            if not WINDOWS:
+                guide.leave("needs GCC 14 or Visual C++")
+                continue
+            guide.new("mud new tool")
+            guide.write("src/shapes.cppm", "export module shapes;\nexport int sides() { return 3; }\n")
+            guide.write("src/main.cpp", "import shapes;\nint main() { return sides() - 3; }\n")
+            guide.write("build.cmake")
+            guide.expect("mud run")
         elif block.heading == "Editor setup":
             guide.leave("a setting of VS Code: tests/first_hour/week.py asks clangd")
         elif block.heading == "Settings for `build.cmake`":
@@ -1120,9 +1134,34 @@ def cross_platform(guide):
             else:
                 guide.play()
         elif heading == "Your own code":
-            guide.new("mud new tool")
-            guide.write("build.cmake")
-            guide.expect("mud build")
+            if block.lang == "cmake":
+                guide.write("src/crc_sse42.cpp", "int crc() { return 0; }\n")
+                guide.write("build.cmake")
+                guide.expect("mud build")
+            elif "[lib.windows]" in block.text:
+                guide.new("mud new tool")
+                guide.append("mud.toml")
+                guide.write("src/pipe_win32.cpp", "#include <winsock2.h>\nint pipe_id() { return (int)htonl(0); }\n")
+                guide.write("src/pipe_posix.cpp", "#include <unistd.h>\nint pipe_id() { return getpid() == 0; }\n")
+                guide.write("src/main.cpp", "int pipe_id();\nint main() { return pipe_id(); }\n")
+                guide.expect("mud run")
+            else:
+                guide.new("mud new alone")
+                guide.append("mud.toml")
+                guide.write("src/main.cpp", "#ifdef __APPLE__\n#include <CoreFoundation/CoreFoundation.h>\nint main() { return CFStringGetLength(CFSTR(\"\")) != 0; }\n"
+                            "#elif defined(_WIN32)\n#include <winsock2.h>\nint main() { return (int)htonl(0); }\n#else\nint main() {}\n#endif\n")
+                guide.expect("mud run")
+        elif heading == "A library for one system only":
+            if block.lang == "mud":
+                guide.new("mud new tool")
+                guide.play()
+            elif block.lang == "toml":
+                guide.wrote()
+            elif LINUX:
+                guide.leave("shows a system that is not Linux")
+                guide.expect("mud build")
+            else:
+                guide.shows(guide.expect("mud build"))
         elif heading == "The C runtime on Windows":
             guide.new("mud new static")
             guide.expect("mud add fmt")
@@ -1168,7 +1207,7 @@ def platforms(guide):
             guide.new("mud new viewer")
             guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
             guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
-            guide.write("build.cmake")
+            guide.append("mud.toml")
             guide.expect("mud run")
         else:
             guide.new("mud new older")

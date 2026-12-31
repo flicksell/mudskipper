@@ -39,15 +39,25 @@ endif()
 
 ## A library for one system only
 
+`backward-cpp` prints a stack trace when a program crashes. Here only the Linux build has it:
+
+```mud
+$ mud add backward-cpp --system linux
+...
+      Adding backward-cpp 1.6 to dependencies, on linux only
+```
+
+The line in `mud.toml` is
+
 ```toml
 [dependencies]
-dbus = { version = "1", systems = ["linux"] }
+backward-cpp = { version = "1.6", systems = ["linux"] }
 ```
 
-`mud add dbus --system linux` writes that line. On Windows and macOS, `mud` neither fetches, builds nor links the library, and says so:
+On Windows and macOS, `mud` neither fetches, builds nor links the library, and says so:
 
 ```
-    Skipping `dbus`, which mud.toml has on linux only
+    Skipping `backward-cpp`, which mud.toml has on linux only
 ```
 
 `systems` takes `windows`, `macos`, `linux`, and `unix` for all but Windows. Put the code that uses the library inside `#ifdef __linux__`, or ask for its header with [`__has_include`](dependencies.md#only-in-dev-builds). `mud.lock` is the same on every system. `mud` 0.1.1 refuses the key.

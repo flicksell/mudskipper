@@ -15,7 +15,7 @@ description, license, authors, repository    metadata only
 defines = ["NAME", "NAME=VALUE"]
 links = ["Threads"]             system libraries: "ws2_32", "-framework Cocoa",
                                 or Threads, OpenGL, OpenMP, X11 on any system
-flags = ["-fno-rtti"]           compiler flags for your code, never libraries
+flags = [...]                   compiler flags for your code, never libraries
 warnings = "default"            "none" | "default" | "all"
 warnings-as-errors = false
 msvc-runtime = "dll"            "dll" | "static": /MD or /MT, libraries too
@@ -36,6 +36,8 @@ sources = ["tools/*.cpp"]       optional: sources of this executable only
 
 [[test]]                        repeatable; same keys as [[bin]]
 
+[build.unix]
+flags = ["-fno-rtti"]
 [lib.windows]                   for one system: .windows .macos .linux .unix
 sources = ["src/*_win.cpp"]     (all but Windows), also of build, bin and test.
 links = ["ws2_32"]              Adds to the table. A file named here is left

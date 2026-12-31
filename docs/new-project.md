@@ -91,11 +91,16 @@ A flag that has no key of its own goes into `flags`, and a library of the system
 
 ```toml
 [build]
-flags = ["-fno-rtti"]
 links = ["Threads"]
+
+[build.unix]
+flags = ["-fno-rtti"]
+
+[build.windows]
+flags = ["/GR-"]
 ```
 
-A line for one system goes under `[build.windows]`, `[build.macos]`, `[build.linux]`, or `[build.unix]` for all but Windows. The same works for `[lib]`, `[[bin]]` and `[[test]]`, and there for source files too: see [Your own code](cross-platform.md#your-own-code).
+`unix` is every system but Windows, whose compiler has flags of its own. There are `[build.macos]` and `[build.linux]` too. The same works for `[lib]`, `[[bin]]` and `[[test]]`, and there for source files too: see [Your own code](cross-platform.md#your-own-code).
 
 For link-time optimisation and other things that CMake has a switch for, [set the switch](manifest.md#cmakes-own-settings) in `mud.toml`.
 

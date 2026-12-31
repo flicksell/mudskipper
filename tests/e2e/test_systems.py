@@ -6,7 +6,7 @@ import platform
 import sys
 import unittest
 
-from mudtest import MudTestCase, remove_tree
+from mudtest import MudTestCase, REPO, remove_tree
 
 HOST = {"darwin": "macos", "win32": "windows"}.get(sys.platform, "linux")
 OTHER = "windows" if HOST != "windows" else "linux"
@@ -224,6 +224,16 @@ int main() {
             res = self.mud("run", *flags, cwd=proj)
             self.assertOk(res)
             self.assertEqual(res.out, "from a resource, 65001, other\n")
+
+    @unittest.skipUnless(HOST == "windows" and not os.environ.get("CXX"), "modules with Visual C++")
+    def test_a_module_as_the_documents_add_it(self):
+        text = (REPO / "docs" / "new-project.md").read_text(encoding="utf-8")
+        script = text.split("### C++20 modules", 1)[1].split("```cmake\n", 1)[1].split("```", 1)[0]
+        proj = self.make_project("tool", {
+            "mud.toml": PACKAGE.replace("app", "tool"), "build.cmake": script,
+            "src/shapes.cppm": "export module shapes;\nexport int sides() { return 3; }\n",
+            "src/main.cpp": "import shapes;\nint main() { return sides() - 3; }\n"})
+        self.assertOk(self.mud("run", cwd=proj))
 
     @unittest.skipUnless(HOST == "macos", "Objective-C is for macOS")
     def test_objective_c(self):

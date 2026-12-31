@@ -35,7 +35,7 @@ repository = "https://..."      # optional, not used by the build
 [build]                         # optional. Applies to every target of this package
 defines = ["NAME", "NAME=VALUE"]  # private compile definitions
 links = ["Threads"]             # system libraries of every target. See "System libraries"
-flags = ["-fno-rtti"]           # compiler flags, after mud's own. See "Flags"
+flags = ["-O3"]                 # compiler flags, after mud's own; mostly in a table for one system. See "Flags"
 warnings = "default"            # "none" | "default" | "all". Default "default"
 warnings-as-errors = false
 msvc-runtime = "dll"            # "dll" | "static": the MSVC runtime library of the project and its dependencies. Default "dll"
@@ -126,7 +126,7 @@ A `[[bin]]` or `[[test]]` for one system only has no form either: its file in `s
 
 ### Flags
 
-`[build] flags` are arguments for the compiler, one for each entry, after `mud`'s own, so that they can take one back (`-Wno-unused-parameter`). They go to every C, C++ and Objective-C file of the package, not to an assembler, the resource compiler or the linker, and **never to a dependency**: what is in the store is built with the settings of its entry, and `flags` is in no build key but that of the package itself, when it is a library of another project. Flags for C++ alone in a package that has C files too are `[cmake] options = { CMAKE_CXX_FLAGS = "..." }`.
+`[build] flags` are arguments for the compiler, one for each entry, after `mud`'s own, so that they can take one back (`-Wno-unused-parameter`). `mud` does not translate them, so most belong in `[build.unix]` or `[build.windows]`; what GCC and Clang need apart is for `build.cmake`. They go to every C, C++ and Objective-C file of the package, not to an assembler, the resource compiler or the linker, and **never to a dependency**: what is in the store is built with the settings of its entry, and `flags` is in no build key but that of the package itself, when it is a library of another project. Flags for C++ alone in a package that has C files too are `[cmake] options = { CMAKE_CXX_FLAGS = "..." }`.
 
 A flag that has a key is an error that names the key: `-std=` (`cpp`, `c`), `/MD` and `/MT` (`msvc-runtime`), `-l` (`links`). So is an empty one, and one with `$<` or a line break.
 
