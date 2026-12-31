@@ -688,7 +688,7 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
                                const std::vector<ManifestDep>& manifest,
                                const Lockfile& lockfile) {
   std::set<std::string> repin;
-  std::set<std::string> drop;
+  std::set<std::string> indirect;
   std::set<std::string> redeclare;
   const auto declared = [&](std::string_view name) {
     const LockedPackage* locked = find_locked(lockfile, name);
@@ -702,7 +702,7 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
     }
     for (const LockedPackage& package : lockfile.packages) {
       if (find_dep(manifest, package.name) == nullptr) {
-        (package.declared ? redeclare : drop).insert(package.name);
+        (package.declared ? redeclare : indirect).insert(package.name);
       }
     }
   }
@@ -712,14 +712,99 @@ Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
     } else if (declared(name)) {
       redeclare.insert(name);
     } else if (find_locked(lockfile, name) != nullptr) {
-      drop.insert(name);
+      indirect.insert(name);
     } else {
       return fail(ticked(name) + " is neither a dependency nor in mud.lock", {}, exit_usage);
     }
   }
   return UpdatePlan{{repin.begin(), repin.end()},
-                    {drop.begin(), drop.end()},
+                    {indirect.begin(), indirect.end()},
                     {redeclare.begin(), redeclare.end()}};
+}
+
+namespace {
+
+// What `settings` name as built first: packages, and programs that the index may have as well.
+void add_named(const Settings& settings, std::set<std::string>& needs) {
+  needs.insert(settings.deps.begin(), settings.deps.end());
+  if (settings.sources) {
+    needs.insert(settings.sources->deps.begin(), settings.sources->deps.end());
+  }
+  if (settings.commands) {
+    needs.insert(settings.commands->deps.begin(), settings.commands->deps.end());
+    needs.insert(settings.commands->tools.begin(), settings.commands->tools.end());
+  }
+}
+
+// Whether a library built with `settings` over those of its index entry can need other packages:
+// those that say how it is linked or looked up change nothing of its build.
+bool build_differs(Settings settings) {
+  settings.targets.clear();
+  settings.find.clear();
+  settings.module_only.clear();
+  settings.components.clear();
+  settings.aliases.clear();
+  settings.find_variables.clear();
+  settings.cpp.reset();
+  return settings != Settings{};
+}
+
+} // namespace
+
+std::optional<std::set<std::string>> needed_packages(const std::vector<ManifestDep>& manifest,
+                                                     const Lockfile& lockfile, const Index& index,
+                                                     const MeasuredNeeds& measured,
+                                                     const BuiltPackages& built) {
+  std::vector<std::string> todo;
+  for (const ManifestDep& dep : manifest) {
+    if (!dep.is_override) {
+      todo.push_back(dep.name);
+    }
+  }
+  for (const LockedPackage& package : lockfile.packages) {
+    if (package.declared) {
+      todo.push_back(package.name);
+    }
+  }
+  std::set<std::string> needed;
+  while (!todo.empty()) {
+    const std::string name = std::move(todo.back());
+    todo.pop_back();
+    const LockedPackage* locked = find_locked(lockfile, name);
+    if (locked == nullptr || !needed.insert(name).second) {
+      continue; // one that is not pinned: a program of the machine, or for the next build to pin
+    }
+    std::set<std::string> needs;
+    bool known = false;
+    const auto last = built.find(name);
+    if (last != built.end() &&
+        (!locked->version.empty() ? last->second.version == locked->version
+         : locked->source.kind == Pin::Kind::path
+             ? true
+             : last->second.source.starts_with(source_identity(locked->source)))) {
+      known = true;
+      needs = last->second.deps;
+    }
+    const ManifestDep* dep = manifest_entry(manifest, name);
+    if (!locked->version.empty()) {
+      const auto row = measured.find({name, locked->version});
+      if (row != measured.end()) {
+        known = known || dep == nullptr || !build_differs(dep->settings);
+        needs.insert(row->second.begin(), row->second.end());
+      }
+      if (const IndexEntry* entry = index.find(name, locked->version)) {
+        add_named(entry->settings, needs);
+      }
+    }
+    if (dep != nullptr) {
+      add_named(dep->settings, needs);
+    }
+    if (!known) {
+      return std::nullopt;
+    }
+    todo.insert(todo.end(), needs.begin(), needs.end());
+  }
+  return needed;
 }
 
 bool denied_write(std::string_view output) {

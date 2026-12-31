@@ -1391,7 +1391,7 @@ Result<int> execute(const Args& args) {
     return 0;
   }
   if (command == "update") {
-    auto updated = update_dependencies(*root, args.positional);
+    auto updated = update_dependencies(*root, args.positional, built_packages(*root));
     if (!updated) {
       return std::unexpected(updated.error());
     }
@@ -1400,14 +1400,16 @@ Result<int> execute(const Args& args) {
     }
     for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
-        status("Updating", entry.name + ": the next build pins it again, if a library still needs it");
+        status("Removing", entry.name + " from " + lockfile_name + ": no library of the project needs it any more");
       } else if (entry.before.empty()) {
         const std::string_view now = label_detail(entry.name, entry.after);
         status("Updating", now.empty() ? entry.name : entry.name + " " + std::string(now));
       } else {
         const std::string_view old = label_detail(entry.name, entry.before);
         const std::string_view now = label_detail(entry.name, entry.after);
-        status("Updating", entry.name + " " + std::string(old) + " -> " + std::string(now));
+        status("Updating", entry.name + " " + std::string(old) +
+                               (old == now ? ": the index builds or links it in another way now"
+                                           : " -> " + std::string(now)));
       }
     }
     for (const Held& one : updated->held) {

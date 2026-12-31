@@ -481,6 +481,20 @@ class CommandsThatOnlyRead(LockEntryTestCase):
                 self.assertNotIn(evil, self.lock_text(proj))
                 self.assertFalse(mark.exists())
 
+    def test_update_asks_no_server_that_only_the_lockfile_names(self):
+        """For a library that no build here has used, but that another could need. Nothing is at its
+        address: to ask there would be an error."""
+        url, rev = self.lib_repo("basic-leaf")
+        self.registry({"basic-leaf": {"version": "1.0.0", "git": url, "tag": "v1", "rev": rev}})
+        nowhere = (self.tmp / "libs" / "nowhere").as_uri()
+        for number, ref in enumerate(("?tag=v1", "?branch=main", "")):
+            with self.subTest(ref):
+                proj = self.app('basic-leaf = "1.0"', LEAF_MAIN,
+                                f'[[package]]\nname = "other"\nsource = "git+{nowhere}{ref}#{"a" * 40}"\n',
+                                f"unasked{number}")
+                self.assertOk(self.mud("update", cwd=proj))
+                self.assertIn(nowhere, self.lock_text(proj))
+
     def test_no_escape_sequence_of_a_lockfile_reaches_the_terminal(self):
         """cli.md, "What reaches the terminal": it could change the title, or hide a line."""
         url, rev = self.lib_repo("basic-leaf")

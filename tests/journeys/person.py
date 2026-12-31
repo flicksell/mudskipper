@@ -111,6 +111,8 @@ class Person:
             self.env.update(TERM="xterm-256color", LANG="C.UTF-8" if SYSTEM == "linux" else "en_US.UTF-8",
                             PATH=f"{mud.parent}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")
         self.env["MUD_HOME"] = str(folder / "home")
+        if os.environ.get("MUD_INDEX"):  # a change of the index, tried before it is merged
+            self.env["MUD_INDEX"] = os.environ["MUD_INDEX"]
 
     # ------------------------------------------------------------ what the person does
 
@@ -189,17 +191,10 @@ class Person:
         self.edit(name, new, old)
         self.run("mud build", has=["Finished dev"])
 
-    def update(self):
-        """Libraries that only others need are dropped from mud.lock and pinned again by the next build
-        (docs/lockfile.md); with those, `mud update` never says that it is up to date."""
-        shown = self.run("mud update")
-        if "mud.lock is up to date" not in shown.text and "the next build pins it again" not in shown.text:
-            self.problem("mud update", "says neither that all is up to date nor what the next build does")
-
     def ends_the_day(self, packages, brought=()):
         """What is done before a commit: a look at the libraries, `brought` being those that others
         bring, and a build from nothing."""
-        self.update()
+        self.run("mud update", has=["Updating nothing: mud.lock is up to date"])
         self.run("mud status", has=packages)
         self.run("mud tree", has=[*packages, *brought])
         self.run("mud clean")
@@ -229,10 +224,8 @@ class Person:
         self.commands.append((line, shown.code, shown.seconds))
         if shown.code not in (code if isinstance(code, (set, range)) else {code}):
             self.problem(line, f"exit {shown.code}")
-        # A console of Windows breaks a long line where its window ends, and may keep the last screenful only.
-        whole = shown.text.replace("\n", "") if WINDOWS else ""
         for part in has:
-            if part not in shown.text and part not in whole:
+            if part not in shown.text:
                 self.problem(line, f"does not say `{part}`")
         for part in lacks:
             if part in shown.text:

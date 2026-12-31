@@ -204,9 +204,19 @@ A repository that renamed its tags between two versions in another way than this
 - a `git` dependency with a tag, a branch or no ref is resolved again;
 - a dependency from the index takes the newest version that fits together with the one that is pinned ([index.md](index.md), "Which versions fit together"), or with what `mud.toml` asks for when that is higher or nothing is pinned, with its source and entry, of the index, refreshed first ([index.md](index.md), "When it is refreshed"). With `@<version>` it takes that one, which the index must have, which may be withdrawn, and which may not be lower than what `mud.toml` asks for, nor another than its `[overrides]` settles (exit 2). When the pinned version, or the one `mud.toml` asks for, is withdrawn and no other that fits together with it is high enough, naming the package is an error (exit 2) with the reason; without names its entry stays, with a warning;
 - a `declared` entry the manifest does not name is resolved again (a tag, a branch or the default branch; a commit or an archive stays);
-- an entry for a package the manifest does not name as a dependency is deleted, including one that `[overrides]` names. The next build pins it again, from the index, which is refreshed for that now, or through the override, if it is still needed. The next build takes the newest version, so an entry from the index for which that lies beyond a breaking release is not deleted: it moves as a dependency does, and stays in the file also when nothing needs it any more.
+- an entry for a package that the manifest does not name as a dependency, one that `[overrides]` names included, is kept while something needs it, and moves as a dependency of its kind does: one from the index to the newest version that fits together with the pinned one, one with a source of its own to what its tag or branch names now, when the project's last build used that very source: else only the lockfile says where it is from, which is no reason to ask there ("What an entry may do"), and it stays. So does one from the index that the index no longer has.
 
-Without names it therefore leaves the manifest's dependencies, the declared entries and those last ones in the file.
+Then the entries that nothing needs any more are deleted, whichever packages were named, each with a line that says so. With nothing to do the file keeps its bytes: `Updating nothing: mud.lock is up to date`. The file is whole after an update: a new clone builds what the file says, also when no build came in between. What a library needs for the first time at its new version is pinned by the next build.
+
+### What a pin is needed by
+
+`mud update` builds nothing, so it goes by what is known. A dependency of the manifest and a `declared` entry are needed. So is what each needed package needs, at the version that is pinned now, which is all of:
+
+- what the project's last build in `.mud/`, of either profile, built that version (for a package with a source of its own: that commit or archive; for a `path`, the package) against;
+- what the index's builds built it against, on any system, and the programs of its build ([index.md](index.md), "What versions need"): so a library that only another system needs stays;
+- the `deps` and `tools` that its entry and `mud.toml` name.
+
+When neither of the first two says anything of a needed package, or only the index does and `mud.toml` gives the package settings that change how it is built, what it needs is not known. Then nothing is deleted: a pin too many costs nothing, and one that is missing lets the next build choose another version. The next `mud update` after a build knows.
 
 ## Errors
 
@@ -224,4 +234,4 @@ All exit 2, and the lockfile is not changed:
 - **The archive hash of another version is not checked.** For an index package pinned as an archive whose lockfile entry is behind or ahead of the index, the URL must be the index's release folder, but nothing says which hash that release has. Only the host the index already names can serve it.
 - **The number of a version pinned without a tag.** Some index entries name a commit and no tag, because the library makes none (`stb`). At another version than the index's, the repository confirms that the commit is its own, but nothing says which version it is: that is the lockfile's word.
 - **An older version is a legitimate pin.** A lockfile can hold a project at an old release of a library, with whatever was wrong with it. That is what pinning is for; `mud update` moves it. What the index knows to be wrong with it is said (`withdrawn`).
-- **A lockfile can be incomplete.** After `mud add` or `mud update`, the packages that only the discovery loop finds are missing until the next build. They are pinned from the index in use, so two machines whose index copies differ can pin different ones; the first build's lockfile, committed, settles it.
+- **A lockfile can be incomplete.** After `mud add`, or a `mud update` that moved a library to a version with new needs, the packages that only the discovery loop finds are missing until the next build. They are pinned from the index in use, so two machines whose index copies differ can pin different ones; the first build's lockfile, committed, settles it.

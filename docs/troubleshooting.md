@@ -470,10 +470,10 @@ error: building `p1` failed
 /usr/bin/ld: (.text+0x1b): undefined reference to `main'
 ...
 error: building `p1` failed
-  help: `test_parse` has no main(): GoogleTest has one in a library of its own. Add targets = ["GTest::gtest_main"] to the entry of `googletest` in mud.toml
+  help: `test_parse` has no main(): doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is defined before its header is included
 ```
 
-**Fix:** see [Tests](new-project.md#tests) for each test library. A file that several tests share, and that is no test itself, belongs in a folder of its own under `src/`.
+**Fix:** see [Tests](new-project.md#tests) for each test library. With `googletest` in a project from before the end of 2026, `mud update googletest` brings one. A file that several tests share, and that is no test itself, belongs in a folder of its own under `src/`.
 
 ### `LNK2038` or `__imp_` symbols on Windows
 

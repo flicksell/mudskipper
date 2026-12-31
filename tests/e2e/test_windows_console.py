@@ -57,6 +57,12 @@ class WindowsConsole(MudTestCase):
         self.assertIn("FAILED: src/main.cpp.obj\n", shown.text, msg=repr(shown))
         self.assertIn(f"{FOLDER}\\src\\main.cpp", shown.text, msg=repr(shown))
 
+    def test_the_start_of_a_long_output_is_kept(self):
+        shown = self.show("(for /l %i in (1,1,700) do @echo line %i) & echo " + "x" * 400, self.tmp)
+        lines = shown.text.splitlines()
+        self.assertEqual(lines[:700], [f"line {at}" for at in range(1, 701)], msg=repr(shown)[-2000:])
+        self.assertEqual(lines[700], "x" * 400)
+
     def test_a_program_of_the_user_has_the_code_page_that_the_console_had(self):
         proj = self.app(**{"src/main.cpp": "#include <cstdio>\n#include <windows.h>\n"
                                            'int main() { std::printf("page=%u\\n", GetConsoleOutputCP()); }\n'})

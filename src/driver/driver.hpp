@@ -320,6 +320,10 @@ std::optional<std::string> recorded_target(const std::filesystem::path& project_
 std::optional<std::vector<std::filesystem::path>>
 recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile);
 
+// The packages from the store that the project's last builds used, of both profiles, with what each
+// was built against. One whose entry is gone since is not among them.
+BuiltPackages built_packages(const std::filesystem::path& project_root);
+
 // Whether the builds of `profile` leave the libraries the project declares to FetchContent, since
 // mud's copies do not fit it (wrapped.md, "Open and isolated builds"). Reads only.
 bool leaves_declared(const std::filesystem::path& project_root, ProfileName profile);

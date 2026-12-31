@@ -713,12 +713,12 @@ TEST_CASE("index: what leads to a file that mud reads") {
   for (const std::string_view path :
        {"libraries", "libraries/a", "libraries/a/library.toml", "libraries/a/versions", "libraries/a/versions/1",
         "libraries/a/versions/1/source.toml", "libraries/a/versions/1/patches", "libraries/a/versions/1/files",
-        "libraries/a/versions/1/files/b/c", "measured", "measured/installs.txt"}) {
+        "libraries/a/versions/1/files/b/c", "measured", "measured/installs.txt", "measured/results.json"}) {
     CAPTURE(path);
     CHECK(mud::index_leads_through(path));
   }
   for (const std::string_view path :
-       {"README.md", "tools", "measured/results.json", "libraries/a/notes.md", "libraries/a/example/b",
+       {"README.md", "tools", "measured/other.json", "libraries/a/notes.md", "libraries/a/example/b",
         "libraries/a/versions/1/example", "libraries/a/versions/1/example/files", "libraries/a/versions/1/notes.md"}) {
     CAPTURE(path);
     CHECK_FALSE(mud::index_leads_through(path));
@@ -1972,5 +1972,18 @@ TEST_CASE("index: patches and files are read with a version, by path") {
     const auto refused = read(wrong);
     REQUIRE_FALSE(refused.has_value());
     CHECK(refused.error().message.find(bad) != std::string::npos);
+  }
+}
+
+TEST_CASE("index: what a version needs is what any system built it against") {
+  const mud::MeasuredNeeds needs = mud::parse_measured_needs(R"({"runs": {}, "libraries": {
+    "curl": {"8.0": {"linux": {"result": "pass", "deps": ["openssl"], "tools": ["perl"]},
+                     "windows": {"result": "pass", "deps": ["zlib"]}}},
+    "fmt": {"12.0": {"macos": {"result": "pass"}}, "11.0": {"macos": {"result": "fail", "deps": ["x"]}}},
+    "odd": 7, "odder": {"1": [1]}}})");
+  CHECK(needs == mud::MeasuredNeeds{{{"curl", "8.0"}, {"openssl", "perl", "zlib"}}, {{"fmt", "12.0"}, {}}});
+  for (const std::string_view text : {"", "[]", "{", R"({"libraries": 3})"}) {
+    CAPTURE(text);
+    CHECK(mud::parse_measured_needs(text).empty());
   }
 }

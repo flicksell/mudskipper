@@ -333,7 +333,7 @@ std::map<std::string, std::string> added_along(const std::filesystem::path& proj
 struct Updated {
   std::string name;
   std::string before; // label before; empty when the lockfile had no such entry
-  std::string after;  // label now; empty when the entry was dropped from the lockfile
+  std::string after;  // label now; empty when the entry went: nothing needs it any more
 };
 
 struct UpdateResult {
@@ -341,9 +341,19 @@ struct UpdateResult {
   std::vector<Held> held;
 };
 
-// Resolves the named dependencies again (all of them when `names` is empty) and rewrites the
-// lockfile. Fetches and builds nothing.
+// A package that the project's last build used, and what it was built against.
+struct BuiltPackage {
+  std::string version;        // empty when it is not from the index
+  std::string source;         // source_identity
+  std::set<std::string> deps;
+};
+using BuiltPackages = std::map<std::string, BuiltPackage>;
+
+// Resolves the named packages again (all of them when `names` is empty), takes out those that
+// nothing needs any more (lockfile.md, "What a pin is needed by") and rewrites the lockfile.
+// `built`: of the project's last builds. Fetches and builds nothing.
 Result<UpdateResult> update_dependencies(const std::filesystem::path& project_root,
-                                                 const std::vector<std::string>& names);
+                                         const std::vector<std::string>& names,
+                                         const BuiltPackages& built);
 
 } // namespace mud

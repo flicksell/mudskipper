@@ -484,7 +484,7 @@ class TransitiveAndLockfileTest(MudTestCase):
         # mud update drops entries no longer named in mud.toml.
         upd = self.mud("update", cwd=proj)
         self.assertOk(upd)
-        self.assertIn("Updating basic-dev: the next build pins it again, if a library still needs it", upd.err, msg=repr(upd))
+        self.assertIn("Removing basic-dev from mud.lock: no library of the project needs it any more", upd.err, msg=repr(upd))
         self.assertEqual(
             (proj / "mud.lock").read_text(encoding="utf-8"),
             lockfile_text([{"name": "basic-leaf", "source": f"git+{leaf_url}?tag=v1#{leaf_rev}"}]),
