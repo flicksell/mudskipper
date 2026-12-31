@@ -709,6 +709,31 @@ class MoveOver(MudTestCase):
                 self.assertOk(self.mud("add", "seal", cwd=project))
                 self.assertOk(self.mud("run", cwd=project))
 
+    def test_what_a_library_needs_that_cmakes_own_module_finds(self):
+        """CMake's FindLibArchive names no library that a static libarchive needs (zeal)."""
+        self.lib_repo("mv-seal", tag="v0")
+        text = (self.tmp / "libs" / "mv-seal" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-seal", {
+            "CMakeLists.txt": text + "find_package(tern REQUIRED)\n"
+                              "target_link_libraries(ssl PRIVATE tern::tern)\n",
+            "ssl.c": "#include <tern.h>\nint seal_origin(void) { return tern_origin(); }\n"})
+        url = "file://" + (self.tmp / "libs" / "mv-seal").as_posix()
+        self.registry({**self.index, "seal": {"version": "4.1.0", "git": url, "rev": rev, "deps": ["tern"],
+                                              "find": ["OpenSSL"], "targets": ["OpenSSL::SSL"]}})
+        ways = {"target": "find_package(OpenSSL REQUIRED)\n" + APP +
+                          "target_link_libraries(app PRIVATE OpenSSL::SSL)\n",
+                "file": "find_library(SEAL NAMES libssl ssl REQUIRED)\n"
+                        "find_path(SEAL_INCLUDE openssl/ssl.h)\n" + APP +
+                        "target_link_libraries(app PRIVATE ${SEAL})\n"
+                        "target_include_directories(app PRIVATE ${SEAL_INCLUDE})\n"}
+        for way, cmake in ways.items():
+            with self.subTest(way):
+                project = self.make_project(way, {
+                    "CMakeLists.txt": HEAD + cmake,
+                    "main.cpp": "#include <openssl/ssl.h>\nint main() { return seal_origin() != 66; }\n"})
+                self.assertOk(self.mud("add", "seal", cwd=project))
+                self.assertOk(self.mud("run", cwd=project))
+
     def moves_seal(self, way, env, line):
         project = self.make_project(way, {
             "CMakeLists.txt": HEAD + line + "find_package(OpenSSL REQUIRED)\n" + APP +
