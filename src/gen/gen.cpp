@@ -13,6 +13,7 @@
 
 #include "model/source_kind.hpp"
 #include "util/cmake_text.hpp"
+#include "util/embedded.hpp"
 #include "util/links.hpp"
 #include "util/names.hpp"
 
@@ -71,6 +72,57 @@ std::string finds_text(const std::vector<DependencyLinks::Find>& finds) {
   return out;
 }
 
+// What of mud-machine.cmake finds the libraries that mud does not build.
+std::string unbuilt_text(const std::vector<UnbuiltLink>& libraries) {
+  if (libraries.empty()) {
+    return {};
+  }
+  std::string out = "include(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(machine_file) + "\")\n";
+  const auto keyword = [&](std::string_view word, const std::vector<std::string>& values) {
+    if (!values.empty()) {
+      out += " " + std::string(word) + joined(values, cmake_quoted_item);
+    }
+  };
+  for (const UnbuiltLink& library : libraries) {
+    for (const auto& [name, value] : library.find_variables) {
+      out += "set(\"" + cmake_escaped(name) + "\" \"" + cmake_escaped(value) + "\")\n";
+    }
+    const std::string call = "(\"" + cmake_escaped(library.name) + "\"";
+    if (!library.folder.empty()) {
+      out += "mud_prebuilt" + call;
+      keyword("INCLUDE", library.include);
+      keyword("LIBS", library.files);
+    } else if (!library.finds.empty()) {
+      out += "mud_machine_package" + call;
+      keyword("FIND", library.finds);
+      keyword("COMPONENTS", library.components);
+      keyword("MODULES", library.modules);
+      keyword("TARGETS", library.targets);
+      keyword("KNOWN", library.known);
+    } else {
+      const bool modules = !library.modules.empty();
+      out += (modules ? "mud_machine_modules" : "mud_machine_libraries") + call +
+             joined(modules ? library.modules : library.libraries, cmake_quoted_item);
+    }
+    out += ")\n";
+  }
+  return out;
+}
+
+// Where in .mud/gen a file is whose text goes by the profile: both share that folder, so when
+// mud.toml has a dependency in one of them only (`profile` not empty), each has a copy of its own.
+std::string by_profile(const std::string& profile, const std::string& file) {
+  return profile.empty() ? file : profile + "/" + file;
+}
+
+// The files of `links` that are the same for a package and a workspace: mud-machine.cmake.
+void add_machine_file(Generated& generated, const DependencyLinks& links) {
+  if (!links.unbuilt.empty()) {
+    generated.files[by_profile(links.profile, std::string(machine_file))] =
+        header_line() + std::string(embedded_file("src/gen/mud-machine.cmake").value_or(""));
+  }
+}
+
 // What each target links of the dependencies, and what tests link besides.
 std::string dep_targets_text(const std::vector<std::string>& targets,
                              const std::vector<std::string>& dev_targets) {
@@ -84,14 +136,8 @@ std::string dep_targets_text(const std::vector<std::string>& targets,
 
 // mud-deps.cmake: the lookups, then the two target lists.
 std::string deps_text(const DependencyLinks& links) {
-  return header_line() + finds_text(links.finds) +
+  return header_line() + finds_text(links.finds) + unbuilt_text(links.unbuilt) +
          dep_targets_text(links.targets, links.dev_targets);
-}
-
-// Where in .mud/gen a file is whose text goes by the profile: both share that folder, so when
-// mud.toml has a dependency in one of them only (`profile` not empty), each has a copy of its own.
-std::string by_profile(const std::string& profile, const std::string& file) {
-  return profile.empty() ? file : profile + "/" + file;
 }
 
 std::string deps_include(bool each_profile) {
@@ -151,7 +197,7 @@ Shape shape_of(const Package& package) {
   const Manifest& manifest = package.manifest;
   // Also when this profile leaves all of them out: the text is the same for each.
   shape.has_deps = !manifest.dependencies.empty() || !manifest.dev_dependencies.empty() ||
-                   manifest.by_profile;
+                   !manifest.unbuilt.empty() || manifest.by_profile;
   shape.library = package.library ? &*package.library : nullptr;
   shape.header_only = shape.library && shape.library->lib_type == LibType::header_only;
   if (shape.library) {
@@ -686,6 +732,22 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     // and an exported package named after it.
     const std::string& lib = shape.library->cmake_name;
     const std::string config_dir = "lib/cmake/" + manifest.name;
+    // Libraries of the platform by name, which its users link by name too: no path of this machine
+    // may be in what is installed.
+    for (const Unbuilt& platform : manifest.unbuilt) {
+      for (const std::string& name : platform.libs) {
+        // Only there is a name one of two things.
+        out += "\nif(APPLE)\n  find_library(MUD_PLATFORM_LIBRARY NAMES " + cmake_quoted_item(name) +
+               " NO_CACHE REQUIRED)\nendif()\n";
+        out += "if(MUD_PLATFORM_LIBRARY MATCHES \"[.]framework$\")\n";
+        out += "  target_link_libraries(" + lib + (shape.header_only ? " INTERFACE" : " PUBLIC") +
+               " \"-framework " + cmake_escaped(name) + "\")\n";
+        out += "else()\n";
+        out += "  target_link_libraries(" + lib + (shape.header_only ? " INTERFACE " : " PUBLIC ") +
+               cmake_quoted_item(name) + ")\n";
+        out += "endif()\nunset(MUD_PLATFORM_LIBRARY)\n";
+      }
+    }
     out += '\n';
     out += "include(CMakePackageConfigHelpers)\n";
     out += "install(TARGETS " + lib + " EXPORT " + manifest.name + "-targets\n";
@@ -957,6 +1019,7 @@ Generated generate(const Package& package, const DependencyLinks& links,
   Generated generated;
   if (shape.has_deps) {
     generated.files[by_profile(links.profile, std::string(deps_file))] = deps_text(links);
+    add_machine_file(generated, links);
   }
   if (is_wrapped(package)) {
     generated.files[std::string(wrapped_file)] = wrapped_text(package, shape, work_dir);
@@ -966,20 +1029,26 @@ Generated generate(const Package& package, const DependencyLinks& links,
   return generated;
 }
 
+std::string machine_target(std::string_view name) {
+  return std::string(names::tool) + "::" + std::string(name);
+}
+
+std::string prebuilt_variable(std::string_view name) { return "MUD_PREBUILT_" + std::string(name); }
+
 std::string member_part(std::string_view name) {
   // Never the bare name: `aux` and `con` are no folder names on Windows.
   return "member-" + std::string(name);
 }
 
 Generated generate_workspace(const std::vector<GeneratedMember>& members,
-                             const std::vector<DependencyLinks::Find>& finds,
-                             std::string_view work_dir, const std::string& profile) {
+                             const DependencyLinks& links, std::string_view work_dir) {
+  const std::string& profile = links.profile;
   Generated generated;
   bool cxx = false;
   bool c = false;
   bool tests = false;
   MoreLanguages more;
-  std::vector<std::string> links;
+  std::vector<std::string> system_links;
   std::string folders;
   std::string parts;
   for (const GeneratedMember& member : members) {
@@ -988,7 +1057,7 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     cxx = cxx || shape.needs_cxx(script);
     c = c || shape.needs_c(script);
     more.add(shape.more);
-    std::ranges::copy(links_of(shape, member.package.manifest), std::back_inserter(links));
+    std::ranges::copy(links_of(shape, member.package.manifest), std::back_inserter(system_links));
     tests = tests || !member.package.tests.empty() || member.package.script;
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
@@ -1005,11 +1074,13 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
   out += "project(workspace LANGUAGES " + languages_of(cxx, c) + ")\n";
   out += more_languages_text(more, cxx) + '\n';
   out += folders;
-  if (!finds.empty() || !profile.empty()) {
-    generated.files[by_profile(profile, std::string(deps_file))] = header_line() + finds_text(finds);
+  if (!links.finds.empty() || !links.unbuilt.empty() || !profile.empty()) {
+    generated.files[by_profile(profile, std::string(deps_file))] =
+        header_line() + finds_text(links.finds) + unbuilt_text(links.unbuilt);
+    add_machine_file(generated, links);
     out += deps_include(!profile.empty());
   }
-  out += lookups_text(links);
+  out += lookups_text(system_links);
   if (tests) {
     out += "\nenable_testing()\n";
   }

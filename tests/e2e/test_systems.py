@@ -379,6 +379,18 @@ class Dependencies(MudTestCase):
         self.assertEqual(locks[0], locks[1])
         self.assertEqual(locks[0], locks[2])
 
+    def test_a_library_that_mud_does_not_build(self):
+        proj = self.make_project("app", {
+            "mud.toml": f'{PACKAGE}\n[dependencies]\n'
+                        f'vendor = {{ from-machine = true, libs = ["nowhere"], systems = ["{OTHER}"] }}\n',
+            "src/main.cpp": "int main() {}\n"})
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertIn(f"Skipping `vendor`, which mud.toml has on {OTHER} only\n", res.err)
+        self.assertRegex(self.mud("status", cwd=proj).out,
+                         rf"vendor +not used here: mud.toml has it on {OTHER} only\n")
+        self.assertEqual(self.mud("tree", cwd=proj).out, f"app v0.1.0\n  vendor ({OTHER} only)\n")
+
     def test_a_forgotten_guard_is_explained(self):
         proj = self.leaf(OTHER, self.UNGUARDED)
         res = self.mud("build", cwd=proj)

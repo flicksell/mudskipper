@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "gen/gen.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
 #include "manifest/manifest.hpp"
@@ -144,6 +145,9 @@ struct Graph {
   // Warnings about mud.toml that hold only once the project's configure has settled: an
   // [overrides] entry looks unused until a FetchContent declaration that needs it is seen.
   std::vector<std::string> warnings;
+  // The libraries of mud.toml that mud does not build (deps/unbuilt.hpp), by name. None of `packages`
+  // is built against one.
+  std::vector<UnbuiltLink> unbuilt;
   // What the packages took from this machine or looked for on it, and what each of those is:
   // machine_identity's answers.
   std::map<std::string, std::string> machine;
@@ -248,6 +252,7 @@ struct AddEntry {
   std::string sha256;   // only with `url`; empty = download the archive and compute it
   // A folder: absolute, or relative to the current folder. Written relative to the project.
   std::filesystem::path path;
+  bool from_machine = false; // installed on this machine, not built; with no source
   // The package of the same request that it was added for: removing that one removes it too.
   std::string with = {};
 };
@@ -272,13 +277,18 @@ struct Held {
 
 struct Added {
   std::string name;
-  std::string label; // "fmt 12.2.1"
+  std::string label; // "fmt 12.2.1"; of one from the machine its name
   std::string table; // "dependencies" | "dev-dependencies"
   // The [cmake] from-machine and pkg-config-from-machine entries it took over, which were
   // removed from mud.toml in the same step.
   // Each as the key it was in and the name.
   std::vector<std::pair<std::string, std::string>> moved_from_machine = {};
   std::optional<Held> held = {}; // when nobody named a version
+  // One that mud did not build and does now: "this machine's" or "the prebuilt one".
+  std::string in_place_of = {};
+  // AddEntry::from_machine: the version that mud could build instead; empty when it cannot.
+  bool from_machine = false;
+  std::string buildable = {};
 };
 
 // A library an add names that mud.toml has already, as the add asks for it: its entry stays.

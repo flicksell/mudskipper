@@ -96,6 +96,12 @@ std::string format_key(std::string_view key) {
   return quote_toml_string(key);
 }
 
+// The end of an entry's table: its `profiles`, when it has any, and the brace.
+std::string entry_end(const Limits& only) {
+  const std::string limits = limits_toml(only);
+  return (limits.empty() ? "" : ", " + limits) + " }";
+}
+
 Result<std::string> format_dependency(const Dependency& dependency) {
   if (!is_package_name(dependency.name)) {
     return fail("invalid dependency name " + ticked(dependency.name),
@@ -105,8 +111,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
   }
 
   const std::string key = format_key(dependency.name);
-  const std::string limits = limits_toml(dependency.only);
-  const std::string end = (limits.empty() ? "" : ", " + limits) + " }";
+  const std::string end = entry_end(dependency.only);
   if (!dependency.source) {
     std::string version = dependency.version.empty() ? "*" : dependency.version;
     if (version != "*" && !is_library_version(version)) {
@@ -116,7 +121,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                   exit_usage);
     }
     return key + " = " +
-           (limits.empty() ? quote_toml_string(version)
+           (dependency.only.empty() ? quote_toml_string(version)
                              : "{ version = " + quote_toml_string(version) + end);
   }
 
@@ -459,9 +464,11 @@ bool table_contains(const toml::table& root, std::string_view table_name, std::s
 
 } // namespace
 
-Result<std::string> with_dependency(std::string_view toml_text, bool dev,
-                                    const Dependency& dependency) {
-  const auto entry_line = format_dependency(dependency);
+namespace {
+
+// The manifest text with `entry_line`, the entry of `name`, at the end of its table.
+Result<std::string> with_entry(std::string_view toml_text, bool dev, std::string_view name,
+                               const Result<std::string>& entry_line) {
   if (!entry_line) return std::unexpected(entry_line.error());
 
   const auto root = parse_toml_or_fail(toml_text);
@@ -469,8 +476,8 @@ Result<std::string> with_dependency(std::string_view toml_text, bool dev,
 
   const std::string target = dev ? "dev-dependencies" : "dependencies";
   for (const std::string_view table_name : {"dependencies", "dev-dependencies"}) {
-    if (table_contains(*root, table_name, dependency.name)) {
-      return fail("dependency " + ticked(dependency.name) + " is already in [" +
+    if (table_contains(*root, table_name, name)) {
+      return fail("dependency " + ticked(name) + " is already in [" +
                       std::string(table_name) + "]",
                   "edit " + std::string(names::manifest) + " to change it", exit_usage);
     }
@@ -526,6 +533,25 @@ Result<std::string> with_dependency(std::string_view toml_text, bool dev,
   out.append("[").append(target).append("]").append(nl);
   out.append(*entry_line).append(nl);
   return out;
+}
+
+} // namespace
+
+Result<std::string> with_dependency(std::string_view toml_text, bool dev,
+                                    const Dependency& dependency) {
+  return with_entry(toml_text, dev, dependency.name, format_dependency(dependency));
+}
+
+Result<std::string> with_machine_library(std::string_view toml_text, const Unbuilt& library) {
+  std::string line = format_key(library.name) + " = { from-machine = true";
+  if (!library.pkg_config.empty()) {
+    line += ", pkg-config = [";
+    for (const std::string& module : library.pkg_config) {
+      line += (line.ends_with('[') ? "" : ", ") + quote_toml_string(module);
+    }
+    line += "]";
+  }
+  return with_entry(toml_text, library.dev, library.name, line + entry_end(library.only));
 }
 
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name) {

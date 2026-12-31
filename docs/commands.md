@@ -90,8 +90,9 @@ The last line says where the libraries came from:
 
 | `Finished dev in 1.06s, ...` | Meaning |
 |---|---|
-| `isolated` | Nothing came from this machine but the compiler and the platform, and nothing else can. Every project without its own CMake files is built so |
-| `isolated but for <N>` | The same, but for the `<N>` names listed under `[cmake]` in `mud.toml` |
+| `isolated` | Nothing came from this machine but the compiler and the platform, and nothing else can. Every project without its own CMake files is built so, unless its `mud.toml` says otherwise |
+| `isolated but for <N>` | The same, but for `<N>` that `mud.toml` takes from this machine: [libraries](dependencies.md#a-library-that-is-already-on-your-machine), and names listed under `[cmake]` |
+| `..., with <N> prebuilt` | `<N>` libraries are prebuilt files that come with the project |
 | `no library from this machine` | None came from this machine this time, but a later build may take one. To rule that out, delete `from-machine = ["*"]` from `mud.toml`, or run `mud init --isolated` when there is no `mud.toml` |
 | `not isolated` | Something came from this machine, or was downloaded with no hash: `mud status` lists it |
 
@@ -126,6 +127,7 @@ mud add <name>[@<version>]...
 mud add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>]
 mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
+mud add <name>... --from-machine
 ```
 
 Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It leaves the rest of `mud.toml` as it was, comments included, and builds nothing. Of several names, all are added or, when one cannot be, none. One that is in `mud.toml` already stays as it is, and `mud` says so. A source (`--git`, `--url` or `--path`) goes with one name.
@@ -139,6 +141,7 @@ Writes an entry for each library to `mud.toml` and pins it in `mud.lock`. It lea
 | `--rev <commit>` | A full 40-character commit |
 | `--url <url>` | From an archive. Without `--sha256`, `mud` downloads it once to compute the hash |
 | `--path <folder>` | From a folder, relative to the current one |
+| `--from-machine` | Installed on this machine, and [not built](dependencies.md#a-library-that-is-already-on-your-machine). `mud add <name>` later has `mud` build it |
 | `-p <member>` | In a workspace, the member that gets them |
 
 In a CMake project without `mud.toml` it creates one that leaves everything else to the machine. When the library is listed under `from-machine`, it is taken off that list. What has to move together with it is added too, with the reason: see [Move one library](adopting.md#2-move-one-library).
@@ -172,7 +175,9 @@ Lists each library and where it comes from, as of the last configure. For one th
 | `vendored: <folder>` | In the project's own tree |
 | `this workspace: <folder>` | Another member |
 | `the platform` | Part of the system |
-| `this machine: <folder>, not isolated` | Installed on this machine |
+| `this machine: <folder>, not isolated` | Installed on this machine. A version in brackets is what it says of itself |
+| `prebuilt: <folder>` | Files that somebody else built; `not isolated` when they are outside the project |
+| `not used here: ...` | `mud.toml` names it for other systems only |
 | `not built here: ...` | The index builds it on other systems only |
 
 ### `mud tree`
@@ -181,7 +186,7 @@ Lists each library and where it comes from, as of the last configure. For one th
 mud tree [--why <name>]
 ```
 
-Shows the graph of the last build. `--why` prints every path from the project to `<name>`. Marks: `(override)`, `(FetchContent)`, `(member)`, `(not built)`, and `(*)` for a library whose own dependencies are shown further up.
+Shows the graph of the last build. `--why` prints every path from the project to `<name>`. Marks: `(override)`, `(FetchContent)`, `(member)`, `(from this machine)`, `(prebuilt)`, `(not built)`, and `(*)` for a library whose own dependencies are shown further up.
 
 ## The index
 
@@ -228,7 +233,7 @@ mud help [<command> | <topic>]
 mud help --all
 ```
 
-The topics are `manifest`, `dependencies`, `existing-cmake`, `recipes`, `errors` and `platforms`. `--all` prints every topic.
+The topics are `manifest`, `dependencies`, `existing-cmake`, `from-machine`, `recipes`, `errors` and `platforms`. `--all` prints every topic.
 
 ## Output
 

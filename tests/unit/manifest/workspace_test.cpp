@@ -266,6 +266,30 @@ TEST_CASE("workspace: a member's own lockfile is noticed") {
   CHECK(ignored[0].ends_with("/ws/b/mud.lock"));
 }
 
+TEST_CASE("workspace: libraries that mud does not build") {
+  const std::string ssl = "[dependencies]\nopenssl = { from-machine = true }\n";
+  Tree tree(both);
+  tree.member("a", ssl + "sdk = { path = \"sdk\", libs = [\"x.a\"] }\n")
+      .member("b", "[dev-dependencies]\nopenssl = { from-machine = true }\n"
+                   "[cmake]\nfrom-machine = [\"Foo\"]\nenvironment = [\"WORD\"]\n");
+  const mud::Workspace workspace = tree.load();
+  REQUIRE(workspace.manifest.unbuilt.size() == 2);
+  CHECK(workspace.manifest.unbuilt[0].name == "openssl");
+  CHECK_FALSE(workspace.manifest.unbuilt[0].dev); // one member links it into its programs
+  CHECK(workspace.manifest.unbuilt[1].path == "a/sdk");
+  CHECK(workspace.manifest.from_machine == Strings{"Foo"});
+  CHECK(workspace.manifest.environment == Strings{"WORD"});
+
+  tree.member("b", "[dependencies]\nopenssl = { from-machine = true, find = [\"OpenSSL\"] }\n");
+  CHECK(has(tree.error().message, "ask for `openssl` in different ways"));
+  tree.member("b", "[dependencies]\nopenssl = \"3\"\n");
+  CHECK(has(tree.error().message, "`a` and `b` ask for `openssl` in different ways"));
+  tree.member("b", "[dependencies]\na = { from-machine = true, find = [\"A\"] }\n");
+  CHECK(has(tree.error().message, "`a` is the name of a member"));
+  tree.write("mud.toml", both + "[overrides]\nopenssl = \"3\"\n").member("b");
+  CHECK(has(tree.error().message, "`openssl` is not built by mud here"));
+}
+
 TEST_CASE("workspace: each member has a dependency in its own profiles") {
   Tree tree(both);
   tree.member("a", "[dependencies]\nfmt = { version = \"12\", profiles = [\"dev\"] }\n"

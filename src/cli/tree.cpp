@@ -52,6 +52,8 @@ struct Graph {
   std::set<std::string> left;                    // declared, and left to FetchContent
   // Packages the index builds on other systems only -> those, as text. No build here has them.
   std::map<std::string, std::string> elsewhere;
+  // Libraries that mud does not build -> what the tree says of each: "from this machine".
+  std::map<std::string, std::string> unbuilt;
   // The dependencies that not every build has, each with the Top::name it is one of.
   std::map<std::pair<std::string, std::string>, Limits> limited;
   bool recorded = false;                         // a build recorded its entries
@@ -78,15 +80,35 @@ std::string label_of(const std::string& name, const LockedPackage* locked,
 
 std::string titled(const Manifest& manifest) { return manifest.name + " v" + manifest.version; }
 
-// The names in `dependencies` and in `uses`, sorted.
-std::vector<std::string> names_of(const std::vector<Dependency>& dependencies,
+// The names in the [dependencies] of `manifest`, or its [dev-dependencies], and in `uses`, sorted.
+std::vector<std::string> names_of(const Manifest& manifest, bool dev,
                                   const std::vector<std::string>& uses = {}) {
   std::vector<std::string> names = uses;
-  for (const Dependency& dep : dependencies) {
+  for (const Dependency& dep : dev ? manifest.dev_dependencies : manifest.dependencies) {
     names.push_back(dep.name);
+  }
+  for (const Unbuilt& library : manifest.unbuilt) {
+    if (library.dev == dev) {
+      names.push_back(library.name);
+    }
   }
   std::ranges::sort(names);
   return names;
+}
+
+void add_unbuilt(Graph& graph, const std::string& owner, const Manifest& manifest) {
+  for (const Unbuilt& library : manifest.unbuilt) {
+    std::string systems;
+    for (const std::string& system : library.only_on) {
+      systems += (systems.empty() ? "" : " and ") + system;
+    }
+    graph.unbuilt[library.name] = !systems.empty()      ? systems + " only"
+                                  : library.path.empty() ? "from this machine"
+                                                         : "prebuilt";
+    if (!library.only.empty()) {
+      graph.limited[{owner, library.name}] = library.only;
+    }
+  }
 }
 
 void limit(Graph& graph, const std::string& owner, const Manifest& manifest) {
@@ -106,8 +128,9 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
     for (const Member& member : workspace->members) {
       const std::string& name = member.manifest.name;
       graph.members.insert(name);
-      graph.edges[name] = names_of(member.manifest.dependencies, member.uses);
+      graph.edges[name] = names_of(member.manifest, false, member.uses);
       graph.labels[name] = titled(member.manifest);
+      add_unbuilt(graph, name, member.manifest);
       limit(graph, name, member.manifest);
       for (const auto& [used, only] : member.use_limits) {
         graph.limited[{name, used}] = only;
@@ -115,7 +138,7 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
       if (members.empty() || std::ranges::find(members, name) != members.end()) {
         graph.tops.push_back(
             Top{titled(member.manifest), name, graph.edges[name],
-                names_of(member.manifest.dev_dependencies, member.dev_uses)});
+                names_of(member.manifest, true, member.dev_uses)});
       }
     }
     // An override that settles a member's entry is no longer among the combined manifest's.
@@ -134,9 +157,10 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
     if (!manifest) {
       return std::unexpected(manifest.error());
     }
+    add_unbuilt(graph, {}, *manifest);
     limit(graph, {}, *manifest);
-    graph.tops.front() = Top{titled(*manifest), {}, names_of(manifest->dependencies),
-                             names_of(manifest->dev_dependencies)};
+    graph.tops.front() =
+        Top{titled(*manifest), {}, names_of(*manifest, false), names_of(*manifest, true)};
     for (const Dependency& dep : manifest->overrides) {
       graph.overridden.insert(dep.name);
     }
@@ -223,7 +247,8 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
 // Whether the last build had `name`. One built with the project, by mud's hand or FetchContent's,
 // has no store entry to record.
 bool built(const Graph& graph, const std::string& name) {
-  return graph.edges.contains(name) || graph.in_tree.contains(name) || graph.left.contains(name);
+  return graph.edges.contains(name) || graph.in_tree.contains(name) || graph.left.contains(name) ||
+         graph.unbuilt.contains(name);
 }
 
 // Whether `name`, a dependency of `owner`, is not in the last build because of its Limits.
@@ -248,6 +273,13 @@ std::string marked(const Graph& graph, const std::string& owner, const std::stri
     return text + " (member)" + only;
   }
   text += only;
+  if (graph.unbuilt.contains(name) && limited != graph.limited.end() &&
+      !has_system(limited->second)) {
+    return text; // where it comes from is another system's
+  }
+  if (const auto unbuilt = graph.unbuilt.find(name); unbuilt != graph.unbuilt.end()) {
+    return text + " (" + unbuilt->second + ")";
+  }
   if (graph.overridden.contains(name)) {
     text += " (override)";
   }

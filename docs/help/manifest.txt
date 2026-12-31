@@ -51,12 +51,11 @@ options = { MYAPP_GPU = true }  cache variables for the project's configure
 script = "build.cmake"          extra CMake after mud's targets (the default)
 root = "CMakeLists.txt"         existing CMake project (mud help existing-cmake)
 conventions = false             with root: also apply folder layout below
-from-machine = ["OpenSSL"]      with root: CMake packages from this machine
-                                (prefix*; "*" alone leaves build unisolated)
-pkg-config-from-machine = [...] with root: pkg-config modules from this machine
-variables-from-machine = [...]  with root: find_* result vars from this machine
-environment = ["VAR"]           with root: user env vars passed to builds
-toolchain = "$env{VCPKG_ROOT}/..."  with root: chained project toolchain file
+toolchain = "$env{VCPKG_ROOT}/..."  the project's own CMake toolchain file
+from-machine = ["OpenSSL"]      what build.cmake, or the project's own
+                                CMakeLists.txt, takes from this machine; also
+                                pkg-config-, variables-from-machine and
+                                environment: mud help from-machine
 
 Folder layout, used where [lib], [[bin]] or [[test]] does not override:
 

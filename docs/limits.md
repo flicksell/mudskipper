@@ -4,7 +4,8 @@ What `mud` does not do. Where another page says more, it is linked.
 
 ## Libraries
 
-- **No prebuilt binaries.** Every library is built from source on your machine, once for each compiler and set of options.
+- **No prebuilt binaries from `mud`.** Every library of the index is built from source on your machine, once for each compiler and set of options. You can link [files you have](dependencies.md#prebuilt-files).
+- **A library from your machine is yours alone.** `mud` can [use one that is installed or prebuilt](dependencies.md#a-library-that-is-already-on-your-machine), but builds no other library against it, does not pin its version, and does not check that it fits your compiler. A `mud` library that others depend on cannot have one, but for libraries of the system by name, such as `ws2_32`.
 - **Libraries are static unless you ask.** [Asking for a shared one](dependencies.md#use-a-shared-library) works for libraries with a CMake build of their own or a `sources` recipe and, on Linux and macOS, for those with an `autotools` or `meson` recipe. Libraries with a `commands` recipe and `mud` libraries are static only.
 - **No debug information in libraries**, so a debugger does not step into them, unless you [ask for it](new-project.md#dev-and-release). That is for all libraries at once, and they are then not optimised.
 - **A library's own flags stay.** One whose CMake files give its targets `/Od` in a debug build is not optimised in the `dev` profile on Windows.
@@ -29,6 +30,7 @@ What `mud` does not do. Where another page says more, it is linked.
 
 ## Projects
 
+- **`build.cmake` runs last.** It can do what CMake can, but for [three things](new-project.md#what-buildcmake-can-do) that are settled before it.
 - **Ninja only.** `mud` generates no Visual Studio solution, Xcode project or makefile, and does not build CMake projects that need one.
 - **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there. On Linux and macOS a program with a [shared library](dependencies.md#use-a-shared-library) looks for it in the store of this machine.
 - **Libraries written with `mud` are for `mud`.** A `mud.toml` library installs nothing that a plain CMake project could use.

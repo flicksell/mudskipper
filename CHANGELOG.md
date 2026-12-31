@@ -6,6 +6,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- `find_library` and its kin with `REQUIRED`, whose variable `variables-from-machine` lists, stopped the configure before the machine was searched.
 - **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
 - **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`, or what to install on Windows. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
 - A private archive is fetched with the login in `~/.netrc`. It could not be fetched at all.
@@ -42,6 +43,8 @@ Fixed:
 
 New:
 
+- **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/dependencies.md#a-library-that-is-already-on-your-machine)). `mud` 0.1.1 refuses these keys.
+- **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([What `build.cmake` can do](docs/new-project.md#what-buildcmake-can-do)).
 - **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/dependencies.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
 - **What is for one system only.** `[lib.windows]`, `[build.macos]`, `[bin.linux]` and `[test.unix]` hold the sources, definitions and system libraries of that system ([Your own code](docs/cross-platform.md#your-own-code)). Older versions of `mud` refuse these tables and the keys below.
 - **`links`** names system libraries: `links = ["ws2_32"]`, `["-framework Cocoa"]`, `["OpenGL"]` ([System libraries](docs/manifest.md#system-libraries)). A `sources` recipe takes the same words.

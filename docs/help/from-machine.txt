@@ -1,0 +1,53 @@
+from-machine: libraries that mud does not build
+
+The intended way is that mud builds each library from source for your project.
+One that is on this machine already, installed or as prebuilt files, can be used
+as it is, with no CMake to write. What is lost: the build depends on this
+machine, and another machine, or this one after an update, may give another
+version or none; and the library is not built with your compiler and flags.
+
+  mud add openssl --from-machine  installed, and not built
+  mud add openssl                 has mud build it instead
+
+  [dependencies]
+  openssl = { from-machine = true }                the index knows its names
+  gl   = { from-machine = true, find = ["OpenGL"], targets = ["OpenGL::GL"] }
+  gtk  = { from-machine = true, pkg-config = ["gtk4"] }
+  sockets = { from-machine = true, windows = { libs = ["ws2_32"] } }
+
+  [dependencies.fmod]
+  path = "$env{FMOD_SDK}/api/core"      or in the project: "vendor/fmod"
+  include = ["inc"]
+  windows = { libs = ["lib/x64/fmod_vc.lib", "lib/x64/fmod.dll"] }
+  linux = { libs = ["lib/x86_64/libfmod.so"] }
+
+With from-machine = true, one of:
+  (none)        the index says how it is found
+  find          CMake packages: the first that this machine has
+  pkg-config    pkg-config modules, all of them
+  libs          libraries by name, or frameworks of macOS: ["Metal"]
+and, for a CMake package, components, targets and find-variables.
+
+With path, the folder of prebuilt files, which may start with $env{NAME}:
+  libs          .a .so .dylib .lib .dll .framework, relative to path
+  debug-libs    the same for the dev profile, in place of libs
+  include       header folders; default: include, when there is one
+
+profiles = ["dev"] leaves it out of mud build --release.
+linux, macos and windows are tables of these for one system. An entry that says
+how for other systems only is left out on this one.
+
+mud builds a library only against libraries it built: when curl needs openssl,
+have mud build both, or take both from this machine. The end of each build
+counts what it did not build ("isolated but for 2"), and mud status lists it.
+
+What build.cmake, or the CMakeLists.txt of [cmake] root, looks up itself:
+
+  [cmake]
+  from-machine = ["CUDAToolkit"]       CMake packages; Qt6*: any ending
+  pkg-config-from-machine = ["gtk4"]   pkg-config modules
+  variables-from-machine = ["TOOL"]    results of find_library, find_program ...
+  environment = ["XML_CATALOG_FILES"]  environment variables for the build
+
+  from-machine = ["*"]    everything, in your own environment and with the
+                          network: the build is then not isolated

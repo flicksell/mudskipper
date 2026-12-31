@@ -1,6 +1,6 @@
 # What the tables for one system take out of `build.cmake`, 2027-01-01
 
-A study of sixty projects (`no-cmake.md` in this folder) moved six of them from CMake to a `mud.toml` and a `build.cmake`. This note takes those `build.cmake` files again, now that `mud.toml` has tables for one system, `links`, `flags` and more kinds of source file ([manifest.md](../contracts/manifest.md), "Tables for one system"), and Visual C++ gets three flags by itself ([generated-cmake.md](../contracts/generated-cmake.md), "Visual C++"). Lines are counted without comments and empty ones.
+[A study of sixty projects](no-cmake.md) moved six of them from CMake to a `mud.toml` and a `build.cmake`. This note takes those `build.cmake` files again, now that `mud.toml` has tables for one system, `links`, `flags` and more kinds of source file ([manifest.md](../contracts/manifest.md), "Tables for one system"), and Visual C++ gets three flags by itself ([generated-cmake.md](../contracts/generated-cmake.md), "Visual C++"). Lines are counted without comments and empty ones.
 
 | | Before | After | What went |
 |---|---:|---:|---|

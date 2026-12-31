@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "deps/deps.hpp"
+#include "deps/unbuilt.hpp"
 #include "driver/driver.hpp"
 #include "driver/uses.hpp"
 #include "index/index.hpp"
@@ -309,6 +310,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
         manifest.dev_dependencies.insert(manifest.dev_dependencies.end(),
                                          theirs.dev_dependencies.begin(),
                                          theirs.dev_dependencies.end());
+        manifest.unbuilt.insert(manifest.unbuilt.end(), theirs.unbuilt.begin(), theirs.unbuilt.end());
       }
     }
   } else if (fs::is_regular_file(project_root / names::manifest, error)) {
@@ -402,6 +404,46 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
       add_row(rows, seen, {dep.name, source, ""});
     }
   }
+  // Those that mud does not build (manifest.md, "What is said").
+  const std::vector<FoundUnbuilt> located =
+      last ? read_found_unbuilt(last->build_dir / names::project_hook_dir)
+           : std::vector<FoundUnbuilt>();
+  for (const Unbuilt& library : manifest.unbuilt) {
+    if (!library.only_on.empty()) {
+      std::string systems;
+      for (const std::string& system : library.only_on) {
+        systems += (systems.empty() ? "" : " and ") + system;
+      }
+      add_row(rows, seen, {library.name, "not used here: mud.toml says how for " + systems + " only", ""});
+      continue;
+    }
+    if (!has_system(library.only)) {
+      add_row(rows, seen, {library.name, "not used here: mud.toml has it " + only_text(library.only), ""});
+      continue;
+    }
+    const auto at = std::ranges::find(located, library.name, &FoundUnbuilt::name);
+    std::string source = library.path.empty() ? "this machine" : "prebuilt: " + library.path;
+    bool outside = library.path.empty() || library.path.starts_with("$env{");
+    if (at != located.end()) {
+      if (at->origin == FoundUnbuilt::Origin::platform) {
+        add_row(rows, seen, {library.name, "the platform", ""});
+        continue;
+      }
+      if (at->origin == FoundUnbuilt::Origin::prebuilt) {
+        outside = !resolves_inside(fs::path(at->folder), project_root);
+      } else if (!at->folder.empty()) {
+        source = place_of(root, at->folder).source;
+      }
+      if (!at->version.empty()) source += " (" + at->version + ")";
+    }
+    if (!library.only.empty()) source += ", " + only_mark(library.only);
+    if (outside) source += ", not isolated";
+    add_row(rows, seen,
+            {library.name, source,
+             namer.index && !version_to_build(*namer.index, library.name, target_system()).empty()
+                 ? tool + " add " + library.name
+                 : ""});
+  }
   // Whether the last configure left the declaration a package is pinned for to FetchContent: the
   // pin is another profile's then, and the declaration has a row of its own below.
   const auto left = [&](const LockedPackage& locked) {
@@ -427,7 +469,8 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
            (std::ranges::find(manifest.dependencies, package, &Dependency::name) !=
                 manifest.dependencies.end() ||
             std::ranges::find(manifest.dev_dependencies, package, &Dependency::name) !=
-                manifest.dev_dependencies.end());
+                manifest.dev_dependencies.end() ||
+            std::ranges::find(manifest.unbuilt, package, &Unbuilt::name) != manifest.unbuilt.end());
   };
   std::set<std::string> matched;
   if (last && open) {

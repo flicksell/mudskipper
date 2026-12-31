@@ -172,6 +172,11 @@ Result<Member> read_member(const fs::path& folder, const std::string& dir,
       }
     }
   }
+  for (Unbuilt& library : manifest->unbuilt) {
+    if (!library.path.empty() && !library.path.starts_with("$env{")) {
+      library.path = from_root(dir, library.path);
+    }
+  }
   if (!profile.empty()) {
     choose_build(*manifest, profile);
   }
@@ -266,11 +271,22 @@ public:
       }
       deps = std::move(kept);
     }
+    for (const Unbuilt& library : manifest.unbuilt) {
+      if (auto taken = take_unbuilt(member, library); !taken) {
+        return taken;
+      }
+    }
     return {};
   }
 
-  void finish() {
+  Result<void> finish() {
     Manifest& combined = workspace_.manifest;
+    for (auto& [name, taken] : unbuilt_) { // name order
+      if (const auto built = entries_.find(name); built != entries_.end()) {
+        return differ(taken.second, built->second.from, name);
+      }
+      combined.unbuilt.push_back(std::move(taken.first));
+    }
     for (auto& [name, entry] : entries_) { // name order
       (entry.left_out ? combined.left_out
        : entry.dev    ? combined.dev_dependencies
@@ -279,6 +295,7 @@ public:
     }
     std::erase_if(combined.overrides,
                   [&](const Dependency& dep) { return settled_.contains(dep.name); });
+    return {};
   }
 
 private:
@@ -338,6 +355,40 @@ private:
     return found;
   }
 
+  static std::unexpected<Error> differ(const std::string& one, const std::string& other,
+                                       const std::string& name, const std::string& more = {}) {
+    return refuse(ticked(one) + " and " + ticked(other) + " ask for " + ticked(name) +
+                      " in different ways",
+                  "write the same entry in both" + more);
+  }
+
+  // The same for a library that mud does not build, which no override can settle.
+  Result<void> take_unbuilt(const Member& member, const Unbuilt& library) {
+    const std::string& from = member.manifest.name;
+    const std::string where = file_of(workspace_.root, member.dir) + ": ";
+    if (workspace_.find(library.name) != nullptr) {
+      return refuse(where + ticked(library.name) + " is the name of a member of this workspace, but "
+                                                   "the entry means another library",
+                    "give the entry another name: it is the library's `find`, `pkg-config` or `libs` "
+                    "that say what it is");
+    }
+    if (std::ranges::find(workspace_.manifest.overrides, library.name, &Dependency::name) !=
+        workspace_.manifest.overrides.end()) {
+      return refuse(where + ticked(library.name) + " is not built by mud here, and [overrides] of the "
+                                                   "root's mud.toml says how mud builds it",
+                    "keep one of the two");
+    }
+    const auto [it, first] = unbuilt_.try_emplace(library.name, library, from);
+    Unbuilt& known = it->second.first;
+    Unbuilt same = library;
+    same.dev = known.dev;
+    if (!first && known != same) {
+      return differ(it->second.second, from, library.name);
+    }
+    known.dev = known.dev && library.dev;
+    return {};
+  }
+
   // One entry for each package: those of two members agree, or the root's [overrides] says how.
   Result<void> take(const Member& member, const Dependency& dep, bool dev, bool left_out) {
     const auto settled = std::ranges::find(workspace_.manifest.overrides, dep.name,
@@ -363,11 +414,9 @@ private:
       return {};
     }
     if (known.dep.source != dep.source || known.dep.settings != dep.settings) {
-      return refuse(ticked(known.from) + " and " + ticked(member.manifest.name) + " ask for " +
-                        ticked(dep.name) + " in different ways",
-                    "write the same entry in both, or settle it for the workspace: an entry for " +
-                        ticked(dep.name) + " in [overrides] of the root's mud.toml takes the place "
-                                           "of both");
+      return differ(known.from, member.manifest.name, dep.name,
+                    ", or settle it for the workspace: an entry for " + ticked(dep.name) +
+                        " in [overrides] of the root's mud.toml takes the place of both");
     }
     if (is_library_version(dep.version) &&
         (!is_library_version(known.dep.version) ||
@@ -380,6 +429,7 @@ private:
   Workspace& workspace_;
   std::map<std::string, const Member*> folders_; // real path -> member
   std::map<std::string, Entry> entries_;
+  std::map<std::string, std::pair<Unbuilt, std::string>> unbuilt_; // with the first member's name
   std::set<std::string> settled_; // names in [overrides] that a member's entry has
 };
 
@@ -604,11 +654,22 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
                       "the workspace is configured once, and each option has one value in it");
       }
     }
+    // What the build.cmake of one member may take from the machine: they are configured together.
+    for (const auto list : {&Manifest::from_machine, &Manifest::pkg_config_from_machine,
+                            &Manifest::variables_from_machine, &Manifest::environment}) {
+      for (const std::string& name : manifest.*list) {
+        if (std::ranges::find(combined.*list, name) == (combined.*list).end()) {
+          (combined.*list).push_back(name);
+        }
+      }
+    }
     if (auto added = combiner.add(member); !added) {
       return std::unexpected(added.error());
     }
   }
-  combiner.finish();
+  if (auto finished = combiner.finish(); !finished) {
+    return std::unexpected(finished.error());
+  }
   for (const Member& member : workspace.members) {
     if (const auto cycle = cycle_through(workspace, member.manifest.name); !cycle.empty()) {
       std::string path;
