@@ -9,7 +9,7 @@ def load(cc,root,drop=()):
         inside=f.startswith(root+os.sep) and '.mud' not in f and not f.startswith(ref)
         key=os.path.relpath(f,root).replace(os.sep,'/') if inside else 'gen:'+os.path.basename(f)
         if '_deps' in f or 'mud-no-window' in f: continue
-        r=out[key]; r[3]+=1; i=1
+        r=out[key]; r[3]+=1; i=1; r[2].add('compiled as '+('C++' if re.search(r'\+\+|-TP|/TP|cl\.exe',a[0]+' '+' '.join(a[:2])) and '-std=c' not in ' '.join(x for x in a if x.startswith('-std=c') and '++' not in x) else 'C'))
         while i<len(a):
             t=a[i]
             if t in('-I','-isystem','-iquote','-D','-include','-o','-c','-arch','-isysroot','-MF','-MT','-x','-Xclang'):

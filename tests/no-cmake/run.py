@@ -1,6 +1,6 @@
 """Builds each project named on the command line with its own CMake files and then from mud.toml and
 build.cmake alone, runs the tests of both, and compares what they compile. Writes out/<project>.json."""
-import json, os, pathlib, re, shutil, subprocess, sys, time
+import json, os, pathlib, platform, re, shutil, subprocess, sys, time
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORK = pathlib.Path(os.environ.get("WORK", "work")).resolve()
@@ -20,7 +20,26 @@ P = {
     "JoltPhysics": ("https://github.com/jrouwe/JoltPhysics", "294d99a680c085d9afcd398a8e38c84854e249eb", "Build", JOLT, ""),
     "llama.cpp": ("https://github.com/ggml-org/llama.cpp", "ffb7903aa2c2712de3d93f150581302a0ab1b04b", ".", LLAMA,
                   "ggml-vocabs|fp8|speculative|download-model|context-model|thread-safety|-py$|kv-cache-scales"),
+    "zopfli": ("https://github.com/google/zopfli", "176f11828f20d4bcf3e002f0f893039b92e3aaaa", ".", [], ""),
+    "md4c": ("https://github.com/mity/md4c", "f9e5eb232b95b737373ae706648cb75bd259ed1a", ".", [], ""),
+    "lz4": ("https://github.com/lz4/lz4", "9ee3b8ac10430d2899160d578dc5c247abb5e5bd", "build/cmake", [], ""),
+    "spdlog": ("https://github.com/gabime/spdlog", "c8143c8df9ba3c3034be0e8f7b0a48409d1914d1", ".", ["SPDLOG_BUILD_TESTS=ON"], ""),
+    "FTXUI": ("https://github.com/ArthurSonzogni/FTXUI", "df42a68fbc2156e7463ceb74478dd6805e21ca12", ".", ["FTXUI_BUILD_TESTS=ON"], ""),
+    "FTXUI-utf8": ("https://github.com/ArthurSonzogni/FTXUI", "df42a68fbc2156e7463ceb74478dd6805e21ca12", ".", ["FTXUI_BUILD_TESTS=ON"], ""),
+    "ctre": ("https://github.com/hanickadot/compile-time-regular-expressions", "62b060684d571df4dfab0fafeeddcf524db7c99e", ".", [], ""),
+    "tabulate": ("https://github.com/p-ranav/tabulate", "1370efbacc584360a78e3856db41b1191b5894e9", ".", ["tabulate_BUILD_TESTS=ON"], ""),
+    "tinyrenderer": ("https://github.com/ssloy/tinyrenderer", "97eb7a480e762285899a93c5d21e70a79e60782e", ".", [], ""),
+    "cJSON": ("https://github.com/DaveGamble/cJSON", "6d9f2443ab071f86e5d9b43025a40929ec41c46c", ".", ["ENABLE_CJSON_UTILS=ON", "BUILD_SHARED_LIBS=OFF"], ""),
+    "yaml-cpp": ("https://github.com/jbeder/yaml-cpp", "fce6a3c2ead8ac4146e7f6345f8e34b63f989311", ".", ["YAML_CPP_BUILD_TESTS=ON", "YAML_BUILD_SHARED_LIBS=OFF"], ""),
+    "fineftp-server": ("https://github.com/eclipse-ecal/fineftp-server", "12ad318404553dca8f27ba55b31de4b822a80bdb", ".", ["BUILD_SHARED_LIBS=OFF"], ""),
+    "wasm3": ("https://github.com/wasm3/wasm3", "28ecb9af6d2040e474a70f7cb7f43666740141fb", ".", [], ""),
+    "SimpleNES": ("https://github.com/amhndu/SimpleNES", "fad86afe6e051ee8d0144a598f7d59a78a1e34d6", ".", [], ""),
+    "raylib-game-template": ("https://github.com/raysan5/raylib-game-template", "f97acd5ed5dbfb10c0c425e0bf358a1089ba6b25", ".", [], ""),
+    "Craft": ("https://github.com/fogleman/Craft", "d6888a6e1e54340358ce25b1220f410541360b6b", ".", [], ""),
+    "btop": ("https://github.com/aristocratos/btop", "90b0b43b2b830402937735be7bb6465abafa3a1a", ".", ["BUILD_TESTING=ON"], ""),
+    "slop": ("https://github.com/naelstrof/slop", "b0228305332da465d536cae533895934ab0ac58b", ".", [], ""),
 }
+ONLY = {"FTXUI-utf8": ["Windows"], "slop": ["Linux"], "btop": ["Linux", "Darwin"], "Craft": ["Linux", "Darwin"]}
 
 
 def run(cmd, cwd, log, env=None, limit=3000):
@@ -75,11 +94,12 @@ def project(name, cmake, ctest, ninja):
     for c in (["init", "-q"], ["remote", "add", "origin", url], ["fetch", "-q", "--depth", "1", "origin", rev], ["checkout", "-q", "FETCH_HEAD"]):
         run(["git", *c], src, log("git"))
     shutil.copytree(src, pure, symlinks=True)
+    run(["git", "submodule", "update", "--init", "--depth", "1"], src, log("git"))
 
     env = visual_studio()
     r["cmake_configure"], _ = run([cmake, "-S", src / top, "-B", ref, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
                                    "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", *[f"-D{o}" for o in options]], WORK, log("cmake"), env)
-    r["cmake_build"], r["cmake_seconds"] = run([cmake, "--build", ref], WORK, log("cmake"), env)
+    r["cmake_build"], r["cmake_seconds"] = run([cmake, "--build", ref, "--", "-k", "0"], WORK, log("cmake"), env)
     only = ["-R", "^unittest$"] if name == "ccache" and WIN else []
     run([ctest, "--output-on-failure", "--timeout", "600", *(["-E", leave] if leave else []), *only], ref, log("ctest"), env)
     control = tests(log("ctest"))
@@ -114,6 +134,8 @@ OUT.mkdir(exist_ok=True)
 WORK.mkdir(parents=True, exist_ok=True)
 t = tools()
 for n in sys.argv[1:]:
+    if platform.system() not in ONLY.get(n, [platform.system()]):
+        continue
     print("::group::" + n, flush=True)
     project(n, *t)
     print("::endgroup::", flush=True)

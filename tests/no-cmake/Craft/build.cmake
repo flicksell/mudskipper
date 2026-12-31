@@ -1,0 +1,5 @@
+find_package(OpenGL REQUIRED)
+target_link_libraries(craft PUBLIC OpenGL::GL)
+if(WIN32)
+  target_link_libraries(craft PUBLIC ws2_32)
+endif()

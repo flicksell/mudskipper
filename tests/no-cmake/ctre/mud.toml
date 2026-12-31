@@ -1,0 +1,3 @@
+[package]
+name = "ctre"
+version = "3.10.0"

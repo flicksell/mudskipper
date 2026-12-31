@@ -1,0 +1,8 @@
+if(MSVC)
+  target_compile_options(${MUD_LIB} PUBLIC /Zc:preprocessor)
+endif()
+if(WIN32)
+  target_link_options(bin_wasm3 PRIVATE $<IF:$<BOOL:${MSVC}>,/STACK:8388608,-Wl$<COMMA>--stack$<COMMA>8388608>)
+else()
+  target_link_libraries(${MUD_LIB} PUBLIC m)
+endif()

@@ -1,0 +1,11 @@
+[package]
+name = "raylib-game"
+version = "0.1.0"
+
+[[bin]]
+name = "raylib-game"
+main = "src/raylib_game.c"
+sources = ["src/screen_*.c"]
+
+[dependencies]
+raylib = "6"

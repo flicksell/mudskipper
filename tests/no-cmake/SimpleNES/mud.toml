@@ -1,0 +1,17 @@
+[package]
+name = "simplenes"
+version = "0.1.0"
+cpp = 17
+
+[[bin]]
+name = "simplenes"
+main = "main.cpp"
+
+[lib]
+sources = ["src/**/*.cpp", "vendor/miniaudio/miniaudio.c"]
+include = ["include", "vendor/miniaudio"]
+
+[dependencies.sfml]
+git = "https://github.com/SFML/SFML"
+tag = "2.6.2"
+targets = ["sfml-graphics", "sfml-window", "sfml-audio", "sfml-system"]

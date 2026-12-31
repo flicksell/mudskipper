@@ -1,0 +1,18 @@
+[package]
+name = "spdlog"
+version = "1.18.0"
+
+[lib]
+sources = ["src/*.cpp"]
+defines = ["SPDLOG_COMPILED_LIB", "SPDLOG_FMT_EXTERNAL"]
+
+[[test]]
+name = "spdlog-utests"
+main = "tests/main.cpp"
+sources = ["tests/*.cpp"]
+
+[dependencies]
+fmt = "12"
+
+[dev-dependencies]
+catch2 = "3"

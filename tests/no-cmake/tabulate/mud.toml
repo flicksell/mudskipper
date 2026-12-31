@@ -1,0 +1,124 @@
+[package]
+name = "tabulate"
+version = "1.5.0"
+cpp = 11
+
+[[test]]
+name = "alignment_and_wrapping"
+main = "test/alignment_and_wrapping.cpp"
+
+[[test]]
+name = "ansi_escape_in_cell_text"
+main = "test/ansi_escape_in_cell_text.cpp"
+
+[[test]]
+name = "asciidoc_export"
+main = "test/asciidoc_export.cpp"
+
+[[test]]
+name = "black_color"
+main = "test/black_color.cpp"
+
+[[test]]
+name = "border_and_corner_color_coverage"
+main = "test/border_and_corner_color_coverage.cpp"
+
+[[test]]
+name = "border_and_corner_style_coverage"
+main = "test/border_and_corner_style_coverage.cpp"
+
+[[test]]
+name = "border_corner_styles"
+main = "test/border_corner_styles.cpp"
+
+[[test]]
+name = "color_coverage"
+main = "test/color_coverage.cpp"
+
+[[test]]
+name = "column_format_coverage"
+main = "test/column_format_coverage.cpp"
+
+[[test]]
+name = "column_operations"
+main = "test/column_operations.cpp"
+
+[[test]]
+name = "empty_rows"
+main = "test/empty_rows.cpp"
+
+[[test]]
+name = "font_align_coverage"
+main = "test/font_align_coverage.cpp"
+
+[[test]]
+name = "font_style_coverage"
+main = "test/font_style_coverage.cpp"
+
+[[test]]
+name = "format_equality"
+main = "test/format_equality.cpp"
+
+[[test]]
+name = "format_inheritance_deep"
+main = "test/format_inheritance_deep.cpp"
+
+[[test]]
+name = "format_propagation"
+main = "test/format_propagation.cpp"
+
+[[test]]
+name = "indentation"
+main = "test/indentation.cpp"
+
+[[test]]
+name = "iterators"
+main = "test/iterators.cpp"
+
+[[test]]
+name = "latex_export"
+main = "test/latex_export.cpp"
+
+[[test]]
+name = "markdown_export"
+main = "test/markdown_export.cpp"
+
+[[test]]
+name = "multi_byte_wrapping"
+main = "test/multi_byte_wrapping.cpp"
+
+[[test]]
+name = "nested_tables"
+main = "test/nested_tables.cpp"
+
+[[test]]
+name = "no_global_namespace_pollution"
+main = "test/no_global_namespace_pollution.cpp"
+
+[[test]]
+name = "padding_and_corners"
+main = "test/padding_and_corners.cpp"
+
+[[test]]
+name = "pagination"
+main = "test/pagination.cpp"
+
+[[test]]
+name = "streaming_rows"
+main = "test/streaming_rows.cpp"
+
+[[test]]
+name = "table_dimensions"
+main = "test/table_dimensions.cpp"
+
+[[test]]
+name = "table_io_coverage"
+main = "test/table_io_coverage.cpp"
+
+[[test]]
+name = "trim_mode"
+main = "test/trim_mode.cpp"
+
+[[test]]
+name = "unicode_borders"
+main = "test/unicode_borders.cpp"

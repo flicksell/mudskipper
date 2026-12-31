@@ -1,0 +1,113 @@
+[package]
+name = "cjson"
+version = "1.7.19"
+
+[lib]
+sources = ["cJSON.c", "cJSON_Utils.c"]
+include = ["."]
+defines = ["CJSON_HIDE_SYMBOLS"]
+
+[[test]]
+name = "parse_examples"
+main = "tests/parse_examples.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_number"
+main = "tests/parse_number.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_hex4"
+main = "tests/parse_hex4.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_string"
+main = "tests/parse_string.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_array"
+main = "tests/parse_array.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_object"
+main = "tests/parse_object.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_value"
+main = "tests/parse_value.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "print_string"
+main = "tests/print_string.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "print_number"
+main = "tests/print_number.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "print_array"
+main = "tests/print_array.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "print_object"
+main = "tests/print_object.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "print_value"
+main = "tests/print_value.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "misc_tests"
+main = "tests/misc_tests.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "parse_with_opts"
+main = "tests/parse_with_opts.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "compare_tests"
+main = "tests/compare_tests.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "cjson_add"
+main = "tests/cjson_add.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "readme_examples"
+main = "tests/readme_examples.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "minify_tests"
+main = "tests/minify_tests.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "json_patch_tests"
+main = "tests/json_patch_tests.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "old_utils_tests"
+main = "tests/old_utils_tests.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]
+
+[[test]]
+name = "misc_utils_tests"
+main = "tests/misc_utils_tests.c"
+sources = ["tests/unity/src/unity.c", "tests/unity_setup.c"]

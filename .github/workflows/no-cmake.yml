@@ -18,7 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, windows-2022, macos-15-intel]
-        projects: [ninja cmark uncrustify ccache, JoltPhysics llama.cpp]
+        projects:
+          - JoltPhysics llama.cpp
+          - zopfli md4c lz4 spdlog FTXUI FTXUI-utf8 ctre tabulate tinyrenderer cJSON yaml-cpp fineftp-server wasm3 SimpleNES raylib-game-template Craft btop slop
         include:
           - { os: ubuntu-24.04, projects: qt }
     steps:
@@ -26,6 +28,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/build-mud
+      - name: Packages of the system that the projects need
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q xorg-dev libx11-xcb-dev libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-xinerama0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libegl-dev libgl-dev libdbus-1-dev libx11-dev libxext-dev libxrender-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libglx-dev libegl-dev libudev-dev libasound2-dev libwayland-dev libxkbcommon-dev wayland-protocols libfreetype-dev libglew-dev libglm-dev libicu-dev libcurl4-openssl-dev > /dev/null
       - name: Build and compare
         shell: bash
         env:

@@ -1,0 +1,10 @@
+# tests/*.cpp have no main(): that they compile is the test.
+set_target_properties(${MUD_TESTS} PROPERTIES EXCLUDE_FROM_ALL ON)
+file(GLOB sources CONFIGURE_DEPENDS "${MUD_PROJECT_DIR}/tests/*.cpp")
+add_library(ctre-test OBJECT ${sources})
+target_link_libraries(ctre-test PRIVATE ctre)
+target_compile_options(ctre-test PRIVATE $<$<BOOL:${MSVC}>:/utf-8>)
+foreach(target IN LISTS MUD_TESTS)
+  string(REGEX REPLACE "^test_" "" test "${target}")
+  set_tests_properties(${test} PROPERTIES DISABLED ON)
+endforeach()

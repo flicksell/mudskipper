@@ -1,0 +1,17 @@
+[package]
+name = "craft"
+version = "1.0.0"
+
+[lib]
+sources = ["src/*.c", "deps/lodepng/lodepng.c", "deps/noise/noise.c", "deps/tinycthread/tinycthread.c"]
+include = ["src", "deps/lodepng", "deps/noise", "deps/tinycthread"]
+
+[[bin]]
+name = "craft"
+main = "src/main.c"
+
+[dependencies]
+curl = "8"
+glew = "2"
+glfw = "3"
+sqlite3 = "3"

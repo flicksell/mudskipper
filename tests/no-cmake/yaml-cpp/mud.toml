@@ -1,0 +1,32 @@
+[package]
+name = "yaml-cpp"
+version = "0.9.0"
+cpp = 11
+
+[lib]
+sources = ["src/**/*.cpp"]
+defines = ["YAML_CPP_STATIC_DEFINE"]
+
+[[bin]]
+name = "sandbox"
+main = "util/sandbox.cpp"
+
+[[bin]]
+name = "parse"
+main = "util/parse.cpp"
+
+[[bin]]
+name = "read"
+main = "util/read.cpp"
+
+[[bin]]
+name = "regex_benchmark"
+main = "util/regex_benchmark.cpp"
+
+[[test]]
+name = "yaml-cpp-tests"
+main = "test/main.cpp"
+sources = ["test/*.cpp", "test/integration/*.cpp", "test/node/*.cpp"]
+
+[dev-dependencies]
+googletest = { version = "1", targets = ["GTest::gmock"] }

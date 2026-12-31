@@ -1,0 +1,25 @@
+[package]
+name = "wasm3"
+version = "0.5.2"
+cpp = 11
+
+[lib]
+sources = ["source/*.c"]
+include = ["source"]
+defines = ["d_m3HasUVWASI", "d_m3HasTracer"]
+
+[[bin]]
+name = "wasm3"
+main = "platforms/app/main.c"
+
+[dependencies]
+libuv = "1"
+
+[dependencies.uvwasi]
+git = "https://github.com/nodejs/uvwasi"
+tag = "v0.0.23"
+build = "sources"
+
+[dependencies.uvwasi.sources]
+files = ["src/*.c"]
+deps = ["libuv"]

@@ -1,0 +1,14 @@
+[package]
+name = "ftxui"
+version = "6.1.9"
+
+[lib]
+sources = ["src/ftxui/**/*.cpp"]
+
+[[test]]
+name = "ftxui-tests"
+main = "src/ftxui/util/ref_test.cpp"
+sources = ["src/ftxui/**/*_test.cpp"]
+
+[dev-dependencies]
+googletest = { version = "1", targets = ["GTest::gtest_main"] }
