@@ -309,6 +309,28 @@ class MoveOver(MudTestCase):
         self.assertOk(self.mud("run", cwd=project))
         self.assertRunsAgain(project, "")
 
+    @unittest.skipUnless(sys.platform == "darwin", "frameworks")
+    def test_a_framework_through_the_flags_of_pkg_config(self):
+        """weechat links ${LIBCURL_LDFLAGS}, a list: CMake takes the second word of `-framework
+        SystemConfiguration` for a library."""
+        url, _ = self.lib_repo("mv-finch", tag="v0")
+        text = (self.tmp / "libs" / "mv-finch" / "CMakeLists.txt").read_text(encoding="utf-8")
+        rev = self.lib_commit("mv-finch", {"CMakeLists.txt": text.replace(
+            "Libs: -L\\${libdir} -lfinch -ltern\n",
+            "Libs: -L\\${libdir} -lfinch -ltern\nLibs.private: -framework CoreFoundation\n")})
+        self.registry({**self.index, "finch": {"version": "1.0.0", "git": url, "rev": rev}})
+        project = self.make_project("flags", {
+            "CMakeLists.txt": HEAD + "find_package(PkgConfig REQUIRED)\n"
+                              "pkg_check_modules(FINCH REQUIRED finch)\n" + APP +
+                              "target_link_libraries(app PRIVATE ${FINCH_LDFLAGS})\n"
+                              "target_include_directories(app PRIVATE ${FINCH_INCLUDE_DIRS})\n",
+            "main.cpp": "#include <finch.h>\n#include <CoreFoundation/CoreFoundation.h>\n#include <cstdio>\n"
+                        "int main() { std::printf(\"%d\\n\", CFAbsoluteTimeGetCurrent() > 0 ? finch_origin() : 0); }\n"})
+        self.assertOk(self.mud("add", "finch", cwd=project))
+        ran = self.mud("run", cwd=project)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+
     def test_a_package_that_a_folder_of_the_project_looks_up_for_itself(self):
         """Its targets are not seen from the top-level folder (zeal, coturn)."""
         env = self.gadget()

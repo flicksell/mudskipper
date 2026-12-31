@@ -262,6 +262,26 @@ bool asks_pkg_config(std::string_view cmake_text) {
   return false;
 }
 
+namespace {
+
+// `-framework Cocoa` as one word, `-Wl,-framework,Cocoa`: a project that links ${FOO_LDFLAGS} of
+// pkg_check_modules gives CMake a list, which takes the second word for a library of that name
+// (weechat, `-lSystemConfiguration`).
+std::vector<std::string> one_word_frameworks(const std::vector<std::string>& words) {
+  std::vector<std::string> out;
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    if (i + 1 < words.size() && words[i].starts_with('-') && words[i].ends_with("framework")) {
+      out.push_back("-Wl," + words[i] + "," + words[i + 1]);
+      ++i;
+    } else {
+      out.push_back(words[i]);
+    }
+  }
+  return out;
+}
+
+} // namespace
+
 std::string module_text(const std::string& package, const std::string& version,
                         const fs::path& prefix, const ModuleUse& use, const LinkNamer& namer) {
   std::string cflags;
@@ -281,7 +301,7 @@ std::string module_text(const std::string& package, const std::string& version,
   };
   const std::string root = prefix.parent_path().generic_string() + "/";
   for (const std::string& value : {use.link_path, use.link_libraries}) {
-    for (const std::string& word : build_words(value)) {
+    for (const std::string& word : one_word_frameworks(build_words(value))) {
       // MSVC's linker, which CMake gives folders this way.
       if (word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
         add_folder(word.substr(9));
@@ -343,6 +363,10 @@ std::optional<std::string> project_module(const std::string& text, const fs::pat
     }
   }
   bool changed = words.size() > parsed->libs.size() || !parsed->requires_private.empty();
+  if (std::vector<std::string> joined = one_word_frameworks(words); joined.size() < words.size()) {
+    changed = true;
+    words = std::move(joined);
+  }
   for (const std::string& word : words) {
     const fs::path folder = word.starts_with("-L") ? word.substr(2) : std::string();
     if (std::ranges::any_of(prefixes, [&](const fs::path& prefix) {

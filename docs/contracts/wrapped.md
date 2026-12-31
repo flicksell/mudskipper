@@ -125,6 +125,8 @@ A `.pc` file written for a library that can be shared puts what only the users o
 - a module that nothing provided when the entry was built (`unresolved_requires`, [store.md](store.md)): pkg-config would then find the library no more. It stays in `Requires.private`;
 - a flag that holds a `;` or a generator expression, which a library wrote there from a CMake list: no linker takes it.
 
+A framework is one word in every `.pc` file that `mud` writes (`-Wl,-framework,Security`), also when the library's own file has it as two: a project that links `${FOO_LDFLAGS}` gives CMake a list, and it takes the second word for a library (weechat's `-lSystemConfiguration`).
+
 The copy's folder is searched before the store's: in an isolated build too, whose `PKG_CONFIG_PATH` names the build's `.pc` folders in that order, since `FindPkgConfig` puts the folders of `CMAKE_PREFIX_PATH` before `PKG_CONFIG_LIBDIR`. The entry in the store is as the library installed it. A dependency's build that asks pkg-config reads it there, and gets what is private with `--static` only.
 
 ### Where a package comes from
