@@ -755,6 +755,24 @@ TEST_CASE("a recipe's part for one system is added on that system and dropped on
   CHECK(replaced.sources->all.links.empty());
 }
 
+TEST_CASE("links of a recipe: what mud.toml takes and the index does not yet") {
+  mud::Settings settings;
+  settings.build = "sources";
+  settings.sources = mud::SourcesRecipe{};
+  settings.sources->all.files = {"a.c"};
+  for (const char* link : {"OpenGL", "-framework Cocoa"}) {
+    settings.sources->all.links = {link};
+    CHECK(mud::check_build_settings(settings).empty());
+    CHECK(mud::check_build_settings(settings, true).find("cannot be used in the index yet") !=
+          std::string::npos);
+  }
+  settings.sources->all.links = {"ws2_32", "GL"};
+  CHECK(mud::check_build_settings(settings, true).empty());
+  settings.sources->all.links = {"a::b"};
+  CHECK(mud::check_build_settings(settings).find("is not the name of a library") !=
+        std::string::npos);
+}
+
 TEST_CASE("a system table that chooses another build drops the top level's recipe") {
   // hwloc: autotools on Linux and macOS, its CMake build for Windows on Windows.
   mud::Settings top;

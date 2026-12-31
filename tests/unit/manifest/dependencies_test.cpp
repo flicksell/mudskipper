@@ -806,11 +806,11 @@ TEST_CASE("manifest: a source with a user name or a password is refused") {
 
 TEST_CASE("manifest: the profiles that have a dependency") {
   using Names = std::vector<std::string>;
-  CHECK(dep(R"(fmt = "12")").profiles.empty());
-  CHECK(dep(R"(fmt = { version = "12", profiles = ["dev"] })").profiles == Names{"dev"});
-  CHECK(dep(R"(fmt = { profiles = ["release", "release"] })").profiles == Names{"release"});
+  CHECK(dep(R"(fmt = "12")").only.profiles.empty());
+  CHECK(dep(R"(fmt = { version = "12", profiles = ["dev"] })").only.profiles == Names{"dev"});
+  CHECK(dep(R"(fmt = { profiles = ["release", "release"] })").only.profiles == Names{"release"});
   // All there are: what no `profiles` means.
-  CHECK(dep(R"(fmt = { profiles = ["release", "dev"] })").profiles.empty());
+  CHECK(dep(R"(fmt = { profiles = ["release", "dev"] })").only.profiles.empty());
 
   mud::Error error = parse_error(with_dep(R"(fmt = { profiles = ["dev", "debug"] })"));
   CHECK(has(error.message, "`dependencies.fmt.profiles` names a profile that does not exist: `debug`"));
@@ -822,7 +822,7 @@ TEST_CASE("manifest: the profiles that have a dependency") {
 
   error = parse_error(with_dep(R"(fmt = { windows = { profiles = ["dev"] } })"));
   CHECK(has(error.message, "unknown key `dependencies.fmt.windows.profiles`"));
-  CHECK(has(error.help, "holds on every system"));
+  CHECK(has(error.help, "said once for all systems"));
   error = parse_error(package + "[overrides]\nfmt = { profiles = [\"dev\"] }\n");
   CHECK(has(error.message, "`overrides.fmt.profiles` has no meaning in [overrides]"));
 }
@@ -835,7 +835,7 @@ TEST_CASE("manifest: a build of a profile leaves out what the others have") {
                                      "catch2 = { version = \"3\", profiles = [\"release\"] }\n");
   CHECK_FALSE(all.by_profile);
   mud::Manifest release = all;
-  mud::choose_profile(release, "release");
+  mud::choose_build(release, "release");
   CHECK(release.by_profile);
   REQUIRE(release.dependencies.size() == 1);
   CHECK(release.dependencies[0].name == "fmt");
@@ -843,12 +843,12 @@ TEST_CASE("manifest: a build of a profile leaves out what the others have") {
   REQUIRE(release.left_out.size() == 1);
   CHECK(release.left_out[0].name == "tracy");
   mud::Manifest dev = all;
-  mud::choose_profile(dev, "dev");
+  mud::choose_build(dev, "dev");
   CHECK(dev.dependencies.size() == 2);
   CHECK(dev.dev_dependencies.empty());
   REQUIRE(dev.left_out.size() == 1);
   CHECK(dev.left_out[0].name == "catch2");
   mud::Manifest plain = parse_ok(with_dep("fmt = \"12\""));
-  mud::choose_profile(plain, "release");
+  mud::choose_build(plain, "release");
   CHECK_FALSE(plain.by_profile);
 }

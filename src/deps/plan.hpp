@@ -33,10 +33,8 @@ struct ManifestDep {
   // From [overrides]: `is_override`, or a dependency of a workspace's members that the root's entry
   // stands in for.
   bool settles = false;
-  // Dependency::profiles.
-  std::vector<std::string> profiles = {};
-  // A dependency that the profile of the build does not have (manifest.md, "Dependencies of some
-  // profiles"): also `is_override`, since it steers the package if something else needs it and
+  Limits only = {};
+  // A dependency that the build does not have by its `only`: also `is_override`, since it steers the package if something else needs it and
   // makes it no root, but pinned whether the graph needs it or not.
   bool left_out = false;
   // The manifest's own source, as asked for: git without a commit, url with its hash (which

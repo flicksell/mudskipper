@@ -173,7 +173,7 @@ Result<Member> read_member(const fs::path& folder, const std::string& dir,
     }
   }
   if (!profile.empty()) {
-    choose_profile(*manifest, profile);
+    choose_build(*manifest, profile);
   }
   member.manifest = std::move(*manifest);
   return member;
@@ -202,6 +202,25 @@ std::vector<std::string> cycle_through(const Workspace& workspace, const std::st
     }
   }
   return {};
+}
+
+// The builds of `other` too.
+void widen(Limits& only, const Limits& other) {
+  if (only.profiles != other.profiles) {
+    only.profiles.clear(); // of the two profiles there are, each has it
+  }
+  if (only.systems.empty() || other.systems.empty()) {
+    only.systems.clear();
+    return;
+  }
+  std::vector<std::string> systems;
+  for (const std::string_view word : system_words) {
+    if (std::ranges::find(only.systems, word) != only.systems.end() ||
+        std::ranges::find(other.systems, word) != other.systems.end()) {
+      systems.emplace_back(word);
+    }
+  }
+  only.systems = std::move(systems);
 }
 
 // Takes the members' entries together: those that are members become `uses`, the rest the
@@ -234,8 +253,8 @@ public:
             kept.push_back(std::move(dep));
           } else {
             (dev ? member.dev_uses : member.uses).push_back(dep.name);
-            if (!dep.profiles.empty()) {
-              member.use_profiles[dep.name] = dep.profiles;
+            if (!dep.only.empty()) {
+              member.use_limits[dep.name] = dep.only;
             }
           }
           continue;
@@ -329,9 +348,9 @@ private:
     Entry& known = it->second;
     known.dep.from_overrides = overridden;
     if (first) {
-      known.dep.profiles = dep.profiles;
-    } else if (known.dep.profiles != dep.profiles) {
-      known.dep.profiles.clear(); // of the two profiles there are, each has it
+      known.dep.only = dep.only;
+    } else {
+      widen(known.dep.only, dep.only);
     }
     if (!left_out) { // what this profile does not have says nothing of where the others link it
       known.dev = known.dev && dev;

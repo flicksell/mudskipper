@@ -31,7 +31,7 @@ std::string short_pin_detail(const LockedPackage& package) {
 Result<std::string> edit_with_dependency(std::string_view toml_text, const ManifestDep& entry) {
   Dependency dep;
   dep.name = entry.name;
-  dep.profiles = entry.profiles;
+  dep.only = entry.only;
   if (!entry.source) {
     dep.version = entry.version;
   } else if (entry.source->kind == Pin::Kind::git) {

@@ -14,6 +14,7 @@
 
 #include "util/credentials.hpp"
 #include "util/hash.hpp"
+#include "util/links.hpp"
 
 namespace mud {
 namespace {
@@ -130,9 +131,9 @@ std::string check_part(const SourcesPart& part, std::string_view where) {
     }
   }
   for (const std::string& link : part.links) {
-    if (!is_word(link)) {
-      return std::string(where) + ".links: " + ticked(link) +
-             " is not a library name (letters, digits, `_ . + -`)";
+    if (const std::string_view problem = link_problem(link); !problem.empty()) {
+      return std::string(where) + ".links: " + ticked(link) + " " + std::string(problem) + ": " +
+             std::string(link_help);
     }
   }
   return {};
@@ -187,6 +188,25 @@ std::string check_sources(const SourcesRecipe& recipe) {
     }
     if (std::string problem = check_part(library.all, "`" + where); !problem.empty()) {
       return problem.insert(problem.find(':'), "`");
+    }
+  }
+  return {};
+}
+
+// An entry of the index is read by mud 0.1.1 too, which takes a platform package for a library of
+// that name and refuses a framework.
+std::string index_links_problem(const SourcesRecipe& recipe) {
+  std::vector<std::string> links = recipe.all.links;
+  for (const auto& each : recipe.platform) {
+    links.insert(links.end(), each.second.links.begin(), each.second.links.end());
+  }
+  for (const auto& each : recipe.libraries) {
+    links.insert(links.end(), each.second.all.links.begin(), each.second.all.links.end());
+  }
+  for (const std::string& link : links) {
+    if (is_platform_package(link) || link.find(' ') != std::string::npos) {
+      return "`sources.links`: " + ticked(link) + " cannot be used in the index yet: mud 0.1.1 does "
+             "not know it";
     }
   }
   return {};
@@ -325,7 +345,10 @@ std::string check_build_settings(const Settings& settings, bool in_index) {
     if (!settings.sources) {
       return "`build = \"sources\"` needs a `sources` table";
     }
-    return check_sources(*settings.sources);
+    if (std::string problem = check_sources(*settings.sources); !problem.empty() || !in_index) {
+      return problem;
+    }
+    return index_links_problem(*settings.sources);
   }
   if (build == "commands") {
     if (!settings.commands) {
@@ -673,6 +696,10 @@ std::string_view host_system() {
 #else
   return "linux";
 #endif
+}
+
+bool means_system(std::string_view word, std::string_view system) {
+  return word == "unix" ? system != "windows" : word == system;
 }
 
 namespace {

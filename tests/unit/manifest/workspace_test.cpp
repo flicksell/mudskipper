@@ -293,7 +293,7 @@ TEST_CASE("workspace: each member has a dependency in its own profiles") {
 
   // Without a profile, what mud.toml says of all: fmt is in every one by `b`.
   const mud::Workspace all = tree.load();
-  CHECK(all.manifest.dependencies[0].profiles.empty());
-  CHECK(all.manifest.dependencies[1].profiles == Strings{"dev"});
-  CHECK(all.find("a")->use_profiles.at("b") == Strings{"dev"});
+  CHECK(all.manifest.dependencies[0].only.empty());
+  CHECK(all.manifest.dependencies[1].only.profiles == Strings{"dev"});
+  CHECK(all.find("a")->use_limits.at("b").profiles == Strings{"dev"});
 }

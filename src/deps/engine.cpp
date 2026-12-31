@@ -537,7 +537,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   out.asked = dep.asked;
   out.settings = dep.settings;
   out.settles = dep.from_overrides;
-  out.profiles = dep.profiles;
+  out.only = dep.only;
   if (!dep.source) {
     return out;
   }
@@ -568,7 +568,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   return out;
 }
 
-// The three tables, and what the profile leaves out of the first two, sorted by name.
+// The three tables, and what this build leaves out of the first two, sorted by name.
 std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   std::vector<ManifestDep> out;
   for (const Dependency& dep : manifest.dependencies) {
@@ -759,7 +759,7 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir,
   if (!manifest) {
     return as_failure(manifest.error());
   }
-  choose_profile(*manifest, to_string(profile));
+  choose_build(*manifest, to_string(profile));
   if (manifest->name.empty()) {
     return fail(ticked(name) + " is a workspace of several mud packages, not a package",
                 "name the folder of the one to use in the entry of " + ticked(name) +
@@ -1141,7 +1141,7 @@ private:
   // Entries of the manifest, and of those of libraries that are mud projects, that the index
   // builds on other systems only: pinned, never built here.
   std::set<std::string> elsewhere_;
-  std::vector<LeftOut> left_out_; // by the profile; some may turn out to be needed all the same
+  std::vector<LeftOut> left_out_; // of this build; some may turn out to be needed all the same
   Lockfile lockfile_;
   fs::path lock_path_;
   // Packages whose pin is so far only the lockfile's word (LockAnswer::proven).
@@ -1188,7 +1188,7 @@ private:
   ResolvedPackage no_entry_; // what ensure() then gives
 };
 
-// Every profile agrees on one mud.lock, so what this one leaves out is pinned too, as far as that
+// Every build agrees on one mud.lock, so what this one leaves out is pinned too, as far as that
 // takes no network and says nothing: the build that uses it does the rest (lockfile.md).
 void Engine::pin_left_out(const std::string& name) {
   const auto spec = spec_for(name);
@@ -4239,13 +4239,12 @@ Result<void> Engine::prepare(Lockfile lockfile) {
   for (const ManifestDep& dep : entries_) {
     auto spec = spec_for(dep.name);
     if (dep.left_out) {
-      const std::string profiles = profiles_text(dep.profiles);
       const std::string skipped = ticked(dep.name) + ", which " + std::string(names::manifest) +
-                                  " has in the " + profiles + " profile only";
+                                  " has " + only_text(dep.only);
       if (!on_host_ && said_.insert(skipped).second) {
         status("Skipping", skipped);
       }
-      left_out_.push_back(LeftOut{dep.name, profiles,
+      left_out_.push_back(LeftOut{dep.name, dep.only,
                                   spec ? spec->settings.find : dep.settings.find,
                                   dep.source ? dep.source->url : std::string()});
       if (!spec) {
@@ -4260,8 +4259,8 @@ Result<void> Engine::prepare(Lockfile lockfile) {
       source.urls.push_back(dep.source->url);
     }
     sources.push_back(std::move(source));
-    // A package the index builds on other systems only is left out here: the manifest has no
-    // dependencies by system, so a project that needs it on one names it on all.
+    // A package the index builds on other systems only is left out here, also where the manifest
+    // does not say so with `systems`.
     if (const std::string systems = built_elsewhere(*spec); !systems.empty()) {
       elsewhere_.insert(dep.name);
       if (!dep.is_override && !on_host_) { // for the target it was said

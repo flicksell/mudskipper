@@ -78,7 +78,8 @@ TEST_CASE("wrapped gen: targets, their languages and standards, dependencies and
                        "\"${CMAKE_BINARY_DIR}/bin\" LIBRARY_OUTPUT_DIRECTORY "
                        "\"${CMAKE_BINARY_DIR}/lib\" ARCHIVE_OUTPUT_DIRECTORY "
                        "\"${CMAKE_BINARY_DIR}/lib\")\n"
-                       "  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})\n"));
+                       "  target_compile_options(${_mud_target} PRIVATE "
+                       "\"$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>\")\n"));
   CHECK(text.ends_with(
       "\ncmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/build.cmake\")\n"));
   CHECK(mud::generate(package, links).files == generated.files);

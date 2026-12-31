@@ -30,6 +30,7 @@
 #include "driver/wrapped.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
+#include "model/source_kind.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
 #include "manifest/workspace.hpp"
@@ -156,7 +157,7 @@ Result<Project> load_as_written(const BuildOptions& options) {
   }
   auto package = load_package(options.project_root);
   if (package) {
-    choose_profile(package->manifest, to_string(options.profile));
+    choose_build(package->manifest, to_string(options.profile));
   }
   if (package && !has_manifest(options.project_root)) {
     // The toolchain file its package manager needs, which a mud.toml would name.
@@ -815,7 +816,7 @@ std::vector<std::string> left_to_machine(const Manifest& manifest) {
       lines.push_back(kind + name);
     }
   }
-  // Not what the profile leaves out: that is found nowhere, so what a pattern let the machine answer
+  // Not what this build leaves out: that is found nowhere, so what a pattern let the machine answer
   // for it before is not to stay in the cache, nor the other way round.
   for (const Dependency& dep : manifest.left_out) {
     for (std::string& line : lines) {
@@ -1301,14 +1302,14 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
     }
     sources.push_back(std::move(source));
   }
-  std::map<std::string, std::string> left_out;
+  std::map<std::string, Limits> left_out;
   for (const LeftOut& dep : graph.left_out) {
     NameSource source{dep.name, dep.find, {}};
     if (!dep.url.empty()) {
       source.urls.push_back(dep.url);
     }
     sources.push_back(std::move(source));
-    left_out[dep.name] = dep.profiles;
+    left_out[dep.name] = dep.only;
   }
   auto names = make_name_map(*index, sources);
   if (!names) {
@@ -1475,7 +1476,7 @@ std::set<std::string> linked_names(const Project& project,
   return names;
 }
 
-// The one of `left_out`, dependencies the profile does not have, that a header or library is of: by
+// The one of `left_out`, dependencies the build does not have, that a header or library is of: by
 // the package the index has for it, by its own name, or by what the last build of another profile
 // had in the store (`others`). Null when none is.
 const Dependency* left_out_with(const std::vector<Dependency>& left_out, const MissingFile& file,
@@ -1507,7 +1508,7 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
   return nullptr;
 }
 
-// The help for a configure that failed with `output` where a dependency the profile does not have
+// The help for a configure that failed with `output` where a dependency the build does not have
 // is missed: `output` names a target of it, or the package an optional lookup did not find. Else
 // empty.
 std::string left_out_configure_help(const std::string& output, const std::vector<Request>& requests,
@@ -1526,10 +1527,10 @@ std::string left_out_configure_help(const std::string& output, const std::vector
     for (const std::string& name : names) {
       const std::string lower = lowered(name);
       const std::string limited = std::string(names::manifest) + " has " + ticked(dep.name) +
-                                  " in the " + dep.profiles + " profile only: ";
+                                  " " + only_text(dep.only) + ": ";
+      const std::string remove = "remove " + ticked(limiting_key(dep.only)) + " from its entry";
       if (target && said.find(lower + "::") != std::string::npos) {
-        return limited + "use its targets inside `if(TARGET <name>)`, or remove `profiles` from its "
-                         "entry";
+        return limited + "use its targets inside `if(TARGET <name>)`, or " + remove;
       }
       if (said.find(lower) != std::string::npos &&
           std::ranges::any_of(requests, [&](const Request& request) {
@@ -1537,7 +1538,7 @@ std::string left_out_configure_help(const std::string& output, const std::vector
                    lowered(request.name) == lower;
           })) {
         return limited + "find_package(" + name + ") finds nothing here. Use it only when it is "
-                         "found, or remove `profiles` from its entry";
+                         "found, or " + remove;
       }
     }
   }
@@ -1546,7 +1547,7 @@ std::string left_out_configure_help(const std::string& output, const std::vector
 
 // The help for a build that failed: which library has a header or a library that a step in Ninja's
 // `output` did not find, when that is none of the dependencies of the package the step is of. One
-// that mud.toml has in another profile only; for a native package, one of the index too. Else empty.
+// that mud.toml has in other builds only; for a native package, one of the index too. Else empty.
 std::string missing_dependency_help(const std::string& output, const Project& project,
                                     const fs::path& project_root, ProfileName profile) {
   if (missing_files(output).empty()) {
@@ -1589,12 +1590,11 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
       }
       if (const Dependency* out = left_out_with(left_out, file, package, others)) {
         return ticked(file.name) + " belongs to " + ticked(out->name) + ", which " +
-               std::string(names::manifest) + " has in the " + profiles_text(out->profiles) +
-               " profile only: " +
+               std::string(names::manifest) + " has " + only_text(out->only) + ": " +
                (file.library ? "link it only when its target is there"
                              : "put the code that needs it inside `#if __has_include(<" + file.name +
                                    ">)`") +
-               ", or remove `profiles` from its entry";
+               ", or remove " + ticked(limiting_key(out->only)) + " from its entry";
       }
       if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
@@ -2924,23 +2924,47 @@ bool ninja_configured(const fs::path& build_dir) {
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
-// For a link that lacks symbols: an Objective-C file under src/, which mud does not compile by
-// itself (manifest.md, "Layout conventions") and the project's script does not name; else empty.
+// For a link of a project with Objective-C that fails: a file that the project's script adds, as it
+// had to up to mud 0.1.1, and mud too; a framework that is not linked; or a file under src/ that no
+// target has and the script does not name. Else empty.
 std::string left_out_source_help(std::string_view output, const fs::path& project_root,
                                  const Package& package) {
-  if (output.find("Undefined symbols") == std::string_view::npos &&
+  const bool twice = output.find("duplicate symbol") != std::string_view::npos;
+  if (!twice && output.find("Undefined symbols") == std::string_view::npos &&
       output.find("undefined reference") == std::string_view::npos &&
       output.find("undefined symbol") == std::string_view::npos) {
     return {};
   }
+  if (output.find("_OBJC_CLASS_$_") != std::string_view::npos) {
+    return "the Objective-C classes are those of a framework that is not linked: name it in " +
+           std::string(names::manifest) + ", as in `links = [\"-framework Cocoa\"]` under [build.macos]";
+  }
+  std::set<std::string> compiled;
+  for (const std::vector<Target>* targets : {&package.executables, &package.tests}) {
+    for (const Target& target : *targets) {
+      compiled.insert(target.sources.begin(), target.sources.end());
+    }
+  }
+  if (package.library) {
+    compiled.insert(package.library->sources.begin(), package.library->sources.end());
+  }
   const std::string script =
       package.script ? read_file(project_root / *package.script).value_or("") : std::string();
   for (const std::string& file : list_files(project_root)) {
-    if (file.starts_with("src/") && (file.ends_with(".mm") || file.ends_with(".m")) &&
-        script.find(fs::path(file).filename().string()) == std::string::npos) {
-      return ticked(file) + " is not compiled, because it is Objective-C: add it in " +
-             std::string(names::default_script) + ", with enable_language(" +
-             (file.ends_with(".mm") ? "OBJCXX" : "OBJC") + ") and target_sources()";
+    const SourceKind kind = source_kind(file);
+    if (!file.starts_with("src/") || (kind != SourceKind::objc && kind != SourceKind::objcxx)) {
+      continue;
+    }
+    const bool in_script = script.find(fs::path(file).filename().string()) != std::string::npos;
+    if (twice && in_script && compiled.contains(file)) {
+      return ticked(file) + " is compiled without being named: remove it from " + *package.script;
+    }
+    if (!twice && !in_script && !compiled.contains(file)) {
+      return ticked(file) + " is not compiled" +
+             (compiled_on(kind, target_system())
+                  ? ": add it to `sources` in " + std::string(names::manifest)
+                  : ", because Objective-C is for macOS only: what it defines needs another "
+                    "source file here");
     }
   }
   return {};
@@ -3780,7 +3804,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help = unstarted_program_help(built->out + built->err, build_dir, target->second.name,
                                       target->second.file, target->second.host);
       }
-      if (help.empty() && (!is_wrapped(package) || package.manifest.by_profile)) {
+      if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
         help = missing_dependency_help(built->out + built->err, project, options.project_root,
                                        options.profile);
         if (help.empty() && !project.workspace && !is_wrapped(package)) {

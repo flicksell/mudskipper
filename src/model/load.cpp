@@ -23,7 +23,11 @@ std::set<std::string> target_folders(const Manifest& manifest) {
     if (first != "." && first.find_first_of("*?") == std::string::npos) folders.insert(first);
   };
   if (!manifest.root || manifest.conventions) folders = {"include", "src", "tests"};
+  const auto add_system_sources = [&](const std::vector<SystemSources>& all) {
+    for (const SystemSources& each : all) std::ranges::for_each(each.sources, add);
+  };
   if (manifest.lib) {
+    add_system_sources(manifest.lib->system_sources);
     std::ranges::for_each(manifest.lib->sources.value_or(std::vector<std::string>{}), add);
     std::ranges::for_each(manifest.lib->include.value_or(std::vector<std::string>{}), add);
   }
@@ -31,6 +35,7 @@ std::set<std::string> target_folders(const Manifest& manifest) {
     for (const ExeSpec& spec : *specs) {
       add(spec.main);
       std::ranges::for_each(spec.sources, add);
+      add_system_sources(spec.system_sources);
     }
   }
   return folders;

@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -115,6 +116,7 @@ const std::vector<Flag>& flags() {
       {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
       {"--profile", true, {"add"}},
+      {"--system", true, {"add"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
       {"--branch", true, {"add"}},
@@ -146,7 +148,7 @@ struct Args {
   bool all = false; // help --all
   std::optional<std::string> why; // tree --why
   bool dev = false;
-  std::vector<std::string> profiles; // --profile, as given
+  Limits only; // --profile and --system
   std::optional<std::string> git;
   std::optional<std::string> tag;
   std::optional<std::string> branch;
@@ -171,6 +173,29 @@ std::string meant_command(std::string_view name) {
     }
   }
   return did_you_mean(name, commands);
+}
+
+// Puts the values of `--<noun>` in the order of `known`, each once; an error for one it lacks.
+std::optional<Error> in_order(std::vector<std::string>& values,
+                              std::span<const std::string_view> known, const std::string& noun) {
+  std::string all;
+  for (const std::string_view each : known) {
+    all += (all.empty() ? "" : ", ") + std::string(each);
+  }
+  for (const std::string& value : values) {
+    if (std::ranges::find(known, value) == known.end()) {
+      return Error{"`--" + noun + "` names a " + noun + " that does not exist: " + ticked(value),
+                   "the " + noun + "s are: " + all, exit_usage};
+    }
+  }
+  std::vector<std::string> sorted;
+  for (const std::string_view each : known) {
+    if (std::ranges::find(values, each) != values.end()) {
+      sorted.emplace_back(each);
+    }
+  }
+  values = std::move(sorted);
+  return std::nullopt;
 }
 
 Result<Args> parse(int argc, char** argv) {
@@ -301,7 +326,9 @@ Result<Args> parse(int argc, char** argv) {
     } else if (name == "--dev") {
       args.dev = true;
     } else if (name == "--profile") {
-      args.profiles.push_back(value);
+      args.only.profiles.push_back(value);
+    } else if (name == "--system") {
+      args.only.systems.push_back(value);
     } else if (name == "--git") {
       args.git = value;
     } else if (name == "--tag") {
@@ -322,22 +349,18 @@ Result<Args> parse(int argc, char** argv) {
     }
   }
 
-  for (const std::string& profile : args.profiles) {
-    if (std::ranges::find(names::profiles, profile) == std::end(names::profiles)) {
-      std::string known;
-      for (const std::string_view each : names::profiles) {
-        known += (known.empty() ? "" : ", ") + std::string(each);
-      }
-      return usage_error("`--profile` names a profile that does not exist: " + ticked(profile),
-                         "the profiles are: " + known);
-    }
+  if (auto unknown = in_order(args.only.profiles, names::profiles, "profile")) {
+    return std::unexpected(std::move(*unknown));
   }
-  if (std::ranges::all_of(names::profiles, [&](std::string_view profile) {
-        return std::ranges::find(args.profiles, profile) != args.profiles.end();
-      })) {
-    args.profiles.clear(); // every one, which is what no `profiles` says
-  } else if (args.profiles.size() > 1) {
-    args.profiles.resize(1); // the same one again
+  if (auto unknown = in_order(args.only.systems, system_words, "system")) {
+    return std::unexpected(std::move(*unknown));
+  }
+  // Every one is what the entry says without the key.
+  if (args.only.profiles.size() == std::size(names::profiles)) {
+    args.only.profiles.clear();
+  }
+  if (has_system(args.only, "windows") && has_system(args.only, "unix")) {
+    args.only.systems.clear();
   }
   if (args.quiet && args.verbose) {
     return usage_error("`-q` and `-v` cannot be used together");
@@ -413,7 +436,7 @@ std::string usage(std::string_view command) {
            "/ and compile_commands.json from the project, or from the workspace it is in.\n";
   }
   if (command == "add") {
-    return "Usage: " + tool + " add <name>[@<version>]... [--dev] [--profile <name>]\n"
+    return "Usage: " + tool + " add <name>[@<version>]... [--dev] [--profile <name>] [--system <name>]\n"
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
@@ -426,6 +449,8 @@ std::string usage(std::string_view command) {
            "Options:\n"
            "      --dev              Add to [dev-dependencies]\n"
            "      --profile <name>   Only in builds of this profile: dev, or release\n"
+           "      --system <name>    Only on this system: windows, macos, linux, or unix for all but\n"
+           "                         Windows. May be given more than once\n"
            "      --git <url>        Git repository source\n"
            "      --tag <tag>        Git tag to resolve (with --git)\n"
            "      --branch <branch>  Git branch to resolve (with --git)\n"
@@ -1259,7 +1284,7 @@ Result<int> execute(const Args& args) {
       AddEntry entry;
       entry.name = name;
       entry.dev = args.dev;
-      entry.profiles = args.profiles;
+      entry.only = args.only;
       if (args.git) {
         entry.git = *args.git;
         if (args.tag) {
@@ -1299,7 +1324,7 @@ Result<int> execute(const Args& args) {
         AddEntry entry;
         entry.name = other.package;
         entry.dev = args.dev;
-        entry.profiles = args.profiles;
+        entry.only = args.only;
         entry.with = other.with;
         why[other.package] = other.why;
         request.entries.push_back(std::move(entry));
@@ -1320,9 +1345,7 @@ Result<int> execute(const Args& args) {
     for (const Added& one : added->entries) {
       const auto reason = why.find(one.name);
       status("Adding", one.label + " to " + one.table +
-                           (args.profiles.empty()
-                                ? ""
-                                : ", in the " + profiles_text(args.profiles) + " profile only") +
+                           (args.only.empty() ? "" : ", " + only_text(args.only)) +
                            (reason == why.end() ? "" : ": " + reason->second));
       for (const auto& [key, name] : one.moved_from_machine) {
         status("Removing", name + " from [cmake] " + key + ": " + one.name + " answers it now");

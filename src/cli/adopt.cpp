@@ -371,7 +371,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
   for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (const Dependency& dep : *deps) {
       const LockedPackage* locked = lockfile.find(dep.name);
-      if (locked != nullptr) {
+      if (locked != nullptr && has_system(dep.only)) {
         if (const std::string systems = built_elsewhere(*locked); !systems.empty()) {
           add_row(rows, seen,
                   {dep.name, "not built here: the index builds it on " + systems + " only", ""});
@@ -380,7 +380,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
       }
       const std::string version =
           "mud store" + version_of(dep.name) +
-          (dep.profiles.empty() ? "" : ", " + profiles_text(dep.profiles) + " profile only");
+          (dep.only.empty() ? "" : ", " + only_mark(dep.only));
       const bool in_project = locked != nullptr && (locked->in_tree || !locked->populate.empty());
       if (!in_project && !built.contains(dep.name)) {
         add_row(rows, seen, {dep.name, version + ", not built", ""});

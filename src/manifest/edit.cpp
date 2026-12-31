@@ -105,11 +105,8 @@ Result<std::string> format_dependency(const Dependency& dependency) {
   }
 
   const std::string key = format_key(dependency.name);
-  std::string profiles;
-  for (const std::string& profile : dependency.profiles) {
-    profiles += (profiles.empty() ? ", profiles = [" : ", ") + quote_toml_string(profile);
-  }
-  const std::string end = profiles.empty() ? " }" : profiles + "] }";
+  const std::string limits = limits_toml(dependency.only);
+  const std::string end = (limits.empty() ? "" : ", " + limits) + " }";
   if (!dependency.source) {
     std::string version = dependency.version.empty() ? "*" : dependency.version;
     if (version != "*" && !is_library_version(version)) {
@@ -119,7 +116,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                   exit_usage);
     }
     return key + " = " +
-           (profiles.empty() ? quote_toml_string(version)
+           (limits.empty() ? quote_toml_string(version)
                              : "{ version = " + quote_toml_string(version) + end);
   }
 

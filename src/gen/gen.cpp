@@ -1,13 +1,19 @@
 // Package -> CMakeLists.txt and mud-deps.cmake. Rules: docs/contracts/generated-cmake.md.
 #include "gen/gen.hpp"
 
+#include <algorithm>
 #include <filesystem>
+#include <initializer_list>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include "model/source_kind.hpp"
 #include "util/cmake_text.hpp"
+#include "util/links.hpp"
 #include "util/names.hpp"
 
 namespace mud {
@@ -29,17 +35,6 @@ std::string joined(const std::vector<std::string>& items, std::string (*format)(
     out += ' ' + format(item);
   }
   return out;
-}
-
-bool ends_with(std::string_view text, std::string_view suffix) {
-  return text.size() >= suffix.size() && text.substr(text.size() - suffix.size()) == suffix;
-}
-
-bool is_c_source(std::string_view path) { return ends_with(path, ".c"); }
-
-bool is_cxx_source(std::string_view path) {
-  return ends_with(path, ".cpp") || ends_with(path, ".cc") || ends_with(path, ".cxx") ||
-         ends_with(path, ".c++");
 }
 
 void add_sources(std::string& out, const Target& target) {
@@ -117,6 +112,22 @@ WarningFlags warning_flags(Warnings warnings) {
 
 namespace {
 
+// The languages that only some packages have a source of. CMake compiles resource files on Windows
+// without being told.
+struct MoreLanguages {
+  bool objc = false;
+  bool objcxx = false;
+  bool assembly = false;
+  bool masm = false;
+
+  void add(const MoreLanguages& other) {
+    objc = objc || other.objc;
+    objcxx = objcxx || other.objcxx;
+    assembly = assembly || other.assembly;
+    masm = masm || other.masm;
+  }
+};
+
 // What the native and the wrapped file share: the package's targets and the languages they need.
 struct Shape {
   const Target* library = nullptr;
@@ -126,6 +137,7 @@ struct Shape {
   bool has_c = false;
   bool has_cxx = false;
   bool has_sources = false;
+  MoreLanguages more;
 
   // The languages of the package's build (generated-cmake.md, rule 6). A dependency may be
   // written in C++ whatever the package is, and a program linked with it needs the C++ runtime,
@@ -153,12 +165,51 @@ Shape shape_of(const Package& package) {
   }
   for (const Target* target : shape.targets) {
     for (const auto& source : target->sources) {
+      const SourceKind kind = source_kind(source);
       shape.has_sources = true;
-      shape.has_c = shape.has_c || is_c_source(source);
-      shape.has_cxx = shape.has_cxx || is_cxx_source(source);
+      shape.more.objc = shape.more.objc || kind == SourceKind::objc;
+      shape.more.objcxx = shape.more.objcxx || kind == SourceKind::objcxx;
+      shape.more.assembly = shape.more.assembly || kind == SourceKind::assembly;
+      shape.more.masm = shape.more.masm || kind == SourceKind::masm;
+      // The C compiler is the assembler of .S, and links what holds Objective-C.
+      shape.has_c = shape.has_c || kind == SourceKind::c || shape.more.objc || shape.more.assembly;
+      shape.has_cxx = shape.has_cxx || kind == SourceKind::cxx || shape.more.objcxx;
     }
   }
   return shape;
+}
+
+// The lines that turn those languages on, for the file that has the project() of all targets.
+std::string more_languages_text(const MoreLanguages& more, bool cxx) {
+  std::string out;
+  for (const auto& [used, language] : {std::pair{more.objc, "OBJC"}, std::pair{more.objcxx, "OBJCXX"},
+                                       std::pair{more.assembly, "ASM"}}) {
+    if (used) out += "enable_language(" + std::string(language) + ")\n";
+  }
+  if (more.masm) {
+    out += "if(MSVC AND CMAKE_" + std::string(cxx ? "CXX" : "C") +
+           "_COMPILER_ARCHITECTURE_ID MATCHES \"^ARM64\")\n"
+           "  enable_language(ASM_MARMASM)\n"
+           "elseif(MSVC)\n"
+           "  enable_language(ASM_MASM)\n"
+           "endif()\n";
+  }
+  return out;
+}
+
+// What the targets of a package link of the platform's packages is looked up here, once, for the file
+// that has the project() of all targets: a target of a lookup is known in its folder and below.
+std::vector<std::string> links_of(const Shape& shape, const Manifest& manifest) {
+  std::vector<std::string> links = manifest.links;
+  for (const Target* target : shape.targets) {
+    links.insert(links.end(), target->links.begin(), target->links.end());
+  }
+  return links;
+}
+
+std::string lookups_text(const std::vector<std::string>& links) {
+  const std::string lookups = link_lookups(links, "find_package");
+  return lookups.empty() ? "" : "\n# links\n" + lookups;
 }
 
 // A public include folder of a library that is installed: the source folder while it is
@@ -248,6 +299,10 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
       out += "target_link_libraries(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
              " ${MUD_DEP_TARGETS})\n";
     }
+    if (!library->links.empty()) {
+      out += "target_link_libraries(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
+             link_items(library->links, shape.has_cxx || header_only, shape.has_c) + ")\n";
+    }
     if (form != Form::project) {
       // The package's language standards travel with its target to the projects that use it.
       const Manifest& manifest = package.manifest;
@@ -284,8 +339,10 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
       out += "target_include_directories(" + target.cmake_name + " PRIVATE" +
              joined(target.private_includes, project_path) + ")\n";
     }
+    out += cmake_definitions(target.cmake_name, "PRIVATE", target.private_defines);
     std::string linked = link.empty() ? "" : " " + link;
     linked += is_bin ? bin_deps : test_deps;
+    linked += link_items(target.links, shape.has_cxx, shape.has_c);
     if (!linked.empty()) {
       out += "target_link_libraries(" + target.cmake_name + " PRIVATE" + linked + ")\n";
     }
@@ -328,6 +385,45 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   return out;
 }
 
+// Whether one of `flags` starts with one of `beginnings`, after its `/` or `-`.
+bool has_flag(const std::vector<std::string>& flags,
+              std::initializer_list<std::string_view> beginnings) {
+  return std::ranges::any_of(flags, [&](const std::string& flag) {
+    return std::ranges::any_of(beginnings, [&](std::string_view beginning) {
+      return std::string_view(flag).substr(1).starts_with(beginning);
+    });
+  });
+}
+
+// What Visual C++ needs to be told to do as other compilers do (generated-cmake.md, "Visual C++"),
+// less what the project says itself, in the loop over the targets.
+std::string msvc_text(const Manifest& manifest) {
+  std::string flags;
+  if (!has_flag(manifest.flags, {"source-charset", "execution-charset", "utf-8"})) {
+    flags += " $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>";
+  }
+  if (!has_flag(manifest.flags, {"Zc:__cplusplus"})) {
+    // clang-cl has always said the truth.
+    flags += " $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>";
+  }
+  constexpr std::string_view quiet = "_CRT_SECURE_NO_WARNINGS";
+  const bool own_say =
+      has_flag(manifest.flags, {"U_CRT_SECURE", "D_CRT_SECURE"}) ||
+      std::ranges::any_of(manifest.defines, [&](const std::string& define) {
+        return define.starts_with(quiet);
+      });
+  std::string out;
+  if (!flags.empty()) {
+    out += "    target_compile_options(${_mud_target} PRIVATE" + flags + ")\n";
+  }
+  if (!own_say) {
+    // Without a value, as the sources write it that define it themselves.
+    out += "    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:" +
+           std::string(quiet) + "=>)\n";
+  }
+  return out.empty() ? out : "  if(MSVC)\n" + out + "  endif()\n";
+}
+
 // The [build] settings loop. `per_target` is written into the loop before them (wrapped mode
 // puts the language standard there).
 std::string settings_text(const Package& package, const Shape& shape, bool enable_cxx,
@@ -349,14 +445,32 @@ std::string settings_text(const Package& package, const Shape& shape, bool enabl
   out += "else()\n";
   out += "  set(_mud_warnings " + flags.gnu + ")\n";
   out += "endif()\n";
+  if (!manifest.flags.empty()) {
+    out += "set(_mud_flags";
+    for (const std::string& flag : manifest.flags) {
+      out += " \"" + cmake_escaped_in_expression(flag) + '"';
+    }
+    out += ")\n";
+  }
   // [build] settings are private to this package. A header-only library compiles nothing
   // itself, and putting them on it as INTERFACE would push them onto every package that
   // uses it, so they go on this package's own executables and tests only.
   out += shape.header_only ? "foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)\n"
                            : "foreach(_mud_target IN LISTS MUD_TARGETS)\n";
   out += per_target;
-  out += "  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})\n";
+  // Of the compilers: neither an assembler nor the resource compiler takes them.
+  out += "  target_compile_options(${_mud_target} PRIVATE "
+         "\"$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>\")\n";
+  out += msvc_text(manifest);
+  if (!manifest.flags.empty()) {
+    out += "  target_compile_options(${_mud_target} PRIVATE "
+           "\"$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_flags}>\")\n";
+  }
   out += cmake_definitions("${_mud_target}", "PRIVATE", manifest.defines, "  ");
+  if (!manifest.links.empty()) {
+    out += "  target_link_libraries(${_mud_target} PRIVATE" +
+           link_items(manifest.links, shape.has_cxx, shape.has_c) + ")\n";
+  }
   out += "endforeach()\n";
   return out;
 }
@@ -437,9 +551,11 @@ std::string wrapped_text(const Package& package, const Shape& shape, std::string
   if (shape.has_c) {
     out += "enable_language(C)\n";
   }
+  out += more_languages_text(shape.more, enable_cxx);
   if (shape.has_deps) {
     out += deps_include(manifest.by_profile);
   }
+  out += lookups_text(links_of(shape, manifest));
   out += targets_text(package, shape);
   if (!shape.targets.empty()) {
     // Per target, as native mode sets for the whole project: the project's own targets keep
@@ -556,10 +672,12 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += project_dir_line("MUD_PROJECT_DIR", work_dir);
   }
   out += "project(" + manifest.name + " VERSION " + version + " LANGUAGES " + languages + ")\n";
+  out += more_languages_text(shape.more, enable_cxx);
   out += '\n' + package_settings(manifest, installable) + output_folders;
   if (shape.has_deps) {
     out += deps_include(manifest.by_profile && !installable);
   }
+  out += lookups_text(links_of(shape, manifest));
   out += targets_text(package, shape, installable ? Form::installable : Form::project);
   out += settings_text(package, shape, enable_cxx, "");
 
@@ -625,7 +743,12 @@ std::string member_text(const GeneratedMember& member, bool each_profile) {
 // then its targets.
 std::string config_text(const Package& package, const DependencyLinks& links) {
   std::string out = header_line();
-  if (!links.finds.empty()) {
+  // A header-only library has none of the [build] settings (settings_text).
+  const Shape shape = shape_of(package);
+  const std::string platform =
+      link_lookups(shape.header_only ? shape.library->links : links_of(shape, package.manifest),
+                   "find_dependency");
+  if (!links.finds.empty() || !platform.empty()) {
     out += "include(CMakeFindDependencyMacro)\n";
   }
   for (const auto& find : links.finds) {
@@ -636,6 +759,7 @@ std::string config_text(const Package& package, const DependencyLinks& links) {
     }
     out += ")\n";
   }
+  out += platform;
   out += "include(\"${CMAKE_CURRENT_LIST_DIR}/" + package.manifest.name + "-targets.cmake\")\n";
   return out;
 }
@@ -854,6 +978,8 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
   bool cxx = false;
   bool c = false;
   bool tests = false;
+  MoreLanguages more;
+  std::vector<std::string> links;
   std::string folders;
   std::string parts;
   for (const GeneratedMember& member : members) {
@@ -861,6 +987,8 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     const bool script = member.package.script.has_value();
     cxx = cxx || shape.needs_cxx(script);
     c = c || shape.needs_c(script);
+    more.add(shape.more);
+    std::ranges::copy(links_of(shape, member.package.manifest), std::back_inserter(links));
     tests = tests || !member.package.tests.empty() || member.package.script;
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
@@ -874,12 +1002,14 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
   }
   std::string out = root_head();
   out += project_dir_line("MUD_WORKSPACE_DIR", work_dir);
-  out += "project(workspace LANGUAGES " + languages_of(cxx, c) + ")\n\n";
+  out += "project(workspace LANGUAGES " + languages_of(cxx, c) + ")\n";
+  out += more_languages_text(more, cxx) + '\n';
   out += folders;
   if (!finds.empty() || !profile.empty()) {
     generated.files[by_profile(profile, std::string(deps_file))] = header_line() + finds_text(finds);
     out += deps_include(!profile.empty());
   }
+  out += lookups_text(links);
   if (tests) {
     out += "\nenable_testing()\n";
   }

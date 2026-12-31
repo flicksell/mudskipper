@@ -108,7 +108,7 @@ std::string source_id(const Pin& pin);
 struct SourcesPart {
   std::vector<std::string> files;   // globs relative to the source folder
   std::vector<std::string> defines; // NAME or NAME=VALUE
-  std::vector<std::string> links;   // system libraries
+  std::vector<std::string> links;   // system libraries: util/links.hpp
 
   bool operator==(const SourcesPart&) const = default;
 };
@@ -217,6 +217,13 @@ bool asks_for_shared(const Settings& settings);
 // The systems an entry can give settings for, as the tables `[linux]`, `[macos]`, `[windows]`.
 inline constexpr std::string_view system_names[] = {"linux", "macos", "windows"};
 
+// The systems as mud.toml says what is for some of them only: in the tables of a project's own code
+// ([lib.windows]) and in a dependency's `systems`. `unix` is every system but Windows, one without
+// a name here (Android) too.
+inline constexpr std::string_view system_words[] = {"windows", "macos", "linux", "unix"};
+// Whether `word`, one of those, means `system`.
+bool means_system(std::string_view word, std::string_view system);
+
 // The system this program runs on: "linux", "macos" or "windows".
 std::string_view host_system();
 
@@ -256,8 +263,8 @@ std::string_view define_problem(std::string_view define);
 
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `vendor` with `commands` and no `options` but
-// `shared_option`, which an index entry (`in_index`) may not have either: mud 0.1.1 refuses an index
-// with one (index.md, "How the format grows"),
+// `shared_option`, which an index entry (`in_index`) may not have either, nor a `links` that is no
+// plain library: mud 0.1.1 refuses an index with one (index.md, "How the format grows"),
 // globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`
 // that check_subdir accepts. Returns what is wrong, or an empty string.
 std::string check_build_settings(const Settings& settings, bool in_index = false);
