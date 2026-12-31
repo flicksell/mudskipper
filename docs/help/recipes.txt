@@ -1,6 +1,6 @@
 recipes: using a library that is not in the index
 
-Give its source. Over half of CMake libraries build with no settings at all:
+Give its source. Many libraries with a CMake build need nothing more:
 
   mud add mylib --git https://github.com/someone/mylib --tag v2.0
 
@@ -37,7 +37,7 @@ library (files = [] for header-only); [sources.libraries.<Name>] adds more:
   links = ["ws2_32"]            system libraries; m, pthread, dl are not needed
   deps = ["imgui"]              packages built first and linked publicly
 
-Its linux, macos and windows subtables add files, defines and links there.
+Its windows, macos, linux and unix subtables add files, defines and links there.
 
 "autotools" and "meson" are the usual commands for a configure script or a
 Meson build. The commands table is optional, for what differs (args, tools,
@@ -61,8 +61,8 @@ Commands run in {build}; arg 0 must be in tools or start with {source}/ or
 {build}/. Placeholders: {source} {build} {prefix} {destdir} {jobs} {cc} {cxx}
 {cflags} {cxxflags} {ldflags} {deps.<name>}. On macOS/Linux install stages via
 DESTDIR; on Windows commands run in Visual Studio's env and install directly
-into {prefix} ({destdir} empty), so Unix sh/make recipes need a windows table
-(openssl uses perl + nmake; luajit/libsodium use cmd; libusb uses sources).
+into {prefix} ({destdir} empty). There is no sh or make there, so a library that
+needs them wants another recipe in a windows table.
 
 Per-OS settings go in linux, macos, or windows subtables (options merge and
 support { unset = true }; setting build replaces the top-level backend):

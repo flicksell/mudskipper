@@ -41,7 +41,7 @@ sources = ["src/*_win.cpp"]     (all but Windows). Also of build, bin, test
 [overrides]                     steers packages dependencies pull in
 [workspace]                     several packages, one build and one mud.lock:
 members = ["greet", "apps/*"]   their folders (exclude = [...] leaves some out)
-[dependencies.<name>.windows]   OS-only settings (.linux, .macos, .windows);
+[dependencies.<name>.windows]   settings for one system (.macos .linux .unix);
                                 options may use { unset = true }
 x = {..., profiles = ["dev"]}   not in mud build --release (or ["release"])
 x = {..., systems = ["linux"]}  on this system only (windows macos linux unix)

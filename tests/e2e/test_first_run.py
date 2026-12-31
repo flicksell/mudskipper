@@ -69,7 +69,7 @@ class FirstRunTest(MudTestCase):
 
     def test_a_test_without_a_main_is_told_where_one_is(self):
         url, rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
-        self.registry({"googletest": {"version": "1.18.0", "git": url, "tag": "v1", "rev": rev}})
+        self.registry({"doctest": {"version": "2.5.3", "git": url, "tag": "v1", "rev": rev}})
         manifest = '[package]\nname = "checks"\nversion = "0.1.0"\n'
         proj = self.make_project("checks", {
             "mud.toml": manifest, "src/main.cpp": "int main() {}\n", "tests/adds.cpp": "int unused() { return 1; }\n",
@@ -78,11 +78,11 @@ class FirstRunTest(MudTestCase):
         self.assertExit(res, 1)
         self.assertIn("  help: `test_adds` has no main(): every file directly in src/bin/ and in tests/ is a "
                       "program of its own", res.err, msg=repr(res))
-        (proj / "mud.toml").write_text(manifest + '[dev-dependencies]\ngoogletest = "*"\n', encoding="utf-8")
+        (proj / "mud.toml").write_text(manifest + '[dev-dependencies]\ndoctest = "*"\n', encoding="utf-8")
         res = self.mud("test", cwd=proj)
         self.assertExit(res, 1)
-        self.assertIn('Add targets = ["GTest::gtest_main"] to the entry of `googletest` in mud.toml\n', res.err,
-                      msg=repr(res))
+        self.assertIn("`test_adds` has no main(): doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is "
+                      "defined before its header is included\n", res.err, msg=repr(res))
         # Another symbol that is missing is not this.
         (proj / "tests" / "adds.cpp").write_text("int gone();\nint main() { return gone(); }\n", encoding="utf-8")
         self.assertNotIn("has no main()", self.mud("test", cwd=proj).err)

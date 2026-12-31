@@ -32,7 +32,7 @@ measured/
 ```
 
 - **A folder is an address and nothing more.** The index is the files `libraries/*/library.toml`, and below each of those folders `versions/*/source.toml`. The library's name is the `name` in its `library.toml` and a version's number the `version` in its `source.toml`; no folder's name is ever read for its meaning. The repository's own check asks that the folders be named after them, so that people find things.
-- `mud` reads `library.toml`, `source.toml`, `patches/`, `files/` and `measured/installs.txt`. The notes, the examples and `results.json` are for the site and for the index's builds. Files it does not know are ignored.
+- `mud` reads `library.toml`, `source.toml`, `patches/`, `files/`, `measured/installs.txt` and, of `measured/results.json`, what each version was built against ("What versions need"). The notes, the examples and the rest of `results.json` are for the site and for the index's builds. Files it does not know are ignored.
 - What people write is TOML and Markdown. `measured/` is written by the index's builds and never by hand.
 
 All there is to a library with a CMake build, `libraries/tinyxml2/library.toml` and `libraries/tinyxml2/versions/11.0.0/source.toml`:
@@ -631,6 +631,13 @@ A project often asks for a library by a name its index entry does not give: a pk
 - It is read like the index: from `MUD_REGISTRY`'s folder, else the fetched copy, else the built-in copy; none there is an empty table. It is not part of the index (not in its digest, never an entry), and only names packages in what `mud` says ([wrapped.md](wrapped.md), "Lookups answered not found"): a module by the rows that hold it, a header by the rows that hold its first folder or its file name (`gmock` for `gmock/gmock.h`), case ignored, when the rows of exactly one library do. A header whose first folder has the name of a package, or one of its `find` names, means that package first, whatever the table says: more than one library may put files into `boost/` or `openssl/`, and `boost/asio.hpp` is not `asio`'s.
 - It may be behind the index: a library whose row is missing works, and only the hints that name it are missing. A row of a library that the index does not have is passed over.
 - The index's builds write it on `main`, from what they measured, together with `measured/results.json`. A folder of `include` that holds nothing but the entry's own header is not recorded: it has the name of the library the header is for (`criterion/trompeloeil.hpp`), and a lookup of `criterion/criterion.h` does not want trompeloeil.
+
+### What versions need
+
+An entry does not list the libraries that its library needs, but for those the build cannot find out (`deps`). The index's builds measure them: in `measured/results.json`, `libraries.<name>.<version>.<system>` has `deps`, the packages it was built against there, and `tools`, the programs of its build. `mud` takes both, of every system whose `result` is `pass`, together. A key that is missing is an empty list; a version without a row, and whatever is not of this form, is not known.
+
+- Only `mud update` asks, to tell a pin that is still needed from one that is not ([lockfile.md](lockfile.md), "What a pin is needed by"). A build never does: it finds out by itself what a library needs.
+- It is read where `installs.txt` is, is as much behind the index, and is not part of the index either.
 
 ### URL normalisation
 

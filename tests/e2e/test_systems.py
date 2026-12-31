@@ -227,8 +227,8 @@ int main() {
 
     @unittest.skipUnless(HOST == "windows" and os.environ.get("CXX", "cl") == "cl", "modules with Visual C++")
     def test_a_module_as_the_documents_add_it(self):
-        text = (REPO / "docs" / "new-project.md").read_text(encoding="utf-8")
-        script = text.split("### C++20 modules", 1)[1].split("```cmake\n", 1)[1].split("```", 1)[0]
+        text = (REPO / "docs" / "build-cmake.md").read_text(encoding="utf-8")
+        script = text.split("## Use a C++20 module", 1)[1].split("```cmake\n", 1)[1].split("```", 1)[0]
         proj = self.make_project("tool", {
             "mud.toml": PACKAGE.replace("app", "tool"), "build.cmake": script,
             "src/shapes.cppm": "export module shapes;\nexport int sides() { return 3; }\n",

@@ -5463,7 +5463,8 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
 }
 
 Result<UpdateResult> update_dependencies(const std::filesystem::path& project_root,
-                                                 const std::vector<std::string>& given) {
+                                         const std::vector<std::string>& given,
+                                         const BuiltPackages& built) {
   // Each name, and the version that `<name>@<version>` asks for.
   std::vector<std::string> names;
   std::map<std::string, std::string> versions;
@@ -5508,10 +5509,9 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
   if (!plan) {
     return std::unexpected(plan.error());
   }
-  // A package that only the graph needs is dropped, and the next build pins it again; one whose
-  // version is named is pinned to that now.
+  // A package that only the graph needs, and whose version is named, is pinned to that.
   for (const auto& [name, version] : versions) {
-    if (std::erase(plan->drop, name) > 0) {
+    if (std::erase(plan->indirect, name) > 0) {
       plan->repin.push_back(name);
     } else if (std::ranges::find(plan->repin, name) == plan->repin.end()) {
       return fail(ticked(name) + " is pinned for a FetchContent declaration, which names its "
@@ -5524,12 +5524,11 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     const ManifestDep* dep = deps::manifest_entry(files->entries, name);
     return dep != nullptr && !dep->source;
   };
-  // What is dropped is pinned again by the next build, from the copy of the index on hand then.
-  const auto dropped_from_index = [&](const std::string& name) {
+  const auto pinned_from_index = [&](const std::string& name) {
     return !lockfile->find(name)->version.empty();
   };
   if (!versions.empty() || std::ranges::any_of(plan->repin, from_index) ||
-      std::ranges::any_of(plan->drop, dropped_from_index)) {
+      std::ranges::any_of(plan->indirect, pinned_from_index)) {
     refresh_index(IndexRefresh::always);
   }
   auto index = load_index();
@@ -5537,19 +5536,6 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     return std::unexpected(index.error());
   }
   const Lockfile before = *lockfile;
-  // The next build would pin what is dropped at the newest version. One for which that may break
-  // code stays, at the newest that does not.
-  for (const std::string& name : std::vector<std::string>(plan->drop)) {
-    const ManifestDep* dep = deps::manifest_entry(files->entries, name);
-    const std::string& pinned = lockfile->find(name)->version;
-    const IndexEntry* newest = index->newest(name);
-    if (is_library_version(pinned) && newest != nullptr &&
-        !compatible_versions(newest->version, pinned, newest->breaks_at) &&
-        (dep == nullptr || (!dep->source && !deps::settles_version(*dep)))) {
-      std::erase(plan->drop, name);
-      plan->repin.push_back(name);
-    }
-  }
   UpdateResult result;
   // Says that `name`, now at `version`, stays below a newer one.
   const auto hold = [&](const std::string& name, const std::string& version) {
@@ -5557,7 +5543,8 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       result.held.push_back(Held{name, version, beyond->version});
     }
   };
-  for (const std::string& name : plan->repin) {
+  // Pins `name` at what mud.toml or the index says now.
+  const auto repin = [&](const std::string& name) -> Result<void> {
     const ManifestDep* dep = deps::manifest_entry(files->entries, name);
     const std::string minimum = dep != nullptr ? dep->version : std::string();
     const auto wanted = versions.find(name);
@@ -5597,7 +5584,7 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
         // of everything else.
         warning(entry.error().message + "; it stays pinned, since " + entry.error().help);
         hold(name, locked->version);
-        continue;
+        return {};
       }
       if (entry && (dep == nullptr || !deps::settles_version(*dep))) {
         hold(name, (*entry)->version);
@@ -5622,16 +5609,14 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
       return std::unexpected(deps::qualify_dep_error(name, locked.error()));
     }
     lockfile->set(std::move(*locked));
-  }
-  for (const std::string& name : plan->drop) {
-    lockfile->erase(name);
-  }
-  // A declared tag, branch or default branch is asked for again; the declaration still says
-  // which.
-  for (const std::string& name : plan->redeclare) {
+    return {};
+  };
+  // Asks again for the tag, the branch or the default branch that the pin of `name` was asked for by:
+  // what asked for it, a declaration or the mud.toml of a library, still says which.
+  const auto resolve_again = [&](const std::string& name) -> Result<void> {
     LockedPackage locked = *lockfile->find(name);
     if (locked.source.kind != Pin::Kind::git || locked.source.ref_kind == "rev") {
-      continue;
+      return {};
     }
     auto resolved =
         resolve_git(GitRequest{locked.source.url, locked.source.ref_kind, locked.source.ref});
@@ -5641,6 +5626,51 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     locked.source = std::move(*resolved);
     remember_pinned(locked);
     lockfile->set(std::move(locked));
+    return {};
+  };
+  for (const std::string& name : plan->repin) {
+    if (auto pinned = repin(name); !pinned) {
+      return std::unexpected(pinned.error());
+    }
+  }
+  for (const std::string& name : plan->redeclare) {
+    if (auto resolved = resolve_again(name); !resolved) {
+      return std::unexpected(resolved.error());
+    }
+  }
+  // Then what only the graph needs, as each library is now: one that moved may need others.
+  const MeasuredNeeds measured = load_measured_needs();
+  const auto needed = [&] {
+    return deps::needed_packages(files->entries, *lockfile, *index, measured, built);
+  };
+  for (std::set<std::string> left(plan->indirect.begin(), plan->indirect.end());;) {
+    const auto now = needed();
+    const auto next = std::ranges::find_if(
+        left, [&](const std::string& one) { return !now || now->contains(one); });
+    if (next == left.end()) {
+      break;
+    }
+    const std::string name = *next;
+    left.erase(next);
+    if (pinned_from_index(name) && index->find(name) == nullptr) {
+      continue; // an index that lacks it says nothing newer
+    }
+    const LockedPackage& pinned = *lockfile->find(name);
+    const auto last = built.find(name);
+    auto moved = Result<void>();
+    if (pinned_from_index(name) || deps::manifest_entry(files->entries, name) != nullptr) {
+      moved = repin(name);
+    } else if (last != built.end() &&
+               last->second.source.starts_with(source_identity(pinned.source))) {
+      moved = resolve_again(name);
+    } // else only the lockfile says where it is from, which is no reason to ask there
+    if (!moved) {
+      return std::unexpected(moved.error());
+    }
+  }
+  if (const auto now = needed()) {
+    std::erase_if(lockfile->packages,
+                  [&](const LockedPackage& package) { return !now->contains(package.name); });
   }
   if (auto saved = save_lockfile(project_root, *lockfile); !saved) {
     return std::unexpected(saved.error());

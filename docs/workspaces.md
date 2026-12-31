@@ -1,10 +1,12 @@
-# Workspaces
+# Several packages in one repository
 
-A workspace builds several packages of one repository together, such as a library and the programs that use it. It has one `mud build`, one `.mud/` folder and one `mud.lock`. When you edit the library, `mud` recompiles it and relinks the programs, and nothing else.
+If you have a library and some programs that use it, each with its own `mud.toml`, make them a workspace. One `mud build` then builds them all, and they share one `mud.lock`.
+
+If you only have several programs, you don't need this: [put them into `src/bin/`](new-project.md#several-programs).
 
 ## Set one up
 
-Give each package a folder with its own `mud.toml`, and list the folders in a `mud.toml` above them:
+Give each package a folder, and list the folders in a `mud.toml` above them:
 
 ```text
 repo/
@@ -26,9 +28,7 @@ repo/
 members = ["greet", "apps/*"]
 ```
 
-`apps/*` stands for every folder in `apps/` that has a `mud.toml`. `exclude = ["apps/old"]` leaves one out. The root can be a package as well: put `[package]` in the same file.
-
-`mud new` creates the packages. It does not change `members`: `greet` is in the list above, and `apps/*` covers `app`.
+`apps/*` means every folder in `apps/`. To make the packages, use `mud new`:
 
 ```mud
 $ mkdir repo
@@ -42,11 +42,11 @@ $ mud new app
 $ cd ..
 ```
 
-Give the root a `.gitignore` with `.mud/` and `compile_commands.json`: a workspace has both there, and not in its members.
+Put a `.gitignore` with `.mud/` and `compile_commands.json` beside the first `mud.toml`.
 
 ## Use one member in another
 
-In the member that needs the library, `mud add` with the other member's name writes the `path` for you:
+The packages of a workspace are its members. To use the library in the program, add it by its name:
 
 ```mud
 $ cd apps/app
@@ -60,7 +60,7 @@ $ mud add greet
 greet = { path = "../../greet" }
 ```
 
-Then use it in the program, `apps/app/src/main.cpp`:
+Then use it in `apps/app/src/main.cpp`:
 
 ```cpp
 #include <greet/greet.hpp>
@@ -94,36 +94,25 @@ $ mud run -p app
 5
 ```
 
-What a command works on depends on the folder you run it in:
+In the top folder, a command works on every member: `mud test` runs all their tests. In a member's folder, it works on that one. `-p <name>` picks a member from anywhere.
 
-| Command | In the root folder | In a member's folder |
-|---|---|---|
-| `mud build` | Every member | That member, and the libraries it uses |
-| `mud test` | Every member's tests | That member's tests |
-| `mud run` | The root's package | That member |
-| `mud add`, `mud remove` | The root's `mud.toml` | That member's `mud.toml` |
-| `mud status`, `mud tree` | Every member's dependencies | That member's |
-| `mud update`, `mud clean` | The whole workspace | The whole workspace |
-
-`-p <name>` picks a member from anywhere in the workspace, for `build`, `test`, `run`, `add` and `remove`. `mud build` and `mud test` take it several times. When the root is not a package, `mud run`, `mud add` and `mud remove` need it there.
+`mud run`, `mud add` and `mud remove` work on one member, so in the top folder they need `-p`. `mud update` and `mud clean` always work on the whole workspace.
 
 ## Libraries that members share
 
-All members share one set of libraries, so each library has one version and is built once. Two members that name the same library must ask for it in the same way. Otherwise `mud` stops:
+If two members use the same library, they get the same copy. They can ask for different versions, and the newer one is used. If they ask for different options, `mud` stops:
 
 ```text
 error: `app` and `greet` ask for `zlib` in different ways
   help: write the same entry in both, or settle it for the workspace: an entry for `zlib` in [overrides] of the root's mud.toml takes the place of both
 ```
 
-Different lowest versions are no conflict: the higher one counts. `[overrides]` belongs in the root's `mud.toml` only.
+## Good to know
 
-## Rules
-
-- Each member keeps its own C++ standard, `[build]` settings and `build.cmake`. In `build.cmake`, `MUD_PROJECT_DIR` is the member's folder and `MUD_MEMBER_DIR_<name>` the folder of any member. `msvc-runtime` must be the same in all of them.
-- Programs of different members need different names, and so do tests: a `tests/basic.cpp` in two members is an error.
-- Tests run in their member's folder.
-- A package with its own `CMakeLists.txt` (`[cmake] root`) cannot be a member. Use it as a `path` dependency.
-- A folder with a `mud.toml` that `members` does not match is a project of its own.
-- A `mud.lock` in a member's folder is not used, and `mud` warns about it.
-- Another repository can use one member by its folder: `greet = { git = "<url>", subdir = "greet" }`. This works for a member that does not depend on other members.
+- Each member has its own C++ version, `[build]` settings and `build.cmake`. Only `msvc-runtime` must be the same in all of them.
+- Two programs can't have the same name, even in different members. Neither can two tests.
+- In `build.cmake`, `MUD_MEMBER_DIR_<name>` is the folder of a member.
+- To leave out a folder that `apps/*` matches, add `exclude = ["apps/old"]`.
+- The top folder can be a package too: put `[package]` into its `mud.toml`.
+- A project with its own `CMakeLists.txt` can't be a member. Add it as a library with `--path` instead.
+- Another repository can use one member: `greet = { git = "<url>", subdir = "greet" }`. That member can't depend on others.

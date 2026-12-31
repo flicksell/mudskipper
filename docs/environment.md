@@ -1,27 +1,23 @@
 # Environment variables
 
-The variables that change what `mud` does. A variable set to an empty string counts as not set, except `NO_COLOR`.
+You can use `mud` without setting any of these.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `CC`, `CXX` | the system's compiler | The C and the C++ compiler: a path or a name on `PATH` |
-| `MUD_HOME` | `~/.mud`; on Windows `%LOCALAPPDATA%\mud` | The per-user folder with the [store](how-it-works.md#the-store). Choose a path without spaces: the build scripts of some libraries cannot handle them. You can [move it](how-it-works.md#move-the-folder) |
-| `MUD_CMAKE` | downloaded; [on Alpine and NixOS](platforms.md#linux) the system's | A `cmake` to use, 3.28 or newer, with `ctest` beside it |
-| `MUD_NINJA` | the same | A `ninja` to use |
-| `MUD_INDEX` | `https://github.com/flicksell/mudskipper-index#main` | Where the library index is fetched from: `<git repository>#<branch>`, with `:<folder>` when `libraries/` is not at its top. `builtin` uses the copy inside `mud` and fetches nothing |
-| `MUD_REGISTRY` | | A folder that holds an index, such as a [clone of it](contributing-to-index.md), to use in its place |
-| `MUD_NO_PACKAGE_COMMANDS` | | Set to anything: refuse `commands` recipes that a library brings itself, in its `mud-package.toml` or `mud.toml` |
-| `MUD_UNPACK_LIMITS` | | `off`: unpack an archive however large it becomes |
-| `MUD_NO_AGENTS` | | Set to anything: `mud new` and `mud init` write no `AGENTS.md` |
-| `NO_COLOR` | | Set to anything, even empty: no colour |
-| `HTTPS_PROXY` | | The proxy that `git` and `curl` go through, which `mud` downloads with: `http://proxy.example.com:8080`. See [Behind a proxy](troubleshooting.md#behind-a-proxy) |
+| Variable | What it does |
+|---|---|
+| `CC`, `CXX` | The C and the C++ [compiler](compilers.md) to use |
+| `MUD_HOME` | The folder where `mud` keeps libraries. Default: `~/.mud`, or `%LOCALAPPDATA%\mud` on Windows. Choose a path without spaces |
+| `MUD_CMAKE`, `MUD_NINJA` | Your own `cmake`, 3.28 or newer, or `ninja`. Default: `mud` downloads them. On Alpine and NixOS it uses the system's |
+| `HTTPS_PROXY` | The proxy to download through. See [Behind a proxy](troubleshooting-libraries.md#behind-a-proxy) |
+| `NO_COLOR` | Set to anything: no colours |
+| `MUD_NO_PACKAGE_COMMANDS` | Set to anything: refuse libraries that bring their [own build commands](library-authors.md) |
+| `MUD_UNPACK_LIMITS` | `off`: unpack an archive however large it becomes |
+| `MUD_NO_AGENTS` | Set to anything: `mud new` writes no `AGENTS.md` |
+| `MUD_INDEX` | Use another [list of libraries](contributing-to-index.md#use-an-index-of-your-own): `<git repository>#<branch>`. `builtin` uses the one inside `mud`, without a network |
+| `MUD_REGISTRY` | The same, but a folder on your disk |
 
-A compiler, CMake, Ninja or registry variable that names something that does not exist is an error.
+## Variables that your build doesn't see
 
-## Variables your build does not see
+`mud` leaves the variables of your shell out of a build, so that it works the same everywhere. `CFLAGS`, `CPATH`, `PKG_CONFIG_PATH` and `CMAKE_PREFIX_PATH` have no effect.
 
-An isolated build starts from a clean environment. On macOS and Linux it gets `HOME`, `USER`, `LOGNAME`, `TMPDIR`, `TERM`, `LANG`, `LC_ALL`, `LC_CTYPE` and a `PATH` of `/usr/bin:/bin:/usr/sbin:/sbin`; on Windows, the environment of Visual Studio. `CFLAGS`, `CPATH`, `PKG_CONFIG_PATH`, `CMAKE_PREFIX_PATH` and the like have no effect. This holds for every library, for every project built from `mud.toml`, and for an existing CMake project whose `from-machine` is not `["*"]`.
-
-An existing CMake project can let single variables through with [`[cmake] environment`](manifest.md#cmake). One that is not isolated gets your whole environment.
-
-Programs started by `mud run` and `mud test` always get your environment unchanged.
+- In a CMake project, let single variables through with [`environment`](manifest.md#cmake). One that isn't [isolated](how-it-works.md#isolation) sees them all.
+- Programs that you start with `mud run` and `mud test` see all your variables.

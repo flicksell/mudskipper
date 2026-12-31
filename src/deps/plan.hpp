@@ -280,14 +280,23 @@ Result<std::vector<Removed>> plan_remove(const std::vector<std::string>& names,
 
 struct UpdatePlan {
   std::vector<std::string> repin;     // manifest dependencies to pin afresh, sorted
-  std::vector<std::string> drop;      // lockfile entries to delete, sorted
+  std::vector<std::string> indirect;  // lockfile entries that only other libraries can need, sorted
   std::vector<std::string> redeclare; // entries of FetchContent declarations to resolve again
 };
 // Errors (exit_usage): a name that is neither a dependency nor in the lockfile. An entry of a
-// FetchContent declaration that mud.toml does not name is resolved again, never dropped.
+// FetchContent declaration that mud.toml does not name is resolved again, whoever needs it.
 Result<UpdatePlan> plan_update(const std::vector<std::string>& names,
                                const std::vector<ManifestDep>& manifest,
                                const Lockfile& lockfile);
+
+// The packages of `lockfile` that `manifest`, a declaration or a library of these needs, with those
+// themselves (lockfile.md, "What a pin is needed by"): what a library needs is what the project's
+// last build of this version built it against, what the index's builds did, and what its entry
+// names. Nullopt when none of these says it of one of the libraries.
+std::optional<std::set<std::string>> needed_packages(const std::vector<ManifestDep>& manifest,
+                                                     const Lockfile& lockfile, const Index& index,
+                                                     const MeasuredNeeds& measured,
+                                                     const BuiltPackages& built);
 
 // ---------------------------------------------------------------------------- declarations
 

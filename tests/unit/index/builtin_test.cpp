@@ -118,3 +118,17 @@ TEST_CASE("the table of what the built-in libraries install") {
   const std::vector<std::string> ssl = mud::packages_installing_header(rows, "openssl/ssl.h");
   CHECK(std::find(ssl.begin(), ssl.end(), "openssl") != ssl.end());
 }
+
+TEST_CASE("what the built-in libraries need, as measured") {
+  const auto text = mud::embedded_file("index/measured/results.json");
+  REQUIRE(text.has_value());
+  const mud::MeasuredNeeds needs = mud::parse_measured_needs(*text);
+  const auto index = mud::load_index();
+  REQUIRE(index.has_value());
+  CHECK(needs.size() > index->libraries().size() / 2);
+  const mud::IndexEntry* spdlog = index->newest("spdlog");
+  REQUIRE(spdlog != nullptr);
+  const auto row = needs.find({"spdlog", spdlog->version});
+  REQUIRE(row != needs.end());
+  CHECK(row->second.contains("fmt"));
+}

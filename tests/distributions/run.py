@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -34,7 +35,7 @@ class System:
     ccache: str = ""  # the folder of the distribution's ccache links
     ccache_line: str = ""
     read_only: bool = False
-    window: bool = True  # install the documented packages for windows; else those mud asks for
+    window: bool = True  # install what the page of glfw says; else the packages mud asks for
     more: str = ""  # documented for the packages that mud's advice may name
     lacks: tuple = ()  # what mud's advice can name and no repository of the system has
     old_meson: str = ""  # installs the distribution's Meson, where that is too old for the library
@@ -100,16 +101,29 @@ PIXMAN = '#include <cstdio>\n#include <pixman.h>\nint main() { std::printf("pixm
 GLFW = '#include <cstdio>\n#include <GLFW/glfw3.h>\nint main() { std::printf("glfw %s\\n", glfwGetVersionString()); }\n'
 
 
-def documented(row, table=0):
-    """The command that the page gives for a system: in its first table, or in that for windows."""
-    found = []
+def documented(row):
+    """The command that the page gives for a system."""
     for line in (REPO / "docs" / "platforms.md").read_text(encoding="utf-8").splitlines():
         cells = [cell.strip() for cell in line.strip("|").split("|")]
         if line.startswith("|") and row in cells[0] and len(cells) > 1 and cells[1].startswith("`"):
-            found.append(cells[1].strip("`"))
-    if len(found) <= table:
-        raise SystemExit(f"docs/platforms.md has no command {table + 1} for {row}")
-    return found[table]
+            return cells[1].strip("`")
+    raise SystemExit(f"docs/platforms.md has no command for {row}")
+
+
+# What the notes of glfw in the index say for the managers that `install-first` has no key for.
+WINDOW_PACKAGES = {
+    "zypper": "libX11-devel libXext-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel "
+              "wayland-devel libxkbcommon-devel Mesa-libGL-devel libglvnd-devel",
+    "apk": "libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev "
+           "libxkbcommon-dev mesa-dev",
+}
+
+
+def for_windows(manager):
+    """The command that installs what a program with a window needs, from the page of glfw."""
+    entry = tomllib.loads((REPO / "index" / "libraries" / "glfw" / "library.toml").read_text(encoding="utf-8"))
+    packages = {**WINDOW_PACKAGES, **entry["install-first"]}[manager]
+    return f"sudo {manager} {'-S' if manager == 'pacman' else 'add' if manager == 'apk' else 'install'} {packages}"
 
 
 def advised(manager):
@@ -263,7 +277,7 @@ class Machine:
                           "mud add pixman && mud build", "Using meson .* from the index.*meson is .*, older than", follow=True)
             self.project("meson", "pixman", PIXMAN, r"pixman \d+", follow=True)
             if system.window:
-                self.step("the documented line for windows", documented(system.row or "Debian", 1), root=True)
+                self.step("the packages for windows", for_windows(family), root=True)
             self.project("window", "glfw", GLFW, r"glfw \d+", follow=True)
         self.existing()
 

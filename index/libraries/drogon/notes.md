@@ -26,7 +26,7 @@ All of these but MySQL also build together on Linux, macOS and Windows, in Drogo
 
 ## Platforms
 
-- **Linux:** Drogon takes the UUID library from the machine and does not configure without its headers.
+- **Linux:** Drogon takes the UUID library from the machine and does not configure without its headers. On openSUSE install `libuuid-devel`, and on Alpine `util-linux-dev`.
 
 ## Warnings
 
