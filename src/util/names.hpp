@@ -18,6 +18,9 @@ inline constexpr std::string_view home_dir = ".mud";        // per-user folder u
 inline constexpr std::string_view home_dir_windows = "mud"; // per-user folder under %LOCALAPPDATA%
 inline constexpr std::string_view default_script = "build.cmake";
 
+// The profiles there are (toolchain.md, "User-facing profiles"): to_string of each ProfileName.
+inline constexpr std::string_view profiles[] = {"dev", "release"};
+
 // Environment variables.
 inline constexpr std::string_view env_home = "MUD_HOME";
 inline constexpr std::string_view env_cmake = "MUD_CMAKE";

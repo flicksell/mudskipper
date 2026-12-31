@@ -13,7 +13,8 @@ namespace mud {
 
 struct Generated {
   // File name relative to `.mud/gen/` -> content. "CMakeLists.txt" (native mode) or
-  // "mud-targets.cmake" (wrapped mode), and "mud-deps.cmake" when the package has dependencies.
+  // "mud-targets.cmake" (wrapped mode), and "mud-deps.cmake" when the package has dependencies,
+  // in a folder named after DependencyLinks::profile when that is set.
   std::map<std::string, std::string> files;
 };
 
@@ -27,6 +28,8 @@ struct DependencyLinks {
   std::vector<Find> finds;
   std::vector<std::string> targets;
   std::vector<std::string> dev_targets;
+  // The profile these are for, when the manifest says `by_profile`; else empty.
+  std::string profile = {};
 };
 
 // Before the text of the file below: the `include` and `lib` folders of the
@@ -65,10 +68,13 @@ std::string member_part(std::string_view name);
 
 // The members of a workspace as one CMake project: "CMakeLists.txt" with the project() and what
 // the members share, "mud-deps.cmake" with the lookups in `finds` when there are any, and
-// "<member_part>/CMakeLists.txt" for each member. In the order given.
+// "<member_part>/CMakeLists.txt" for each member. In the order given. `profile`: as in
+// DependencyLinks, when any member's manifest says `by_profile`; the lookups, and what each member
+// links, are then in files of that profile's.
 Generated generate_workspace(const std::vector<GeneratedMember>& members,
                              const std::vector<DependencyLinks::Find>& finds,
-                             std::string_view work_dir = names::project_dir);
+                             std::string_view work_dir = names::project_dir,
+                             const std::string& profile = {});
 
 // A native package built as another project's dependency (generated-cmake.md, "A package built
 // as a dependency"): its library alone, static unless header-only, with install rules and an

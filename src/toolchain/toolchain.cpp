@@ -182,7 +182,7 @@ std::string_view to_string(Os os) {
 std::string_view to_string(Arch arch) { return arch == Arch::arm64 ? "arm64" : "x86_64"; }
 
 std::string_view to_string(ProfileName name) {
-  return name == ProfileName::dev ? "dev" : "release";
+  return names::profiles[static_cast<std::size_t>(name)];
 }
 
 std::string msvc_runtime_flag(const MsvcRuntime& runtime, std::string_view build_type) {
