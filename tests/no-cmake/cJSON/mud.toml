@@ -2,6 +2,9 @@
 name = "cjson"
 version = "1.7.19"
 
+[build]
+defines = ["ENABLE_LOCALES"]
+
 [lib]
 sources = ["cJSON.c", "cJSON_Utils.c"]
 include = ["."]

@@ -28,8 +28,12 @@ PROBES = {
                 'enable_language(ASM_MASM)\ntarget_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/src/a.rc" "${MUD_PROJECT_DIR}/src/a.manifest" "${MUD_PROJECT_DIR}/src/s.asm")\n'
                 'set_target_properties(bin_a PROPERTIES WIN32_EXECUTABLE ON)\n', "Windows"),
     "utf8-output": ({"src/main.cpp": "int main() {}\n", "tests/t.cpp": "int main() {}\n"}, "find_package(OpenMP)\nfind_package(X11)\nmessage(STATUS \"openmp ${OpenMP_CXX_FOUND} x11 ${X11_FOUND}\")\n", None),
-    "qt": (Q, 'find_package(Qt6 REQUIRED COMPONENTS Widgets)\nset_target_properties(${MUD_TARGETS} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)\n'
+    "qt": (Q, 'find_package(Qt6 REQUIRED COMPONENTS Widgets)\nset_target_properties(bin_a PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)\n'
+              'target_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/res.qrc" "${MUD_PROJECT_DIR}/src/window.h")\n', "qt"),
+    "qt-ui-listed": (Q, 'find_package(Qt6 REQUIRED COMPONENTS Widgets)\nset_target_properties(bin_a PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)\n'
               'target_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/res.qrc" "${MUD_PROJECT_DIR}/src/window.h" "${MUD_PROJECT_DIR}/src/form.ui")\n', "qt"),
+    "qt-all-targets": (Q, 'find_package(Qt6 REQUIRED COMPONENTS Widgets)\nset_target_properties(${MUD_TARGETS} PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)\n'
+              'target_sources(bin_a PRIVATE "${MUD_PROJECT_DIR}/res.qrc" "${MUD_PROJECT_DIR}/src/window.h")\n', "qt"),
 }
 want = sys.argv[1:]
 for name, (files, script, system) in PROBES.items():
@@ -39,7 +43,7 @@ for name, (files, script, system) in PROBES.items():
     for f, text in files.items():
         (p / f).parent.mkdir(parents=True, exist_ok=True)
         (p / f).write_text(text)
-    (p / "mud.toml").write_text(HEAD + ('\n[dependencies]\nqt = { version = "6", targets = ["Qt6::Widgets"] }\n' if name == "qt" else ""))
+    (p / "mud.toml").write_text(HEAD + ('\n[dependencies]\nqt = { version = "6", targets = ["Qt6::Widgets"] }\n' if name.startswith("qt") else ""))
     if script:
         (p / "build.cmake").write_text(script)
     env = dict(os.environ)

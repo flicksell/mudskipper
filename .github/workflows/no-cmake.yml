@@ -19,6 +19,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2022, macos-15-intel]
         projects:
+          - ninja cmark uncrustify ccache
           - JoltPhysics llama.cpp
           - zopfli md4c lz4 spdlog FTXUI FTXUI-utf8 ctre tabulate tinyrenderer cJSON yaml-cpp fineftp-server wasm3 SimpleNES raylib-game-template Craft btop slop
         include:
@@ -42,7 +43,7 @@ jobs:
           export WORK="$base/w" MUD_HOME="$base/mud"
           py=python3; [ "$RUNNER_OS" = Windows ] && py=python
           if [ "$PROJECTS" = qt ]; then
-            $py tests/no-cmake/probes.py qt
+            $py tests/no-cmake/probes.py qt qt-ui-listed qt-all-targets
           else
             case "$PROJECTS" in ninja*) $py tests/no-cmake/probes.py;; esac
             $py tests/no-cmake/run.py $PROJECTS

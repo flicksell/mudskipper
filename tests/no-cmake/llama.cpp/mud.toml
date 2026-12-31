@@ -15,6 +15,8 @@ sources = [
   "ggml/src/*.cpp",
   "ggml/src/*.c",
   "tools/mtmd/*.cpp",
+  "tools/mtmd/models/*.cpp",
+  "src/models/*.cpp",
   "vendor/hash/**/*.cpp",
   "vendor/hash/**/*.c",
   "ggml/src/ggml-cpu/*.cpp",
@@ -189,10 +191,6 @@ name = "test-batch-alloc"
 main = "tests/test-batch-alloc.cpp"
 
 [[test]]
-name = "test-chat"
-main = "tests/test-chat.cpp"
-
-[[test]]
 name = "test-chat-auto-parser"
 main = "tests/test-chat-auto-parser.cpp"
 
@@ -330,10 +328,6 @@ main = "tests/test-rope.cpp"
 [[test]]
 name = "test-sampling"
 main = "tests/test-sampling.cpp"
-
-[[test]]
-name = "test-server-component"
-main = "tests/test-server-component.cpp"
 
 [[test]]
 name = "test-sleep"

@@ -49,6 +49,7 @@ target_include_directories(bin_uncrustify PRIVATE "${gen}")
 
 target_compile_definitions(bin_uncrustify PRIVATE $<$<CONFIG:Debug>:DEBUG>)
 if(MSVC)
+  target_sources(bin_uncrustify PRIVATE "${root}/src/uncrustify.rc")
   target_compile_definitions(bin_uncrustify PRIVATE _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
   target_compile_options(bin_uncrustify PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
 endif()

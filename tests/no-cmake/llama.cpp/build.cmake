@@ -22,7 +22,7 @@ set_source_files_properties(${cpu_sources} PROPERTIES COMPILE_OPTIONS "${flags}"
 set_source_files_properties("${root}/vendor/cpp-httplib/httplib.cpp" PROPERTIES COMPILE_DEFINITIONS
   "CPPHTTPLIB_FORM_URL_ENCODED_PAYLOAD_MAX_LENGTH=1048576;CPPHTTPLIB_LISTEN_BACKLOG=512;CPPHTTPLIB_REQUEST_URI_MAX_LENGTH=32768;CPPHTTPLIB_TCP_NODELAY=1")
 set_source_files_properties("${root}/vendor/hash/sha1/sha1.c" PROPERTIES LANGUAGE CXX)
-file(GLOB mtmd_sources "${root}/tools/mtmd/*.cpp")
+file(GLOB_RECURSE mtmd_sources "${root}/tools/mtmd/*.cpp")
 set_source_files_properties(${mtmd_sources} PROPERTIES COMPILE_DEFINITIONS "MTMD_VIDEO;_USE_MATH_DEFINES")
 
 set_target_properties(${MUD_TARGETS} PROPERTIES C_EXTENSIONS ON CXX_EXTENSIONS ON)
@@ -63,6 +63,16 @@ configure_file("${root}/src/llama-version.h.in" gen/llama-version.h @ONLY)
 foreach(target IN LISTS MUD_TARGETS)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gen")
 endforeach()
+
+# common/ and src/ both have a unicode.h, src/models/ and tools/mtmd/models/ both a models.h
+target_include_directories(test_test-reasoning-budget BEFORE PRIVATE "${root}/common")
+target_include_directories(test_test-mtmd-impl BEFORE PRIVATE "${root}/tools/mtmd" "${root}/tools/mtmd/models")
+
+# Two programs that only macOS can compile
+if(NOT APPLE)
+  set_target_properties(bin_test-rset-release test_test-host-buffer-release PROPERTIES EXCLUDE_FROM_ALL ON)
+  set_tests_properties(test-host-buffer-release PROPERTIES DISABLED ON)
+endif()
 
 # Tests that take arguments
 file(GLOB vocabularies "${root}/models/ggml-vocab-*.gguf.inp")

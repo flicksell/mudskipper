@@ -9,7 +9,7 @@ if(WIN32)
     target_sources(ccache PRIVATE "${root}/src/third_party/win32-compat/win32/getopt.c")
     target_compile_definitions(ccache PUBLIC STATIC_GETOPT)
   endif()
-  target_link_libraries(ccache PRIVATE psapi)
+  target_link_libraries(ccache PUBLIC psapi ws2_32)
 else()
   set(leave_out src/ccache/util/winnamedpipeclient.cpp unittest/test_bsdmkstemp.cpp unittest/test_util_error.cpp)
 endif()
@@ -48,6 +48,9 @@ foreach(target IN LISTS MUD_TARGETS)
   endif()
   target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:_GLIBCXX_ASSERTIONS>)
 endforeach()
+
+# The unit tests refuse to start in the project's folder.
+set_tests_properties(unittest PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 # The end-to-end tests, a shell script for each
 file(GLOB suites CONFIGURE_DEPENDS "${root}/test/suites/*.bash")

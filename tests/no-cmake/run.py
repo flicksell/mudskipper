@@ -70,7 +70,7 @@ def visual_studio():
 
 
 def code_lines(paths):
-    return sum(1 for p in paths for line in open(p, encoding="utf8", errors="replace") if line.strip() and not line.strip().startswith("#"))
+    return sum(1 for p in paths if p.exists() for line in open(p, encoding="utf8", errors="replace") if line.strip() and not line.strip().startswith("#"))
 
 
 def tools():
@@ -98,7 +98,7 @@ def project(name, cmake, ctest, ninja):
 
     env = visual_studio()
     r["cmake_configure"], _ = run([cmake, "-S", src / top, "-B", ref, "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}",
-                                   "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", *[f"-D{o}" for o in options]], WORK, log("cmake"), env)
+                                   "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", *[f"-D{o}" for o in options]], WORK, log("cmake"), env)
     r["cmake_build"], r["cmake_seconds"] = run([cmake, "--build", ref, "--", "-k", "0"], WORK, log("cmake"), env)
     only = ["-R", "^unittest$"] if name == "ccache" and WIN else []
     run([ctest, "--output-on-failure", "--timeout", "600", *(["-E", leave] if leave else []), *only], ref, log("ctest"), env)
@@ -108,7 +108,15 @@ def project(name, cmake, ctest, ninja):
         f.unlink()
     for f in (HERE / name).iterdir():
         shutil.copy(f, pure / f.name)
+    if name == "ccache":  # its test script reads the names of its suites from test/CMakeLists.txt
+        script = pure / "test/run"
+        text = script.read_text(encoding="utf8")
+        changed = re.sub(r'(?m)^all_suites=.*$', lambda m: 'all_suites="$(cd "$(dirname "$0")/suites" && ls *.bash | sed "s/.bash$//")"', text)
+        assert changed != text
+        script.write_text(changed, encoding="utf8", newline="\n")
     r["mud_build"], r["mud_seconds"] = run([MUD, "build", "--release"], pure, log("mud"))
+    if r["mud_build"]:  # everything that fails, not only the first
+        run([cmake, "--build", pure / ".mud/build/release", "--", "-k", "0"], pure, log("mud"), env)
     if r["mud_build"] == 0:
         run([MUD, "test", "--release", *(["unittest"] if only else [])], pure, log("mudtest"))
     mine = tests(log("mudtest")) if r["mud_build"] == 0 else {}
@@ -137,5 +145,8 @@ for n in sys.argv[1:]:
     if platform.system() not in ONLY.get(n, [platform.system()]):
         continue
     print("::group::" + n, flush=True)
-    project(n, *t)
+    try:
+        project(n, *t)
+    except Exception as e:  # the others still run
+        print(f"{n}: {e!r}", flush=True)
     print("::endgroup::", flush=True)
