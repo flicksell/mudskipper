@@ -1440,7 +1440,11 @@ Result<int> execute(const Args& args) {
     options.install = true;
     options.profile = args.profiles == std::vector<std::string>{"dev"} ? ProfileName::dev
                                                                        : ProfileName::release;
-    if (auto installed = install(options, (cwd / args.prefix).lexically_normal()); !installed) {
+    fs::path prefix = (cwd / args.prefix).lexically_normal();
+    if (!prefix.has_filename() && prefix.has_relative_path()) {
+      prefix = prefix.parent_path(); // `out/`
+    }
+    if (auto installed = install(options, prefix); !installed) {
       return std::unexpected(installed.error());
     }
     return 0;

@@ -3074,6 +3074,7 @@ build_host_programs(const BuildOptions& options, const std::set<std::string>& pr
   here.toolchain.reset();
   here.members.clear();
   here.host_programs = programs;
+  here.install = false;
   auto loaded = load(here);
   if (!loaded) {
     return std::unexpected(loaded.error());

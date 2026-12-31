@@ -29,7 +29,7 @@ mud install --prefix <folder> [--profile <name>] [-p <member>]... [-j <n>] [--to
 
 - **`lib`, never `lib64`** or `lib/<processor>`: the same on every system, and searched by CMake everywhere.
 - **Tests are not installed.**
-- **Headers** are every file below a public include folder but hidden ones and sources that are compiled (`.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.m`, `.mm`). Where the folder is the project's own (`include = ["."]`), only files that end as a header does (`.h`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.inl`, `.ipp`, `.tpp`, `.inc`), outside `tests/` and hidden folders. A link is installed as the file it leads to. A header that `build.cmake` generates is for `build.cmake` to install.
+- **Headers** are every file below a public include folder but hidden ones and sources that are compiled (`.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.m`, `.mm`). Where the folder is the project's own (`include = ["."]`), only files that end as a header does (`.h`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.inl`, `.ipp`, `.tpp`, `.inc`), outside `tests/` and hidden folders; an earlier install into the project's folder would be among them, so the prefix belongs outside it. A link is installed as the file it leads to. A header that `build.cmake` generates is for `build.cmake` to install.
 - **Licence files** are the files at the project's root (the member's, in a workspace) whose names start with `LICENSE`, `LICENCE`, `COPYING`, `COPYRIGHT`, `NOTICE` or `UNLICENSE`, in either case, but for sources and headers. Those of the libraries inside a program are not collected.
 - **Files beside a program** (assets, a configuration file) have no key yet. When they get one, `mud install` puts them beside the program, in `bin/`, by a rule after that of the programs. Until then: `install(DIRECTORY ...)` in `build.cmake` (5, below).
 
@@ -84,7 +84,7 @@ A static library is inside the program. A shared one (`options = { BUILD_SHARED_
 ```
 
 - **In a folder of the project's own**, `lib/<name>/`, as distributions do for private libraries. In `lib/` it would take the place of the system's copy, or of another project's.
-- **All of those in the closure of `[dependencies]`**, needed or not: nothing in a build says what a program loads while it runs. With the links beside each (`libfmt.so.12`), which only `-v` lists.
+- **All of those in the closure of `[dependencies]`**, those of the members it uses among them, needed or not: nothing in a build says what a program loads while it runs. With the links beside each (`libfmt.so.12`), which only `-v` lists.
 - **Run paths.** Programs get `$ORIGIN/../lib/<name>`, and `$ORIGIN/../lib` when the project's own library is shared; the project's library gets `$ORIGIN/<name>`; a copy gets `$ORIGIN` in the place of the store's folders. On macOS the same with `@loader_path`, and names that are a path into the store become `@rpath/<file>`.
 - **On Windows** they go into `bin/`, beside the programs.
 - **Not for a static library without programs**: its users bring their own.

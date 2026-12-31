@@ -310,6 +310,7 @@ InstallData install_data(const Package& package, const fs::path& folder, const G
   data.own_shared = is_shared(package);
   std::vector<std::string> roots;
   for (const Dependency& dep : package.manifest.dependencies) roots.push_back(dep.name);
+  std::vector<std::string> loaded; // what the members it uses need of the store
   if (member != nullptr) {
     roots.clear();
     for (const Dependency& dep : member->manifest.dependencies) roots.push_back(dep.name);
@@ -318,6 +319,9 @@ InstallData install_data(const Package& package, const fs::path& folder, const G
       const std::string& name = workspace->members[i].manifest.name;
       if (!used.contains(name)) continue;
       data.own_shared = data.own_shared || is_shared(members[i]);
+      for (const Dependency& dep : workspace->members[i].manifest.dependencies) {
+        loaded.push_back(dep.name);
+      }
       if (std::ranges::find(member->uses, name) == member->uses.end()) continue;
       const std::string& version = workspace->members[i].manifest.version;
       data.dependencies.push_back({name + " " + version, {name + "::" + name},
@@ -335,7 +339,8 @@ InstallData install_data(const Package& package, const fs::path& folder, const G
   for (const std::string& target : link_plan(graph, roots, {}).targets) {
     if (!direct.contains(target)) data.other_targets.push_back(target);
   }
-  data.shared = shared_with_links(graph, roots);
+  loaded.insert(loaded.end(), roots.begin(), roots.end());
+  data.shared = shared_with_links(graph, loaded);
   return data;
 }
 

@@ -48,13 +48,17 @@ class InstallCase(MudTestCase):
         return {p.relative_to(self.out).as_posix() for p in self.out.rglob("*") if not p.is_dir()}
 
     def assertMovable(self, *names):
-        """No installed file names the build folder, the store or the prefix; nor does it by the
-        short temporary path the system may have for the folder of the test."""
+        """No installed file names the build folder, the store or the prefix, all in the folder of
+        the test, nor `names`."""
+        found = []
         for path in self.out.rglob("*"):
             if path.is_file():
                 content = path.read_bytes().replace(b"\\", b"/")
                 for folder in (self.tmp, *names):
-                    self.assertNotIn(Path(folder).as_posix().encode(), content, msg=str(path))
+                    at = content.find(Path(folder).as_posix().encode())
+                    if at >= 0:
+                        found.append((path.name, content[max(0, at - 40):at + 160]))
+        self.assertEqual(found, [])
 
     def away(self, *folders):
         """Takes folders out of reach, and the installed tree to another place."""
@@ -186,12 +190,30 @@ class SharedOfTheStore(InstallCase):
                             'int main() { std::printf("%d\\n", raft_answer()); }\n'})
         ran = self.install(project)
         folder = "bin/" if WINDOWS else "lib/app/"
-        self.assertRegex(ran.err, rf"Installing {folder}\S*otter\S*, built by mud, and loaded from there")
+        self.assertRegex(ran.err, rf"Installing {folder}\S*otter\S*: built by mud, and loaded from there")
         copies = {name for name in self.installed() if "otter" in name or "raft" in name}
         self.assertTrue(copies)
         self.assertTrue(all(name.startswith(folder) for name in copies), msg=copies)
         self.away(project, self.home)
         self.assertEqual(self.start(self.out / "bin" / ("app" + EXE)), "142\n")
+
+    def test_a_member_whose_library_loads_it(self):
+        """The program's own mud.toml does not name the library, and it is loaded all the same."""
+        url, rev = self.lib_repo("sh-otter")
+        self.registry({"otter": {"version": "1.4.2", "git": url, "tag": "v1", "rev": rev}})
+        root = self.make_project("space", {
+            "mud.toml": '[workspace]\nmembers = ["core", "tool"]\n',
+            "core/mud.toml": '[package]\nname = "core"\nversion = "1.0.0"\n\n[dependencies]\n'
+                             f'otter = {{ version = "*", {ASKED} }}\n',
+            "core/include/core.hpp": "#pragma once\nint core();\n",
+            "core/src/core.cpp": "#include <core.hpp>\n#include <otter.h>\nint core() { return otter_answer(); }\n",
+            "tool/mud.toml": '[package]\nname = "tool"\nversion = "1.0.0"\n\n'
+                             '[dependencies]\ncore = { path = "../core" }\n',
+            "tool/src/main.cpp": '#include <core.hpp>\n#include <cstdio>\n'
+                                 'int main() { std::printf("%d\\n", core()); }\n'})
+        self.install(root / "tool")
+        self.away(root, self.home)
+        self.assertEqual(self.start(self.out / "bin" / ("tool" + EXE)), "42\n")
 
 
 class ForCMake(InstallCase):
@@ -223,6 +245,9 @@ class ForCMake(InstallCase):
         said = self.cmake("newer", self.consumer("find_package(greet 2 REQUIRED)\n"), prefix, works=False)
         self.assertIn("1.2.0", said)
 
+
+# Classes run side by side: the slowest tests have one each.
+class SharedForCMake(InstallCase):
     def test_a_shared_library(self):
         files = dict(GREET)
         files["mud.toml"] = files["mud.toml"].replace("[lib]\n", '[lib]\ntype = "shared"\n')
@@ -237,6 +262,8 @@ class ForCMake(InstallCase):
         path = {"PATH": f"{self.out / 'bin'}{os.pathsep}{os.environ['PATH']}"} if WINDOWS else {}
         self.assertEqual(self.start(build / ("app" + EXE), env=path), "good day 42\n")
 
+
+class WithDependencies(InstallCase):
     def plain_library(self, name, version, prefix):
         """A fixture library as the user of an installed one has it: built by CMake alone."""
         source = self.tmp / "plain" / name
@@ -351,6 +378,8 @@ install(FILES "${MUD_PROJECT_DIR}/assets/logo.txt" DESTINATION share/licenses/gr
         self.assertIn('target "helper"', failed.err)
         self.assertOk(self.mud("build", "--release", cwd=project))
 
+
+class Members(InstallCase):
     def test_a_workspace(self):
         root = self.make_project("space", {
             "mud.toml": '[workspace]\nmembers = ["core", "greet", "tool"]\n',
@@ -376,6 +405,8 @@ install(FILES "${MUD_PROJECT_DIR}/assets/logo.txt" DESTINATION share/licenses/gr
         build = self.cmake("consumer", self.consumer(), f"-DCMAKE_PREFIX_PATH={self.out.as_posix()}")
         self.assertEqual(self.start(build / ("app" + EXE)), "space 42\n")
 
+
+class OfCMakeProjects(InstallCase):
     def test_a_cmake_project(self):
         cmake = "cmake_minimum_required(VERSION 3.20)\nproject(app LANGUAGES CXX)\nadd_executable(app main.cpp)\n"
         project = self.make_project("app", {"CMakeLists.txt": cmake, "main.cpp": HELLO["src/main.cpp"]})
