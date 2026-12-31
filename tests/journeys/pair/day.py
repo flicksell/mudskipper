@@ -26,7 +26,7 @@ def play(me):
     me.run("mud build --release", has=["Finished release"])
     me.run("mud test --release", has=["100% tests passed"])
     me.run(f"{me.program('score-client', 'release')} 1 Ada 10", code=1, has=["score-client: "])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud remove spdlog", has=["Removing spdlog"])
     me.take("src/bin/score-server.cpp")
     me.run("mud build", has=["Finished dev"])

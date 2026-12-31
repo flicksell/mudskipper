@@ -32,7 +32,7 @@ def play(me):
     me.run("mud run -- list", has=["| id | done | priority | task         |"])
     me.run("mud build --release", has=["Finished release"])
     me.run(f"{me.program('todo', 'release')} list", has=["walk the dog"])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud remove tabulate", has=["Removing tabulate"])
     me.run("mud build", code=1, has=["main.cpp", "tabulate/table.hpp", "mud add tabulate"])
     me.take("src/main.cpp")

@@ -997,15 +997,14 @@ def known_header(guide, block):
 @entry("A test has no `main`")
 def no_main(guide, block):
     if guide.offline:
-        return guide.leave("needs GoogleTest: tests/e2e/test_first_run.py")
+        return guide.leave("needs doctest: tests/e2e/test_first_run.py")
     guide.new("mud new p1")
-    guide.write("tests/parse.cpp", "#include <gtest/gtest.h>\nTEST(Parse, Adds) { EXPECT_EQ(1 + 1, 2); }\n")
-    guide.expect("mud add googletest --dev")
+    test = "#include <doctest/doctest.h>\nTEST_CASE(\"adds\") { CHECK(1 + 1 == 2); }\n"
+    guide.write("tests/parse.cpp", test)
+    guide.expect("mud add doctest --dev")
     # Every linker has words of its own for it.
     guide.shows(guide.expect("mud test", code=1), only=lambda line: "/ld: " not in line)
-    text = (guide.cwd / "mud.toml").read_text(encoding="utf-8")
-    guide.write("mud.toml", text.replace('googletest = "1.18.0"',
-                                         'googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }'))
+    guide.write("tests/parse.cpp", "#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN\n" + test)
     guide.expect("mud test", has="100% tests passed")
 
 

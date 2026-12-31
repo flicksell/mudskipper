@@ -21,7 +21,7 @@ def play(me):
     me.run("mud run -- poem.txt", has=['"allen": 2', '"über": 1'])
     me.run("mud build --release", has=["Finished release"])
     me.run(f"{me.program('words', 'release')} poem.txt", has=['"allen": 2'])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud tree --why abseil", has=["words v0.1.0 -> re2"])
     me.run("mud remove nlohmann-json", has=["Removing nlohmann-json"])
     me.take("src/main.cpp")
