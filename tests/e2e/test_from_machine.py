@@ -563,8 +563,10 @@ install(TARGETS bin_app DESTINATION bin)
 
     # --- What this machine really has ----------------------------------------------------------
 
-    @unittest.skipUnless(sys.platform == "linux" and Path("/usr/include/zlib.h").exists()
-                         and shutil.which("pkg-config"), "needs the system's zlib")
+    # GitHub's Linux machines have it: there a missing one is a failure, not a test left out.
+    @unittest.skipUnless(sys.platform == "linux" and (os.environ.get("GITHUB_ACTIONS") or
+                                                      Path("/usr/include/zlib.h").exists()),
+                         "needs the system's zlib")
     def test_the_zlib_of_a_linux_system(self):
         self.machine = None
         self._registry = None
