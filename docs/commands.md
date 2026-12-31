@@ -13,6 +13,7 @@ mud [-C <dir>] [-v | -q] <command> [<arguments>]
 | [`mud build`](#mud-build) | Build everything |
 | [`mud run`](#mud-run) | Build, then run a program |
 | [`mud test`](#mud-test) | Build, then run the tests |
+| [`mud install`](#mud-install) | Build, then put the result into a folder |
 | [`mud clean`](#mud-clean) | Delete what `mud` generated |
 | [`mud add <name>...`](#mud-add) | Add libraries |
 | [`mud remove <name>`](#mud-remove) | Remove a library |
@@ -112,6 +113,21 @@ mud test [<name>...]
 ```
 
 Builds, then runs all tests, or those named. Names match exactly. It exits with 1 when a test fails, and with 0 when there are none.
+
+### `mud install`
+
+```text
+mud install --prefix <folder> [--profile <name>] [-j <n>] [--toolchain <file>] [-p <member>]...
+```
+
+Builds, then installs the programs, or the library with its headers, a CMake package and a `.pc` file. [Install what you built](new-project.md#install-what-you-built) says what goes where. It prints a line for each file, or for each folder of headers and the like; `-v` lists every file.
+
+| Flag | Meaning |
+|---|---|
+| `--prefix <folder>` | Where to, from the current folder. Needed: there is no default |
+| `--profile <name>` | `release`, unless you say `dev` |
+
+`-j`, `--toolchain` and `-p` are those of `mud build`. When `DESTDIR` is set, everything is written below that folder. In a workspace, a member's library is installed too when what you install needs it. In a project with its own CMake files, it runs the `install()` commands of those and adds nothing.
 
 ### `mud clean`
 

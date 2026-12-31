@@ -84,13 +84,14 @@ The input hash ([generated-cmake.md](generated-cmake.md), "Regeneration") covers
 |---|---|---|
 | `build` | every member | that member, and what it needs of others |
 | `test` | every member's tests | that member's tests |
+| `install` | every member | that member, and the libraries of others that it needs ([install.md](install.md)) |
 | `run`, `add`, `remove` | the root's package; a virtual workspace needs `-p` | that member |
 | `status` | the dependencies of every member | that member's |
 | `tree` | a tree for each member | that member's tree |
 | `update` | the one `mud.lock` | the one `mud.lock` |
 | `clean` | the root's `.mud/` and `compile_commands.json` | the same |
 
-- **`-p <member>`, `--package <member>`** selects a member by its package name, from anywhere in the workspace, in place of the folder's. For `build` and `test` it may be repeated; `run`, `add` and `remove` take one. A name that is no member's is a usage error whose help lists them, after the one within two edits (``did you mean `app`? If not, its members: app, greet``), and `-p` outside a workspace is a usage error.
+- **`-p <member>`, `--package <member>`** selects a member by its package name, from anywhere in the workspace, in place of the folder's. For `build`, `test` and `install` it may be repeated; `run`, `add` and `remove` take one. A name that is no member's is a usage error whose help lists them, after the one within two edits (``did you mean `app`? If not, its members: app, greet``), and `-p` outside a workspace is a usage error.
 - **What is built.** The whole workspace is configured, then Ninja is asked for every target of the selected members (`member-<name>/all`). Of a member that is only used, that is its library, not its executables and tests.
 - **Status lines** name the workspace when it is configured (`Configuring workspace (dev)`, or `workspace <name>` when the root is a package) and what is built (`Building app v0.1.0 (dev)`, `Building greet, tool (dev)`), when there is something to do. A step names its source from the root (`Building CXX object apps/app/src/main.cpp.o`). When a build fails for a header or library of the index that the member lacks, the help names that member too, whichever were asked for: `mud add fmt -p app`.
 - **`test`** runs all the tests of a selected member, those its `build.cmake` adds included, as the same package does outside a workspace: CTest runs once in the build folder of each selected member, or, at the root with none selected, once for the whole build. **`test <name>...`** takes the tests of the selected members; the name of another member's test is a usage error.

@@ -87,6 +87,10 @@ foreach(_mud_target IN LISTS MUD_TARGETS)
   target_compile_definitions(${_mud_target} PRIVATE "ODD_TEXT=\"say \\\"hi\\\"\; pay \$5 (or so) \\\\ done \${HOME}\"")
 endforeach()
 
+if(MUD_INSTALL)
+  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
+endif()
+
 include("${MUD_PROJECT_DIR}/cmake (extra)/odd;script \$x.cmake")
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")

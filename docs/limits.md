@@ -30,8 +30,10 @@ What `mud` does not do. Where another page says more, it is linked.
 ## Projects
 
 - **Ninja only.** `mud` generates no Visual Studio solution, Xcode project or makefile, and does not build CMake projects that need one.
-- **No install or packaging command.** Your program is in `.mud/build/<profile>/`; you copy it from there. On Linux and macOS a program with a [shared library](dependencies.md#use-a-shared-library) looks for it in the store of this machine.
-- **Libraries written with `mud` are for `mud`.** A `mud.toml` library installs nothing that a plain CMake project could use.
+- **No packages and no installers.** [`mud install`](new-project.md#install-what-you-built) fills a folder; it makes no archive, `.deb`, app bundle or installer, signs nothing, and has no way to uninstall.
+- **Not all that a program needs is installed.** Assets need an `install()` in `build.cmake`. Libraries of the machine, the licences of the libraries inside a program, and the files that a shared library looks for beside itself, such as Qt's plug-ins, are not copied.
+- **An installed library links all of its `[dependencies]` for its users**, also those that its headers do not use. Libraries go into `lib`, never `lib64`.
+- **A path of your machine can be inside a program**: where your code uses `__FILE__`, and in the debug information of `--profile dev`.
 - **No CMake presets.** `mud` does not apply the configure presets of a CMake project.
 - **Workspaces take `mud.toml` packages only.** A project with its own `CMakeLists.txt` cannot be a member.
 

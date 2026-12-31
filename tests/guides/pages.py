@@ -184,6 +184,16 @@ def new_project(guide):
             guide.expect("mud run")
             if not WINDOWS:
                 guide.told('grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake', has="glslang::glslang-standalone")
+        elif block.heading == "Install what you built" and block.lang == "mud":
+            guide.new("mud new hello")
+            guide.write("LICENSE", "do as you like\n")
+            guide.expect("mud install --prefix out", has=["Installing bin/hello", "Installing share/licenses/ (1 file)"])
+        elif block.heading == "Install what you built":
+            guide.write("assets/logo.txt", "logo\n")
+            guide.write("build.cmake")
+            guide.expect("mud install --prefix out", has="share/hello/ (1 file)")
+        elif block.heading == "A library for people who do not use `mud`":
+            guide.leave("a project that mud does not build: tests/e2e/test_install.py builds it")
         elif block.heading == "Editor setup":
             guide.leave("a setting of VS Code: tests/first_hour/week.py asks clangd")
         elif block.heading == "Settings for `build.cmake`":

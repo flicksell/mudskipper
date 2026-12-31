@@ -203,6 +203,59 @@ To give `build.cmake` a setting from `mud.toml`, use `[cmake] options`:
 options = { LARGE_PLANET_KM = 25000 }
 ```
 
+## Install what you built
+
+```mud
+$ mud install --prefix /opt/hello
+ Configuring hello v0.1.0 (release)
+    Building hello v0.1.0 (release)
+[1/2] Building CXX object src/main.cpp.o
+[2/2] Linking CXX executable bin/hello
+    Finished release in 1.32s, isolated
+  Installing `hello` in /opt/hello
+  Installing bin/hello
+  Installing share/licenses/ (1 file)
+```
+
+`mud install` builds the `release` profile and puts the result into the folder you name. Nobody needs `mud` to use what is there, and you can move the folder or copy it to another machine with the same system.
+
+| What | Where in the folder |
+|---|---|
+| Programs | `bin/` |
+| The library | `lib/`; on Windows a DLL is in `bin/` |
+| Its headers, those in `include/` | `include/` |
+| What CMake and pkg-config need to find it | `lib/cmake/<name>/`, `lib/pkgconfig/` |
+| `LICENSE`, `COPYING`, `NOTICE` and the like from the project's folder | `share/licenses/<name>/` |
+
+A [shared library](dependencies.md#use-a-shared-library) that `mud` built for a program goes along, and the program finds it there. Tests are not installed.
+
+To install more, use CMake's own `install()` in `build.cmake`. These run after `mud`'s:
+
+```cmake
+install(DIRECTORY "${MUD_PROJECT_DIR}/assets" DESTINATION share/hello)
+```
+
+### A library for people who do not use `mud`
+
+An installed library is an ordinary CMake package:
+
+```cmake
+find_package(calc 0.1 REQUIRED)
+target_link_libraries(app PRIVATE calc::calc)
+```
+
+They configure with `-DCMAKE_PREFIX_PATH=<the folder>`. Without CMake, `pkg-config --cflags --libs calc` gives the flags when `PKG_CONFIG_PATH` has the folder's `lib/pkgconfig`.
+
+- **Libraries that yours uses** are not in the folder. The package looks for them on the user's machine, and says which one is missing.
+- **Debug and release** fit into one folder: run `mud install` twice, once with `--profile dev`. The debug library has a `d` at the end of its name. With Visual C++ your users need both.
+- **A library that `build.cmake` adds** and yours links has to be installed with it: `install(TARGETS helper EXPORT calcTargets ARCHIVE DESTINATION lib)`.
+
+### Make a package from it
+
+Set `DESTDIR` to write everything below another folder, as the tools for Linux packages expect: `DESTDIR=stage mud install --prefix /usr`. To install into a folder that only an administrator may write to, do that and copy the result, instead of running `mud` as root.
+
+There is no command to uninstall. The files are listed in `.mud/build/release/install_manifest.txt`; a folder of its own can simply be deleted.
+
 ## Version control
 
 Commit `mud.toml`, `mud.lock` and your sources. Do not commit `.mud/`: `mud` refuses to use one that git tracks. `mud clean` deletes it, with `compile_commands.json`; the libraries in the store stay.

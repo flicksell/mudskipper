@@ -210,7 +210,7 @@ The program starts as before: with `mud run`, in tests, and by hand from the bui
 - **Linux and macOS:** the program knows the library's folder in the store.
 - **Windows:** `mud` copies the DLLs beside your programs.
 
-To take such a program to another machine, take the library along. On Windows, copy the program's folder. On Linux and macOS, put the library beside the program and change where it looks, with `patchelf --set-rpath '$ORIGIN'` or `install_name_tool`.
+To take such a program to another machine, use [`mud install`](new-project.md#install-what-you-built): it copies the library along and has the program look for it there.
 
 Not every library can be a shared one:
 
