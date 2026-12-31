@@ -45,6 +45,11 @@ std::string prebuilt_variable(std::string_view name);
 inline constexpr std::string_view machine_library_prefix = "MUD_FOUND_";
 // The file that finds these libraries, beside mud-deps.cmake.
 inline constexpr std::string_view machine_file = "mud-machine.cmake";
+// Beside the generated CMakeLists.txt of a package with a script: what compiles a source once that
+// build.cmake adds too. It writes the second file in the folder of the package's build, one source a
+// line, relative to the package.
+inline constexpr std::string_view sources_file = "mud-sources.cmake";
+inline constexpr std::string_view twice_file = "mud-sources-twice.txt";
 
 // What the project's dependencies export. Filled by driver from deps' LinkPlan, field for field.
 struct DependencyLinks {

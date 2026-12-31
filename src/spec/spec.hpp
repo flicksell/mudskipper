@@ -130,7 +130,7 @@ struct SourcesRecipe {
   // folder itself when it has none.
   std::vector<std::string> include;
   std::vector<std::string> headers; // globs; empty = every header under `include`
-  std::map<std::string, SourcesPart> platform; // "linux" | "macos" | "windows"
+  std::map<std::string, SourcesPart> platform; // by one of system_words
   std::map<std::string, SourcesLibrary> libraries; // by library name, as written
   std::vector<std::string> deps; // packages it is built against and links, by mud name
 
@@ -246,9 +246,10 @@ private:
   std::string target_;
 };
 
-// The settings that apply on `system`: its table in `systems` (when there is one) laid over
-// `top`, and then the `[sources.<system>]` part of a `sources` recipe added to the recipe's own
-// lists, the other systems' parts dropped. So the result holds nothing of another system.
+// The settings that apply on `system`: the `unix` table in `systems` laid over `top` where it means
+// the system, then the system's own, and then the `[sources.<system>]` parts of a `sources` recipe,
+// `unix` first, added to the recipe's own lists. The other systems' are dropped, so the result holds
+// nothing of another system. `system` may be "unix", for one that has no name here.
 Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
                             std::string_view system);
 
@@ -264,7 +265,7 @@ std::string_view define_problem(std::string_view define);
 // The rules of backends.md, "The setting", on one entry's settings (as written, or merged):
 // a known `build`, the recipe it needs and no other, no `vendor` with `commands` and no `options` but
 // `shared_option`, which an index entry (`in_index`) may not have either, nor a `links` that is no
-// plain library: mud 0.1.1 refuses an index with one (index.md, "How the format grows"),
+// plain library, nor a part for `unix`: mud 0.1.1 refuses an index with one (index.md, "How the format grows"),
 // globs and folders that stay inside the source folder, placeholders that exist, and a `subdir`
 // that check_subdir accepts. Returns what is wrong, or an empty string.
 std::string check_build_settings(const Settings& settings, bool in_index = false);

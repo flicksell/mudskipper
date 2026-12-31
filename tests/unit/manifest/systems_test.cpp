@@ -2,6 +2,7 @@
 // for one system", "System libraries", "Dependencies of some systems").
 #include "doctest/doctest.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -89,6 +90,12 @@ TEST_CASE("manifest: a table for one system adds to the table it is in") {
   CHECK(parse_on("android", every_table).links == Strings{"Threads"});
 }
 
+TEST_CASE("manifest: a system's own table comes after unix, wherever it is written") {
+  const mud::Manifest m = parse_on("macos", "[build.macos]\nflags = [\"-b\"]\n"
+                                            "[build.unix]\nflags = [\"-a\"]\n");
+  CHECK(m.flags == Strings{"-a", "-b"});
+}
+
 TEST_CASE("manifest: the sources of every system are kept, and [lib] sources as they are") {
   for (const char* system : {"windows", "macos", "linux"}) {
     const mud::Manifest m = parse_on(system, every_table);
@@ -165,9 +172,59 @@ TEST_CASE("manifest: a dependency's systems") {
             "has no meaning in [overrides]"));
   CHECK(has(wrong("[dependencies.dbus.linux]\nsystems = [\"linux\"]\n").message,
             "unknown key `dependencies.dbus.linux.systems`"));
-  error = wrong("[dependencies.dbus.unix]\ntrim = false\n");
-  CHECK(has(error.message, "unknown key `dependencies.dbus.unix`"));
-  CHECK(error.help == "write the settings in `linux` and in `macos`");
+}
+
+TEST_CASE("manifest: unix in a dependency's settings is every system but Windows") {
+  const std::string text = R"(
+[dependencies.curl]
+options = { A = "top", B = "top", C = "top" }
+[dependencies.curl.linux]
+options = { C = "linux" }
+[dependencies.curl.unix]
+options = { B = "unix", C = "unix" }
+[dependencies.ini]
+git = "https://example.com/ini"
+build = "sources"
+[dependencies.ini.sources]
+files = ["ini.c"]
+[dependencies.ini.sources.unix]
+defines = ["POSIX"]
+[dependencies.ini.sources.linux]
+links = ["m"]
+[dependencies.gtk]
+from-machine = true
+[dependencies.gtk.unix]
+pkg-config = ["gtk4"]
+[dependencies.gtk.macos]
+pkg-config = ["gtk4-quartz"]
+)";
+  const auto options = [&](const char* system) {
+    return parse_on(system, text).dependencies[0].settings.options;
+  };
+  using Options = std::map<std::string, std::string>;
+  CHECK(options("windows") == Options{{"A", "top"}, {"B", "top"}, {"C", "top"}});
+  CHECK(options("macos") == Options{{"A", "top"}, {"B", "unix"}, {"C", "unix"}});
+  // The system's own word wins, wherever it is written.
+  CHECK(options("linux") == Options{{"A", "top"}, {"B", "unix"}, {"C", "linux"}});
+  CHECK(options("android") == Options{{"A", "top"}, {"B", "unix"}, {"C", "unix"}});
+
+  const auto recipe = [&](const char* system) {
+    return parse_on(system, text).dependencies[1].settings.sources->all;
+  };
+  CHECK(recipe("windows").defines.empty());
+  CHECK(recipe("linux").defines == Strings{"POSIX"});
+  CHECK(recipe("linux").links == Strings{"m"});
+  CHECK(recipe("android").defines == Strings{"POSIX"});
+
+  CHECK(parse_on("windows", text).unbuilt[0].only_on == Strings{"unix", "macos"});
+  CHECK(parse_on("linux", text).unbuilt[0].pkg_config == Strings{"gtk4"});
+  CHECK(parse_on("macos", text).unbuilt[0].pkg_config == Strings{"gtk4-quartz"});
+  CHECK(parse_on("android", text).unbuilt[0].pkg_config == Strings{"gtk4"});
+
+  // Checked on every system.
+  CHECK(has(message(package + "[dependencies.a.unix]\nfind = [\"A\"]\n"), "`dependencies.a.unix.find`"));
+  CHECK(has(message(package + "[dependencies.a]\ngit = \"https://e.com/a\"\n[dependencies.a.unix]\n"
+                              "build = \"sources\"\n"), "on unix: `build = \"sources\"` needs"));
 }
 
 TEST_CASE("manifest: a build leaves out what is for other systems and profiles") {

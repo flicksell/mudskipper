@@ -65,7 +65,7 @@ void check_golden(const std::string& name, const Package& package) {
   const auto path =
       std::filesystem::path(MUD_TEST_DATA_DIR) / "golden" / name / "expected" / "CMakeLists.txt";
   const mud::Generated generated = mud::generate(package);
-  REQUIRE(generated.files.size() == 1);
+  REQUIRE(generated.files.size() == (package.script ? 2 : 1)); // src/gen/mud-sources.cmake
   const std::string& actual = generated.files.at("CMakeLists.txt");
 
   if (std::getenv("MUD_UPDATE_GOLDEN") != nullptr) {

@@ -461,7 +461,7 @@ withdrawn = "it writes past the end of its buffer: https://example.com/greet/iss
 
 ## Settings by system
 
-An index entry, and a manifest dependency entry ([manifest.md](manifest.md)), may have the tables `[linux]`, `[macos]` and `[windows]`. Each holds settings with the keys, types and rules they have at the top level; they are read by the same code.
+An index entry, and a manifest dependency entry ([manifest.md](manifest.md)), may have the tables `[linux]`, `[macos]` and `[windows]`. A manifest entry may also have `[unix]`, for every system but Windows, laid over the entry before the system's own; an index entry may not yet, since mud 0.1.1 refuses it. Each holds settings with the keys, types and rules they have at the top level; they are read by the same code.
 
 ```toml
 [options]

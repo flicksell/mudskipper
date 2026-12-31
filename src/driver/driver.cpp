@@ -3065,13 +3065,37 @@ bool ninja_configured(const fs::path& build_dir) {
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
-// For a link of a project with Objective-C that fails: a file that the project's script adds, as it
-// had to up to mud 0.1.1, and mud too; a framework that is not linked; or a file under src/ that no
-// target has and the script does not name. Else empty.
+// Names the sources that build.cmake adds although a target has them, which the last configure
+// compiles once (gen.hpp, twice_file).
+void warn_sources_twice(const Project& project, const fs::path& build_dir) {
+  const auto warn = [](const fs::path& dir, const std::string& member, const std::string& script) {
+    std::string files;
+    const std::string text = read_file(dir / twice_file).value_or("");
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      std::string name = text.substr(at, end - at);
+      if (name.ends_with('\r')) name.pop_back();
+      if (!name.empty()) files += (files.empty() ? "" : ", ") + ticked(name);
+      at = end + 1;
+    }
+    if (!files.empty()) {
+      warning(member + script + " adds " + files + ", which " + std::string(names::tool) +
+              " compiles without it: remove that from " + script);
+    }
+  };
+  if (project.package.script) warn(build_dir, "", *project.package.script);
+  for (const Package& member : project.members) {
+    if (member.script) {
+      warn(build_dir / member_part(member.manifest.name), member.manifest.name + ": ", *member.script);
+    }
+  }
+}
+
+// For a link of a project with Objective-C that fails: a framework that is not linked, or a file
+// under src/ that no target has and the script does not name. Else empty.
 std::string left_out_source_help(std::string_view output, const fs::path& project_root,
                                  const Package& package) {
-  const bool twice = output.find("duplicate symbol") != std::string_view::npos;
-  if (!twice && output.find("Undefined symbols") == std::string_view::npos &&
+  if (output.find("Undefined symbols") == std::string_view::npos &&
       output.find("undefined reference") == std::string_view::npos &&
       output.find("undefined symbol") == std::string_view::npos) {
     return {};
@@ -3096,11 +3120,8 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
     if (!file.starts_with("src/") || (kind != SourceKind::objc && kind != SourceKind::objcxx)) {
       continue;
     }
-    const bool in_script = script.find(fs::path(file).filename().string()) != std::string::npos;
-    if (twice && in_script && compiled.contains(file)) {
-      return ticked(file) + " is compiled without being named: remove it from " + *package.script;
-    }
-    if (!twice && !in_script && !compiled.contains(file)) {
+    if (!compiled.contains(file) &&
+        script.find(fs::path(file).filename().string()) == std::string::npos) {
       return ticked(file) + " is not compiled" +
              (compiled_on(kind, target_system())
                   ? ": add it to `sources` in " + std::string(names::manifest)
@@ -4026,6 +4047,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   // anything.
   const std::string configure = configure_id(build_dir, hook_dir);
   const bool unseen = !current || state.seen[profile_name] != configure;
+  if (unseen) {
+    warn_sources_twice(project, build_dir);
+  }
   bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
   if (unseen && has_requests(hook_dir)) {
     std::set<std::string> made;

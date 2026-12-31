@@ -768,6 +768,10 @@ TEST_CASE("links of a recipe: what mud.toml takes and the index does not yet") {
   }
   settings.sources->all.links = {"ws2_32", "GL"};
   CHECK(mud::check_build_settings(settings, true).empty());
+  settings.sources->platform["unix"].files = {"b.c"};
+  CHECK(mud::check_build_settings(settings).empty());
+  CHECK(mud::check_build_settings(settings, true).find("`sources.unix` cannot be used in the index yet") !=
+        std::string::npos);
   settings.sources->all.links = {"a::b"};
   CHECK(mud::check_build_settings(settings).find("is not the name of a library") !=
         std::string::npos);

@@ -88,7 +88,10 @@ foreach(_mud_target IN LISTS MUD_TARGETS)
   endif()
 endforeach()
 
+include("${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake")
+_mud_note_sources()
 include("${MUD_PROJECT_DIR}/build.cmake")
+_mud_keep_one()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

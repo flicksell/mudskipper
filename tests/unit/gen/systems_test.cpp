@@ -105,7 +105,14 @@ TEST_CASE("gen: the languages of Objective-C and of assembly") {
   const std::vector<std::string> files = {"src/a.m", "src/b.mm", "src/c.S", "src/d.asm", "src/main.cpp"};
   CHECK(contains(text_on("macos", "", files),
                  " LANGUAGES CXX C)\nenable_language(OBJC)\nenable_language(OBJCXX)\n"
-                 "enable_language(ASM)\n\nset(MUD_PACKAGE_NAME"));
+                 "enable_language(ASM)\n"
+                 "set(CMAKE_OBJC_LINK_LIBRARY_USING_WHOLE_ARCHIVE "
+                 "\"${CMAKE_C_LINK_LIBRARY_USING_WHOLE_ARCHIVE}\")\n"
+                 "set(CMAKE_OBJC_LINK_LIBRARY_USING_WHOLE_ARCHIVE_SUPPORTED TRUE)\n"
+                 "set(CMAKE_OBJCXX_LINK_LIBRARY_USING_WHOLE_ARCHIVE "
+                 "\"${CMAKE_CXX_LINK_LIBRARY_USING_WHOLE_ARCHIVE}\")\n"
+                 "set(CMAKE_OBJCXX_LINK_LIBRARY_USING_WHOLE_ARCHIVE_SUPPORTED TRUE)\n"
+                 "\nset(MUD_PACKAGE_NAME"));
   CHECK(contains(text_on("linux", "", files), " LANGUAGES CXX C)\nenable_language(ASM)\n\nset("));
   CHECK(contains(text_on("windows", "", files),
                  " LANGUAGES CXX)\n"

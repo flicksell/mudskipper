@@ -91,7 +91,10 @@ foreach(_mud_target IN LISTS MUD_TARGETS)
   target_compile_definitions(${_mud_target} PRIVATE "ODD_TEXT=\"say \\\"hi\\\"\; pay \$5 (or so) \\\\ done \${HOME}\"")
 endforeach()
 
+include("${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake")
+_mud_note_sources()
 include("${MUD_PROJECT_DIR}/cmake (extra)/odd;script \$x.cmake")
+_mud_keep_one()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

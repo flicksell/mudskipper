@@ -254,14 +254,106 @@ int main() {
             manifest.write('\n[build.macos]\nlinks = ["-framework Foundation"]\n')
         self.assertOk(self.mud("run", cwd=proj))
 
-        # What the documents of mud 0.1.1 said to write.
-        (proj / "build.cmake").write_text(
-            "enable_language(OBJCXX)\n"
-            'target_sources(bin_app PRIVATE "${MUD_PROJECT_DIR}/src/length.mm")\n', encoding="utf-8")
-        res = self.mud("build", cwd=proj)
-        self.assertFailed(res)
-        self.assertIn("help: `src/length.mm` is compiled without being named: remove it from "
-                      "build.cmake", res.err)
+
+    @unittest.skipUnless(HOST == "macos", "Objective-C is for macOS")
+    def test_programs_and_tests_that_are_objective_c(self):
+        """Each links the library whole, for which CMake has nothing in these languages."""
+        use = ("#import <Foundation/Foundation.h>\n{}int here();\n"
+               "int main() {{ return here() == (int)[@\"four\" length] ? 0 : 1; }}\n")
+        for name, main, library in (("cxx", "mm", "cpp"), ("c", "m", "c"), ("c-main", "c", "m")):
+            with self.subTest(name):
+                body = use.format("") if main != "c" else "int here(void);\nint main(void) { return here() - 4; }\n"
+                proj = self.make_project(name, {
+                    "mud.toml": PACKAGE + '\n[build.macos]\nlinks = ["-framework Foundation"]\n',
+                    f"src/main.{main}": body, f"tests/gui.{main}": body,
+                    f"src/here.{library}": "int here() { return 4; }\n"})
+                self.assertOk(self.mud("run", cwd=proj))
+                self.assertOk(self.mud("test", cwd=proj))
+
+    @unittest.skipUnless(HOST == "macos", "Objective-C is for macOS")
+    def test_a_program_that_build_cmake_makes_of_an_objective_c_file(self):
+        """src/main.mm and tests/gui.mm were in no target of 0.1.1's, and are the script's alone."""
+        code = "#import <Cocoa/Cocoa.h>\nint main() { return NSApp == nil ? 0 : 1; }\n"
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE, "src/here.cpp": say("here"), "src/main.mm": code, "tests/gui.mm": code,
+            "tests/plain.cpp": "int main() {}\n",
+            "build.cmake": "enable_language(OBJCXX)\n"
+                           'add_executable(viewer "${MUD_PROJECT_DIR}/src/main.mm")\n'
+                           'add_executable(shown "${MUD_PROJECT_DIR}/tests/gui.mm")\n'
+                           'target_link_libraries(viewer PRIVATE "-framework Cocoa")\n'
+                           'target_link_libraries(shown PRIVATE "-framework Cocoa")\n'
+                           "add_test(NAME shown COMMAND shown)\n"})
+        res = self.mud("test", cwd=proj)
+        self.assertOk(res)
+        self.assertIn("build.cmake adds `src/main.mm`, `tests/gui.mm`, which mud compiles without it", res.err)
+        self.assertTrue((proj / ".mud/build/dev/bin/viewer").exists())
+
+    @unittest.skipUnless(HOST == "macos", "Objective-C is for macOS")
+    def test_a_project_of_0_1_1_that_adds_its_objective_c_itself(self):
+        """As the documents of 0.1.1 said to: the framework is the program's, and the test, which
+        links the whole library, has neither."""
+        script = ("enable_language(OBJCXX)\n"
+                  'target_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")\n'
+                  'target_link_libraries(bin_viewer PRIVATE "-framework Cocoa")\n')
+        files = {
+            "mud.toml": PACKAGE.replace("app", "viewer"), "build.cmake": script,
+            "src/main.cpp": "int window();\nint main() { return window(); }\n",
+            "src/window.mm": "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n",
+            "tests/plain.cpp": "int main() {}\n"}
+        for more in ({}, {"src/other.cpp": say("other")}):  # with and without another file of the library
+            with self.subTest(more=bool(more)):
+                proj = self.make_project("viewer" + "-more" * bool(more), {**files, **more})
+                self.twice(proj, "src/window.mm", "run")
+                self.assertOk(self.mud("test", cwd=proj))
+                # And once the line is gone, with the framework in mud.toml.
+                (proj / "build.cmake").unlink()
+                with open(proj / "mud.toml", "a", encoding="utf-8") as manifest:
+                    manifest.write('\n[build.macos]\nlinks = ["-framework Cocoa"]\n')
+                res = self.mud("run", cwd=proj)
+                self.assertOk(res)
+                self.assertNotIn("warning", res.err)
+
+    def twice(self, proj, file, command, out=None):
+        res = self.mud(command, cwd=proj)
+        self.assertOk(res)
+        if out is not None:
+            self.assertEqual(res.out, out)
+        said = (f"warning: build.cmake adds `{file}`, which mud compiles without it: remove that from "
+                "build.cmake\n")
+        self.assertEqual(res.err.count("warning"), 1, msg=repr(res))
+        self.assertIn(said, res.err)
+        again = self.mud("build", cwd=proj)  # said once for each configure
+        self.assertOk(again)
+        self.assertNotIn("warning", again.err)
+
+    def test_a_file_that_build_cmake_adds_too_is_compiled_once(self):
+        kind = {"windows": "app.rc", "macos": "kind.m", "linux": "kind.S"}[HOST]
+        text = {"windows": '1 VERSIONINFO\nFILEVERSION 1,0,0,0\nBEGIN\nEND\n', "macos": "int kind;\n",
+                "linux": ".globl kind\nkind:\n.section .note.GNU-stack,\"\",%progbits\n"}[HOST]
+        language = {"windows": "RC", "macos": "OBJC", "linux": "ASM"}[HOST]
+        files = {"mud.toml": PACKAGE, "src/main.cpp": main_of("here"), "src/here.cpp": say("here"),
+                 "src/" + kind: text}
+        for name, script, file in (
+                ("the-program", "target_sources(bin_app PRIVATE \"${MUD_PROJECT_DIR}/src/%s\")\n" % kind, kind),
+                ("the-library", "target_sources(app PRIVATE \"${MUD_PROJECT_DIR}/src/here.cpp\")\n", "here.cpp"),
+                ("its-own", "add_library(own OBJECT \"${MUD_PROJECT_DIR}/src/%s\")\n"
+                            "target_sources(bin_app PRIVATE $<TARGET_OBJECTS:own>)\n" % kind, kind)):
+            with self.subTest(name):
+                proj = self.make_project(name, {**files, "build.cmake": f"enable_language({language})\n{script}"})
+                self.twice(proj, "src/" + file, "run", "here\n")
+
+    def test_a_member_and_an_edit_of_build_cmake_are_told_too(self):
+        root = self.make_project("space", {
+            "mud.toml": '[workspace]\nmembers = ["one"]\n', "one/mud.toml": PACKAGE.replace("app", "one"),
+            "one/src/here.cpp": say("here"), "one/src/main.cpp": main_of("here"),
+            "one/build.cmake": "# nothing yet\n"})
+        self.assertNotIn("warning", self.mud("build", cwd=root).err)
+        (root / "one/build.cmake").write_text(
+            'target_sources(one PRIVATE "${MUD_PROJECT_DIR}/src/here.cpp")\n', encoding="utf-8")
+        res = self.mud("build", cwd=root)
+        self.assertOk(res)
+        self.assertIn("warning: one: build.cmake adds `src/here.cpp`, which mud compiles without it",
+                      res.err, msg=repr(res))
 
 
 class Flags(MudTestCase):

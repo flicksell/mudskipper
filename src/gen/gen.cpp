@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -231,6 +232,15 @@ std::string more_languages_text(const MoreLanguages& more, bool cxx) {
   for (const auto& [used, language] : {std::pair{more.objc, "OBJC"}, std::pair{more.objcxx, "OBJCXX"},
                                        std::pair{more.assembly, "ASM"}}) {
     if (used) out += "enable_language(" + std::string(language) + ")\n";
+  }
+  // CMake knows how to link a library whole for C and C++ only, and a program is linked in the
+  // language of its own files.
+  for (const auto& [used, language, as] :
+       {std::tuple{more.objc, "OBJC", "C"}, std::tuple{more.objcxx, "OBJCXX", "CXX"}}) {
+    if (!used) continue;
+    const std::string feature = "_LINK_LIBRARY_USING_WHOLE_ARCHIVE";
+    out += "set(CMAKE_" + std::string(language) + feature + " \"${CMAKE_" + as + feature + "}\")\n";
+    out += "set(CMAKE_" + std::string(language) + feature + "_SUPPORTED TRUE)\n";
   }
   if (more.masm) {
     out += "if(MSVC AND CMAKE_" + std::string(cxx ? "CXX" : "C") +
@@ -621,8 +631,13 @@ std::string wrapped_text(const Package& package, const Shape& shape, std::string
     out += settings_text(package, shape, enable_cxx, standard);
   }
   if (package.script) {
-    out += "\ncmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/" +
-           cmake_escaped(*package.script) + "\")\n";
+    const std::string include = "cmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/" +
+                                cmake_escaped(*package.script) + "\")\n";
+    out += shape.targets.empty()
+               ? '\n' + include
+               : "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/" + std::string(sources_file) + "\")\n" +
+                     "cmake_language(DEFER CALL _mud_note_sources)\n" + include +
+                     "cmake_language(DEFER CALL _mud_keep_one)\n";
   }
   return out;
 }
@@ -675,6 +690,18 @@ std::string script_text(const Package& package) {
   return package.script
              ? "\ninclude(\"${MUD_PROJECT_DIR}/" + cmake_escaped(*package.script) + "\")\n"
              : std::string();
+}
+
+// The same between the two halves of `sources_file`, which is in `folder`.
+std::string watched_script_text(const Package& package, const std::string& folder) {
+  if (!package.script) return {};
+  return "\ninclude(\"" + folder + "/" + std::string(sources_file) + "\")\n_mud_note_sources()\n" +
+         script_text(package).substr(1) + "_mud_keep_one()\n";
+}
+
+void add_sources_file(Generated& generated) {
+  generated.files[std::string(sources_file)] =
+      header_line() + std::string(embedded_file("src/gen/mud-sources.cmake").value_or(""));
 }
 
 // CMake names the object of a source outside its folder, as every source here is, by the source's
@@ -774,7 +801,9 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += ")\n";
   }
 
-  return out + script_text(package) + (installable ? std::string() : object_names);
+  // A dependency has none of the programs that such a file is mostly added to, and nobody to tell.
+  return out + (installable ? script_text(package)
+                            : watched_script_text(package, "${CMAKE_CURRENT_LIST_DIR}") + object_names);
 }
 
 Shape member_shape(const GeneratedMember& member) {
@@ -798,7 +827,7 @@ std::string member_text(const GeneratedMember& member, bool each_profile) {
   }
   out += targets_text(member.package, shape, Form::member);
   out += settings_text(member.package, shape, shape.needs_cxx(member.package.script.has_value()), "");
-  return out + script_text(member.package) + object_names;
+  return out + watched_script_text(member.package, "${CMAKE_SOURCE_DIR}") + object_names;
 }
 
 // <name>-config.cmake: the package's dependencies, looked up as its own build looked them up,
@@ -1021,6 +1050,9 @@ Generated generate(const Package& package, const DependencyLinks& links,
     generated.files[by_profile(links.profile, std::string(deps_file))] = deps_text(links);
     add_machine_file(generated, links);
   }
+  if (package.script && !(is_wrapped(package) && shape.targets.empty())) {
+    add_sources_file(generated);
+  }
   if (is_wrapped(package)) {
     generated.files[std::string(wrapped_file)] = wrapped_text(package, shape, work_dir);
     return generated;
@@ -1059,6 +1091,7 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     more.add(shape.more);
     std::ranges::copy(links_of(shape, member.package.manifest), std::back_inserter(system_links));
     tests = tests || !member.package.tests.empty() || member.package.script;
+    if (script) add_sources_file(generated);
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
                (member.dir == "." ? "" : "/" + cmake_escaped(member.dir)) + "\")\n";

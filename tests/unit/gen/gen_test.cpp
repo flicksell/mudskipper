@@ -178,7 +178,8 @@ TEST_CASE("a workspace: one project(), and a part for each member") {
   const mud::Generated generated =
       mud::generate_workspace({lib, {".", app, {"hdr::hdr"}, {"check::check"}}},
                               {{{"fmt"}}, {}, {}});
-  REQUIRE(generated.files.size() == 4);
+  REQUIRE(generated.files.size() == 5);
+  CHECK(generated.files.contains("mud-sources.cmake"));
 
   const std::string& root = generated.files.at("CMakeLists.txt");
   CHECK(contains(root, "project(workspace LANGUAGES CXX C)\n"));

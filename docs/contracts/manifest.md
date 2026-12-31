@@ -102,7 +102,7 @@ sources = ["src/*-posix.cc"]
 `[build]`, `[lib]`, `[[bin]]` and `[[test]]` take a table for each of `windows`, `macos`, `linux` and `unix`, which is every system but Windows. mud 0.1.1 and older refuse them, as they do `links`, `flags`, and `defines` in `[[bin]]`.
 
 - **What it may hold** is the lists of the table it is in: `defines`, `links` and `flags` in `[build]`; `sources`, `defines` and `links` in the others. Everything else is the same on every system. Another key is an error.
-- **It adds** to the lists of its table, after them. On macOS both `macos` and `unix` do, in that order. (A dependency's table for one system is laid over the entry instead: its keys are settings, not lists of a project's code.) `[lib.windows] sources` adds to the default sources when `[lib]` has none of its own.
+- **It adds** to the lists of its table, after them. On macOS both `unix` and `macos` do, in that order wherever they are written, so that the system itself has the last word. (A dependency's table for one system is laid over the entry instead: its keys are settings, not lists of a project's code.) `[lib.windows] sources` adds to the default sources when `[lib]` has none of its own.
 - **A source file that it names belongs to that system.** On a system that no table naming the file is for, the file is in no target, whatever other pattern matches it. The `main` of a `[[bin]]` or `[[test]]` is always its own.
 - **Every table is checked on every system**: its keys, its definitions, and that each pattern matches a file. So a mistake in `[lib.windows]` does not wait for somebody with Windows.
 - **The system** is the one built for, which a toolchain file may name ([toolchain.md](toolchain.md)). One without a table of its own (Android, the web) has those of `unix`.
@@ -184,7 +184,7 @@ near   = { path = "../near" }                                  # a folder on thi
 | `features`, `default-features` | | *Reserved* (M3) |
 | `profiles` | array of strings | The profiles the project has this dependency in: `"dev"`, `"release"`. Default: every one. Not a setting of the library, so not a key of an index entry. See [Dependencies of some profiles](#dependencies-of-some-profiles) |
 | `systems` | array of strings | The systems the project has it on: `"windows"`, `"macos"`, `"linux"`, `"unix"`. Default: every one. As `profiles` in all else. See [Dependencies of some systems](#dependencies-of-some-systems) |
-| `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find`, `profiles` and `systems` (and no source or version). See [index.md](index.md), "Settings by system" |
+| `windows`, `macos`, `linux`, `unix` | table | Settings on that system only (`unix`: on every system but Windows; the system's own table is laid over it), laid over the entry's others there: any key of this table but `find`, `profiles` and `systems` (and no source or version). See [index.md](index.md), "Settings by system" |
 
 ```toml
 [dependencies.curl]
@@ -227,7 +227,7 @@ fmod    = { path = "vendor/fmod", libs = ["lib/libfmod.so"] }             # preb
 | `libs` | `path` | Files, relative to `path`: `.a`, `.so` (also `.so.<n>`), `.dylib`, `.tbd`, `.lib`, `.dll`, and `.framework` folders. A `.dll` is put beside the programs, everything else is linked |
 | `debug-libs` | `path` | The same, in the `dev` profile, in place of `libs`. Default: `libs` |
 | `include` | `path` | Header folders, relative to `path`. Default: `include`, when there is one |
-| `linux`, `macos`, `windows` | both | A table with any of these keys but `find` and `find-variables`, laid over the others on that system |
+| `windows`, `macos`, `linux`, `unix` | both | A table with any of these keys but `find` and `find-variables`, laid over the others on that system |
 
 - `profiles` and `systems` are as for any dependency ([below](#dependencies-of-some-profiles)): a build that is not in one leaves the library out. The rules on one source hold in every profile all the same. On a system that `systems` leaves out they do not, as for an entry whose tables are all for other systems.
 - A library that is part of the system (`ws2_32`, a framework) needs no entry: `links` names it ([System libraries](#system-libraries)).

@@ -667,7 +667,8 @@ void read_code(const Section& table, const CodeLists& lists) {
     if (lists.flags != nullptr) add(lists.flags, from.flags("flags"));
   };
   read(table, true);
-  for (const std::string_view system : system_words) {
+  // `unix` first, so that a flag of the system itself has the last word.
+  for (const std::string_view system : {"unix", "windows", "macos", "linux"}) {
     const auto own = table.child(system);
     if (!own) continue;
     if (lists.flags != nullptr) {
@@ -1087,15 +1088,11 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   const auto found = parent.child(dep.name);
   if (!found) return dep;
   const Section& spec = *found;
-  if (spec.has("unix")) {
-    ctx.fail(spec.at("unix"), "unknown key " + spec.name_of("unix") + " in " + spec.header,
-             "write the settings in `linux` and in `macos`");
-  }
   spec.check_keys({"git", "tag", "rev", "branch", "url", "sha256", "version", "options", "targets",
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
                    "build", "deps", "sources", "commands", "submodules", "trim", "path", "linux",
-                   "macos", "windows", "profiles", "systems"},
+                   "macos", "windows", "unix", "profiles", "systems"},
                   {"features", "default-features"});
   dep.only = read_limits(parent, spec, dep.name);
 
@@ -1172,7 +1169,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
 
   dep.settings = read_dep_settings(parent, spec, dep, has_git, has_url, nullptr);
   std::map<std::string, Settings> systems;
-  for (const std::string_view name : system_names) {
+  for (const std::string_view name : system_words) {
     if (const auto table = spec.child(name)) {
       systems[std::string(name)] =
           read_dep_settings(parent, *table, dep, has_git, has_url, &dep.settings, name);
@@ -1189,9 +1186,12 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                "see docs/contracts/backends.md");
     }
   }
-  for (const auto& each : systems) {
-    const std::string& name = each.first;
-    const Settings on = settings_on_system(dep.settings, systems, name);
+  for (const std::string_view word : system_words) {
+    const std::string system(word);
+    // Of the two that may hold there, the one to name.
+    const std::string name = systems.contains(system) || word == "windows" ? system : "unix";
+    if (!systems.contains(name)) continue;
+    const Settings on = settings_on_system(dep.settings, systems, system);
     if (!on.submodules.empty() && has_url) {
       ctx.fail(spec.at(name), spec.name_of(name + ".submodules") + " needs a `git` source");
     } else if (!on.build.empty()) {
@@ -1246,7 +1246,7 @@ bool is_unbuilt(const toml::table& table) {
                                [&](std::string_view key) { return keys.contains(key); });
   };
   return table.contains("from-machine") || has(table) ||
-         std::ranges::any_of(system_names, [&](std::string_view system) {
+         std::ranges::any_of(system_words, [&](std::string_view system) {
            const toml::node* node = table.get(system);
            return node != nullptr && node->is_table() && has(*node->as_table());
          });
@@ -1320,7 +1320,7 @@ void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
     }
     if (!of_system && (name == "from-machine" || name == "path" || name == "profiles" ||
                        name == "systems" ||
-                       std::ranges::find(system_names, name) != std::end(system_names))) {
+                       std::ranges::find(system_words, name) != std::end(system_words))) {
       continue;
     }
     if (of_files || of_machine) {
@@ -1343,7 +1343,8 @@ void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
     }
   }
   spec.check_keys({"from-machine", "path", "find", "find-variables", "components", "targets",
-                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows", "profiles", "systems"},
+                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows", "unix", "profiles",
+                   "systems"},
                   {"features", "default-features"});
   if (ctx.error) return;
 
@@ -1455,16 +1456,18 @@ Unbuilt read_unbuilt(const Section& parent, const toml::key& key) {
   const bool anywhere = placed(top, spec);
   std::vector<std::string> systems;
   bool here = false;
-  for (const std::string_view system : system_names) {
+  Unbuilt unix = top; // what the others but Windows' are laid over
+  for (const std::string_view system : {"unix", "linux", "macos", "windows"}) {
     const auto table = spec.child(system);
     if (!table) continue;
-    Unbuilt on = top;
+    Unbuilt on = system == "windows" ? top : unix;
     read_unbuilt_keys(*table, true, on);
     if (placed(on, *table) || table->has("include")) {
       systems.emplace_back(system);
-      here = here || system == ctx.system;
+      here = here || means_system(system, ctx.system);
     }
-    if (system == ctx.system) out = std::move(on);
+    if (means_system(system, ctx.system)) out = on;
+    if (system == "unix") unix = std::move(on);
   }
   if (!anywhere && !systems.empty() && !here) out.only_on = std::move(systems);
   if (ctx.error || !out.only_on.empty()) return out;

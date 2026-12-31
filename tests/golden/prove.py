@@ -155,6 +155,8 @@ def prove(case, work):
     project = work / case.name
     shutil.copytree(case / "project", project)
     shutil.copytree(case / "expected", project / ".mud" / "gen")
+    # The same for every package with a build.cmake, so in no expected/ folder.
+    shutil.copy(GOLDEN.parents[1] / "src" / "gen" / "mud-sources.cmake", project / ".mud" / "gen")
     build = project / ".mud" / "build" / "dev"
 
     lines = []

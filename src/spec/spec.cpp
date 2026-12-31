@@ -159,8 +159,8 @@ std::string check_sources(const SourcesRecipe& recipe) {
     }
   }
   for (const auto& [os, part] : recipe.platform) {
-    if (os != "linux" && os != "macos" && os != "windows") {
-      return "`sources." + os + "` is not a platform: use `linux`, `macos` or `windows`";
+    if (std::ranges::find(system_words, os) == std::end(system_words)) {
+      return "`sources." + os + "` is not a platform: use `windows`, `macos`, `linux` or `unix`";
     }
     if (std::string problem = check_part(part, "`sources." + os); !problem.empty()) {
       return problem.insert(problem.find(':'), "`");
@@ -195,7 +195,11 @@ std::string check_sources(const SourcesRecipe& recipe) {
 
 // An entry of the index is read by mud 0.1.1 too, which takes a platform package for a library of
 // that name and refuses a framework.
-std::string index_links_problem(const SourcesRecipe& recipe) {
+std::string index_recipe_problem(const SourcesRecipe& recipe) {
+  if (recipe.platform.contains("unix")) {
+    return "`sources.unix` cannot be used in the index yet, since mud 0.1.1 does not know it: use "
+           "`linux` and `macos`";
+  }
   std::vector<std::string> links = recipe.all.links;
   for (const auto& each : recipe.platform) {
     links.insert(links.end(), each.second.links.begin(), each.second.links.end());
@@ -348,7 +352,7 @@ std::string check_build_settings(const Settings& settings, bool in_index) {
     if (std::string problem = check_sources(*settings.sources); !problem.empty() || !in_index) {
       return problem;
     }
-    return index_links_problem(*settings.sources);
+    return index_recipe_problem(*settings.sources);
   }
   if (build == "commands") {
     if (!settings.commands) {
@@ -717,12 +721,20 @@ void set_target_system(std::string system) { other_system() = std::move(system);
 
 Settings settings_on_system(const Settings& top, const std::map<std::string, Settings>& systems,
                             std::string_view system) {
-  const auto table = systems.find(std::string(system));
-  Settings settings = table == systems.end() ? top : merge_settings(top, table->second);
+  std::vector<std::string> words;
+  if (means_system("unix", system)) words.emplace_back("unix");
+  if (system != "unix") words.emplace_back(system);
+  Settings settings = top;
+  for (const std::string& word : words) {
+    if (const auto table = systems.find(word); table != systems.end()) {
+      settings = merge_settings(settings, table->second);
+    }
+  }
   if (settings.sources) {
     SourcesRecipe& recipe = *settings.sources;
-    if (const auto part = recipe.platform.find(std::string(system));
-        part != recipe.platform.end()) {
+    for (const std::string& word : words) {
+      const auto part = recipe.platform.find(word);
+      if (part == recipe.platform.end()) continue;
       const auto append = [](std::vector<std::string>& onto, const std::vector<std::string>& from) {
         onto.insert(onto.end(), from.begin(), from.end());
       };

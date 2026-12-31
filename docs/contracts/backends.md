@@ -39,7 +39,7 @@ defines = ["SQLITE_ENABLE_FTS5"]       # public compile definitions, NAME or NAM
 links = []                             # system libraries its users link: `m`, `dl`, `ws2_32`
 deps = []                              # packages it is built against and links, by mud name
 
-[sources.linux]                        # optional, also `macos` and `windows`: added on that platform
+[sources.linux]                        # optional, also `macos`, `windows` and, not in the index, `unix`: added there
 links = ["m", "dl", "pthread"]         # `files`, `defines` and `links` only
 
 [sources.libraries.INIReader]          # optional: one more library of the same source, below
