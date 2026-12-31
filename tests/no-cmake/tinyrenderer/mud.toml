@@ -1,8 +1,0 @@
-[package]
-name = "tinyrenderer"
-version = "0.1.0"
-
-[[bin]]
-name = "tinyrenderer"
-main = "main.cpp"
-sources = ["our_gl.cpp", "model.cpp", "tgaimage.cpp"]
