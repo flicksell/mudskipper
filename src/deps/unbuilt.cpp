@@ -246,6 +246,50 @@ Result<std::vector<UnbuiltLink>> unbuilt_links(const Manifest& manifest, const f
   return links;
 }
 
+Result<void> check_one_source(const std::vector<UnbuiltLink>& libraries,
+                              const std::vector<ResolvedPackage>& packages) {
+  std::error_code error;
+  for (const UnbuiltLink& library : libraries) {
+    for (const ResolvedPackage& package : packages) {
+      std::string shared; // the name by which both are known
+      std::vector<std::string> names = package.settings.find;
+      names.push_back(package.name);
+      for (const std::string& find : library.finds) {
+        if (std::ranges::any_of(names, [&](const std::string& name) {
+              return lowered(name) == lowered(find);
+            })) {
+          shared = find;
+        }
+      }
+      for (const std::string& folder : package.meta.pkgconfig_dirs) {
+        for (const std::string& module : library.modules) {
+          if (fs::exists(package.prefix / folder / (module + ".pc"), error)) {
+            shared = module;
+          }
+        }
+      }
+      for (const std::string& name : library.libraries) {
+        for (const char* folder : {"lib", "lib64"}) {
+          if (package.prefix.empty()) break; // built with the project: no file of it is there yet
+          for (const std::string& file : {"lib" + name + ".a", "lib" + name + ".so",
+                                          "lib" + name + ".dylib", name + ".lib"}) {
+            if (fs::exists(package.prefix / folder / file, error)) shared = name;
+          }
+        }
+      }
+      if (shared.empty()) continue;
+      return fail(ticked(library.name) + " is " + ticked(shared) + " of this machine, and this build has " +
+                      ticked(shared) + " of the " + ticked(package.name) + " that " +
+                      std::string(names::tool) + " builds",
+                  "a program has one copy of a library: remove the entry " + ticked(library.name) +
+                      " and " + build_instead(package.name) + ", or take what needs " + package.name +
+                      " from this machine too (`mud tree --why " + package.name + "`)",
+                  exit_usage);
+    }
+  }
+  return {};
+}
+
 std::vector<FoundUnbuilt> read_found_unbuilt(const fs::path& hook_dir) {
   std::vector<FoundUnbuilt> out;
   const std::string text = read_file(hook_dir / "machine.txt").value_or("");

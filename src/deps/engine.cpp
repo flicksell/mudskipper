@@ -4750,6 +4750,9 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
   }
   auto graph = built_dependencies(manifest, request, compiler, tools);
   if (graph) {
+    if (auto checked = check_one_source(*unbuilt, graph->packages); !checked) {
+      return std::unexpected(checked.error());
+    }
     graph->unbuilt = std::move(*unbuilt);
   }
   return graph;

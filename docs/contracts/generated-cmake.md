@@ -146,7 +146,7 @@ mud_prebuilt("fmod" INCLUDE "include" LIBS "lib/libfmod.so")
 - The folder of a prebuilt library is absolute and differs between machines, so it is not in the file: the configure passes `-DMUD_PREBUILT_<name>=<folder>`.
 - For the lookups the hook is told what `[cmake] from-machine`, `pkg-config-from-machine` and `variables-from-machine` would tell it ([interception.md](interception.md), "Left to the machine"): the names of `FIND`, the modules, and the variables `MUD_FOUND_*`, in which the libraries are found.
 - What was found is written to `machine.txt` in the hook folder, a line for each library: its name, whether it is the platform's, its version and its files. What was not found, or gives no target to link, is written to `machine-error.txt`, and the configure stops; `mud` makes its error of that.
-- The files found are in `.mud/state.json` with what each was. When one is changed or gone, the project is configured again from an empty cache.
+- The files found are in `.mud/state.json` with what each was: where its links lead, its size and its time. When one is changed or gone, the project is configured again from an empty cache.
 
 ## Variables available to `build.cmake`
 

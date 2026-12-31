@@ -60,6 +60,20 @@ TEST_CASE("unbuilt: the index says how a library is found") {
   CHECK(has(link.error().help, "`find = [\"...\"]`"));
 }
 
+TEST_CASE("unbuilt: a package of the build does not answer for one of the machine") {
+  mud::ResolvedPackage package;
+  package.name = "openssl";
+  package.settings.find = {"OpenSSL"};
+  mud::UnbuiltLink library{"ssl"};
+  library.finds = {"openSSL"};
+  const auto checked = mud::check_one_source({library}, {package});
+  REQUIRE_FALSE(checked.has_value());
+  CHECK(checked.error().exit_code == mud::exit_usage);
+  CHECK(has(checked.error().message, "`ssl` is `openSSL` of this machine"));
+  library.finds = {"Other"};
+  CHECK(mud::check_one_source({library}, {package}).has_value());
+}
+
 TEST_CASE("unbuilt: whether mud could build it goes by the system") {
   mud::Index index;
   index.entries = {deps_test::index_entry("ffmpeg", "8.0")};

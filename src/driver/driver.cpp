@@ -267,7 +267,7 @@ struct State {
   // What the graph took from this machine -> what that was then (Graph::machine).
   std::map<std::string, std::string> machine;
   // profile -> the files its last configure found of the libraries that mud does not build -> what
-  // each was then: in `machine` too, which the other profile's build replaces.
+  // each was then (file_stamp).
   std::map<std::string, std::map<std::string, std::string>> found_unbuilt;
   // What the last build's compiler was taken from -> what that was then (toolchain_files), and
   // the compiler's and the SDK's versions as they are said (toolchain_text).
@@ -976,7 +976,12 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
     }
     if (!pkgconfig_dirs.empty()) {
       put_first("PKG_CONFIG_PATH", pkgconfig_dirs);
-      // A machine without a pkg-config: mud's reads those folders.
+    }
+    if (!pkgconfig_dirs.empty() ||
+        std::ranges::any_of(manifest.unbuilt, [](const Unbuilt& library) {
+          return !library.pkg_config.empty();
+        })) {
+      // A machine without a pkg-config: mud's reads those folders, and the user's PKG_CONFIG_PATH.
       if (open["PKG_CONFIG"].empty() && machine_pkg_config_program(open).empty()) {
         auto own = own_pkg_config(*home);
         if (!own) {
@@ -1129,6 +1134,32 @@ Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_di
                                  modules->headers.end());
   }
   return {};
+}
+
+// Which file `path` is, by where its links lead, its size and its time; empty when it is gone. Not its
+// content, as machine_identity: some of these are large, each build asks, and no build key has it.
+std::string file_stamp(const fs::path& path) {
+  std::error_code error;
+  const fs::path real = fs::canonical(path, error);
+  if (error) {
+    return {};
+  }
+  std::string stamp = real.generic_string();
+  if (fs::is_regular_file(real, error)) {
+    stamp += " " + std::to_string(fs::file_size(real, error)) + " " +
+             std::to_string(static_cast<long long>(fs::last_write_time(real, error).time_since_epoch().count()));
+  }
+  return stamp;
+}
+
+// Whether each library that mud does not build, and that the last configure of `profile` found, is
+// still what it was.
+bool found_unchanged(const State& state, const std::string& profile) {
+  const auto found = state.found_unbuilt.find(profile);
+  return found == state.found_unbuilt.end() ||
+         std::ranges::all_of(found->second, [](const auto& file) {
+           return file_stamp(file.first) == file.second;
+         });
 }
 
 // Reads the error file written by mud-targets.cmake when the toolchain or hook check fails, and
@@ -2267,13 +2298,6 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   const auto old_prefixes = state.prefixes.find(profile_name);
   const auto old_host = state.host_prefixes.find(profile_name);
   const bool cache_exists = fs::exists(build_dir / "CMakeCache.txt", error);
-  // A library of the machine that the last configure found and that is another one now, or gone.
-  const auto found_before = state.found_unbuilt.find(profile_name);
-  const bool found_changed =
-      found_before != state.found_unbuilt.end() &&
-      std::ranges::any_of(found_before->second, [&](const auto& found) {
-        return machine_identity(found.first, *home) != found.second;
-      });
   const auto old_lists = state.machine_lists.find(profile_name);
   const bool machine_entry_gone =
       old_lists == state.machine_lists.end() ||
@@ -2286,7 +2310,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
        old_prefixes->second != graph_prefixes || state.modules[profile_name] != modules_stamp ||
        (old_host == state.host_prefixes.end() ? !host_prefixes.empty()
                                               : old_host->second != host_prefixes) ||
-       machine_entry_gone || found_changed);
+       machine_entry_gone || !found_unchanged(state, profile_name));
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -2639,9 +2663,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   state.found_unbuilt.erase(profile_name);
   for (const FoundUnbuilt& found : read_found_unbuilt(hook_dir)) {
     for (const std::string& file : found.files) {
-      const std::string identity = machine_identity(file, *home);
-      state.found_unbuilt[profile_name][file] = identity;
-      state.machine[file] = identity; // the next build asks about them first
+      state.found_unbuilt[profile_name][file] = file_stamp(file);
     }
   }
   state.modules[profile_name] = modules_stamp;
@@ -3049,6 +3071,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
                        toolchain_unchanged(state.toolchain) &&
                        machine_unchanged(state, home_dir().value_or(fs::path())) &&
+                       found_unchanged(state, profile_name) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          (open || !foreign_toolchain(build_dir,

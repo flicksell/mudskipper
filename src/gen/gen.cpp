@@ -606,8 +606,9 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     // may be in what is installed.
     for (const Unbuilt& platform : manifest.unbuilt) {
       for (const std::string& name : platform.libs) {
-        out += "\nfind_library(MUD_PLATFORM_LIBRARY NAMES " + cmake_quoted_item(name) +
-               " NO_CACHE REQUIRED)\n";
+        // Only there is a name one of two things.
+        out += "\nif(APPLE)\n  find_library(MUD_PLATFORM_LIBRARY NAMES " + cmake_quoted_item(name) +
+               " NO_CACHE REQUIRED)\nendif()\n";
         out += "if(MUD_PLATFORM_LIBRARY MATCHES \"[.]framework$\")\n";
         out += "  target_link_libraries(" + lib + (shape.header_only ? " INTERFACE" : " PUBLIC") +
                " \"-framework " + cmake_escaped(name) + "\")\n";

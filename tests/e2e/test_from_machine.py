@@ -50,6 +50,9 @@ HEADERS = {
 }
 
 LEAF_CONFIG = """\
+if(TARGET basic-leaf::basic-leaf)
+  return()
+endif()
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 add_library(basic-leaf::basic-leaf STATIC IMPORTED)
 set_target_properties(basic-leaf::basic-leaf PROPERTIES
@@ -59,6 +62,9 @@ set(basic-leaf_VERSION 1.7)
 
 # Two libraries and a component: nothing in it is named after the package.
 KIT_CONFIG = """\
+if(TARGET Kit::widget)
+  return()
+endif()
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 add_library(Kit::widget STATIC IMPORTED)
 set_target_properties(Kit::widget PROPERTIES
@@ -349,6 +355,39 @@ class FromMachine(MudTestCase):
         self.fails(proj, "`basic-mid` needs `basic-leaf`, which mud.toml takes from this machine",
                    "`mud add basic-leaf`", "basic-mid = { from-machine = true }", code=2)
 
+    def test_the_same_library_under_another_name_is_an_error_too(self):
+        for entry in ('leaf = { from-machine = true, find = ["basic-leaf"] }',
+                      'leaf = { from-machine = true, libs = ["basic-leaf"] }'):
+            with self.subTest(entry):
+                proj = self.app(f'basic-mid = "1.0.0"\n{entry}', "basic_leaf.hpp")
+                self.fails(proj, "`leaf` is `basic-leaf` of this machine, and this build has `basic-leaf` "
+                                 "of the `basic-leaf` that mud builds", "remove the entry `leaf`", code=2)
+
+    def test_an_entry_in_an_existing_cmake_project(self):
+        proj = self.app("basic-leaf = { from-machine = true }", "basic_leaf.hpp",
+                        rest='[[bin]]\nname = "app"\nmain = "src/main.cpp"\n[cmake]\nroot = "CMakeLists.txt"\n', files={
+                            # The project's own CMake may look it up as well.
+                            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(own CXX)\n"
+                                              "find_package(basic-leaf REQUIRED)\n"
+                                              "add_executable(own src/main.cpp)\n"
+                                              "target_link_libraries(own PRIVATE basic-leaf::basic-leaf)\n"})
+        for name in ("app", "own"):
+            ran = self.mud("run", "--bin", name if name == "own" else "bin_app", cwd=proj)
+            self.assertOk(ran)
+            self.assertEqual(ran.out, "7\n")
+            self.assertRegex(ran.err, r"Finished dev in [0-9.]+s, isolated but for 1\n")
+
+    def test_remove_and_update(self):
+        proj = self.app("basic-leaf = { from-machine = true }", "basic_leaf.hpp")
+        refused = self.mud("update", "basic-leaf", cwd=proj)
+        self.assertExit(refused, 2)
+        self.assertIn("`basic-leaf` comes from this machine", refused.err)
+        self.assertOk(self.mud("update", cwd=proj))
+        removed = self.mud("remove", "basic-leaf", cwd=proj)
+        self.assertOk(removed)
+        self.assertIn("Removing basic-leaf from dependencies\n", removed.err)
+        self.assertNotIn("basic-leaf", (proj / "mud.toml").read_text("utf-8"))
+
     def test_a_mud_library_may_link_the_platform_and_nothing_else_of_the_machine(self):
         name = {"windows": "ws2_32", "macos": "CoreFoundation", "linux": "m"}[SYSTEM]
         library = {"include/tool.hpp": "#pragma once\nint tool_value();\n",
@@ -444,8 +483,10 @@ environment = ["APP_WORD"]
 find_library(BARE bare REQUIRED)
 find_path(BARE_INCLUDE bare.hpp REQUIRED)
 find_program(TOOL {program} REQUIRED)
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(PIPED REQUIRED IMPORTED_TARGET piped)
+find_package(PkgConfig {"REQUIRED" if shutil.which("pkg-config") else ""})
+if(PkgConfig_FOUND)
+  pkg_check_modules(PIPED REQUIRED IMPORTED_TARGET piped)
+endif()
 if(NOT "$ENV{{APP_WORD}}" STREQUAL "yes" OR NOT "$ENV{{APP_ROOT}}" STREQUAL "here")
   message(FATAL_ERROR "the environment is not the user's")
 endif()
@@ -481,10 +522,12 @@ install(TARGETS bin_app DESTINATION bin)
         self.assertTrue(list((self.tmp / "installed/bin").iterdir()))
 
     def test_an_open_project_still_links_what_its_entries_say(self):
-        proj = self.app('basic-leaf = { from-machine = true }\nbare = { from-machine = true, libs = ["bare"] }',
-                        "basic_leaf.hpp", "bare.hpp", rest='[cmake]\nfrom-machine = ["*"]\n')
-        ran = self.runs(proj, 7, 17, ending=", not isolated")
-        self.assertIn("Using 2 packages from this machine: mud status lists them", ran.err)
+        proj = self.app('basic-leaf = { from-machine = true }\nbare = { from-machine = true, libs = ["bare"] }\n'
+                        'piped = { from-machine = true, pkg-config = ["piped"] }',
+                        "basic_leaf.hpp", "bare.hpp", "piped.hpp", rest='[cmake]\nfrom-machine = ["*"]\n')
+        ran = self.runs(proj, 7, 17, 13, ending=", not isolated")
+        self.assertIn("Using 3 packages from this machine: mud status lists them", ran.err)
+        self.row(proj, "piped")
         self.row(proj, "basic-leaf")
         self.row(proj, "bare")
 

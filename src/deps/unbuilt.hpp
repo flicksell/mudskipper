@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "deps/deps.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
 #include "manifest/manifest.hpp"
@@ -31,6 +32,12 @@ Result<UnbuiltLink> plan_unbuilt(const Unbuilt& library, const Index& index,
 Result<std::vector<UnbuiltLink>> unbuilt_links(const Manifest& manifest,
                                                const std::filesystem::path& project_root,
                                                ProfileName profile);
+
+// An error (exit_usage) when one of `libraries` would be answered by a package of the build, under
+// whatever name mud.toml has it: a program would then have mud's copy where mud.toml says this
+// machine's, or both.
+Result<void> check_one_source(const std::vector<UnbuiltLink>& libraries,
+                              const std::vector<ResolvedPackage>& packages);
 
 // A library that the last configure found.
 struct FoundUnbuilt {

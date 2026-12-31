@@ -210,7 +210,7 @@ from-machine = true
 macos = { libs = ["Metal", "QuartzCore"] }
 ```
 
-An entry that names libraries for some systems only is left out on the others.
+An entry that names libraries for some systems only is left out on the others. What belongs to the system itself, like these, is on every machine that has it and does not count as taken from yours.
 
 ### Prebuilt files
 

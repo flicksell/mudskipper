@@ -165,7 +165,7 @@ fmod    = { path = "vendor/fmod", libs = ["lib/libfmod.so"] }             # preb
 | `targets` | `from-machine` | The CMake targets to link. Default: "Which targets", below |
 | `find-variables` | `from-machine` | As for any dependency: variables set before the lookup |
 | `pkg-config` | `from-machine` | pkg-config modules, all of them |
-| `libs` | `from-machine` | Libraries by name, without `lib` and an ending: `ws2_32`, `Metal`. A framework of the SDK is one |
+| `libs` | `from-machine` | Libraries by name, without `lib` and an ending: `ws2_32`, `Metal`. A framework of the SDK is one. The `include` folder beside the library's `lib` comes with it, where the compiler does not look by itself |
 | `libs` | `path` | Files, relative to `path`: `.a`, `.so` (also `.so.<n>`), `.dylib`, `.tbd`, `.lib`, `.dll`, and `.framework` folders. A `.dll` is put beside the programs, everything else is linked |
 | `debug-libs` | `path` | The same, in the `dev` profile, in place of `libs`. Default: `libs` |
 | `include` | `path` | Header folders, relative to `path`. Default: `include`, when there is one |
@@ -182,9 +182,10 @@ fmod    = { path = "vendor/fmod", libs = ["lib/libfmod.so"] }             # preb
 **One name, one source.** A library of the machine never takes the place of one that `mud` builds, nor the reverse:
 
 - **`mud` builds libraries only against libraries it built.** When one of them requires a package whose entry is `from-machine` or prebuilt, that is an error (exit 2): `` `curl` needs `openssl`, which mud.toml takes from this machine ``. The help names both ways out: have `mud` build `openssl`, or take `curl` from the machine too. An optional lookup of such a package is answered "not found".
+- The same holds under another name. An entry whose CMake package, module or library a package of the build has too (`ssl = { from-machine = true, find = ["OpenSSL"] }` beside a `curl` that `mud` builds with its own `openssl`) is an error (exit 2) once the graph is known.
 - So nothing of such a library is in the store, in `mud.lock` or in any build key: an entry that is added, changed or removed builds no other library again.
 - It cannot be in `[overrides]` (exit 2), which says how `mud` builds a package.
-- A `mud` project that is a dependency cannot have one in `[dependencies]`, unless the project that uses it gives a dependency of that name itself (exit 1): the store holds nothing of the machine. A member of a workspace can: it is built with the project.
+- A `mud` project that is a dependency cannot have one in `[dependencies]`, unless the project that uses it has a dependency of that name that `mud` builds, which then takes its place, or it is a library of the platform by its name (`libs = ["ws2_32"]`), which is passed on by name (exit 1): the store holds nothing of the machine. A member of a workspace can: it is built with the project.
 
 **Which targets.** `targets` when set: each must exist. Else the first of these that the lookup made: the `targets` of the index entry, all of them; with `components`, `<package>::<component>` for each; a target `<X>::<X>` or `<X>`, without regard to case, `<X>` being the entry's name or a name it is found by; the one library target that is so called but for a `lib` in front, a `static` or `shared` behind, and `-`, `_` and `.`, one that says neither first; the only library target. Else an error that lists the targets there are. For a library the index knows by pkg-config modules too, those are asked when CMake finds no package.
 
