@@ -167,7 +167,7 @@ struct Args {
 // name, or one whose name is close.
 std::string meant_command(std::string_view name) {
   constexpr std::pair<std::string_view, std::string_view> elsewhere[] = {
-      {"list", "status"}, {"ls", "status"}, {"install", "add"}, {"uninstall", "remove"},
+      {"list", "status"}, {"ls", "status"}, {"uninstall", "remove"},
       {"upgrade", "update"}, {"create", "new"}};
   for (const auto& [word, command] : elsewhere) {
     if (word == name) {
@@ -985,6 +985,12 @@ Result<int> execute(const Args& args) {
                     command == "index"
                 ? 1
                 : 0;
+  if (command == "install" && !args.positional.empty()) { // what npm and pip call `mud add`
+    return usage_error("unexpected argument " + ticked(args.positional.front()),
+                       "to add a library to the project, run " +
+                           ticked(tool + " add " + args.positional.front()) + "; " +
+                           ticked(tool + " install --prefix <folder>") + " installs what you built");
+  }
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
                        command == "run" ? "arguments for the program go after `--`; --bin names the "

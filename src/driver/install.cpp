@@ -204,7 +204,9 @@ std::vector<std::string> lines_of(const fs::path& file) {
   std::string text = read_file(file).value_or("");
   for (std::size_t at = 0; at < text.size();) {
     const std::size_t end = std::min(text.find('\n', at), text.size());
-    if (end > at) lines.push_back(text.substr(at, end - at));
+    std::string line = text.substr(at, end - at);
+    if (line.ends_with('\r')) line.pop_back(); // CMake writes text as the system does
+    if (!line.empty()) lines.push_back(std::move(line));
     at = end + 1;
   }
   return lines;

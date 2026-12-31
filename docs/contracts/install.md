@@ -121,7 +121,7 @@ The generated rules run first, then the project's, in the order written: a file 
 ## 6. `DESTDIR`, moving, and taking away
 
 - **`DESTDIR`** is CMake's: with it in the environment, everything is written below `$DESTDIR<prefix>`, and nothing that is installed names it.
-- **The tree can be moved.** No installed file names the build folder, the store or the prefix: the CMake package and the `.pc` file go by their own place, and run paths are relative. `tests/e2e/test_install.py` searches every installed file. What a compiler puts into a program is the exception: `__FILE__` in the project's own code, and the debug information of a `dev` install.
+- **The tree can be moved.** No installed file names the build folder, the store or the prefix: the CMake package and the `.pc` file go by their own place, and run paths are relative. `tests/e2e/test_install.py` searches every installed file. What a compiler puts into its output is the exception: `__FILE__` in the project's own code, the debug information of a `dev` install, and with Visual C++ the path of each object file, which is in a static library and not in a program linked with it.
 - **No command to uninstall.** The list of what was written is `.mud/build/<profile>/install_manifest.txt`, one absolute path in each line, as CMake writes it. A prefix of its own is deleted as a folder; in a shared one, a package manager is what keeps such lists, and `DESTDIR` is what it needs. Files of an earlier install that this one does not have stay.
 
 ## 7. Not now

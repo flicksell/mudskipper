@@ -49,10 +49,10 @@ class InstallCase(MudTestCase):
 
     def assertMovable(self, *names):
         """No installed file names the build folder, the store or the prefix, all in the folder of
-        the test, nor `names`."""
+        the test, nor `names`. But for the objects that Visual C++ makes, each with its own path."""
         found = []
         for path in self.out.rglob("*"):
-            if path.is_file():
+            if path.is_file() and path.suffix != ".lib":
                 content = path.read_bytes().replace(b"\\", b"/")
                 for folder in (self.tmp, *names):
                     at = content.find(Path(folder).as_posix().encode())
