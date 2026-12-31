@@ -49,8 +49,9 @@ Settings, valid on any entry (tables merge over index/mud-package.toml):
                   help recipes
   linux, macos, windows   per-OS subtables (all settings except source, find)
 
-One key is about your project, not the library: profiles = ["dev"] keeps it out
-of release builds (not fetched, built or linked). Guard the code with
+Two keys are about your project, not the library. profiles = ["dev"] keeps it
+out of release builds (not fetched, built or linked), systems = ["linux"] out of
+builds for others (windows, macos, linux, unix = all but Windows). Guard code by
 #if __has_include(<its/header.h>), and build.cmake with if(TARGET its::target).
 
 [overrides] steers a transitive dependency without linking it directly:

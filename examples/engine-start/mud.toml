@@ -8,6 +8,10 @@ warnings = "all"
 # volk loads Vulkan's functions while the program runs, so no header may declare them as linked.
 defines = ["VK_NO_PROTOTYPES"]
 
+# Direct3D itself is part of Windows.
+[lib.windows]
+links = ["d3d12", "dxgi"]
+
 [dependencies]
 # Window and input
 sdl3 = "3.4.22"

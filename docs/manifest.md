@@ -54,6 +54,8 @@ Applies to the code of this package only, but for the last two keys.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `defines` | array of strings | `[]` | Definitions |
+| `links` | array of strings | `[]` | [System libraries](#system-libraries), for every program and test |
+| `flags` | array of strings | `[]` | Compiler flags, one in each entry, added after those of `mud` |
 | `warnings` | string | `"default"` | `"none"`, `"default"` or `"all"` |
 | `warnings-as-errors` | boolean | `false` | Stop on a warning |
 | `msvc-runtime` | string | `"dll"` | `"dll"` (`/MD`) or `"static"` (`/MT`), for this package and every library. Windows with MSVC or `clang-cl` only |
@@ -64,7 +66,10 @@ Applies to the code of this package only, but for the last two keys.
 warnings = "all"
 warnings-as-errors = true
 defines = ["GAME_TRACE=1"]
+flags = ["-Wno-unused-parameter"]
 ```
+
+`flags` are for your code. Libraries never get them. To give flags to C++ files only, or to turn on link-time optimisation, see [CMake's own settings](#cmakes-own-settings).
 
 The flags `mud` passes:
 
@@ -75,6 +80,16 @@ The flags `mud` passes:
 | `"all"` | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` | `/W4` |
 | `warnings-as-errors` | `-Werror` | `/WX` |
 
+On Windows your code also gets three things that other compilers do by themselves:
+
+| | Why | To go back |
+|---|---|---|
+| `/utf-8` | Your source files are UTF-8 on every machine | `flags = ["/source-charset:.1252", "/execution-charset:.1252"]` |
+| `/Zc:__cplusplus` | `__cplusplus` tells the standard you chose, not `199711L` | `flags = ["/Zc:__cplusplus-"]` |
+| `_CRT_SECURE_NO_WARNINGS` | No warning for `fopen` or `strcpy` | `flags = ["/U_CRT_SECURE_NO_WARNINGS"]` |
+
+Write such a line under `[build.windows]`. (From the version after 0.1.1.)
+
 ## `[lib]`
 
 | Key | Type | Default | Meaning |
@@ -83,6 +98,7 @@ The flags `mud` passes:
 | `sources` | array of [patterns](#source-patterns) | Every source file under `src/` that belongs to no program or test | Files to compile. `[]` makes the library header-only |
 | `include` | array of strings | `["include"]` | Public header folders |
 | `defines` | array of strings | `[]` | Definitions for this library and for whoever uses it |
+| `links` | array of strings | `[]` | [System libraries](#system-libraries) for this library and for whoever uses it |
 
 ```toml
 [lib]
@@ -101,6 +117,8 @@ A program. Repeat the table for each one. With any `[[bin]]`, programs are no lo
 | `name` | string | required | The program's name, under the rules of `package.name` |
 | `main` | string | required | The file with `main()` |
 | `sources` | array of [patterns](#source-patterns) | `[]` | More files, for this program only |
+| `defines` | array of strings | `[]` | Definitions for this program only |
+| `links` | array of strings | `[]` | [System libraries](#system-libraries) for this program only |
 
 ```toml
 [[bin]]
@@ -119,6 +137,57 @@ name = "arith"
 main = "checks/arith.cpp"
 ```
 
+## For one system only
+
+Add `.windows`, `.macos`, `.linux` or `.unix` to a table. `unix` is every system but Windows.
+
+```toml
+[lib]
+sources = ["src/*.cpp"]
+
+[lib.windows]
+sources = ["src/*_win32.cpp"]
+defines = ["NOMINMAX"]
+links = ["ws2_32"]
+
+[lib.unix]
+sources = ["src/*_posix.cpp"]
+
+[build.linux]
+flags = ["-fvisibility=hidden"]
+```
+
+- A file that such a table names is left out on the other systems, also when `src/*.cpp` matches it.
+- `[build.windows]` takes `defines`, `links` and `flags`. `[lib.windows]`, `[bin.windows]` and `[test.windows]` take `sources`, `defines` and `links`. What they say is added to the table without the ending.
+- `[bin.windows]` belongs to the `[[bin]]` above it.
+- For a library on some systems only, use [`systems`](#settings).
+
+These tables, `links`, `flags`, and `defines` in `[[bin]]` and `[[test]]` came after `mud` 0.1.1, which refuses a file with one.
+
+### System libraries
+
+`links` names what is part of the system:
+
+| Write | For |
+|---|---|
+| `"ws2_32"`, `"m"`, `"asound"` | The library of that name |
+| `"-framework Cocoa"` | A framework of macOS |
+| `"Threads"`, `"OpenGL"`, `"OpenMP"`, `"X11"` | Whatever this system has for it. On Linux, [install it](platforms.md#packages-for-programs-with-windows) first |
+
+Libraries in `[dependencies]` are linked by themselves. Do not name them here.
+
+### Source files
+
+| Ending | Compiled |
+|---|---|
+| `.cpp`, `.cc`, `.cxx`, `.c++`, `.c` | Everywhere |
+| `.m`, `.mm` | On macOS |
+| `.S` | On every system but Windows |
+| `.asm` | On Windows, by Microsoft's assembler |
+| `.rc`, `.manifest` | On Windows. They go into your programs |
+
+Put such a file where your other sources are. The systems that have no use for it pass it over. `mud` 0.1.1 knows the first row only.
+
 ### Source patterns
 
 An entry of `sources` is a path or a pattern:
@@ -129,7 +198,7 @@ An entry of `sources` is a path or a pattern:
 | `?` | One character |
 | `**` | Any number of folders. It is a whole part of the path, as in `src/**/*.cpp` |
 
-There are no exclusions, braces or character sets. Only files with a source extension match (`.cpp`, `.cc`, `.cxx`, `.c++`, `.c`). An entry that matches no file is an error.
+There are no exclusions, braces or character sets. Only [source files](#source-files) match. An entry that matches no file is an error.
 
 ## `[dependencies]`
 
@@ -185,13 +254,15 @@ All optional, with any source. For a library of the index they are laid over the
 | `sources`, `commands` | table | The recipe for `build`, below | |
 | `linux`, `macos`, `windows` | table | Settings for that system only: any key of this table but `find` | [Cross-platform settings](cross-platform.md) |
 
-One more key belongs to the entry, not to the library, and works with any source:
+Two more keys belong to the entry, not to the library, and work with any source:
 
 | Key | Type | Meaning | Example |
 |---|---|---|---|
 | `profiles` | array of strings | The [builds](new-project.md#dev-and-release) that have this library: `"dev"` for `mud build`, `"release"` for `mud build --release`. Default: both. See [Only in dev builds](dependencies.md#only-in-dev-builds) | `profiles = ["dev"]` |
 
-It cannot be empty, and has no place in `[overrides]` or in the table of one system. `mud` 0.1.1 and older do not know it and refuse the file.
+| `systems` | array of strings | The systems that have this library: `"windows"`, `"macos"`, `"linux"`, or `"unix"` for all but Windows. Default: all. See [Only on one system](cross-platform.md#a-library-for-one-system-only) | `systems = ["linux"]` |
+
+They cannot be empty, and have no place in `[overrides]` or in the table of one system. `mud` 0.1.1 and older do not know them and refuse the file.
 
 Without `targets`, `mud` links the only library target of the package or, of several, the one named after it (`fmt::fmt`, `zstd::libzstd_static`).
 
@@ -207,7 +278,7 @@ Required with `build = "sources"`. `mud` compiles the files into a static librar
 | `include` | array of strings | `["include"]`, or `["."]` when there is no such folder | Public header folders |
 | `headers` | array of patterns | every header under `include` | Headers to install |
 | `defines` | array of strings | `[]` | Definitions, also for users of the library |
-| `links` | array of strings | `[]` | System libraries that users link, such as `ws2_32`. On Linux, `m`, `pthread` and `dl` are always linked |
+| `links` | array of strings | `[]` | [System libraries](#system-libraries) that users link, such as `ws2_32`. On Linux, `m`, `pthread` and `dl` are always linked |
 | `deps` | array of strings | `[]` | Packages it is built against and links |
 
 - `[dependencies.<name>.sources.linux]`, `.macos` and `.windows` add `files`, `defines` and `links` on that system.
@@ -325,6 +396,27 @@ root = "CMakeLists.txt"
 options = { VIEWER_BUILD_DOCS = false }
 from-machine = ["OpenSSL", "Qt6*"]
 ```
+
+### CMake's own settings
+
+CMake has a variable for many things that have no key here. Set it in `options`, and you need no `build.cmake`:
+
+```toml
+[cmake]
+options = { CMAKE_INTERPROCEDURAL_OPTIMIZATION = true }
+```
+
+| Option | What it does |
+|---|---|
+| `CMAKE_INTERPROCEDURAL_OPTIMIZATION = true` | Link-time optimisation, in both profiles |
+| `CMAKE_UNITY_BUILD = true` | Compiles several files as one, which can be faster |
+| `CMAKE_CXX_FLAGS = "-fno-rtti"`, `CMAKE_C_FLAGS` | Flags for C++ files only, or for C files only. On Windows add `/EHsc` for C++: the option replaces the flags CMake has there |
+| `CMAKE_CXX_VISIBILITY_PRESET = "hidden"` | A shared library exports only what you mark |
+| `CMAKE_OSX_DEPLOYMENT_TARGET = "13.0"` | [The oldest macOS](platforms.md#programs-for-an-older-macos) your program runs on |
+
+They work in `mud` 0.1.1 too. All but the last are for your own code only.
+
+### Rules
 
 - Without `root`, `options` cannot set what `mud` sets itself, such as the language standard. Use `cpp` and `c`.
 - `environment` refuses variables that change which compiler or libraries are found, such as `PATH`, `CC`, `CFLAGS` and names that end in `_ROOT` or `_DIR`.

@@ -77,15 +77,14 @@ Some libraries of the index are built by programs you install yourself:
 
 ### Frameworks and Objective-C
 
-In a project without CMake files, a framework is linked and an Objective-C or Objective-C++ file is added in [`build.cmake`](new-project.md#custom-cmake-buildcmake), here for a program called `viewer`:
+Put `.m` and `.mm` files beside your other sources. `mud` compiles them on macOS and passes them over elsewhere. Name the frameworks they use:
 
-```cmake
-enable_language(OBJCXX)
-target_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")
-target_link_libraries(bin_viewer PRIVATE "-framework Cocoa" "-framework Metal")
+```toml
+[build.macos]
+links = ["-framework Cocoa", "-framework Metal"]
 ```
 
-`mud` does not pick up `.m` and `.mm` files by itself. A project with its own CMake files uses both as it always did.
+`mud` 0.1.1 did not do this. If your `build.cmake` adds such a file or framework, remove those lines, or the file is compiled twice. A project with its own CMake files uses both as it always did.
 
 ### After an update of Xcode or macOS
 

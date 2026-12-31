@@ -36,7 +36,7 @@ All of these exit with code 2, and name a `mud.toml` as every error does: from t
 A dependency on a member is an ordinary `path` dependency: `greet = { path = "../greet" }`. A `path` that lands on a member's folder, however it is written, means that member.
 
 - The entry's name is the member's package name; another name is an error. An entry with a member's name that means something else (the index, a repository, another folder) is an error whose help is the line for the member.
-- Such an entry has no settings: a member is built as its own `mud.toml` says. It may have `profiles` ([manifest.md](manifest.md), "Dependencies of some profiles").
+- Such an entry has no settings: a member is built as its own `mud.toml` says. It may have `profiles` and `systems` ([manifest.md](manifest.md), "Dependencies of some profiles").
 - The member that is used must have a library.
 - `[dependencies]` between members must not form a cycle. `[dev-dependencies]` may close one: the tests of a library can use a member that uses the library.
 

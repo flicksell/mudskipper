@@ -34,21 +34,29 @@ repository = "https://..."      # optional, not used by the build
 
 [build]                         # optional. Applies to every target of this package
 defines = ["NAME", "NAME=VALUE"]  # private compile definitions
+links = ["Threads"]             # system libraries of every target. See "System libraries"
+flags = ["-fno-rtti"]           # compiler flags, after mud's own. See "Flags"
 warnings = "default"            # "none" | "default" | "all". Default "default"
 warnings-as-errors = false
 msvc-runtime = "dll"            # "dll" | "static": the MSVC runtime library of the project and its dependencies. Default "dll"
 debug-dependencies = false      # true: dependencies of a `dev` build are built to be debugged (toolchain.md, "User-facing profiles")
+[build.windows]                 # optional, also .macos, .linux and .unix: `defines`, `links` and `flags`. See "Tables for one system"
 
 [lib]                           # optional. Overrides the library conventions
 type = "static"                 # "static" | "shared" | "header-only"
 sources = ["src/**/*.cpp"]      # globs. Replaces the default source set
 include = ["include"]           # public include directories. Replaces the default
 defines = ["NAME=VALUE"]        # public definitions, seen by users of the library
+links = ["ws2_32"]              # system libraries, linked by users of the library too
+[lib.windows]                   # optional, also .macos, .linux and .unix: `sources`, `defines` and `links`
 
 [[bin]]                         # optional, repeatable
 name = "tool"                   # required. Same pattern as package.name
 main = "src/tool.cpp"           # required. The file that defines main()
 sources = ["tools/*.cpp"]       # optional. Extra sources for this executable only
+defines = ["NAME=VALUE"]        # optional. Of this executable only
+links = ["ws2_32"]              # optional. Of this executable only
+[bin.windows]                   # optional, as for [lib]: of the [[bin]] above it
 
 [[test]]                        # optional, repeatable. Same keys as [[bin]]
 name = "parse"
@@ -75,6 +83,54 @@ The last five, but for `toolchain`, need `root`. They are adoption keys, specifi
 `[workspace]`, with `members` and `exclude`, makes the manifest the root of a workspace, specified in [workspace.md](workspace.md). In such a manifest `[package]` is optional; without it only `[workspace]` and `[overrides]` may be there.
 
 `[profile.*]` is *reserved*.
+
+### Tables for one system
+
+```toml
+[lib]
+sources = ["src/*.cc"]
+
+[lib.windows]
+sources = ["src/*-win32.cc"]
+defines = ["NOMINMAX"]
+links = ["ws2_32"]
+
+[lib.unix]
+sources = ["src/*-posix.cc"]
+```
+
+`[build]`, `[lib]`, `[[bin]]` and `[[test]]` take a table for each of `windows`, `macos`, `linux` and `unix`, which is every system but Windows. mud 0.1.1 and older refuse them, as they do `links`, `flags`, and `defines` in `[[bin]]`.
+
+- **What it may hold** is the lists of the table it is in: `defines`, `links` and `flags` in `[build]`; `sources`, `defines` and `links` in the others. Everything else is the same on every system. Another key is an error.
+- **It adds** to the lists of its table, after them. On macOS both `macos` and `unix` do, in that order. (A dependency's table for one system is laid over the entry instead: its keys are settings, not lists of a project's code.) `[lib.windows] sources` adds to the default sources when `[lib]` has none of its own.
+- **A source file that it names belongs to that system.** On a system that no table naming the file is for, the file is in no target, whatever other pattern matches it. The `main` of a `[[bin]]` or `[[test]]` is always its own.
+- **Every table is checked on every system**: its keys, its definitions, and that each pattern matches a file. So a mistake in `[lib.windows]` does not wait for somebody with Windows.
+- **The system** is the one built for, which a toolchain file may name ([toolchain.md](toolchain.md)). One without a table of its own (Android, the web) has those of `unix`.
+- **There is no table for a processor.** Of the sixty projects of a study ([one-system.md](../notes/one-system.md)) 18 have flags for one, nearly always of single files of a large library: `if(CMAKE_SYSTEM_PROCESSOR ...)` in `build.cmake` says that. A file of assembly tests `__aarch64__` or `__x86_64__` itself.
+
+A `[[bin]]` or `[[test]]` for one system only has no form either: its file in `src/bin/` or `tests/` may guard its `main`, or be of a kind that one system has ([Source files](#source-files)).
+
+### System libraries
+
+`links` names what the system has and `mud` does not build. An entry is one of:
+
+| Written | Meaning |
+|---|---|
+| `ws2_32`, `m`, `asound` | The library of that name, for the linker (`-lm`, `ws2_32.lib`). Letters, digits and `_ . + -` |
+| `-framework Cocoa` | A framework of macOS |
+| `Threads`, `OpenGL`, `OpenMP`, `X11` | What the platform has for it, which differs by system: looked up with CMake's own module, and an error when it is missing. `OpenMP` brings its compiler flag |
+
+- `[build] links` is linked by every target of the package and is private, like its `defines`. It works for a project that is one `src/main.cpp`. `[lib] links` is the library's and of whoever links it, in this package and in others. `[[bin]] links` is that program's.
+- The same words, with the same meaning, are the `links` of a `sources` recipe ([backends.md](backends.md)). One place reads and writes them for both: `util/links.hpp`.
+- A CMake target (`fmt::fmt`) or a path is an error: the libraries of `[dependencies]` are linked by themselves, and a library file in the project is for `build.cmake`.
+
+### Flags
+
+`[build] flags` are arguments for the compiler, one for each entry, after `mud`'s own, so that they can take one back (`-Wno-unused-parameter`). They go to every C, C++ and Objective-C file of the package, not to an assembler, the resource compiler or the linker, and **never to a dependency**: what is in the store is built with the settings of its entry, and `flags` is in no build key but that of the package itself, when it is a library of another project. Flags for C++ alone in a package that has C files too are `[cmake] options = { CMAKE_CXX_FLAGS = "..." }`.
+
+A flag that has a key is an error that names the key: `-std=` (`cpp`, `c`), `/MD` and `/MT` (`msvc-runtime`), `-l` (`links`). So is an empty one, and one with `$<` or a line break.
+
+What Visual C++ is told without being asked is in [generated-cmake.md](generated-cmake.md), "Visual C++".
 
 ### Dependencies
 
@@ -127,7 +183,8 @@ near   = { path = "../near" }                                  # a folder on thi
 | `trim` | boolean | `false` keeps the dependency's shared build and its own tests, examples, benchmarks, docs and command-line tools as its defaults have them; by default `mud` switches off those it has options for ([interception.md](interception.md), "Trimming"). An option in `options` wins over trimming without it. Replaces the index's |
 | `features`, `default-features` | | *Reserved* (M3) |
 | `profiles` | array of strings | The profiles the project has this dependency in: `"dev"`, `"release"`. Default: every one. Not a setting of the library, so not a key of an index entry. See [Dependencies of some profiles](#dependencies-of-some-profiles) |
-| `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find` and `profiles` (and no source or version). See [index.md](index.md), "Settings by system" |
+| `systems` | array of strings | The systems the project has it on: `"windows"`, `"macos"`, `"linux"`, `"unix"`. Default: every one. As `profiles` in all else. See [Dependencies of some systems](#dependencies-of-some-systems) |
+| `linux`, `macos`, `windows` | table | Settings on that system only, laid over the entry's others there: any key of this table but `find`, `profiles` and `systems` (and no source or version). See [index.md](index.md), "Settings by system" |
 
 ```toml
 [dependencies.curl]
@@ -179,6 +236,21 @@ A failed step that lacks a header or a library of a dependency that is left out 
 
 **A project's own CMake** ([wrapped.md](wrapped.md)) gets the answer it gets for a package that is not there: `find_package(tracy)` leaves `tracy_FOUND` false, `REQUIRED` fails with CMake's message and `mud`'s help. This holds in an open build too, where the lookup is otherwise the machine's: a release would be shipped with the machine's copy of a library that was kept out of it. (Only `find_package` is so answered: a `find_library` or a pkg-config module in an open build searches the machine as always.)
 
+### Dependencies of some systems
+
+```toml
+[dependencies]
+dbus = { version = "1", systems = ["linux"] }
+glib = { version = "2", systems = ["unix"] }   # every system but Windows
+```
+
+A build for a system that is not in the list leaves the dependency out. Everything above about `profiles` holds for `systems`: where it may stand, that it is not empty and names what there is, what "left out" means, what happens when something else needs the package, that `mud.lock` is the same on every system, libraries, workspaces, `[dev-dependencies]`, the guard in the code (`__has_include`, or `#ifdef __linux__`, which here says the same), the help for a forgotten one, and a project's own CMake. mud 0.1.1 and older refuse the key.
+
+- `unix` is every system but Windows. A list that names every system (`["windows", "unix"]`) is as none.
+- With both keys, a build has the dependency when both lists allow it.
+- The status line is ``Skipping `dbus`, which mud.toml has on linux only``, and with both keys `on linux and in the dev profile only`.
+- `systems` in the index ([index.md](index.md), "Systems") says where a library can be built, and this key where the project wants it. A library that the index builds on one system only needs no `systems`, and may have it.
+
 ### Credentials
 
 A URL in `mud.toml`, in an index file or in a `mud-package.toml` (`git`, `url`, `repositories`, `vendor`) holds no user name and no password: `https://user:token@host/x.git` and `ssh://git:password@host/x.git` are errors (exit 2), also in `mud add --git` and `--url`. These files are shared, and what they name is written into `mud.lock` and the store's metadata and printed. The user name of an `ssh` URL is no secret and is allowed (`ssh://git@host/x.git`, `git@host:x.git`). `mud` refuses such a URL instead of dropping the password from it: the file with the password would be committed all the same, and the user should know.
@@ -221,9 +293,9 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
   | Of its manifest | When built as a dependency |
   |---|---|
   | `[package]`: `cpp`, `c`, `version` | Apply. The entry's `cpp` setting replaces its `cpp` |
-  | `[build]`, `[lib]`, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, and cannot be asked for as a shared one yet. `[cmake] toolchain` and `msvc-runtime` do not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
+  | `[build]`, `[lib]` with their tables for one system, `[cmake] script` | Apply: the library is built as it is in its own project. A `shared` library is built static, and cannot be asked for as a shared one yet. `[cmake] toolchain` and `msvc-runtime` do not: every dependency is built for the root project's runtime ([toolchain.md](toolchain.md), "MSVC runtime library"). Nor does `debug-dependencies`, which is the root project's to say |
   | `[[bin]]`, `[[test]]`, executables and tests found by the layout conventions | Not built |
-  | `[dependencies]` | Join the graph, below: those of the profile that is built ([Dependencies of some profiles](#dependencies-of-some-profiles)) |
+  | `[dependencies]` | Join the graph, below: those of the profile and the system that is built for |
   | `[dev-dependencies]` | Ignored, without a message |
   | `[overrides]` | Ignored, without a message, permanently ([Overrides](#overrides)) |
   | `[cmake] options` | Passed to its configure, under `mud`'s defaults ([interception.md](interception.md)) and the entry's `options` |
@@ -237,7 +309,24 @@ A dependency whose source folder (with `subdir`) holds a `mud.toml` is a `mud` p
 
 With no `[lib]`, `[[bin]]` or `[[test]]` tables, the targets come from the files on disk. In wrapped mode they apply only with `conventions = true`; [wrapped.md](wrapped.md), "Targets", says what holds without it.
 
-Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C). Hidden files and folders are skipped. Lists are sorted by path so that output is the same on every machine.
+Hidden files and folders are skipped. Lists are sorted by path so that output is the same on every machine.
+
+### Source files
+
+| Ending | What it is | Compiled |
+|---|---|---|
+| `.cpp`, `.cc`, `.cxx`, `.c++`, `.c` | C++, C | Everywhere |
+| `.m`, `.mm` | Objective-C, Objective-C++ | On macOS |
+| `.S` | Assembly, through the C compiler | On every system but Windows |
+| `.asm` | Assembly for Microsoft's assembler, `ml64` or `armasm64` | On Windows, with Visual C++ and `clang-cl` |
+| `.rc`, `.manifest` | A resource file, a manifest | On Windows |
+
+- A file is picked up by its ending wherever a `.cpp` is: by the folders below and by every pattern. On a system that its kind means nothing to it is passed over, and a pattern that matches only such files is no error there. mud 0.1.1 and older know the first row alone.
+- `.m`, `.mm` and the first row can hold a `main`. A `main` in a table that this system does not compile is an error.
+- **Resource files and manifests are the programs'.** The linker takes no resource out of a static library. So those that the library's folder or patterns pick up go into every `[[bin]]` and discovered program, not into tests; into the library itself when it is `shared`, for it is then a DLL. One that a table names in its own `sources` is that target's alone.
+- **C++20 module files** (`.cppm`, `.ixx`) are not source files. To compile them, CMake has to scan every file of the target first. That needs GCC 14, Visual Studio 2022 or LLVM's Clang with `clang-scan-deps` beside it; Apple's Clang has none, so the same project would not build on macOS. A library with modules also has to install their sources, and each user has to compile them again with its own flags. With the first two compilers, two lines of `build.cmake` do it for a program ([new-project.md](../new-project.md)).
+
+### What the folders make
 
 | On disk | Result |
 |---|---|
@@ -259,7 +348,7 @@ Source files are those ending in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C)
 - Two targets with one name are an error that names the file of each. They have one name when their CMake targets or their program files ([Target model](#target-model)) are called the same, compared without regard to case on every system: `tests/Parse.cc` and `tests/parse.cpp` would be one program on macOS and Windows, where the second replaces the first and `mud test` runs it twice.
 - A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. Names written in `[[bin]]` and `[[test]]` follow the stricter package-name pattern.
 - Only direct children count: `tests/sub/x.cpp` is in no target, and `src/sub/main.cpp` is a library source.
-- Extensions are matched exactly and in lower case.
+- Endings are matched exactly: `.S` is a capital letter, the others are lower case.
 - A dependency named in both `[dependencies]` and `[dev-dependencies]` is an error.
 
 ## Target model

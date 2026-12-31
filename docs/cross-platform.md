@@ -2,6 +2,56 @@
 
 One `mud.toml` and one `mud.lock` serve macOS, Linux and Windows. This guide shows how to say what differs between them.
 
+## Your own code
+
+Put what one system needs into a table of its own: `[lib.windows]`, `[lib.macos]`, `[lib.linux]`, or `[lib.unix]` for all but Windows.
+
+```toml
+[lib.windows]
+sources = ["src/*_win32.cpp"]
+links = ["ws2_32"]
+
+[lib.unix]
+sources = ["src/*_posix.cpp"]
+```
+
+A file that is named there is left out on the other systems. `[build]`, `[[bin]]` and `[[test]]` take such tables too. A project that is one `src/main.cpp` uses `[build]`:
+
+```toml
+[build.windows]
+links = ["ws2_32"]
+
+[build.macos]
+links = ["-framework CoreFoundation"]
+```
+
+[The manifest reference](manifest.md#for-one-system-only) lists what each table takes.
+
+Some files need no table. `mud` compiles `.mm` files on macOS only, and `.rc` files on Windows only ([all of them](manifest.md#source-files)).
+
+`warnings` needs no table either: `mud` translates it into the flags of your compiler. For something that depends on the processor, use `build.cmake`:
+
+```cmake
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
+  set_source_files_properties("${MUD_PROJECT_DIR}/src/crc_sse42.cpp" PROPERTIES COMPILE_OPTIONS -msse4.2)
+endif()
+```
+
+## A library for one system only
+
+```toml
+[dependencies]
+dbus = { version = "1", systems = ["linux"] }
+```
+
+`mud add dbus --system linux` writes that line. On Windows and macOS, `mud` neither fetches, builds nor links the library, and says so:
+
+```
+    Skipping `dbus`, which mud.toml has on linux only
+```
+
+`systems` takes `windows`, `macos`, `linux`, and `unix` for all but Windows. Put the code that uses the library inside `#ifdef __linux__`, or ask for its header with [`__has_include`](dependencies.md#only-in-dev-builds). `mud.lock` is the same on every system. `mud` 0.1.1 refuses the key.
+
 ## Library options for one system
 
 Add a `linux`, `macos` or `windows` table to the library's entry. It is laid over the entry on that system and ignored on the others:
@@ -28,7 +78,7 @@ options = { FMT_OS = { unset = true } }
 
 `mud add` writes a library on one line, as `fmt = "12.2.1"`. TOML does not let a table extend such a line, so rewrite the entry as `[dependencies.fmt]` with `version = "12.2.1"` first.
 
-The source and the version of a library are the same on every system. A system table takes every other setting except `find`.
+The source and the version of a library are the same on every system. A system table takes every other setting except `find`. There is no `unix` table here: write `linux` and `macos`.
 
 ## Another recipe on one system
 
@@ -68,8 +118,6 @@ pthreads4w  not built here: the index builds it on windows only
 ```
 
 Guard the code that uses it with `#ifdef _WIN32` and the like. In a project with its own CMake files, guard the lookup with `if(WIN32)`.
-
-There is no other way to name a dependency for one system only.
 
 ## Build for another system
 
@@ -183,20 +231,6 @@ It works in the same way in a project with its own `CMakeLists.txt`.
 - **Libraries with a build system all their own**, such as `openssl`, `ffmpeg` and `luajit`, are refused. `icu` stops too: its build needs one for this machine beside it.
 
 A file that sets a compiler for this system, and no other system, works in the same way.
-
-## Your own code
-
-Compile definitions and warnings in `[build]` apply on every system; `mud` translates `warnings` into the flags of your compiler. For flags or sources that one system needs, use `build.cmake`:
-
-```cmake
-if(WIN32)
-  target_link_libraries(bin_tool PRIVATE ws2_32)
-elseif(APPLE)
-  target_link_libraries(bin_tool PRIVATE "-framework CoreFoundation")
-endif()
-```
-
-With MSVC, `__cplusplus` stays at `199711L` unless you pass `/Zc:__cplusplus`, which `mud` does not add. Test `_MSVC_LANG` there.
 
 ## The C runtime on Windows
 

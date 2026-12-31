@@ -26,7 +26,7 @@ With no more than `[package]` in `mud.toml`, the files on disk decide what is bu
 | `include/` | The library's public headers |
 | `tests/<name>.cpp` | A test called `<name>` |
 
-- Source files end in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C), in lower case. Files and folders whose names start with `.` are skipped.
+- Source files end in `.cpp`, `.cc`, `.cxx`, `.c++` (C++) or `.c` (C), in lower case. Objective-C, assembly and Windows resource files [are picked up too](manifest.md#source-files), on the systems that use them. Files and folders whose names start with `.` are skipped.
 - Only direct children of `src/bin/` and `tests/` are programs and tests. `src/tools/main.cpp` is a library source.
 - `include/` without any library source makes a header-only library.
 - The library links everything in `[dependencies]`. Programs and tests link the library and `[dependencies]`; tests also link `[dev-dependencies]`.
@@ -87,6 +87,18 @@ defines = ["GAME_TRACE=1"]
 
 `cpp` is 20 unless you set it. `[build]` applies to the code of this package only, not to the libraries it uses and not to projects that use it. To give a definition to the users of your library, use `[lib] defines`. The flags behind each `warnings` value are in the [manifest reference](manifest.md#build).
 
+A flag that has no key of its own goes into `flags`, and a library of the system into `links`:
+
+```toml
+[build]
+flags = ["-fno-rtti"]
+links = ["Threads"]
+```
+
+A line for one system goes under `[build.windows]`, `[build.macos]`, `[build.linux]`, or `[build.unix]` for all but Windows. The same works for `[lib]`, `[[bin]]` and `[[test]]`, and there for source files too: see [Your own code](cross-platform.md#your-own-code).
+
+For link-time optimisation and other things that CMake has a switch for, [set the switch](manifest.md#cmakes-own-settings) in `mud.toml`.
+
 ## Your own folder names
 
 When your folders are called something else, describe the targets in `mud.toml`:
@@ -136,7 +148,7 @@ A library that only one of the two should have, such as a profiler, gets [`profi
 
 ## Custom CMake: `build.cmake`
 
-For what `mud.toml` has no key for, such as generated sources, sanitizers or platform flags, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist. This one belongs to a program called `tool`: it writes the version of the package into a copy of `src/version.cpp.in`, and turns a sanitizer on in the `dev` profile:
+For what `mud.toml` has no key for, such as generated sources or sanitizers, write a `build.cmake` beside `mud.toml`. `mud` includes it at the end of the CMake file it generates, when all targets exist. This one belongs to a program called `tool`: it writes the version of the package into a copy of `src/version.cpp.in`, and turns a sanitizer on in the `dev` profile:
 
 ```cmake
 configure_file("${MUD_PROJECT_DIR}/src/version.cpp.in" "${CMAKE_BINARY_DIR}/version.cpp" @ONLY)
@@ -193,6 +205,15 @@ target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}")
 ```
 
 The name of the target is in the library's CMake files. After the first build, `grep -r "add_executable(" ~/.mud/store/glslang-*/lib/cmake` prints it. On Windows the store is `%LOCALAPPDATA%\mud\store`. The [engine-start](../examples/engine-start/) example compiles a folder of shaders this way, and [protobuf-messages](../examples/protobuf-messages/) runs `protoc`.
+
+### C++20 modules
+
+`mud` does not compile module files (`.cppm`, `.ixx`) by itself. With GCC 14 on Linux or Visual Studio 2022, two lines do it, here for a program called `tool`. Apple's Clang cannot compile modules this way.
+
+```cmake
+set_target_properties(bin_tool PROPERTIES CXX_SCAN_FOR_MODULES ON)
+target_sources(bin_tool PRIVATE FILE_SET CXX_MODULES BASE_DIRS "${MUD_PROJECT_DIR}" FILES "${MUD_PROJECT_DIR}/src/shapes.cppm")
+```
 
 ### Settings for `build.cmake`
 

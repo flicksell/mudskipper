@@ -36,7 +36,7 @@ files = ["sqlite3.c"]                  # globs of the files to compile. Empty: a
 include = ["."]                        # public include folders. Default: `include`, or "." without one
 headers = ["sqlite3.h", "sqlite3ext.h"] # globs of the headers to install. Default: every header under `include`
 defines = ["SQLITE_ENABLE_FTS5"]       # public compile definitions, NAME or NAME=VALUE
-links = []                             # system libraries its users link: `m`, `dl`, `pthread`
+links = []                             # system libraries its users link: `m`, `dl`, `ws2_32`
 deps = []                              # packages it is built against and links, by mud name
 
 [sources.linux]                        # optional, also `macos` and `windows`: added on that platform
@@ -51,6 +51,7 @@ headers = ["cpp/INIReader.h"]
 - `[sources.linux]` adds to the recipe's lists on Linux; a `sources` table in the entry's `[linux]` table replaces the recipe whole there, `libraries` included, and has no parts of its own for a system. Both are applied when the entry is read: on Linux the recipe a build sees, and its key, are its lists with the Linux part added, and hold nothing of the macOS or Windows parts.
 
 - **`include`** left out is the folder `include`, or the source folder (with `subdir`) when it has none.
+- **`links`** has the words of a project's own `links`: a library by name, `-framework Cocoa`, or `Threads`, `OpenGL`, `OpenMP` and `X11` ([manifest.md](manifest.md), "System libraries"). The last four are looked up by the generated build, and again by the config file it installs. mud 0.1.1 and older take them for libraries of that name and refuse a framework. So an entry of the index may have neither yet.
 - **On Linux** every `sources` recipe links `m`, `pthread` and `dl`, without saying so: they are parts of the C library that other systems have in one piece, so a recipe that lacks one fails on Linux only, and one that is not needed costs nothing.
 - A glob is a path relative to the source folder with `/`; `*` and `?` stay within one folder and `**` stands for any number of folders. Hidden files are skipped. A glob that matches no file is an error that names it, so a typo cannot quietly drop a file. Paths with `..`, absolute paths and `$<` are errors.
 - A header is one of `.h .hh .hpp .hxx .inl .ipp`, or a file without an extension that begins, after its comments, with a preprocessor directive (`armadillo`, `Eigen/Dense`), which a licence, a script or a makefile does not. Each installed header keeps its path relative to the deepest `include` folder that holds it; a header under no `include` folder is an error.

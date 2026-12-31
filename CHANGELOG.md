@@ -42,15 +42,23 @@ Fixed:
 New:
 
 - **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/dependencies.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
+- **What is for one system only.** `[lib.windows]`, `[build.macos]`, `[bin.linux]` and `[test.unix]` hold the sources, definitions and system libraries of that system ([Your own code](docs/cross-platform.md#your-own-code)). Older versions of `mud` refuse these tables and the keys below.
+- **`links`** names system libraries: `links = ["ws2_32"]`, `["-framework Cocoa"]`, `["OpenGL"]` ([System libraries](docs/manifest.md#system-libraries)). A `sources` recipe takes the same words.
+- **`flags`** in `[build]` gives your own code compiler flags. `[[bin]]` and `[[test]]` take `defines`.
+- **A library for some systems only.** `systems = ["linux"]` in its entry, or `mud add dbus --system linux` ([how](docs/cross-platform.md#a-library-for-one-system-only)).
+- **More kinds of source file.** `.m` and `.mm` are compiled on macOS, `.S` on every system but Windows, and `.asm`, `.rc` and `.manifest` on Windows, wherever a `.cpp` would be ([Source files](docs/manifest.md#source-files)).
 - **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
 - **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
 
 Changed:
 
+- **A `.m`, `.mm` or `.S` file in `src/` is now compiled.** When your `build.cmake` adds it, remove it there, or it is compiled twice. The error says which file.
+- **Windows: your own code is compiled with `/utf-8` and `/Zc:__cplusplus`, and without warnings about `fopen` and `strcpy`.** Libraries are not. [How to go back](docs/manifest.md#build).
 - **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
 - **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
 - **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so.
+- The documentation shows [what `[cmake] options` can do](docs/manifest.md#cmakes-own-settings) without a `build.cmake`, such as link-time optimisation.
 - The documentation says how to upgrade and uninstall `mud`, and what stays behind.
 
 New in the documentation: [Behind a proxy](docs/troubleshooting.md#behind-a-proxy), [a damaged cache](docs/continuous-integration.md#when-the-cache-is-damaged), and [the setup for VS Code's C/C++ extension and Visual Studio](docs/new-project.md#editor-setup).

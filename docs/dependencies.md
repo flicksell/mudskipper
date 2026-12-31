@@ -149,6 +149,8 @@ endif()
 - **In an [existing CMake project](adopting.md)**, `find_package` does not find the library in the other profile, also when this machine has a copy. With `REQUIRED`, the configure stops and says why.
 - `mud status` and `mud tree` mark it: `tracy 0.15.1 (dev only)`.
 
+A library for one system works in the same way, with [`systems = ["linux"]`](cross-platform.md#a-library-for-one-system-only).
+
 ## Add a library from somewhere else
 
 | Source | Command |
