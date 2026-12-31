@@ -24,7 +24,7 @@ version = "12.2.1"
 |---|---|
 | `mud add`, `mud remove` | A library is added or removed |
 | `mud build` | Libraries that your libraries need are added. If you changed `mud.toml`, so are those changes |
-| `mud update` | Every library moves to its newest version, but not across a [breaking release](dependencies.md#breaking-releases) |
+| `mud update` | Every library moves to its newest version, but not across a [breaking release](dependencies.md#breaking-releases). Libraries that nothing needs any more are taken out |
 | `mud update <name>` | The same for one library |
 
 Build once after `mud add` or `mud update`, and then commit the file.

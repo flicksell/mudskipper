@@ -40,7 +40,7 @@ def play(me):
     me.run("mud run -- --offscreen", has=["the panel is laid out"])
     me.run("mud build --release", has=["Finished release"])
     me.run(f"{me.program('mixer', 'release')} --offscreen", has=["the panel is laid out"])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud remove implot", has=["Removing implot"])
     me.take("src/panel.cpp", "src/offscreen.cpp")
     me.run("mud build", has=["Finished dev"])

@@ -78,7 +78,7 @@ def play(me):
     me.run("git tag v0.3.0")
     me.run(f"git push -q {url} main v0.3.0")
     me.cd("../planner")
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.edit("mud.toml", "v0.2.0", "v0.3.0")
     me.run("mud run", has=["kitchen: 12.0 square metres inside 14.0 m"])
     me.edit("mud.toml", 'tag = "v0.3.0"', 'branch = "main"')

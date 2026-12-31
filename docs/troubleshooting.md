@@ -43,10 +43,10 @@ Your program crashed. Start it in a debugger, which stops at the line.
 /usr/bin/ld: (.text+0x1b): undefined reference to `main'
 ...
 error: building `p1` failed
-  help: `test_parse` has no main(): GoogleTest has one in a library of its own. Add targets = ["GTest::gtest_main"] to the entry of `googletest` in mud.toml
+  help: `test_parse` has no main(): doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is defined before its header is included
 ```
 
-Every file in `tests/` is a program and needs a `main`. Most test libraries bring one: do what `help` says. If the file isn't a test but code that several tests share, move it into a folder in `src/`.
+Every file in `tests/` is a program and needs a `main`. Most test libraries bring one: do what `help` says, or run `mud update` if your test library is an older version. If the file isn't a test but code that several tests share, move it into a folder in `src/`.
 
 ### Several programs, or none
 

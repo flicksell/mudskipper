@@ -597,7 +597,7 @@ TEST_CASE("remove: a name that is not a dependency fails the whole command") {
   CHECK(removed.error().exit_code == mud::exit_usage);
 }
 
-TEST_CASE("update: without names every dependency is pinned again and the rest dropped") {
+TEST_CASE("update: without names every dependency is pinned again, and the rest is what others need") {
   const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt"), from_index("zlib")};
   mud::Lockfile lockfile;
   mud::deps::put_locked(lockfile, locked("fmt", "12.0", archive("u", hash_a)));
@@ -605,7 +605,7 @@ TEST_CASE("update: without names every dependency is pinned again and the rest d
   const auto plan = mud::deps::plan_update({}, manifest, lockfile);
   REQUIRE(plan);
   CHECK(plan->repin == std::vector<std::string>{"fmt", "zlib"});
-  CHECK(plan->drop == std::vector<std::string>{"libpng"});
+  CHECK(plan->indirect == std::vector<std::string>{"libpng"});
 }
 
 TEST_CASE("update: one name touches that entry only") {
@@ -620,7 +620,7 @@ TEST_CASE("update: one name touches that entry only") {
   const auto plan = mud::deps::plan_update({"fmt"}, manifest, lockfile);
   REQUIRE(plan);
   CHECK(plan->repin == std::vector<std::string>{"fmt"});
-  CHECK(plan->drop.empty());
+  CHECK(plan->indirect.empty());
 
   // Pinning afresh takes the index's version; nothing else in the file moves.
   const mud::IndexEntry fmt = index_entry("fmt", "12.2.1");
@@ -637,19 +637,58 @@ TEST_CASE("update: one name touches that entry only") {
   CHECK(mud::deps::plan_pin(mylib, nullptr)->action == PinPlan::Action::resolve);
 }
 
-TEST_CASE("update: a name only the lockfile has is dropped; an unknown name is an error") {
+TEST_CASE("update: a name only the lockfile has is what others need; an unknown name is an error") {
   const std::vector<mud::deps::ManifestDep> manifest{from_index("fmt")};
   mud::Lockfile lockfile;
   mud::deps::put_locked(lockfile, locked("zlib", "1.3", archive("u", hash_a)));
   const auto plan = mud::deps::plan_update({"zlib"}, manifest, lockfile);
   REQUIRE(plan);
   CHECK(plan->repin.empty());
-  CHECK(plan->drop == std::vector<std::string>{"zlib"});
+  CHECK(plan->indirect == std::vector<std::string>{"zlib"});
 
   const auto unknown = mud::deps::plan_update({"nosuch"}, manifest, lockfile);
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message == "`nosuch` is neither a dependency nor in mud.lock");
   CHECK(unknown.error().exit_code == mud::exit_usage);
+}
+
+TEST_CASE("update: what is still needed goes by the last build, by the index's builds and by the entries") {
+  mud::Lockfile lockfile;
+  for (const auto& [name, version] : {std::pair{"curl", "8.0"}, std::pair{"openssl", "4.0"},
+                                      std::pair{"zlib", "1.3"}}) {
+    mud::deps::put_locked(lockfile, locked(name, version, archive("u", hash_a)));
+  }
+  mud::deps::put_locked(lockfile, locked("mine", "", git("https://e/mine", "tag", "v1", commit_a)));
+  mud::Index index;
+  using Names = std::set<std::string>;
+  const mud::MeasuredNeeds measured{{{"curl", "8.0"}, {"openssl", "perl"}}, {{"openssl", "4.0"}, {}}};
+  const std::vector<mud::deps::ManifestDep> curl{from_index("curl")};
+
+  const auto by_the_index = mud::deps::needed_packages(curl, lockfile, index, measured, {});
+  REQUIRE(by_the_index);
+  CHECK(*by_the_index == Names{"curl", "openssl"});
+  // Nobody knows of this version, or of a library with settings of its own.
+  CHECK_FALSE(mud::deps::needed_packages(curl, lockfile, index, {}, {}));
+  auto other = curl;
+  other[0].settings.options["CURL_BROTLI"] = "ON";
+  CHECK_FALSE(mud::deps::needed_packages(other, lockfile, index, measured, {}));
+  // How it is linked changes nothing.
+  other = curl;
+  other[0].settings.targets = {"CURL::libcurl"};
+  CHECK(mud::deps::needed_packages(other, lockfile, index, measured, {}) == by_the_index);
+  // The last build of the version that is pinned, and not one of another.
+  mud::BuiltPackages built{{"curl", {"8.0", "", {"zlib"}}}, {"zlib", {"1.3", "", {}}}};
+  CHECK(mud::deps::needed_packages(curl, lockfile, index, {}, built) == Names{"curl", "zlib"});
+  built["curl"].version = "7.0";
+  CHECK_FALSE(mud::deps::needed_packages(curl, lockfile, index, {}, built));
+  // One with a source of its own is known by its build alone.
+  const std::vector<mud::deps::ManifestDep> mine{
+      with_source("mine", git("https://e/mine", "tag", "v1"))};
+  CHECK_FALSE(mud::deps::needed_packages(mine, lockfile, index, measured, {}));
+  built["mine"] = {"", "git+https://e/mine#" + std::string(commit_a), {"zlib"}};
+  CHECK(mud::deps::needed_packages(mine, lockfile, index, {}, built) == Names{"mine", "zlib"});
+  // A declaration needs its own entry; with nothing left nothing is needed.
+  CHECK(mud::deps::needed_packages({}, lockfile, index, measured, {}) == Names{});
 }
 
 TEST_CASE("update: an entry of a declaration is resolved again, never dropped") {
@@ -662,11 +701,11 @@ TEST_CASE("update: an entry of a declaration is resolved again, never dropped") 
   mud::deps::put_locked(lockfile, locked("zlib", "1.3", archive("u", hash_a)));
   const auto all = mud::deps::plan_update({}, manifest, lockfile);
   REQUIRE(all);
-  CHECK(all->drop == std::vector<std::string>{"zlib"});
+  CHECK(all->indirect == std::vector<std::string>{"zlib"});
   CHECK(all->redeclare == std::vector<std::string>{"googletest"});
   const auto named = mud::deps::plan_update({"googletest"}, manifest, lockfile);
   REQUIRE(named);
-  CHECK(named->drop.empty());
+  CHECK(named->indirect.empty());
   CHECK(named->redeclare == std::vector<std::string>{"googletest"});
 }
 
@@ -963,12 +1002,12 @@ TEST_CASE("overrides: `update` treats an overridden package as one the graph nee
   auto plan = mud::deps::plan_update({}, manifest, lockfile);
   REQUIRE(plan);
   CHECK(plan->repin == std::vector<std::string>{"fmt"});
-  CHECK(plan->drop == std::vector<std::string>{"zlib"});
+  CHECK(plan->indirect == std::vector<std::string>{"zlib"});
 
   plan = mud::deps::plan_update({"zlib"}, manifest, lockfile);
   REQUIRE(plan);
   CHECK(plan->repin.empty());
-  CHECK(plan->drop == std::vector<std::string>{"zlib"});
+  CHECK(plan->indirect == std::vector<std::string>{"zlib"});
 
   // An override the lockfile does not have is unknown to `update`, as any indirect package is.
   mud::deps::erase_locked(lockfile, "zlib");
