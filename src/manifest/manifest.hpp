@@ -58,20 +58,20 @@ struct Dependency {
 struct Unbuilt {
   std::string name;
   bool dev = false;
-  std::string path; // as written; it may start with `$env{NAME}`. Empty: `from-machine`
+  std::string path = {}; // as written; it may start with `$env{NAME}`. Empty: `from-machine`
   // What applies on one system. Of a machine library at most one of `find`, `pkg_config` and
   // `libs` is set; none: the index says how it is found.
-  std::vector<std::string> find;
-  std::vector<std::string> components;
-  std::vector<std::string> targets;
-  std::map<std::string, std::string> find_variables;
-  std::vector<std::string> pkg_config;
-  std::vector<std::string> libs; // names; with `path`, files relative to it
-  std::optional<std::vector<std::string>> debug_libs; // in `dev`, in place of `libs`
-  std::optional<std::vector<std::string>> include;
+  std::vector<std::string> find = {};
+  std::vector<std::string> components = {};
+  std::vector<std::string> targets = {};
+  std::map<std::string, std::string> find_variables = {};
+  std::vector<std::string> pkg_config = {};
+  std::vector<std::string> libs = {}; // names; with `path`, files relative to it
+  std::optional<std::vector<std::string>> debug_libs = {}; // in `dev`, in place of `libs`
+  std::optional<std::vector<std::string>> include = {};
   // The systems whose tables alone say where it is, when this one is not among them: the entry is
   // then not used here.
-  std::vector<std::string> only_on;
+  std::vector<std::string> only_on = {};
   bool operator==(const Unbuilt&) const = default;
 };
 

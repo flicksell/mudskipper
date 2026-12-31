@@ -397,7 +397,8 @@ std::optional<Error> read_unbuilt_error(const fs::path& hook_dir, const Manifest
   const auto text = read_file(hook_dir / "machine-error.txt");
   if (!text) return std::nullopt;
   const auto index = load_index();
-  const std::string name = text->substr(0, text->find('\n'));
+  const std::vector<std::string_view> lines = lines_of(*text); // CMake ends them as the system does
+  const std::string_view name = lines.empty() ? std::string_view() : lines.front();
   return unbuilt_error(*text, index ? version_to_build(*index, name, target_system()) : std::string(),
                        os, os_release);
 }

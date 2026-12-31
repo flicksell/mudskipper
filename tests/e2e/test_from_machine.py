@@ -483,7 +483,7 @@ environment = ["APP_WORD"]
 find_library(BARE bare REQUIRED)
 find_path(BARE_INCLUDE bare.hpp REQUIRED)
 find_program(TOOL {program} REQUIRED)
-find_package(PkgConfig {"REQUIRED" if shutil.which("pkg-config") else ""})
+find_package(PkgConfig {"" if WINDOWS or not shutil.which("pkg-config") else "REQUIRED"})
 if(PkgConfig_FOUND)
   pkg_check_modules(PIPED REQUIRED IMPORTED_TARGET piped)
 endif()

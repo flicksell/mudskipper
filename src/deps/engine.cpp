@@ -5163,7 +5163,7 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
                ? other->version
                : std::string();
   };
-  AddEdits edits{files->text, std::move(*lockfile)};
+  AddEdits edits{files->text, *lockfile}; // which version_here still asks below
   // Those of the machine first: they pin nothing.
   for (const AddEntry* asked : wanted) {
     if (asked->from_machine) {
