@@ -8,21 +8,21 @@ Someone with a CMake project builds it with `mud build` as it is, and then moves
 
 | | Linux, on 26 December | Windows, before | Windows, after | macOS, before | macOS, after |
 |---|---:|---:|---:|---:|---:|
-| Projects with a move | 26 | 13 | 19 | 6 | 12 |
-| Moves tried | 44 | 51 | 65 | 24 | 59 |
-| **Build** | 35 | **41** | **63** | **22** | **56** |
+| Projects with a move | 26 | 13 | 19 | 6 | 15 |
+| Moves tried | 44 | 51 | 65 | 24 | 66 |
+| **Build** | 35 | **41** | **63** | **22** | **62** |
 | of those, after what the error says was done | not tried | - | 3 | - | - |
 | of those, nothing in the project uses the library | 1 | 1 | 1 | 0 | 6 |
-| Stop | 9 | 10 | 2 | 2 | 3 |
+| Stop | 9 | 10 | 2 | 2 | 4 |
 | Build again after `mud remove` | all | all | all | all | all |
 
 Of the moves tried both times on Windows, 41 of 49 built before and 47 after. Two more that stopped before came along with another library afterwards, and `mud status` no longer offers them.
 
-What stops: SFML on both systems (SimpleNES), libevent on Windows (coturn), and on macOS curl (WeeChat, fixed after its run: below) and FFmpeg (timg: it needs `nasm`, and the error says `brew install nasm`). Three on Windows go on after what their error says: Boost built as a shared library (i2pd), protobuf moved with abseil (nemo-speech), Meson installed for libpq (coturn). i2pd's OpenSSL needs [a change of the index](https://github.com/flicksell/mudskipper-index/pull/31), and was measured with it.
+What stops: SFML on both systems (SimpleNES), libevent on both (coturn), and on macOS curl (WeeChat, fixed after its run: below) and FFmpeg (timg: it needs `nasm`, and the error says `brew install nasm`). Three on Windows go on after what their error says: Boost built as a shared library (i2pd), protobuf moved with abseil (nemo-speech), Meson installed for libpq (coturn). i2pd's OpenSSL needs [a change of the index](https://github.com/flicksell/mudskipper-index/pull/31), and was measured with it.
 
 **What nothing uses:** NumCpp's Boost on both systems, which it looks up and does not include, and five of fheroes2's on macOS (`flac`, `fluidsynth`, `libvorbis`, `libxmp`, `opusfile`): `mud status` offers them because Homebrew's SDL2_mixer asks pkg-config for them, and after the add `mud build` says that nothing uses them. Those five should not be offered. In WeeChat `mud build` says that cJSON is also still taken from the machine through pkg-config, which was not looked into. No other move leaves the machine's copy in the link.
 
-**Not measured.** Luanti on Windows: a port of vcpkg's does not build there. Qt was not tried in PCSX2 and zeal: it takes hours to build. On macOS eight of the twenty projects have no result: Homebrew no longer has ready-made packages for Intel Macs, so a setup takes an hour or more there, and GitHub gave out few Macs with Apple silicon.
+**Not measured.** Luanti on Windows: a port of vcpkg's does not build there. Qt was not tried in PCSX2 and zeal: it takes hours to build. On macOS five of the twenty projects have no result: Homebrew no longer has ready-made packages for Intel Macs, so a setup takes an hour or more there, and GitHub gave out few Macs with Apple silicon.
 
 Linux after the change, two libraries each in SuperTux, fheroes2, melonDS, lwan and forgottenserver: 9 of 10 build, and the tenth is a stop from before (forgottenserver's Boost).
 
