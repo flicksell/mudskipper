@@ -1,10 +1,10 @@
 # Getting started
 
-This page takes you from nothing to a project with a library and a test. It takes a few minutes.
+In a few minutes you'll have `mud` installed, and a C++ program that uses a library and has a test.
 
 ## Install
 
-`mud` is one program. On macOS and Linux:
+On macOS and Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/flicksell/mudskipper/main/install.sh | sh
@@ -16,22 +16,7 @@ On Windows, in PowerShell:
 irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
 ```
 
-The script downloads the newest [release](https://github.com/flicksell/mudskipper/releases), checks its SHA-256 and puts `mud` into `~/.local/bin`. It changes no other file and needs no administrator. It prints the line that adds the folder to your `PATH`, when that is needed, and the one that uninstalls `mud`. Run it again to upgrade. `MUD_INSTALL_DIR` names another folder.
-
-Or use a package manager, which installs the same program. With [Homebrew](https://brew.sh), on macOS and Linux:
-
-```sh
-brew install flicksell/mud/mud
-```
-
-With [Scoop](https://scoop.sh), on Windows:
-
-```powershell
-scoop bucket add mud https://github.com/flicksell/scoop-mud
-scoop install mud
-```
-
-`brew upgrade mud` and `scoop update mud` take a newer version. Use one of the three ways, not two: the `mud` that comes first on your `PATH` is the one that runs.
+This puts one program, `mud`, into `~/.local/bin`. If you prefer Homebrew or Scoop, see [Install](install.md#with-a-package-manager).
 
 You also need a C++ compiler and git:
 
@@ -43,13 +28,11 @@ You also need a C++ compiler and git:
 | openSUSE | `sudo zypper install gcc-c++ make git curl tar gzip` |
 | Arch | `sudo pacman -S base-devel git curl` |
 | Alpine | `apk add build-base git curl cmake ninja-build` |
-| Windows | Visual Studio with the workload *Desktop development with C++*, or its [Build Tools](platforms.md#install-what-is-missing), and `winget install Git.Git` |
-
-[Supported compilers](compilers.md) lists the versions. `mud` brings its own CMake and Ninja, except [on Alpine and NixOS](platforms.md#linux), where it uses the system's.
+| Windows | Visual Studio with *Desktop development with C++*, or its [Build Tools](platforms.md#install-what-is-missing), and `winget install Git.Git` |
 
 ### Check the installation
 
-Open a new terminal and let `mud` check the machine:
+Open a new terminal and run:
 
 ```mud
 $ mud doctor
@@ -62,27 +45,7 @@ ok    index     built into mud, 382 libraries, as old as this mud binary: today
 ok    network   github.com answers
 ```
 
-A line that starts with `warn` or `fail` says what to install.
-
-### Upgrade and uninstall
-
-Run the script again to upgrade, or `brew upgrade mud` or `scoop update mud`. Your projects and `mud.lock` stay as they are. A new version may build every library once more, and says so.
-
-To uninstall, remove the program and [`mud`'s folder](how-it-works.md#the-store), which holds the libraries and tools of all projects. No package manager removes that folder. On macOS and Linux:
-
-```sh
-chmod -R u+w ~/.mud && rm -rf ~/.mud
-rm ~/.local/bin/mud         # or: brew uninstall mud
-```
-
-On Windows, in PowerShell:
-
-```powershell
-Remove-Item -Recurse -Force "$env:LOCALAPPDATA\mud"
-Remove-Item "$env:USERPROFILE\.local\bin\mud.exe"    # or: scoop uninstall mud
-```
-
-If you have set `MUD_HOME`, delete that folder instead, and the variable. What is left are the `.mud/` folders in your projects, which `mud clean` empties. The folder of the program stays on your `PATH`, where it does no harm.
+If a line starts with `warn` or `fail`, it tells you what to install.
 
 ## Create a project
 
@@ -102,24 +65,20 @@ $ mud run
 Hello from hello!
 ```
 
-On Windows the program is `hello.exe`, and there is one step more: `mud-no-window.cpp`, a small file of `mud`'s own. With it, a program that fails ends with its message and opens no window.
+The program is `src/main.cpp`. The project is described in `mud.toml`:
 
-`mud` uses a CMake and a Ninja of its own, downloaded the first time it builds anything. `isolated` says that the build took nothing from your machine but the compiler and the system's own libraries, so it does not depend on what else is installed. [Projects with their own CMake files](adopting.md) can also take libraries from the machine, and their last line then says so.
+```toml
+[package]
+name = "hello"
+version = "0.1.0"
+cpp = 20
+```
 
-`mud new` made these files:
+`isolated` means that the build used nothing from your machine but the compiler and the system itself. So the project builds the same way on a colleague's laptop and on a build server, whatever is installed there.
 
-| File | Purpose |
-|---|---|
-| `mud.toml` | Describes the project |
-| `src/main.cpp` | The program |
-| `.gitignore` | Keeps `.mud/` and `compile_commands.json` out of git |
-| `AGENTS.md` | A short note on how the project is built and changed. `mud new --no-agents` leaves it out |
-
-Everything `mud` generates goes into `.mud/`, but for `compile_commands.json`, which editors read.
+The first build downloaded CMake and Ninja, which `mud` uses behind the scenes. You don't have to install or know either.
 
 ## Add a library
-
-`mud search <text>` looks a library up in the [index](index.md#five-words-you-will-meet), the list of libraries that `mud` knows by name, and `mud add` adds it, or several at once:
 
 ```mud
 $ mud add fmt
@@ -127,14 +86,14 @@ $ mud add fmt
       Adding fmt 12.2.1 to dependencies
 ```
 
-This wrote one line to `mud.toml`:
+fmt is a library that formats text. `mud add` wrote it into `mud.toml`:
 
 ```toml
 [dependencies]
 fmt = "12.2.1"
 ```
 
-and pinned the exact commit in a new file, `mud.lock`. Now use the library in `src/main.cpp`:
+Now use it in `src/main.cpp`:
 
 ```cpp
 #include <fmt/core.h>
@@ -158,7 +117,7 @@ $ mud run
 hello from fmt 120201
 ```
 
-There are no include paths or link lines to write. `fmt` is built once: the next build does not touch it, and another project with the same compiler and settings uses the same copy.
+There are no include paths or linker flags to set. fmt is compiled once, and the next build starts at once:
 
 ```mud
 $ mud run
@@ -167,9 +126,11 @@ $ mud run
 hello from fmt 120201
 ```
 
+To find other libraries, type `mud search json`, or browse the [library index](../index/libraries/).
+
 ## Add a test
 
-Move the work of the program into a library that a test can call. Any source file in `src/` other than `main.cpp` is part of the project's library, and its public headers go in `include/`.
+Tests can't call into `main.cpp`, so put the code you want to test into a file of its own. This takes three files.
 
 `include/hello/greeting.hpp`:
 
@@ -192,18 +153,7 @@ std::string greeting(const std::string& name) {
 }
 ```
 
-`src/main.cpp`:
-
-```cpp
-#include <fmt/format.h>
-#include <hello/greeting.hpp>
-
-int main(int argc, char** argv) {
-  fmt::print("{}\n", greeting(argc > 1 ? argv[1] : "world"));
-}
-```
-
-A file in `tests/` is a test. It passes when it returns 0. `tests/greeting.cpp`:
+`tests/greeting.cpp`:
 
 ```cpp
 #include <hello/greeting.hpp>
@@ -213,7 +163,7 @@ int main() {
 }
 ```
 
-`mud` finds the new files by itself:
+Every file in `tests/` is a test, and it passes when it returns 0. `mud` finds new files by itself:
 
 ```mud
 $ mud test
@@ -234,39 +184,23 @@ Test project .../hello/.mud/build/dev
 100% tests passed out of 1
 
 Total Test time (real) =   0.30 sec
-$ mud run -- Ada
-    Finished dev in 0.02s, isolated
-     Running .mud/build/dev/bin/hello
-Hello, Ada!
 ```
 
-What follows `--` goes to your program.
+Your program can include `hello/greeting.hpp` too.
 
-## Build for release
+## Build it for others
 
 ```mud
 $ mud build --release
 ```
 
-The optimised program is `.mud/build/release/bin/hello`. Without `--release`, `mud` builds with debug information and no optimisation.
+This makes an optimised program, `.mud/build/release/bin/hello`.
 
-Commit `mud.toml` and `mud.lock` with your sources. Anyone who clones the project and runs `mud build` gets the same library versions.
+To share the project, commit `mud.toml`, `mud.lock` and your sources. `mud.lock` holds the exact version of every library, so anyone who clones the project and runs `mud build` gets the same ones.
 
-## Build `mud` from source
+## Read on
 
-You need a C++23 compiler (GCC 13, Clang 19, Apple Clang 16 or MSVC 19.38, or newer), CMake 3.28 or newer, Ninja and git. On Windows, work in **x64 Native Tools Command Prompt for VS**, whose Visual Studio has *C++ CMake tools for Windows*.
-
-```sh
-git clone https://github.com/flicksell/mudskipper
-cd mudskipper
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target mud
-```
-
-The program is `build/mud` (`build\mud.exe` on Windows). Copy it to a folder on your `PATH`; on macOS, delete an older copy there first, or the system ends the new one with `Killed: 9`.
-
-## Next steps
-
-- [A new project](new-project.md): several programs, test libraries, warnings, editor setup.
-- [Dependencies](dependencies.md): options, versions, updates.
-- [Existing CMake projects](adopting.md): use `mud` where a `CMakeLists.txt` already is.
+- [A new project](new-project.md): several programs, your own folders, warnings
+- [Add libraries](dependencies.md): versions, updates, libraries for tests
+- [Set up your editor](editors.md)
+- [Build a CMake project with `mud`](adopting.md), if you already have one

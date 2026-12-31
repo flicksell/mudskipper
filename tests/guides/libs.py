@@ -56,6 +56,25 @@ def viewer(guide):
 
 VIEWER_MAIN = '#include <cstdio>\n#include <zlib.h>\nint main() { std::printf("zlib %s\\n", zlibVersion()); }\n'
 
+BREWED = """cmake_minimum_required(VERSION 3.20)
+project(brewed LANGUAGES C)
+
+find_package(PNG REQUIRED)
+find_package(ZLIB REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(ZSTD REQUIRED IMPORTED_TARGET libzstd)
+
+add_executable(brewed main.c)
+target_link_libraries(brewed PRIVATE PNG::PNG ZLIB::ZLIB PkgConfig::ZSTD)
+"""
+BREWED_MAIN = """#include <png.h>
+#include <stdio.h>
+#include <zlib.h>
+#include <zstd.h>
+
+int main(void) { printf("%u %s %s\\n", (unsigned)png_access_version_number(), zlibVersion(), ZSTD_versionString()); }
+"""
+
 PORTED = """cmake_minimum_required(VERSION 3.20)
 project(ported LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)

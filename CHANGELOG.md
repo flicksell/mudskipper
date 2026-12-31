@@ -51,21 +51,21 @@ Fixed:
 
 New:
 
-- **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/dependencies.md#a-library-that-is-already-on-your-machine)). `mud` 0.1.1 refuses these keys.
-- **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([What `build.cmake` can do](docs/new-project.md#what-buildcmake-can-do)).
-- **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/dependencies.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
+- **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/from-machine.md)). `mud` 0.1.1 refuses these keys.
+- **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([`build.cmake`](docs/build-cmake.md#look-something-up-on-your-machine)).
+- **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/library-settings.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
 - **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
-- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
+- **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Build for another system](docs/cross-compile.md)). They were refused. Those with a build system all their own, such as `openssl`, still are.
 
 Changed:
 
-- **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/dependencies.md#debug-and-release)). The first debug build takes longer: twice as long for these two.
+- **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/new-project.md#dev-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
 - **`debug-dependencies = true` builds libraries without optimisation** on Linux and macOS too, so that a debugger goes through them line by line.
 - **Every library is built once more** after the upgrade: the first `dev` and the first `release` build of a project say so.
 - The documentation says how to upgrade and uninstall `mud`, and what stays behind.
 
-New in the documentation: [Behind a proxy](docs/troubleshooting.md#behind-a-proxy), [a damaged cache](docs/continuous-integration.md#when-the-cache-is-damaged), and [the setup for VS Code's C/C++ extension and Visual Studio](docs/new-project.md#editor-setup).
+New in the documentation: [Behind a proxy](docs/troubleshooting-libraries.md#behind-a-proxy), [a damaged cache](docs/continuous-integration.md#when-the-cache-is-damaged), and [the setup for VS Code's C/C++ extension and Visual Studio](docs/editors.md).
 
 ## 0.1.1
 
@@ -76,7 +76,7 @@ Fixed:
 - **On Nix**, libraries built with CMake are no longer refused for the headers of glibc, and a new `nix-shell` does not configure an existing project again.
 - **An interrupted build left a wrong result** in some cases: after Ctrl-C, a `mud` that was killed, a full disk, a clock that was set back, or files deleted from `mud`'s folder. The next run goes on from there, and makes again what was damaged, with a warning.
 - **The version that `[overrides]` names** is the one that is built, also in a workspace and when `mud.lock` had a higher one. A pin with a letter or a pre-release in its version, such as `1.1.1w`, is kept when the index no longer has it. `mud update <name>` works for a library that only other libraries need.
-- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/platforms.md#programs-for-an-older-macos)).
+- **macOS: older releases and both processors.** Libraries are built for the deployment target and the architectures of the project. An isolated build no longer replaces the project's deployment target with this Mac's ([Supported systems](docs/cross-compile.md#older-macs-and-both-kinds-of-mac)).
 - An isolated CMake project that uses a library of `mud.toml` without `find_package` gets the library's own header. On macOS it got the SDK's, of another version, for zlib and others.
 - An updated compiler or SDK is noticed by the next build, which says why it builds the libraries again.
 - **Moving a library with `mud add`** in an existing CMake project left some projects that did not build, or that built with the header of the machine's copy. The store's headers now come first, what has to move together moves in one `mud add` and goes back in one `mud remove`, and a library that is given with only a plain name is linked by it.
@@ -124,10 +124,10 @@ Fixed:
 
 New:
 
-- **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
+- **Building for another system** with a CMake toolchain file, on Linux, macOS and Windows: every library is built with the file that `[cmake] toolchain` names, and kept apart from builds for other systems ([Build for another system](docs/cross-compile.md)). Among them Android, WebAssembly and, from Windows on x64, Windows on ARM.
 - `mud build --toolchain <file>`, and the same for `run` and `test`, builds for another system without a change to `mud.toml`, in a folder of its own.
 - A library that runs a program while it is built for another system gets one that is built for this machine. With a file for this machine's own system, such as one that names another compiler, the library's program runs as it was built with that file.
-- So does a project that runs its own programs while it is built, such as a code generator or a shader compiler: `mud` builds those for this machine as well, and the project needs no change ([Programs your build runs](docs/cross-platform.md#programs-your-build-runs)).
+- So does a project that runs its own programs while it is built, such as a code generator or a shader compiler: `mud` builds those for this machine as well, and the project needs no change ([Programs your build runs](docs/cross-compile.md#programs-that-your-build-runs)).
 - `[cmake] toolchain` works in a project without a `CMakeLists.txt` too.
 - A library with a `PATCH_COMMAND`, or CPM's `PATCHES`, is built from a patched copy of its pinned source. It was left to CMake, or in an isolated build not patched.
 - `mud init -D <name>=<value>` keeps an option of the project's CMake in `mud.toml`.

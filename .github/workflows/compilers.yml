@@ -1,7 +1,7 @@
 name: Compilers
 
 # The compilers a project is built with: tests/e2e/test_compilers.py once per compiler in
-# tests/e2e/compilers.json, and the table of docs/compilers.md from the results.
+# tests/e2e/compilers.json, and the table of docs/notes/compilers.md from the results.
 
 on:
   workflow_dispatch:
@@ -212,9 +212,9 @@ jobs:
           path: results
       - name: Write the table
         run: |
-          python3 tests/e2e/compilers.py table results docs/compilers.md
-          sed -n '/results:begin/,/results:end/p' docs/compilers.md >> "$GITHUB_STEP_SUMMARY"
+          python3 tests/e2e/compilers.py table results docs/notes/compilers.md
+          sed -n '/results:begin/,/results:end/p' docs/notes/compilers.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: compilers-page
-          path: docs/compilers.md
+          path: docs/notes/compilers.md

@@ -43,7 +43,7 @@ class CompletionsTest(MudTestCase):
         shown = self.mud("help", "completions")
         self.assertOk(shown)
         texts = {"help": shown.out}
-        for page in ("contracts/cli.md", "new-project.md"):
+        for page in ("contracts/cli.md", "commands.md"):
             texts[page] = (mudtest.REPO / "docs" / page).read_text(encoding="utf-8").replace("\\|", "|")
         for shell, way in ways.items():
             res = self.mud("completions", shell)
