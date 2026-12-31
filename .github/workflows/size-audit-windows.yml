@@ -48,7 +48,7 @@ jobs:
           # doctest prints both sides of a comparison, and this Clang cannot compile the printing of a file's time.
           foreach ($f in Get-ChildItem tests\unit -Recurse -Filter *.cpp) {
             $t = [IO.File]::ReadAllText($f.FullName)
-            $n = [regex]::Replace($t, '(?m)^(\s*(?:CHECK|REQUIRE))\((.*last_write_time.* (?:==|!=|<|>) .*)\);', '$1(($2));')
+            $n = [regex]::Replace($t, '(?m)^(\s*(?:CHECK|REQUIRE))\((fs::last_write_time[^;]*)\);', '$1(($2));')
             if ($n -ne $t) { [IO.File]::WriteAllText($f.FullName, $n); $f.Name }
           }
           cmake --build build -- -k 0
