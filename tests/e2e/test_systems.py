@@ -225,7 +225,7 @@ int main() {
             self.assertOk(res)
             self.assertEqual(res.out, "from a resource, 65001, other\n")
 
-    @unittest.skipUnless(HOST == "windows" and not os.environ.get("CXX"), "modules with Visual C++")
+    @unittest.skipUnless(HOST == "windows" and os.environ.get("CXX", "cl") == "cl", "modules with Visual C++")
     def test_a_module_as_the_documents_add_it(self):
         text = (REPO / "docs" / "new-project.md").read_text(encoding="utf-8")
         script = text.split("### C++20 modules", 1)[1].split("```cmake\n", 1)[1].split("```", 1)[0]
