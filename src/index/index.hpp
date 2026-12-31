@@ -5,8 +5,10 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "spec/spec.hpp"
@@ -120,7 +122,7 @@ Result<Index> read_fetched_index(const std::vector<IndexFile>& files, std::strin
 bool names_host(std::string_view url);
 
 // Whether mud reads the file at `path` of an index: a library.toml, a source.toml, a patch or
-// file of a version, measured/installs.txt or FORMAT.
+// file of a version, measured/installs.txt, measured/results.json or FORMAT.
 bool index_reads(std::string_view path);
 // Whether `path` is one of these files, a folder on the way to one, or what stands in its place.
 bool index_leads_through(std::string_view path);
@@ -200,6 +202,19 @@ std::vector<Installs> parse_installs(std::string_view text);
 // The table of the index load_index uses: in MUD_REGISTRY's folder, else in the
 // fetched copy, else the built-in one. Empty when there is none.
 std::vector<Installs> load_installs();
+
+// (package, version) -> the packages that version was built against on any system, and the programs
+// of its build, as the index's builds measured them (index.md, "What versions need").
+using MeasuredNeeds = std::map<std::pair<std::string, std::string>, std::set<std::string>>;
+
+inline constexpr std::string_view results_file = "measured/results.json";
+
+// Of a `results.json`. What is not as expected in it is passed over; a version no system built has
+// no entry.
+MeasuredNeeds parse_measured_needs(std::string_view json_text);
+
+// That of the index load_index uses, found as load_installs finds its table.
+MeasuredNeeds load_measured_needs();
 
 // The packages, each once, whose rows hold `name` among `modules` (pkg-config) or `includes` (a
 // header's first path component, as `openssl` of `openssl/ssl.h`), in row order. Case is ignored.

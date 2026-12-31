@@ -20,12 +20,13 @@ file(GLOB_RECURSE MUD_UNIT_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR
 file(GLOB_RECURSE MUD_EMBEDDED_FILES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/docs/help/*.txt")
-# The index without its notes, examples and results.
+# The index without its notes and examples.
 file(GLOB MUD_INDEX_FILES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/library.toml"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/source.toml"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/patches/*"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/installs.txt"
+  "${CMAKE_CURRENT_SOURCE_DIR}/index/measured/results.json"
   "${CMAKE_CURRENT_SOURCE_DIR}/index/FORMAT")
 file(GLOB_RECURSE MUD_INDEX_OVERLAYS CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/index/libraries/*/versions/*/files/*")

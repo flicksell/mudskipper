@@ -2967,11 +2967,6 @@ std::string missing_main_help(const std::string& output, const Project& project)
   }
   const std::string help = ticked(target) + " has no main()";
   const std::set<std::string> dependencies = linked_names(project, project.selected);
-  if (target.starts_with("test_") && dependencies.contains("googletest")) {
-    return help + ": GoogleTest has one in a library of its own. Add targets = "
-                  "[\"GTest::gtest_main\"] to the entry of `googletest` in " +
-           std::string(names::manifest);
-  }
   if (target.starts_with("test_") && dependencies.contains("doctest")) {
     return help + ": doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is defined before "
                   "its header is included";
@@ -4551,6 +4546,28 @@ recorded_prefixes(const std::filesystem::path& project_root, ProfileName profile
     return std::nullopt;
   }
   return std::vector<fs::path>(recorded->second.begin(), recorded->second.end());
+}
+
+BuiltPackages built_packages(const std::filesystem::path& project_root) {
+  BuiltPackages built;
+  for (const ProfileName profile : {ProfileName::release, ProfileName::dev}) {
+    for (const fs::path& prefix :
+         recorded_prefixes(project_root, profile).value_or(std::vector<fs::path>())) {
+      const auto text = read_file(prefix / names::entry_meta);
+      const auto meta = text ? parse_meta(*text) : Result<EntryMeta>(std::unexpected(text.error()));
+      if (!meta) {
+        continue;
+      }
+      BuiltPackage& package = built[meta->name];
+      if (package.version != meta->version || package.source != meta->source) {
+        package = BuiltPackage{meta->version, meta->source, {}};
+      }
+      for (const auto& [dep, key] : meta->deps) {
+        package.deps.insert(dep);
+      }
+    }
+  }
+  return built;
 }
 
 bool leaves_declared(const std::filesystem::path& project_root, ProfileName profile) {
