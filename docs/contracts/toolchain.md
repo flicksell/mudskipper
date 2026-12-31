@@ -397,6 +397,7 @@ For the project:
         -DCMAKE_BUILD_TYPE=<build type>
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
         -DMUD_PROFILE=<profile>
+        -DMUD_INSTALL=<ON for mud install, else OFF; not of a wrapped project>
         -DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=<hook file>
         -DMUD_HOOK_DIR=.mud/build/<profile>/.mud-hook
         -DCMAKE_PREFIX_PATH=<prefix>;<prefix>...

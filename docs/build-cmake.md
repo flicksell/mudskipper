@@ -51,6 +51,16 @@ from-machine = true
 macos = { libs = ["Cocoa", "Metal"] }
 ```
 
+## Install more files
+
+`install()` commands run with [`mud install`](ship.md), after `mud` has installed your program or library.
+
+If you add a library here and link yours with it, others need it as well. For a target `helper` in the project `calc`:
+
+```cmake
+install(TARGETS helper EXPORT calcTargets ARCHIVE DESTINATION lib)
+```
+
 ## Pass a setting from `mud.toml`
 
 ```toml

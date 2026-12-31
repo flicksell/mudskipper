@@ -9,6 +9,7 @@ Every command and flag of `mud`. In your terminal, `mud help <command>` prints t
 | [`mud build`](#mud-build) | Builds everything |
 | [`mud run`](#mud-run) | Builds, then runs your program |
 | [`mud test`](#mud-test) | Builds, then runs your tests |
+| [`mud install`](#mud-install) | Builds, then puts the result into a folder for others |
 | [`mud clean`](#mud-clean) | Deletes what `mud` made |
 | [`mud add <name>...`](#mud-add) | Adds libraries |
 | [`mud remove <name>...`](#mud-remove) | Removes libraries |
@@ -105,6 +106,21 @@ mud test [<name>...]
 ```
 
 Builds, then runs all tests, or the ones you name.
+
+### `mud install`
+
+```text
+mud install --prefix <folder> [--profile <name>]
+```
+
+Builds, then puts your program or library into a folder [that works without `mud`](ship.md). In a project with its own CMake files, it runs their `install()` commands.
+
+| Flag | Meaning |
+|---|---|
+| `--prefix <folder>` | The folder. You always have to give one |
+| `--profile <name>` | `release` or `dev`. Default: `release` |
+
+It also takes `-j`, `--toolchain` and `-p`, as `mud build` does. If you set `DESTDIR`, everything is written below that folder. In a workspace, libraries of other members come along if they are needed.
 
 ### `mud clean`
 

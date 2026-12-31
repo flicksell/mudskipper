@@ -54,6 +54,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("from-machine", "Libraries on your machine", "Use a library that is installed already, or a vendor's compiled files, without writing CMake", "Guides"),
     ("library-settings", "Change a library", "A library's options, a fork, a shared or debug build, and libraries for dev builds only", "Guides"),
     ("build-cmake", "build.cmake", "Do what mud.toml has no setting for: flags, generated code, Objective-C, any CMake", "Guides"),
+    ("ship", "Give it to others", "Put your program or library into a folder that works without mud, for CMake and pkg-config too", "Guides"),
     ("editors", "Set up your editor", "VS Code, CLion, Visual Studio, Neovim and others", "Guides"),
     ("workspaces", "Several packages", "Several packages in one repository, built together", "Guides"),
     ("cross-platform", "One project, three systems", "Different settings on Windows, macOS and Linux", "Guides"),

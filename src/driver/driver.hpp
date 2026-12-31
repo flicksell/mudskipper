@@ -16,6 +16,7 @@
 #include "manifest/manifest.hpp"
 #include "model/package.hpp"
 #include "toolchain/toolchain.hpp"
+#include "util/filelock.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -39,6 +40,9 @@ struct BuildOptions {
   // programs, by their targets, for this machine, in .mud/host (toolchain.md, "Programs that run
   // on this machine"). `toolchain` is then empty.
   std::set<std::string> host_programs = {};
+  // The build is for `mud install`: a native project is configured with its install rules
+  // (install.md).
+  bool install = false;
 };
 
 struct BuildResult {
@@ -50,8 +54,12 @@ struct BuildResult {
 
 // Generates, configures when needed, builds every target (of a workspace, those of the selected
 // members and what they need), and refreshes the root
-// compile_commands.json. A compile or link failure is an Error with exit_failure.
-Result<BuildResult> build(const BuildOptions& options);
+// compile_commands.json. A compile or link failure is an Error with exit_failure. With `keep`, that
+// has the project lock afterwards.
+Result<BuildResult> build(const BuildOptions& options, FileLock* keep = nullptr);
+
+// Builds, then installs into the absolute `prefix`, below $DESTDIR when that is set (install.md).
+Result<void> install(const BuildOptions& options, const std::filesystem::path& prefix);
 
 // Builds, then runs one executable from `cwd` with the parent's stdio.
 // `bin` empty = the only executable; several and none chosen is an error.
