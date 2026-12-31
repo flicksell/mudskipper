@@ -815,6 +815,13 @@ std::vector<std::string> left_to_machine(const Manifest& manifest) {
       lines.push_back(kind + name);
     }
   }
+  // Not what the profile leaves out: that is found nowhere, so what a pattern let the machine answer
+  // for it before is not to stay in the cache, nor the other way round.
+  for (const Dependency& dep : manifest.left_out) {
+    for (std::string& line : lines) {
+      line += " but " + dep.name;
+    }
+  }
   return lines;
 }
 

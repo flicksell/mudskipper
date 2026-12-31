@@ -243,13 +243,15 @@ class CMakeProjects(MudTestCase):
         config.mkdir(parents=True)
         (config / "alphaConfig.cmake").write_text("", encoding="utf-8")
         env = {**self.env(), "CMAKE_PREFIX_PATH": str(machine)}
-        res = self.mud("run", "--release", cwd=proj, env=env)
-        self.assertOk(res)
-        self.assertEqual(res.out, "without alpha\n", msg=repr(res))
-        # Which it is where mud.toml does not name the library.
+        # Which it does where mud.toml does not name the library.
         text = (proj / "mud.toml").read_text(encoding="utf-8")
-        (proj / "mud.toml").write_text(text[:text.index("[dependencies]")], encoding="utf-8")
-        self.assertEqual(self.mud("run", "--release", cwd=proj, env=env).out, "with alpha\n")
+        for manifest, out in ((text[:text.index("[dependencies]")], "with alpha\n"),
+                              (text, "without alpha\n"),
+                              (text[:text.index("[dependencies]")], "with alpha\n")):
+            (proj / "mud.toml").write_text(manifest, encoding="utf-8")
+            res = self.mud("run", "--release", cwd=proj, env=env)
+            self.assertOk(res)
+            self.assertEqual(res.out, out, msg=repr(res))
 
 
 class Workspaces(MudTestCase):
