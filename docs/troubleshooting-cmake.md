@@ -2,6 +2,8 @@
 
 What to do when a project with a `CMakeLists.txt` doesn't build with `mud`. For other problems, see [Troubleshooting](troubleshooting.md).
 
+## Libraries
+
 ### A required package is missing
 
 ```text
@@ -26,6 +28,17 @@ error: configuring `opt` failed
 
 Your project says that it can do without this library, but it failed without it. Add it with the command in `help`.
 
+### It fails after `mud add`
+
+The copy that `mud` built is another version than the one on your machine, or your project expects a shared library.
+
+- To go back, run `mud remove <name>`.
+- If you need another version, name it: `mud add fmt@11.2.0`.
+- If you need a shared library, [ask for one](dependencies.md#use-a-shared-library).
+- If CMake says that a `_SHARED` property doesn't agree, another library on your machine uses this one. Move that library to `mud` as well.
+
+## Your CMake files
+
 ### A download was stopped
 
 ```text
@@ -45,12 +58,3 @@ Move the line below `project()`. Do this for lines that set the compiler or the 
 ### CMake is too old for the project
 
 The message is ``error: `CMakeLists.txt` requires CMake <version> or newer, and mud's CMake is <version>``. Install that version, and set `MUD_CMAKE` to its path.
-
-### It fails after `mud add`
-
-The copy that `mud` built is another version than the one on your machine, or your project expects a shared library.
-
-- To go back, run `mud remove <name>`.
-- If you need another version, name it: `mud add fmt@11.2.0`.
-- If you need a shared library, [ask for one](dependencies.md#use-a-shared-library).
-- If CMake says that a `_SHARED` property doesn't agree, another library on your machine uses this one. Move that library to `mud` as well.
