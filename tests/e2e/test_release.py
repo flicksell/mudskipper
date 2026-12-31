@@ -1,17 +1,23 @@
-"""What a release rests on: the install script, the licences in an archive, the one place of the
+"""What a release rests on: the install script and how it finds the newest one, the licences in an archive, the one place of the
 version, and the workflow the guide shows. The archives themselves are tested by release.yml, from
 the archive alone on clean machines (.github/release/smoke.sh and smoke.ps1)."""
 
+import functools
 import hashlib
+import http.server
+import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import tarfile
+import threading
 import unittest
 
 import mudtest
 from mudtest import REPO, MudTestCase
 
+NEWEST = REPO / ".github" / "release" / "newest.txt"
 VERSION = re.search(r"^project\(mudskipper VERSION (\S+) ", (REPO / "CMakeLists.txt").read_text(encoding="utf-8"), re.M)[1]
 
 
@@ -44,6 +50,35 @@ class Guide(unittest.TestCase):
         self.assertIn(f"## {VERSION}", (REPO / "CHANGELOG.md").read_text(encoding="utf-8"))
 
 
+class Newest(unittest.TestCase):
+    def test_the_release_that_is_installed_is_published(self):
+        tag = NEWEST.read_text(encoding="utf-8")
+        self.assertRegex(tag, r"\Av\d+\.\d+\.\d+\n\Z")
+        tag = tag.strip()
+        numbers = [[int(part) for part in version.split(".")] for version in (tag[1:], VERSION)]
+        self.assertLessEqual(*numbers, msg="newest.yml writes newest.txt once the release is published")
+        # GitHub answers 404 for a draft and for a tag alone.
+        archive = f"https://github.com/flicksell/mudskipper/releases/download/{tag}/mud-x86_64-pc-windows-msvc.zip.sha256"
+        asked = subprocess.run(["curl", "-sSLI", "--retry", "3", "-o", os.devnull, "-w", "%{http_code}", archive], capture_output=True, text=True)
+        self.assertNotEqual(asked.stdout, "404", msg=f"newest.txt names {tag}, which is not published")
+        if asked.stdout != "200":
+            self.skipTest(f"GitHub does not answer: {asked.stdout} {asked.stderr}")
+
+    def test_which_release_is_the_newest(self):
+        spec = importlib.util.spec_from_file_location("newest", NEWEST.with_suffix(".py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        def release(tag, draft=False, prerelease=True):
+            return {"tag_name": tag, "draft": draft, "prerelease": prerelease}
+
+        # By version, not by date: 0.9.1 can come after 0.10.0.
+        published = [release("v0.9.1"), release("v0.10.0"), release("v0.9.0", prerelease=False)]
+        self.assertEqual(module.newest(published), "v0.10.0")
+        self.assertEqual(module.newest([release("v0.11.0", draft=True), release("nightly"), *published]), "v0.10.0")
+        self.assertIsNone(module.newest([release("v0.11.0", draft=True)]))
+
+
 class Version(MudTestCase):
     def test_it_comes_from_the_one_place(self):
         shown = self.mud("--version")
@@ -67,18 +102,86 @@ class Scripts(MudTestCase):
                 self.assertIn((REPO / "third_party" / name / "LICENSE").read_text(encoding="utf-8"), texts)
         self.assertNotIn("= musl\n", self.licences("universal-apple-darwin"))
 
-    def test_install_upgrades_in_place_and_keeps_what_works(self):
-        dist = self.tmp / "dist"
-        dist.mkdir()
+    def pack(self, program, dist):
+        """The archive for this machine, with its checksum, in the folder `dist`; its name."""
         machine = os.uname().machine.replace("arm64", "aarch64").replace("amd64", "x86_64")
         name = ("mud-universal-apple-darwin" if os.uname().sysname == "Darwin" else f"mud-{machine}-unknown-linux-musl") + ".tar.gz"
+        dist.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(dist / name, "w:gz") as packed:
+            packed.add(program, "./mud")
+        digest = hashlib.sha256((dist / name).read_bytes()).hexdigest()
+        (dist / f"{name}.sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
+        return name
 
-        def archive(program):
-            with tarfile.open(dist / name, "w:gz") as packed:
-                packed.add(program, "./mud")
-            digest = hashlib.sha256((dist / name).read_bytes()).hexdigest()
-            (dist / f"{name}.sha256").write_text(f"{digest}  {name}\n", encoding="utf-8")
+    def test_install_takes_the_newest_release_when_all_are_pre_releases(self):
+        # A server in place of GitHub's: a file for each address that answers, so that
+        # releases/latest is a 404, as GitHub's is when every release is a pre-release.
+        www = self.tmp / "www"
+        tag = NEWEST.read_text(encoding="utf-8").strip()
+        releases = "github.com/flicksell/mudskipper/releases"
+        name = self.pack(mudtest.MUD_BINARY, www / releases / "download" / tag)
+        named = www / "raw.githubusercontent.com" / "flicksell" / "mudskipper" / "main" / NEWEST.relative_to(REPO)
+        named.parent.mkdir(parents=True)
+        shutil.copy(NEWEST, named)
+        asked = []
 
+        class Server(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *_):
+                asked.append(self.path[1:])
+
+            def log_error(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Server, directory=str(www)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        # The script as it is, with a curl that asks this server for every https address.
+        tools, home = self.tmp / "tools", self.tmp / "user"
+        tools.mkdir()
+        home.mkdir()
+        (tools / "curl").write_text(f"""#!/bin/sh
+for argument; do
+  shift
+  case $argument in https://*) argument=http://127.0.0.1:{server.server_port}/${{argument#https://}} ;; esac
+  set -- "$@" "$argument"
+done
+exec {shutil.which("curl")} "$@"
+""", encoding="utf-8")
+        (tools / "curl").chmod(0o755)
+        env = {"HOME": str(home), "PATH": f"{tools}:{os.environ['PATH']}"}
+        installed = home / ".local" / "bin" / "mud"
+
+        def install(**settings):
+            asked.clear()
+            return subprocess.run(["sh", str(REPO / "install.sh")], env={**env, **settings}, capture_output=True, text=True, timeout=120)
+
+        latest = subprocess.run([str(tools / "curl"), "-fsSL", f"https://{releases}/latest/download/{name}"], capture_output=True, text=True)
+        self.assertIn("404", latest.stderr)
+        res = install()
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        self.assertIn(f"mud-install: downloading https://{releases}/download/{tag}/{name}\n", res.stdout)
+        self.assertEqual(asked, [named.relative_to(www).as_posix(), f"{releases}/download/{tag}/{name}", f"{releases}/download/{tag}/{name}.sha256"])
+        self.assertTrue(installed.is_file())
+
+        # Without the name of the newest nothing is installed; who names a release needs it not.
+        installed.unlink()
+        named.write_text("<html>Sign in</html>\n", encoding="utf-8")
+        res = install()
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("newest.txt names no release\n", res.stderr)
+        named.unlink()
+        res = install()
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("which names the newest release\n", res.stderr)
+        self.assertFalse(installed.exists())
+        res = install(MUD_DOWNLOAD_URL=f"https://{releases}/download/{tag}")
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        self.assertTrue(installed.is_file())
+
+    def test_install_upgrades_in_place_and_keeps_what_works(self):
+        dist = self.tmp / "dist"
         home = self.tmp / "user"
         home.mkdir()
         env = {"HOME": str(home), "PATH": os.environ["PATH"], "SHELL": "/bin/zsh", "MUD_DOWNLOAD_URL": dist.as_uri()}
@@ -87,7 +190,7 @@ class Scripts(MudTestCase):
         def install():
             return subprocess.run(["sh", str(REPO / "install.sh")], env=env, capture_output=True, text=True, timeout=120)
 
-        archive(mudtest.MUD_BINARY)
+        name = self.pack(mudtest.MUD_BINARY, dist)
         first = install()
         self.assertEqual(first.returncode, 0, msg=first.stderr)
         self.assertIn(f"mud-install: installed mud {VERSION} (", first.stdout)
@@ -103,7 +206,7 @@ class Scripts(MudTestCase):
         broken = self.tmp / "broken"
         broken.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         broken.chmod(0o755)
-        archive(broken)
+        self.pack(broken, dist)
         res = install()
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("does not run on this machine", res.stderr)
