@@ -1353,7 +1353,7 @@ Result<void> Engine::ask_for(const std::string& name, const std::string& version
     const ManifestDep* own = deps::manifest_entry(entries_, name);
     return std::unexpected(deps::versions_apart(available_, name, {asked_by, minimum},
                                                 {ticked(library), version},
-                                                own != nullptr && !own->is_override));
+                                                own != nullptr && (!own->is_override || own->left_out)));
   }
   if (!higher_minimum) {
     return {};

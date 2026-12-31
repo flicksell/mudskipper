@@ -1508,7 +1508,8 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
 }
 
 // The help for a configure that failed with `output` where a dependency the profile does not have
-// is missed: an optional lookup of it found nothing, or a target of it is named. Else empty.
+// is missed: `output` names a target of it, or the package an optional lookup did not find. Else
+// empty.
 std::string left_out_configure_help(const std::string& output, const std::vector<Request>& requests,
                                     const std::vector<LeftOut>& left_out) {
   const auto lowered = [](std::string text) {
@@ -1530,7 +1531,8 @@ std::string left_out_configure_help(const std::string& output, const std::vector
         return limited + "use its targets inside `if(TARGET <name>)`, or remove `profiles` from its "
                          "entry";
       }
-      if (std::ranges::any_of(requests, [&](const Request& request) {
+      if (said.find(lower) != std::string::npos &&
+          std::ranges::any_of(requests, [&](const Request& request) {
             return request.kind == Request::Kind::find_package && !request.found &&
                    lowered(request.name) == lower;
           })) {

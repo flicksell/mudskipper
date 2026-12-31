@@ -236,6 +236,22 @@ class CMakeProjects(MudTestCase):
                       "`alpha` in the dev profile only", res.err, msg=repr(res))
         self.assertNotIn("mud add", res.err)
 
+    def test_a_library_the_project_fetches_itself_is_built_all_the_same(self):
+        url, rev = self.lib_repo("alpha")
+        self.registry({"alpha": {"version": "1.0.0", "git": url, "rev": rev}})
+        proj = self.make_project("fetches", {
+            "mud.toml": f'[package]\nname = "fetches"\nversion = "0.1.0"\n{WRAPPED}'
+                        '\n[dependencies]\nalpha = { version = "1", profiles = ["dev"] }\n',
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(fetches LANGUAGES C CXX)\n"
+                              "include(FetchContent)\n"
+                              f"FetchContent_Declare(alpha GIT_REPOSITORY {url} GIT_TAG {rev})\n"
+                              "FetchContent_MakeAvailable(alpha)\nadd_executable(fetches main.cpp)\n"
+                              "target_link_libraries(fetches PRIVATE alpha::alpha)\n",
+            "main.cpp": "#include <alpha/alpha.h>\nint main() { return alpha_value() == 11 ? 0 : 1; }\n",
+        })
+        self.assertOk(self.mud("run", "--release", cwd=proj))
+        self.assertEqual(len(self.entries("alpha")), 1)
+
     def test_an_open_build_does_not_take_the_copy_of_this_machine(self):
         proj = self.wrapped("wrapped/optional-find", 'from-machine = ["*"]\n')
         machine = self.tmp / "machine"
