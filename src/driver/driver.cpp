@@ -25,6 +25,7 @@
 
 #include "deps/deps.hpp"
 #include "deps/downloads.hpp"
+#include "driver/install.hpp"
 #include "driver/modules.hpp"
 #include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
@@ -767,9 +768,15 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
       add(dir);
       add(read_file(member_folder(options.project_root, dir) / names::manifest).value_or(""));
       add_package(project.members[i]);
+      if (options.install) {
+        add(install_inputs(project.members[i], member_folder(options.project_root, dir)));
+      }
     }
   } else {
     add_package(package);
+    if (options.install && !is_wrapped(package)) {
+      add(install_inputs(package, options.project_root));
+    }
   }
   add(to_string(options.profile));
   if (options.toolchain) {
@@ -1190,13 +1197,23 @@ std::vector<std::string> names_in(const std::vector<Dependency>& dependencies) {
 }
 
 Generated generate_project(const Project& project, const Graph& graph,
-                           const std::string& folder, ProfileName profile) {
+                           const BuildOptions& options) {
+  const std::string folder = work_folder(options);
+  const ProfileName profile = options.profile;
   DependencyLinks links = dependency_links(graph);
   if (project.package.manifest.by_profile) {
     links.profile = to_string(profile);
   }
+  const bool install = options.install && !is_wrapped(project.package);
+  const std::string own = std::string(to_string(profile)) + "/"; // it names entries of the store
   if (!project.workspace) {
-    return generate(project.package, links, folder);
+    Generated generated = generate(project.package, links, folder);
+    if (install) {
+      generated.files[own + install_file()] =
+          install_text(project.package, install_data(project.package, options.project_root, graph,
+                                                     nullptr, nullptr, {}, profile));
+    }
+    return generated;
   }
   std::vector<GeneratedMember> members;
   for (const std::size_t i : project.workspace->dependencies_first()) {
@@ -1211,7 +1228,15 @@ Generated generate_project(const Project& project, const Graph& graph,
                            plan.dev_targets.end());
     members.push_back(std::move(out));
   }
-  return generate_workspace(members, links.finds, folder, links.profile);
+  Generated generated = generate_workspace(members, links.finds, folder, links.profile);
+  for (std::size_t i = 0; install && i < project.members.size(); ++i) {
+    const Member& member = project.workspace->members[i];
+    generated.files[own + install_file(member.manifest.name)] = install_text(
+        project.members[i],
+        install_data(project.members[i], member_folder(options.project_root, member.dir), graph,
+                     &*project.workspace, &member, project.members, profile));
+  }
+  return generated;
 }
 
 // A member's library and a package of the store with one name would be one target.
@@ -2026,7 +2051,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
                  (compiler.target ? "# " + profile_key(profile) + "\n" : "")
            : toolchain_file(profile, !wrapped || package.manifest.cpp_set, chained,
                             wrapped_error_file);
-  Generated generated = generate_project(project, graph, work_folder(options), options.profile);
+  Generated generated = generate_project(project, graph, options);
   // Whose folders the compiler and the linker search before the machine's: an isolated build has
   // the platform's (zlib in the macOS SDK), whose header would not be that of the library.
   std::vector<fs::path> searched_first;
@@ -2145,6 +2170,9 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
                         {"-DCMAKE_BUILD_TYPE=" + profile.build_type,
                          "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                          "-DMUD_PROFILE=" + profile_name});
+  if (!wrapped) {
+    configure.args.push_back(std::string("-DMUD_INSTALL=") + (options.install ? "ON" : "OFF"));
+  }
   for (std::string& argument : hook_arguments(
            *hook_file, hook_dir, open ? std::vector<fs::path>() : prefixes(graph))) {
     configure.args.push_back(std::move(argument));
@@ -4266,7 +4294,7 @@ std::optional<std::string> recorded_target(const fs::path& project_root) {
   return std::nullopt;
 }
 
-Result<BuildResult> build(const BuildOptions& options) {
+Result<BuildResult> build(const BuildOptions& options, FileLock* keep) {
   auto lock = lock_project(options.project_root);
   if (!lock) {
     return std::unexpected(lock.error());
@@ -4280,7 +4308,11 @@ Result<BuildResult> build(const BuildOptions& options) {
   if (!tools) {
     return std::unexpected(tools.error());
   }
-  return build_project(options, std::move(*project), *tools, started);
+  auto built = build_project(options, std::move(*project), *tools, started);
+  if (keep != nullptr) {
+    *keep = std::move(*lock);
+  }
+  return built;
 }
 
 Result<int> run(const BuildOptions& options, const std::string& bin,

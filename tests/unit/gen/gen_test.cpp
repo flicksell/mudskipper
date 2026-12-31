@@ -211,6 +211,8 @@ TEST_CASE("a workspace without dependencies looks nothing up") {
       mud::generate_workspace({{"hdr", header_only_package(), {}, {}}}, {});
   CHECK_FALSE(generated.files.contains("mud-deps.cmake"));
   CHECK_FALSE(contains(generated.files.at("CMakeLists.txt"), "include("));
+  CHECK(contains(generated.files.at("member-hdr/CMakeLists.txt"),
+                 "include(\"${CMAKE_SOURCE_DIR}/${MUD_PROFILE}/member-hdr-install.cmake\")\n"));
   CHECK_FALSE(contains(generated.files.at("member-hdr/CMakeLists.txt"), "MUD_DEP_TARGETS"));
 }
 

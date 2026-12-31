@@ -7,6 +7,7 @@
 #include <system_error>
 #include <vector>
 
+#include "gen/install.hpp"
 #include "util/cmake_text.hpp"
 #include "util/names.hpp"
 
@@ -509,6 +510,12 @@ const std::string output_folders =
     "set(CMAKE_LIBRARY_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n"
     "set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/lib\")\n";
 
+// What `mud install` alone switches on (install.md), before the script, whose own rules come after.
+std::string install_include(std::string_view gen_dir, std::string_view member = {}) {
+  return "\nif(MUD_INSTALL)\n  include(\"" + std::string(gen_dir) + "/${MUD_PROFILE}/" +
+         install_file(member) + "\")\nendif()\n";
+}
+
 std::string script_text(const Package& package) {
   return package.script
              ? "\ninclude(\"${MUD_PROJECT_DIR}/" + cmake_escaped(*package.script) + "\")\n"
@@ -594,6 +601,9 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     out += ")\n";
   }
 
+  if (!installable) {
+    out += install_include("${CMAKE_CURRENT_LIST_DIR}");
+  }
   return out + script_text(package) + (installable ? std::string() : object_names);
 }
 
@@ -618,6 +628,7 @@ std::string member_text(const GeneratedMember& member, bool each_profile) {
   }
   out += targets_text(member.package, shape, Form::member);
   out += settings_text(member.package, shape, shape.needs_cxx(member.package.script.has_value()), "");
+  out += install_include("${CMAKE_SOURCE_DIR}", manifest.name);
   return out + script_text(member.package) + object_names;
 }
 

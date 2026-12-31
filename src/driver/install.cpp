@@ -1,0 +1,443 @@
+#include "driver/install.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <map>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "gen/gen.hpp"
+#include "inspect/inspect.hpp"
+#include "toolchain/toolchain.hpp"
+#include "util/cmake_text.hpp"
+#include "util/filelock.hpp"
+#include "util/fs.hpp"
+#include "util/log.hpp"
+#include "util/names.hpp"
+#include "util/process.hpp"
+#include "util/project_dir.hpp"
+
+namespace mud {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string ticked(std::string_view text) { return "`" + std::string(text) + "`"; }
+
+// Letters and digits in lower case: `Catch2::Catch2WithMain` and `catch2-with-main` have one part
+// in common.
+std::string bare(std::string_view name) {
+  std::string out;
+  for (const unsigned char c : name) {
+    if (std::isalnum(c) != 0) out += static_cast<char>(std::tolower(c));
+  }
+  return out;
+}
+
+// The pkg-config modules of an entry that mean what the project links of it: its only one, else
+// those named as the package, as a CMake package of it, or as a linked target.
+std::vector<std::string> modules_of(const ResolvedPackage& package) {
+  std::vector<std::string> all;
+  for (const std::string& dir : package.meta.pkgconfig_dirs) {
+    std::error_code error;
+    for (const fs::directory_entry& entry : fs::directory_iterator(package.prefix / dir, error)) {
+      if (entry.path().extension() == ".pc") all.push_back(entry.path().stem().string());
+    }
+  }
+  std::ranges::sort(all);
+  all.erase(std::ranges::unique(all).begin(), all.end());
+  if (all.size() < 2) return all;
+  std::set<std::string> wanted = {bare(package.name), "lib" + bare(package.name)};
+  for (const ExportedPackage& exported : package.meta.packages) wanted.insert(bare(exported.find));
+  for (const std::string& target : package.link_targets) {
+    wanted.insert(bare(target));
+    wanted.insert(bare(std::string_view(target).substr(target.rfind(':') + 1)));
+  }
+  std::erase_if(all, [&](const std::string& module) { return !wanted.contains(bare(module)); });
+  return all;
+}
+
+// The names for `-l` of the libraries in an entry.
+std::vector<std::string> libraries_of(const fs::path& prefix) {
+  std::set<std::string> names;
+  for (const char* folder : {"lib", "lib64"}) {
+    std::error_code error;
+    for (const fs::directory_entry& entry : fs::directory_iterator(prefix / folder, error)) {
+      const std::string extension = entry.path().extension().string();
+      std::string name = entry.path().stem().string();
+      if (extension == ".lib") {
+        names.insert(name);
+      } else if ((extension == ".a" || extension == ".so" || extension == ".dylib") &&
+                 name.starts_with("lib")) {
+        // libfoo.1.dylib is what libfoo.dylib leads to.
+        if (extension != ".dylib" || !fs::path(name).has_extension() ||
+            !fs::exists(entry.path().parent_path() / (fs::path(name).stem().string() + ".dylib"), error)) {
+          names.insert(name.substr(3));
+        }
+      }
+    }
+  }
+  return {names.begin(), names.end()};
+}
+
+// A header by which the entry's include folder is known: one named after the package, else the
+// first of those nearest to the top.
+std::string header_of(const ResolvedPackage& package) {
+  std::string best;
+  const auto rank = [&](const std::string& file) {
+    return std::pair(bare(fs::path(file).stem().string()) != bare(package.name),
+                     std::ranges::count(file, '/'));
+  };
+  for (const std::string& file : list_files(package.prefix / "include")) {
+    if (best.empty() || rank(file) < rank(best)) best = file;
+  }
+  return best;
+}
+
+// A `mud.toml` library, which its own `mud install` gives a CMake package and a .pc file.
+bool is_mud_library(const ResolvedPackage& package) {
+  std::error_code error;
+  if (!fs::is_regular_file(package.source_dir / names::manifest, error)) return false;
+  const auto manifest = load_manifest(package.source_dir / names::manifest);
+  return manifest && !manifest->root;
+}
+
+struct Part {
+  fs::path dir;          // the build folder whose rules run
+  std::string component; // only these; empty for all
+};
+
+// Every member that `name` uses, and what those use in turn.
+std::set<std::string> used_by(const Workspace& workspace, const std::string& name) {
+  std::set<std::string> used;
+  std::vector<std::string> open = {name};
+  while (!open.empty()) {
+    const Member* member = workspace.find(open.back());
+    open.pop_back();
+    for (const std::string& next : member->uses) {
+      if (used.insert(next).second) open.push_back(next);
+    }
+  }
+  return used;
+}
+
+bool is_shared(const Package& package) {
+  return package.library && package.library->lib_type == LibType::shared_lib;
+}
+
+// Which folders of a workspace's build to install from: the chosen members whole, all when none is
+// chosen, and the library of those they use where it is needed: a shared one is loaded, and the
+// CMake package of a library looks up those it uses.
+std::vector<Part> parts_of(const Workspace& workspace, const std::vector<Package>& packages,
+                           const std::vector<std::string>& chosen, const fs::path& build_dir) {
+  std::map<std::string, const Package*> package_of;
+  std::set<std::string> whole(chosen.begin(), chosen.end());
+  for (std::size_t i = 0; i < packages.size(); ++i) {
+    package_of[workspace.members[i].manifest.name] = &packages[i];
+    if (chosen.empty()) whole.insert(workspace.members[i].manifest.name);
+  }
+  std::set<std::string> parts = whole;
+  std::vector<std::string> open(whole.begin(), whole.end());
+  while (!open.empty()) {
+    const std::string name = std::move(open.back());
+    open.pop_back();
+    for (const std::string& used : used_by(workspace, name)) {
+      if ((package_of[name]->library || is_shared(*package_of[used])) &&
+          parts.insert(used).second) {
+        open.push_back(used);
+      }
+    }
+  }
+  std::vector<Part> out;
+  for (const std::size_t i : workspace.dependencies_first()) {
+    const std::string& name = workspace.members[i].manifest.name;
+    if (parts.contains(name)) {
+      out.push_back({build_dir / member_part(name), whole.contains(name) ? "" : "mud-library"});
+    }
+  }
+  return out;
+}
+
+// The script that CMake runs: the rules of each part, then the list of all they installed.
+std::string script_text(const std::vector<Part>& parts, const fs::path& manifest) {
+  std::string out;
+  for (const Part& part : parts) {
+    out += part.component.empty()
+               ? "unset(CMAKE_INSTALL_COMPONENT)\n"
+               : "set(CMAKE_INSTALL_COMPONENT " + cmake_quoted(part.component) + ")\n";
+    out += "include(" + cmake_quoted((part.dir / "cmake_install.cmake").generic_string()) + ")\n";
+  }
+  return out + "list(REMOVE_DUPLICATES CMAKE_INSTALL_MANIFEST_FILES)\n"
+               "list(JOIN CMAKE_INSTALL_MANIFEST_FILES \"\\n\" files)\n"
+               "file(WRITE " + cmake_quoted(manifest.generic_string()) + " \"${files}\\n\")\n";
+}
+
+std::vector<std::string> lines_of(const fs::path& file) {
+  std::vector<std::string> lines;
+  std::string text = read_file(file).value_or("");
+  for (std::size_t at = 0; at < text.size();) {
+    const std::size_t end = std::min(text.find('\n', at), text.size());
+    if (end > at) lines.push_back(text.substr(at, end - at));
+    at = end + 1;
+  }
+  return lines;
+}
+
+// What a file is shown as: itself, or the folder it is counted in.
+std::string shown_as(const std::string& file) {
+  for (const std::string_view many : {"include/", "lib/cmake/", "share/"}) {
+    if (!file.starts_with(many)) continue;
+    const std::size_t slash = file.find('/', many.size());
+    return slash == std::string::npos ? file : file.substr(0, slash + 1);
+  }
+  return file;
+}
+
+// One line for each file, or for each folder of headers and the like. `copies` are the shared
+// libraries of the store among them; the links beside those are not worth one.
+void say_installed(const std::vector<std::string>& files, const std::set<std::string>& copies) {
+  const auto beside_copy = [&](const std::string& file) {
+    return !copies.empty() && !copies.contains(file) &&
+           fs::path(file).parent_path() == fs::path(*copies.begin()).parent_path() &&
+           file.starts_with("lib/");
+  };
+  std::vector<std::pair<std::string, std::size_t>> shown;
+  for (const std::string& file : files) {
+    detail(file);
+    if (beside_copy(file)) continue;
+    const std::string as = shown_as(file);
+    if (auto found = std::ranges::find(shown, as, &std::pair<std::string, std::size_t>::first);
+        found != shown.end()) {
+      ++found->second;
+    } else {
+      shown.emplace_back(as, 1);
+    }
+  }
+  for (const auto& [name, count] : shown) {
+    std::string text = name;
+    if (name.ends_with('/')) {
+      text += " (" + std::to_string(count) + (count == 1 ? " file)" : " files)");
+    } else if (copies.contains(name)) {
+      text += ": built by " + std::string(names::tool) + ", and loaded from there";
+    }
+    status("Installing", text);
+  }
+}
+
+} // namespace
+
+std::vector<fs::path> shared_with_links(const Graph& graph, const std::vector<std::string>& roots) {
+  std::vector<fs::path> out;
+  std::set<std::string> seen;
+  std::vector<std::string> open = roots;
+  while (!open.empty()) {
+    const ResolvedPackage* package = graph.find(open.back());
+    open.pop_back();
+    if (package == nullptr || !seen.insert(package->name).second) continue;
+    open.insert(open.end(), package->deps.begin(), package->deps.end());
+    for (const fs::path& library : package->shared) {
+      out.push_back(library);
+      std::error_code error;
+      for (const fs::directory_entry& entry : fs::directory_iterator(library.parent_path(), error)) {
+        if (entry.is_symlink(error) && fs::equivalent(entry.path(), library, error)) {
+          out.push_back(entry.path());
+        }
+      }
+    }
+  }
+  std::ranges::sort(out);
+  return out;
+}
+
+InstallDependency install_dependency(const ResolvedPackage& package) {
+  InstallDependency out;
+  out.label = package.label;
+  out.targets = package.link_targets;
+  if (is_mud_library(package)) {
+    out.config = "find_dependency(" + cmake_quoted(package.name) + ")\n";
+    out.modules = {package.name};
+    return out;
+  }
+  out.modules = modules_of(package);
+  if (out.modules.empty()) out.libraries = libraries_of(package.prefix);
+  // Its CMake package is mud's own: nobody else has it, or one of another making.
+  const bool generated = package.meta.generated.has_value();
+  if (generated || package.settings.build == "sources") {
+    out.config = find_by_hand(generated ? "" : package.name, package.label, out.targets,
+                              out.modules, header_of(package), out.libraries);
+    return out;
+  }
+  const std::set<std::string> linked(out.targets.begin(), out.targets.end());
+  for (const ExportedPackage& exported : package.meta.packages) {
+    std::set<std::string> components;
+    bool owns = false;
+    for (const ExportedTarget& target : exported.targets) {
+      if (!linked.contains(target.name)) continue;
+      owns = true;
+      if (!target.component.empty()) components.insert(target.component);
+    }
+    if (!owns) continue;
+    out.config += "find_dependency(" + cmake_quoted(exported.find);
+    if (!components.empty()) out.config += " COMPONENTS";
+    for (const std::string& component : components) out.config += " " + cmake_quoted(component);
+    out.config += ")\n";
+  }
+  return out;
+}
+
+namespace {
+std::vector<std::string> files_of(const Package& package, const fs::path& folder) {
+  std::set<std::string> linked;
+  if (package.library) {
+    for (const std::string& include : package.library->public_includes) {
+      linked.insert(include.substr(0, include.find('/')));
+    }
+  }
+  return list_files(folder, linked);
+}
+} // namespace
+
+InstallData install_data(const Package& package, const fs::path& folder, const Graph& graph,
+                         const Workspace* workspace, const Member* member,
+                         const std::vector<Package>& members, ProfileName profile) {
+  InstallData data;
+  const std::vector<std::string> files = files_of(package, folder);
+  data.headers = installed_headers(package, files);
+  data.licences = installed_licences(package, files);
+  data.own_shared = is_shared(package);
+  std::vector<std::string> roots;
+  for (const Dependency& dep : package.manifest.dependencies) roots.push_back(dep.name);
+  if (member != nullptr) {
+    roots.clear();
+    for (const Dependency& dep : member->manifest.dependencies) roots.push_back(dep.name);
+    const std::set<std::string> used = used_by(*workspace, member->manifest.name);
+    for (std::size_t i = 0; i < members.size(); ++i) {
+      const std::string& name = workspace->members[i].manifest.name;
+      if (!used.contains(name)) continue;
+      data.own_shared = data.own_shared || is_shared(members[i]);
+      if (std::ranges::find(member->uses, name) == member->uses.end()) continue;
+      const std::string& version = workspace->members[i].manifest.version;
+      data.dependencies.push_back({name + " " + version, {name + "::" + name},
+                                   "find_dependency(" + cmake_quoted(name) + ")\n",
+                                   {name + (profile == ProfileName::dev ? "d" : "")}, {}});
+    }
+  }
+  std::set<std::string> direct;
+  for (const std::string& name : roots) {
+    if (const ResolvedPackage* dep = graph.find(name); dep != nullptr && !dep->in_tree) {
+      data.dependencies.push_back(install_dependency(*dep));
+      direct.insert(dep->link_targets.begin(), dep->link_targets.end());
+    }
+  }
+  for (const std::string& target : link_plan(graph, roots, {}).targets) {
+    if (!direct.contains(target)) data.other_targets.push_back(target);
+  }
+  data.shared = shared_with_links(graph, roots);
+  return data;
+}
+
+std::string install_inputs(const Package& package, const fs::path& folder) {
+  std::string out = "install\n";
+  const std::vector<std::string> files = files_of(package, folder);
+  for (const auto& list : {installed_headers(package, files), installed_licences(package, files)}) {
+    for (const InstallFile& one : list) out += one.file + '\n';
+  }
+  return out;
+}
+
+Result<void> install(const BuildOptions& options, const fs::path& prefix) {
+  FileLock lock; // held until the files are out of the build folder
+  auto built = build(options, &lock);
+  if (!built) {
+    return std::unexpected(built.error());
+  }
+  auto tools = ensure_tools();
+  if (!tools) {
+    return std::unexpected(tools.error());
+  }
+  const fs::path& build_dir = built->build_dir;
+  std::vector<Part> parts = {{build_dir, ""}};
+  std::string name = built->package.manifest.name;
+  if (const auto text = read_file(options.project_root / names::manifest)) {
+    if (const auto own = parse_workspace(*text, names::manifest); own && *own) {
+      auto workspace = load_workspace(options.project_root, {}, to_string(options.profile));
+      if (!workspace) return std::unexpected(workspace.error());
+      auto members = load_members(*workspace);
+      if (!members) return std::unexpected(members.error());
+      parts = parts_of(*workspace, *members, options.members, build_dir);
+    }
+  }
+  const fs::path manifest = build_dir / "install_manifest.txt";
+  const fs::path script = build_dir / "mud-install.cmake";
+  if (auto written = write_file(script, script_text(parts, manifest)); !written) {
+    return std::unexpected(written.error());
+  }
+  const std::string destdir = get_env("DESTDIR").value_or("");
+  const std::string place = (destdir.empty() ? "" : "$DESTDIR") + prefix.string();
+  Command command;
+  command.program = tools->cmake;
+  command.args = {"-DCMAKE_INSTALL_PREFIX=" + prefix.generic_string(), "-P", script.generic_string()};
+  // Not by the times: two files that one checkout made have the same, and a rule of the project's
+  // that puts one in the place of the other would do nothing.
+  command.env["CMAKE_INSTALL_ALWAYS"] = "1";
+  detail(display(command));
+  auto ran = capture(command);
+  if (!ran) return std::unexpected(ran.error());
+  if (ran->exit_code != 0) {
+    print_tool_output(*ran);
+    const std::string said = ran->out + ran->err;
+    const bool refused = said.find("ermission denied") != std::string::npos ||
+                         said.find("administrative privileges") != std::string::npos;
+    return fail("installing to " + ticked(place) + " failed",
+                refused ? "choose a folder you can write to, or set DESTDIR to one: the files then go "
+                          "below it, for you to copy as an administrator"
+                        : "");
+  }
+  std::vector<std::string> files;
+  for (const std::string& file : lines_of(manifest)) {
+    const std::string inside = fs::path(file).lexically_relative(prefix).generic_string();
+    files.push_back(inside.empty() || inside.starts_with("..") ? file : inside);
+  }
+  if (files.empty()) {
+    return fail(is_wrapped(built->package)
+                    ? "the CMake files of " + ticked(name) + " install nothing"
+                    : ticked(name) + " has nothing to install: it has no program and no library",
+                is_wrapped(built->package)
+                    ? "add install() commands to them, or turn on the option they are behind"
+                    : "add src/main.cpp or a library, or install() commands in " +
+                          std::string(names::default_script));
+  }
+  std::set<std::string> copies;
+  for (const Part& part : parts) {
+    for (std::string& file : lines_of(part.dir / "mud-install" / "copies.txt")) {
+      copies.insert(std::move(file));
+    }
+  }
+  status("Installing", ticked(name) + " in " + place);
+  say_installed(files, copies);
+  for (const Part& part : parts) {
+    for (const std::string& line : lines_of(part.dir / "mud-install" / "warnings.txt")) {
+      warning(line);
+    }
+  }
+  // Its rules keep no run path to the store, and mud adds none to them.
+  if (is_wrapped(built->package)) {
+    for (const fs::path& entry : recorded_prefixes(options.project_root, options.profile)
+                                     .value_or(std::vector<fs::path>())) {
+      const auto shared = find_shared_libraries(entry);
+      if (!shared || shared->empty()) continue;
+      const auto meta = read_file(entry / names::entry_meta);
+      const auto parsed = meta ? parse_meta(*meta) : std::unexpected(meta.error());
+      warning("the shared library " + ticked(shared->front()) + " of " +
+              (parsed ? parsed->name : entry.filename().string()) +
+              " is not installed: the project's own CMake files have to do that, with "
+              "install(IMPORTED_RUNTIME_ARTIFACTS)");
+    }
+  }
+  return {};
+}
+
+} // namespace mud
