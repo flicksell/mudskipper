@@ -64,9 +64,9 @@ Each file in `tests/` is a program of its own and needs a `main`. The test libra
 
 | Library | How a test gets its `main` |
 |---|---|
-| `catch2` | Nothing to do |
+| `catch2`, `googletest` | Nothing to do: a `main` of your own, when there is one, takes the place of theirs |
 | `doctest` | `#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` before the `#include`, in each file |
-| `googletest` | `googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }` in `mud.toml`. For its mocks, `targets = ["GTest::gmock_main"]` |
+| `googletest` with mocks | `googletest = { version = "1.18.0", targets = ["GTest::gmock_main"] }` in `mud.toml` |
 
 A failing test prints its output, and `mud test` exits with 1. On Windows too, a failed `assert` or an exception that nothing catches ends the test, or the program of `mud run`, with its message, and opens no window.
 

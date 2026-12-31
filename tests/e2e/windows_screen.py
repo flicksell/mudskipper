@@ -18,6 +18,10 @@ COLUMNS, ROWS = 1000, 6000  # no line is wrapped, and little scrolls away
 WINDOW = 120  # what a program is told is visible
 
 
+class SmallScreen(RuntimeError):
+    """A console whose screen cannot be made large enough to keep what a command shows."""
+
+
 class Shown:
     def __init__(self, code, text, seconds, timed_out):
         self.code = code
@@ -43,16 +47,22 @@ class Screen:
             "command": command, "cwd": str(cwd) if cwd else None, "env": env, "timeout": timeout,
             "interrupt_at": interrupt_at,
         }), encoding="utf-8")
+        # By its name, the console that Windows has always had. A new console is otherwise the terminal
+        # chosen on the machine, and Windows Terminal, which Windows Server 2025 chooses, keeps no
+        # more than its window shows: the start of a longer output would be gone.
+        system = os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "conhost.exe")
         self.process = subprocess.Popen(
-            [sys.executable, "-I", __file__, str(self.told), str(self.answer)],
-            creationflags=subprocess.CREATE_NEW_CONSOLE)
+            [system, sys.executable, "-I", __file__, str(self.told), str(self.answer)])
 
     def wait(self):
         try:
             self.process.wait(self.timeout + 60)
             if not self.answer.exists():
                 raise RuntimeError(f"no screen could be read (exit {self.process.returncode})")
-            return Shown(**json.loads(self.answer.read_text(encoding="utf-8")))
+            answer = json.loads(self.answer.read_text(encoding="utf-8"))
+            if "error" in answer:
+                raise SmallScreen(answer["error"])
+            return Shown(**answer)
         finally:
             self.folder.cleanup()
 
@@ -119,6 +129,12 @@ def _in_new_console(told, answer):
     screen = _open_screen(kernel)
     kernel.SetConsoleScreenBufferSize(screen, _Coord(COLUMNS, ROWS))
     kernel.SetConsoleWindowInfo(screen, 1, ctypes.byref(_Rect(0, 0, WINDOW - 1, 29)))
+    info = _Info()
+    kernel.GetConsoleScreenBufferInfo(screen, ctypes.byref(info))
+    if info.size.x < COLUMNS or info.size.y < ROWS:
+        _answer(answer, {"error": f"the console's screen stays at {info.size.x} x {info.size.y}: "
+                                  "it would lose the start of what a command shows"})
+        return
 
     start = time.monotonic()
     process = subprocess.Popen(told["command"], cwd=told["cwd"], env=told["env"])
@@ -137,10 +153,14 @@ def _in_new_console(told, answer):
             process.wait(30)
         time.sleep(0.02)
     seconds = time.monotonic() - start
-    partial = Path(str(answer) + ".part")
-    partial.write_text(json.dumps({"code": process.returncode, "text": _read(kernel),
-                                   "seconds": round(seconds, 2), "timed_out": timed_out}), encoding="utf-8")
-    os.replace(partial, answer)
+    _answer(answer, {"code": process.returncode, "text": _read(kernel), "seconds": round(seconds, 2),
+                     "timed_out": timed_out})
+
+
+def _answer(file, what):
+    partial = Path(str(file) + ".part")
+    partial.write_text(json.dumps(what), encoding="utf-8")
+    os.replace(partial, file)
 
 
 if __name__ == "__main__":

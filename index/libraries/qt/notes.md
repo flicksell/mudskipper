@@ -28,7 +28,7 @@
 | Installed fonts on Linux | fontconfig | | Without it Qt does not see the fonts of the system. |
 | Unicode collation and code pages | icu | | Linux and macOS. |
 
-`find_package(Qt6 COMPONENTS Core Svg)` works across the modules once each is added. Qt WebEngine and Positioning are not in the mud index.
+`find_package(Qt6 COMPONENTS Core Svg)` works across the modules once each is added. In a CMake project, `mud add qt` adds the modules that your `find_package` asks for, and `mud remove qt` removes them again. Qt WebEngine and Positioning are not in the mud index.
 
 ## Platforms
 
@@ -38,5 +38,6 @@
 
 ## Warnings
 
+- **The first build takes about half an hour.** After that, all your projects use the same copy.
 - **LGPL and static linking.** This recipe builds Qt static. Under the LGPL, whoever gets your program must be able to relink it with another Qt, so ship your object files or your source, or hold a commercial licence. Read Qt's own terms before you distribute.
 - **Every module must have the same version.** The Qt entries move together; do not pin one of them alone.

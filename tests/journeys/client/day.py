@@ -35,8 +35,6 @@ def certificate(folder):
                     "-addext", "subjectAltName=DNS:localhost", "-keyout", "key.pem", "-out", "local.pem"],
                    cwd=folder, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-GTEST = 'googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }'
-
 
 def play(me):
     me.run("mud new feeds")
@@ -55,8 +53,6 @@ def play(me):
 
         me.run("mud add googletest --dev", has=["Adding googletest"])
         me.take("tests/feed.cpp")
-        me.run("mud test", code=1, has=["has no main()", "GTest::gtest_main"])
-        me.edit("mud.toml", 'googletest = "1.18.0"', GTEST)
         me.run("mud test", has=["100% tests passed"])
 
         me.run("mud add cxxopts", has=["Adding cxxopts"])
@@ -65,7 +61,7 @@ def play(me):
         me.run("mud run -- --help", has=["Shows what is new in a feed", "--count"])
         me.run("mud build --release", has=["Finished release"])
         me.run(f"{me.program('feeds', 'release')} {URL} --ca local.pem", has=["Harbour news: 2 entries"])
-    me.update()
+    me.run("mud update", has=["up to date"])
     me.run("mud tree", has=["curl", "pugixml"] + ([] if WINDOWS else ["openssl"]))
     me.run("mud remove cxxopts", has=["Removing cxxopts"])
     me.take("src/main.cpp")

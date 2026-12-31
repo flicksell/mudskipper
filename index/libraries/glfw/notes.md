@@ -17,3 +17,5 @@
 ## Platforms
 
 - **Linux:** without the packages the build stops with `Failed to find wayland-scanner`.
+- **openSUSE:** `sudo zypper install libX11-devel libXext-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel wayland-devel libxkbcommon-devel Mesa-libGL-devel libglvnd-devel`
+- **Alpine:** `apk add libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev wayland-dev libxkbcommon-dev mesa-dev`
