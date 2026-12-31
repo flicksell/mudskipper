@@ -32,7 +32,7 @@ The loader names a driver such as this one only to an instance that asks for `VK
 
 ## What you get
 
-- The [spirv-cross](../spirv-cross) and [spirv-tools](../spirv-tools) of this index, not the copies that MoltenVK's own build downloads.
+- The [spirv-tools](../spirv-tools) of this index, and the SPIRV-Cross that this MoltenVK is written for, inside it. A project can use another [spirv-cross](../spirv-cross) beside it.
 - No use of Metal's private interfaces, so that the App Store takes a program with it.
 
 ## Platforms
