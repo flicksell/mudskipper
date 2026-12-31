@@ -247,10 +247,10 @@ def ship(guide):
             guide.leave(elsewhere)
         elif "links" in block.text:
             guide.leave("needs a library: tests/e2e/test_install.py takes one off the list")
-        elif WINDOWS:
-            guide.leave("DESTDIR is for Linux and macOS")
         else:
-            guide.expect("DESTDIR=stage mud install --prefix /usr/local", has="$DESTDIR/usr/local")
+            guide.sh()
+            if not WINDOWS and not (guide.cwd / "stage/usr/local/lib/libcalc.a").is_file():
+                guide.problem("the files are in stage/usr/local", "they are not")
 
 
 @page("docs/editors.md")
