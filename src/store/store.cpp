@@ -593,7 +593,7 @@ Result<void> free_of_place(const fs::path& entry, const std::vector<std::string>
       if (part != ".") up += "/..";
     }
     std::error_code error;
-    for (fs::directory_iterator it(entry / dir, error), end; !error && it != end;
+    for (fs::directory_iterator it((entry / dir).make_preferred(), error), end; !error && it != end;
          it.increment(error)) {
       if (it->path().extension() != ".pc" || !fs::is_regular_file(it->symlink_status())) continue;
       auto text = read_file(it->path());
@@ -604,6 +604,10 @@ Result<void> free_of_place(const fs::path& entry, const std::vector<std::string>
         changed.replace(at, prefix.size(), up);
       }
       if (changed == *text) continue;
+      // CMake gives a file it configures the permissions of its template, and sources are read-only:
+      // Windows replaces no such file.
+      std::error_code ignored;
+      fs::permissions(it->path(), fs::perms::owner_write, fs::perm_options::add, ignored);
       if (auto written = write_file(it->path(), changed); !written) return written;
     }
   }

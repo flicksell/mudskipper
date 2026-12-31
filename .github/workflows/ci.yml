@@ -105,6 +105,11 @@ jobs:
           SHARD: ${{ matrix.shard || '1/1' }}
         run: python3 tests/e2e/run.py --mud build/mud --jobs 0 --shard "$SHARD"
 
+      # A day of ordinary work on the two projects that take the least time; journeys.yml plays all twelve.
+      - name: Two journeys (Linux)
+        if: runner.os == 'Linux' && matrix.cxx == 'g++' && (success() || failure()) && steps.build.outcome == 'success'
+        run: python3 tests/journeys/play.py --mud build/mud --out journeys plugin library
+
       # No permission stops root, as mud often runs in a container.
       - name: End-to-end tests as root (Linux)
         if: runner.os == 'Linux' && matrix.cxx == 'g++' && (success() || failure()) && steps.build.outcome == 'success'
@@ -198,6 +203,17 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force D:\t | Out-Null
           python tests/e2e/run.py --mud build/mud.exe --jobs 0 --shard "$env:SHARD"
+
+      # One only: the other takes four minutes here.
+      - name: A journey (Windows)
+        if: (success() || failure()) && matrix.part == 'unit tests'
+        shell: pwsh
+        env:
+          TEMP: D:\t # faster than C:, as for the end-to-end tests
+          TMP: D:\t
+        run: |
+          New-Item -ItemType Directory -Force D:\t | Out-Null
+          python tests/journeys/play.py --mud build/mud.exe --out journeys plugin
 
       # `mud add` of a real library from the built-in index, then `mud build` and `mud run`.
       - name: Network smoke tests (Windows)

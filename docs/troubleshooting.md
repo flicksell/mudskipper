@@ -464,6 +464,17 @@ error: building `p1` failed
 
 **Fix:** run the command in `help`.
 
+### A test has no `main`
+
+```text
+/usr/bin/ld: (.text+0x1b): undefined reference to `main'
+...
+error: building `p1` failed
+  help: `test_parse` has no main(): GoogleTest has one in a library of its own. Add targets = ["GTest::gtest_main"] to the entry of `googletest` in mud.toml
+```
+
+**Fix:** see [Tests](new-project.md#tests) for each test library. A file that several tests share, and that is no test itself, belongs in a folder of its own under `src/`.
+
 ### `LNK2038` or `__imp_` symbols on Windows
 
 **Cause:** code for the DLL runtime (`/MD`) and for the static one (`/MT`) is linked together, or debug with release.

@@ -20,7 +20,7 @@ GITHUB = REPO / ".github"
 # Started by someone who can write to the repository, or, for a pull request, with a token that
 # reads and no secrets. All others are refused: `pull_request_target`, `workflow_run` and
 # `issue_comment` run for anyone with the repository's own token and secrets.
-EVENTS = {"push", "pull_request", "workflow_dispatch", "schedule", "workflow_call"}
+EVENTS = {"push", "pull_request", "workflow_dispatch", "schedule", "workflow_call", "release"}
 
 # Where an expression may stand: GitHub puts its value into the text before anything reads it, so
 # in a script a branch name would be a command. Values go to a script through `env`.

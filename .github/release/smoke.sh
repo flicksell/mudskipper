@@ -163,7 +163,8 @@ builds_nothing
 # The newest release, which this one is to follow, needs to be told of Alpine's CMake and Ninja.
 if [ -z "$musl" ]; then
   step "a project and the libraries of the newest release"
-  MUD_INSTALL_DIR="$work/before" sh "$repo/install.sh"
+  newest=$(cat "$repo/.github/release/newest.txt")
+  MUD_DOWNLOAD_URL="https://github.com/flicksell/mudskipper/releases/download/$newest" MUD_INSTALL_DIR="$work/before" sh "$repo/install.sh"
   mkdir "$work/used"
   cp -R "$HOME/.mud/tools" "$work/used/tools"
   export MUD_HOME="$work/used"

@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 45
     env:
       MUD_VERSION: ${{ github.sha }}
-      MUD_DOWNLOAD_URL: ${{ github.workflow == 'Release' && 'http://127.0.0.1:8765' || 'https://github.com/flicksell/mudskipper/releases/latest/download' }}
+      MUD_DOWNLOAD_URL: ${{ github.workflow == 'Release' && 'http://127.0.0.1:8765' || '' }}
       MUD_HOME: ${{ github.workspace }}/mud-home
     steps:
       # In place of the page's first step, the checkout of the user's project.
@@ -108,7 +108,7 @@ jobs:
     timeout-minutes: 45
     env:
       MUD_VERSION: ${{ github.sha }}
-      MUD_DOWNLOAD_URL: ${{ github.workflow == 'Release' && 'http://127.0.0.1:8765' || 'https://github.com/flicksell/mudskipper/releases/latest/download' }}
+      MUD_DOWNLOAD_URL: ${{ github.workflow == 'Release' && 'http://127.0.0.1:8765' || '' }}
       MUD_HOME: ${{ github.workspace }}/mud-home
     steps:
       # In place of the page's first step, the checkout of the user's project.

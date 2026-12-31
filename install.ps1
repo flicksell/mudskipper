@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/flicksell/mudskipper/main/install.ps1 | iex
 #
 # MUD_INSTALL_DIR   the folder to install into (default: ~\.local\bin)
-# MUD_DOWNLOAD_URL  the folder that holds the archives (default: the latest release); for one
+# MUD_DOWNLOAD_URL  the folder that holds the archives (default: the newest release); for one
 #                   release: https://github.com/flicksell/mudskipper/releases/download/<tag>
 #
 # Everything happens in Install-Mud, called on the last line: a download cut short runs nothing.
@@ -11,8 +11,6 @@
 function Install-Mud {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
-  $base = $env:MUD_DOWNLOAD_URL
-  if (-not $base) { $base = 'https://github.com/flicksell/mudskipper/releases/latest/download' }
   $dir = $env:MUD_INSTALL_DIR
   if (-not $dir) { $dir = Join-Path $env:USERPROFILE '.local\bin' }
 
@@ -28,6 +26,16 @@ function Install-Mud {
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ('mud-install-' + [guid]::NewGuid())
   New-Item -ItemType Directory -Path $tmp | Out-Null
   try {
+    $base = $env:MUD_DOWNLOAD_URL
+    if (-not $base) {
+      # Not GitHub's own releases/latest, which leaves pre-releases out.
+      $newest = 'https://raw.githubusercontent.com/flicksell/mudskipper/main/.github/release/newest.txt'
+      Invoke-WebRequest -UseBasicParsing -Uri $newest -OutFile "$tmp\newest.txt"
+      $tag = "$(Get-Content -Raw "$tmp\newest.txt")".Trim()
+      if ($tag -notmatch '^v[0-9]') { throw "mud-install: $newest names no release" }
+      $base = "https://github.com/flicksell/mudskipper/releases/download/$tag"
+    }
+
     Write-Host "mud-install: downloading $base/$archive"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile "$tmp\$archive"
     Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive.sha256" -OutFile "$tmp\$archive.sha256"
