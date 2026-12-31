@@ -81,7 +81,7 @@ To open everything at once:
 from-machine = ["*"]
 ```
 
-`build.cmake` then finds whatever CMake finds, sees all your environment variables and can download. Your libraries still come from `mud`. The build ends in `not isolated`, because another machine may give another result.
+`build.cmake` then finds whatever CMake finds, sees all your environment variables and can download. Your libraries still come from `mud`. If the build used something from your machine, its last line says `not isolated`: another machine may give another result.
 
 ## What stays fixed
 

@@ -212,7 +212,7 @@ def build_cmake(guide):
             if '"*"' in block.text:
                 guide.write("build.cmake", 'if(NOT "$ENV{ANYTHING}" STREQUAL "seen")\n  message(FATAL_ERROR "not open")\nendif()\n')
                 guide.env["ANYTHING"] = "seen"
-                guide.expect("mud build", has="not isolated")
+                guide.expect("mud build", has="no library from this machine")
             else:
                 guide.write("build.cmake", 'if(NOT "$ENV{BUILD_NUMBER}" STREQUAL "68")\n  message(FATAL_ERROR "not let through")\nendif()\n')
                 guide.env["BUILD_NUMBER"] = "68"
