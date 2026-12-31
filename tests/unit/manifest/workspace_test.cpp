@@ -265,3 +265,35 @@ TEST_CASE("workspace: a member's own lockfile is noticed") {
   REQUIRE(ignored.size() == 1);
   CHECK(ignored[0].ends_with("/ws/b/mud.lock"));
 }
+
+TEST_CASE("workspace: each member has a dependency in its own profiles") {
+  Tree tree(both);
+  tree.member("a", "[dependencies]\nfmt = { version = \"12\", profiles = [\"dev\"] }\n"
+                   "tracy = { version = \"1\", profiles = [\"dev\"] }\n"
+                   "b = { path = \"../b\", profiles = [\"dev\"] }\n");
+  tree.member("b", "[lib]\n[dev-dependencies]\nfmt = \"13\"\n");
+  auto release = mud::load_workspace(tree.root, {}, "release");
+  REQUIRE(release);
+  CHECK(release->manifest.by_profile);
+  // `b` has fmt in every profile, for its tests; the higher version counts in each.
+  CHECK(release->manifest.dependencies.empty());
+  REQUIRE(names(release->manifest.dev_dependencies) == Strings{"fmt"});
+  CHECK(release->manifest.dev_dependencies[0].version == "13");
+  CHECK(names(release->manifest.left_out) == Strings{"tracy"});
+  const mud::Member& a = *release->find("a");
+  CHECK(a.manifest.dependencies.empty());
+  CHECK(a.uses.empty());
+  CHECK(names(a.manifest.left_out) == Strings{"b", "fmt", "tracy"});
+
+  auto dev = mud::load_workspace(tree.root, {}, "dev");
+  REQUIRE(dev);
+  CHECK(names(dev->manifest.dependencies) == Strings{"fmt", "tracy"});
+  CHECK(dev->manifest.left_out.empty());
+  CHECK(dev->find("a")->uses == Strings{"b"});
+
+  // Without a profile, what mud.toml says of all: fmt is in every one by `b`.
+  const mud::Workspace all = tree.load();
+  CHECK(all.manifest.dependencies[0].profiles.empty());
+  CHECK(all.manifest.dependencies[1].profiles == Strings{"dev"});
+  CHECK(all.find("a")->use_profiles.at("b") == Strings{"dev"});
+}

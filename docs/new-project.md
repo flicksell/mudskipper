@@ -60,6 +60,14 @@ $ mud add doctest --dev
       Adding doctest 2.5.3 to dev-dependencies
 ```
 
+Each file in `tests/` is a program of its own and needs a `main`. The test libraries bring one:
+
+| Library | How a test gets its `main` |
+|---|---|
+| `catch2` | Nothing to do |
+| `doctest` | `#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN` before the `#include`, in each file |
+| `googletest` | `googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }` in `mud.toml`. For its mocks, `targets = ["GTest::gmock_main"]` |
+
 A failing test prints its output, and `mud test` exits with 1. On Windows too, a failed `assert` or an exception that nothing catches ends the test, or the program of `mud run`, with its message, and opens no window.
 
 ## Language standard and warnings
@@ -123,6 +131,8 @@ Libraries have no debug information: it makes a large one several times larger o
 [build]
 debug-dependencies = true
 ```
+
+A library that only one of the two should have, such as a profiler, gets [`profiles = ["dev"]`](dependencies.md#only-in-dev-builds) in its entry.
 
 ## Custom CMake: `build.cmake`
 

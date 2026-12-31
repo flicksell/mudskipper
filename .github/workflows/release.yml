@@ -1,8 +1,8 @@
 name: Release
 
 # Builds the release binaries, tests each one from its archive alone, and, for a tag v*, makes a
-# DRAFT release with them. Run by hand (workflow_dispatch) it only uploads the archives as
-# artifacts of the run. How to cut a release: docs/notes/release.md.
+# DRAFT release with them, marked as a pre-release. Run by hand (workflow_dispatch) it only uploads
+# the archives as artifacts of the run. How to cut a release: docs/notes/release.md.
 on:
   workflow_dispatch:
   push:
@@ -300,5 +300,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${GITHUB_REF_NAME#v}
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --draft --prerelease --verify-tag \
             --title "mud $version" --notes-file "docs/notes/release-$version.md" dist/*

@@ -3,6 +3,7 @@
 #pragma once
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,11 +17,14 @@ namespace mud {
 struct Member {
   std::string dir; // relative to the workspace's root, with '/'; "." for the root itself
   // Its mud.toml, without the entries of [dependencies] and [dev-dependencies] that are members,
-  // and with the folders of the `path` entries left relative to the workspace's root.
+  // and with the folders of the `path` entries left relative to the workspace's root. `left_out` has
+  // its members too.
   Manifest manifest;
   // The members it names in [dependencies], and in [dev-dependencies]. Sorted.
   std::vector<std::string> uses;
   std::vector<std::string> dev_uses;
+  // Dependency::profiles of those of them that have any.
+  std::map<std::string, std::vector<std::string>> use_profiles = {};
 };
 
 struct Workspace {
@@ -66,8 +70,10 @@ struct EditedManifest {
 };
 
 // Reads the manifests of the workspace at `root` and checks what they say together. Errors carry
-// exit_usage.
+// exit_usage. With `profile`, as choose_profile leaves each for a build of it: a member used in
+// another profile only is in no list then.
 Result<Workspace> load_workspace(const std::filesystem::path& root,
-                                 const std::optional<EditedManifest>& edited = {});
+                                 const std::optional<EditedManifest>& edited = {},
+                                 std::string_view profile = {});
 
 } // namespace mud

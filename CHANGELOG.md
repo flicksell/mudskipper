@@ -43,9 +43,12 @@ Fixed:
   - `mud add` says at once when the project asks CMake for a version that the index does not have. It took until all was built.
   - The error of a build that fails names the target, the variable or the other library that is the reason.
 - The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
+- A test or a program that does not link because it has no `main` gets an error that says where one comes from, such as `GTest::gtest_main` for GoogleTest ([Tests](docs/new-project.md#tests)).
+- `mud search http` lists the libraries for HTTP. It listed the whole index, because every address has `https` in it. `mud search http server` finds what has both words, and is no longer an error.
 
 New:
 
+- **A library for some builds only.** `profiles = ["dev"]` in its entry, or `mud add tracy --profile dev`, keeps a profiler, validation layers or a debug overlay out of `mud build --release`: not fetched, not built, not linked ([Only in dev builds](docs/dependencies.md#only-in-dev-builds)). Older versions of `mud` refuse a `mud.toml` with the key.
 - **Shared libraries from recipes.** `options = { BUILD_SHARED_LIBS = true }` works for a library with a `sources` recipe too and, on Linux and macOS, for one with an `autotools` or `meson` recipe, such as `libusb` ([Use a shared library](docs/dependencies.md#use-a-shared-library)).
 - **Libraries with a configure script or a Meson build are built for another system** with the same toolchain file as the rest, such as `libffi`, `libusb` and `ncurses` ([Cross-platform settings](docs/cross-platform.md#build-for-another-system)). They were refused. Those with a build system all their own, such as `openssl`, still are.
 

@@ -228,6 +228,8 @@ def dependencies(guide):
         elif heading == "Libraries for tests only":
             guide.new()
             guide.play()
+        elif heading == "Only in dev builds":
+            one_profile(guide, block)
         elif heading == "Add a library from somewhere else":
             guide.leave("a fork that is somebody's own")
         elif heading == "Change how a library is built":
@@ -277,6 +279,30 @@ def plain_manifest(guide, dependencies):
     """The project's mud.toml with the page's tables in place of its [dependencies]."""
     text = (guide.cwd / "mud.toml").read_text(encoding="utf-8")
     return text.split("[dependencies]")[0].rstrip() + "\n\n" + dependencies
+
+
+def one_profile(guide, block):
+    if block.lang == "mud":
+        guide.new("mud new game")
+        guide.play()
+    elif block.lang == "toml":
+        guide.wrote()
+    elif block.lang == "cpp":
+        guide.write("src/main.cpp")
+        guide.expect("mud run --release", has="a frame")
+        guide.expect("mud run", has="a frame")
+        guide.expect("mud tree", has="tracy 0.15.1 (dev only)")
+    elif block.lang == "cmake":
+        guide.write("src/main.cpp", "#ifdef GAME_PROFILER\n#include <tracy/Tracy.hpp>\n#endif\nint main() {}\n")
+        guide.write("build.cmake")
+        guide.expect("mud build --release")
+        guide.expect("mud build")
+    elif "error:" in block.text:
+        guide.write("src/main.cpp", "\n#include <tracy/Tracy.hpp>\nint main() { ZoneScoped; }\n")
+        # The line of the compiler is its own on each system.
+        guide.shows(guide.expect("mud build --release", code=1), only=lambda line: "fatal error" not in line)
+    else:
+        guide.shows(guide.expect("mud build --release"))
 
 
 def which_version(guide, block):
@@ -966,6 +992,21 @@ def known_header(guide, block):
     if not guide.offline:
         guide.expect("mud add fmt")
         guide.expect("mud build")
+
+
+@entry("A test has no `main`")
+def no_main(guide, block):
+    if guide.offline:
+        return guide.leave("needs GoogleTest: tests/e2e/test_first_run.py")
+    guide.new("mud new p1")
+    guide.write("tests/parse.cpp", "#include <gtest/gtest.h>\nTEST(Parse, Adds) { EXPECT_EQ(1 + 1, 2); }\n")
+    guide.expect("mud add googletest --dev")
+    # Every linker has words of its own for it.
+    guide.shows(guide.expect("mud test", code=1), only=lambda line: "/ld: " not in line)
+    text = (guide.cwd / "mud.toml").read_text(encoding="utf-8")
+    guide.write("mud.toml", text.replace('googletest = "1.18.0"',
+                                         'googletest = { version = "1.18.0", targets = ["GTest::gtest_main"] }'))
+    guide.expect("mud test", has="100% tests passed")
 
 
 @entry("`LNK1104` for a library that is there")

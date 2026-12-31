@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -11,6 +12,7 @@
 #include "toolchain/internal.hpp"
 #include "toolchain/toolchain.hpp"
 #include "util/hash.hpp"
+#include "util/names.hpp"
 
 using mud::Arch;
 using mud::Os;
@@ -591,4 +593,10 @@ TEST_CASE("a dependency's toolchain file sets the macOS target of the project") 
   const std::string text = mud::toolchain_file(profile);
   CHECK(contains(text, "\nset(CMAKE_OSX_DEPLOYMENT_TARGET \"13.0\" CACHE STRING \"\" FORCE)\n"));
   CHECK(contains(text, "set(CMAKE_OSX_ARCHITECTURES \"arm64;x86_64\" CACHE STRING \"\" FORCE)\n"));
+}
+
+TEST_CASE("the profiles that mud.toml may name are those there are") {
+  CHECK(std::size(mud::names::profiles) == 2);
+  CHECK(mud::to_string(ProfileName::dev) == "dev");
+  CHECK(mud::to_string(ProfileName::release) == "release");
 }

@@ -28,6 +28,25 @@ class SearchInfoTest(MudTestCase):
         self.assertEqual(nothing.out, "")
         self.assertIn("warning: no library in the index matches `nothing`", nothing.err)
 
+    def test_the_scheme_and_the_host_of_a_url_match_nothing(self):
+        for text in ("http", "HTTPS", "example", "org"):
+            with self.subTest(text):
+                self.assertEqual(self.mud("search", text).out, "")
+        self.assertEqual(len(self.mud("search", "team").out.splitlines()), 1)
+        for text in ("https://example.org/team/alpha", "example.org/team"):
+            with self.subTest(text):
+                self.assertTrue(self.mud("search", text).out.startswith("alpha "))
+
+    def test_several_words_are_all_looked_for_anywhere(self):
+        for words in (("alphalib", "team"), ("TEAM alphalib",)):
+            with self.subTest(words):
+                res = self.mud("search", *words)
+                self.assertOk(res)
+                self.assertTrue(res.out.startswith("alpha "), msg=repr(res))
+        nothing = self.mud("search", "alphalib", "beta")
+        self.assertEqual(nothing.out, "")
+        self.assertIn("matches `alphalib beta`", nothing.err)
+
     def test_the_built_in_index_is_searchable(self):
         env = self.env()
         env.pop("MUD_REGISTRY")

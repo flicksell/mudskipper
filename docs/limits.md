@@ -23,7 +23,7 @@ What `mud` does not do. Where another page says more, it is linked.
 - **Building for another system** needs a [CMake toolchain file](cross-platform.md#build-for-another-system). A Mac program [for both processors](platforms.md#programs-for-apple-silicon-and-intel) needs none. Libraries with a build system all their own, such as `openssl` and `ffmpeg`, are refused; those with a configure script made by autoconf, or with a Meson build, are not. A program that your project [builds and then runs](cross-platform.md#programs-your-build-runs) while it is built is built for this machine too, and for that every library of the project is; one that runs while CMake configures is not.
 - **C and C++ only.** Other sources, such as Objective-C or assembly, are added in `build.cmake`.
 - **No C++20 modules in a `mud.toml` project.** Module files are not picked up, and scanning for modules is off.
-- **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist.
+- **Two profiles, `dev` and `release`.** `[profile.*]` tables do not exist. A library can be [in one of them only](dependencies.md#only-in-dev-builds).
 - **Flags reach your code, not your libraries.** A sanitizer set in `build.cmake` does not apply to them.
 - **MinGW and NixOS** work in part: see [Supported compilers](compilers.md#known-limits) and [Supported systems](platforms.md#linux).
 

@@ -34,6 +34,17 @@ Copy-Item "$Dist\*" "$www\good\"
 Copy-Item "$Dist\*" "$www\bad\"
 Get-ChildItem "$www\bad\*.zip" | ForEach-Object { Add-Content -NoNewline -Path $_.FullName -Value 'x' }
 Copy-Item "$repo\install.ps1" "$www\install.ps1"
+# And the newest release, at GitHub's addresses with the server's in front of them. releases/latest is
+# a 404 there, as it is at GitHub when every release is a pre-release.
+$newest = (Get-Content -Raw "$repo\.github\release\newest.txt").Trim()
+$releases = 'github.com/flicksell/mudskipper/releases'
+$raw = "$www\raw.githubusercontent.com\flicksell\mudskipper\main\.github\release"
+New-Item -ItemType Directory -Path "$www\$releases\download\$newest", $raw | Out-Null
+Copy-Item "$repo\.github\release\newest.txt" $raw
+foreach ($name in 'mud-x86_64-pc-windows-msvc.zip', 'mud-x86_64-pc-windows-msvc.zip.sha256') {
+  Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 5 "https://$releases/download/$newest/$name" -OutFile "$www\$releases\download\$newest\$name"
+}
+Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 5 https://raw.githubusercontent.com/flicksell/mudskipper/v0.1.1/install.ps1 -OutFile "$www\latest.ps1"
 $text = Get-Content -Raw "$repo\install.ps1"
 
 $port = 8765
@@ -79,6 +90,24 @@ try {
   pwsh -NoProfile -Command "irm $url/install.ps1 | iex"; Check 'install.ps1 in pwsh'
   & "$work\elsewhere\mud.exe" --version; Check 'mud --version'
   Remove-Item env:MUD_INSTALL_DIR, env:MUD_DOWNLOAD_URL
+
+  Step 'install.ps1 takes the newest release when all are pre-releases'
+  # The scripts as they are, with an Invoke-WebRequest that asks the server for every https address.
+  $asks = "function Invoke-WebRequest([switch]`$UseBasicParsing, `$Uri, `$OutFile) {
+    Microsoft.PowerShell.Utility\Invoke-WebRequest -UseBasicParsing -Uri (`$Uri -replace '^https://', '$url/') -OutFile `$OutFile }"
+  foreach ($shell in 'powershell', 'pwsh') {
+    $env:MUD_INSTALL_DIR = "$work\newest-$shell"
+    # That of 0.1.1 asks for releases/latest, so it shows that the server has none.
+    $said = (& $shell -NoProfile -Command "$asks; irm $url/latest.ps1 | iex" 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    if ($LASTEXITCODE -eq 0) { Fail "the server has a latest release: $said" }
+    Write-Host $said
+    Has ($said -replace '\s') '404'
+    $said = (& $shell -NoProfile -Command "$asks; irm $url/install.ps1 | iex") -join "`n"; Check "install.ps1 in $shell"
+    Write-Host $said
+    Has $said "downloading https://$releases/download/$newest/"
+    Has $said "installed mud $($newest.Substring(1)) ("
+  }
+  Remove-Item env:MUD_INSTALL_DIR
   $env:USERPROFILE = $savedProfile
 } finally {
   Stop-Process -Id $server.Id -ErrorAction SilentlyContinue
@@ -170,8 +199,9 @@ BuildsNothing
 
 Step 'a project and the libraries of the newest release'
 $env:MUD_INSTALL_DIR = "$work\before"
+$env:MUD_DOWNLOAD_URL = "https://$releases/download/$newest"
 & $repo\install.ps1
-Remove-Item env:MUD_INSTALL_DIR
+Remove-Item env:MUD_INSTALL_DIR, env:MUD_DOWNLOAD_URL
 $before = "$work\before\mud.exe"
 $emptyHome = $env:MUD_HOME
 New-Item -ItemType Directory -Path "$work\used" | Out-Null
