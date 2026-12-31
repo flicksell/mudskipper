@@ -90,4 +90,7 @@ build = [["nmake", "/nologo", "build_libs"]]
 configure = [["perl", "{source}/Configure", "VC-WIN64A", "--prefix={prefix}", "--openssldir={prefix}/ssl", "--libdir=lib", "no-shared", "no-module", "no-apps", "no-tests", "no-docs", "no-asm", "no-makedepend", "--api=3.0"], ["perl", "-i.bak", "-pe", "s,/Z7,,g", "makefile"]]
 install = [["nmake", "/nologo", "install_dev"]]
 tools = ["perl", "nmake"]
+
+[windows.find-variables]
+OPENSSL_USE_STATIC_LIBS = true
 '''
