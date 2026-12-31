@@ -1,0 +1,94 @@
+name: Size audit on Windows
+on:
+  push:
+    branches: [size-audit]
+    paths: ['.github/workflows/size-audit-windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: size-audit-windows
+  cancel-in-progress: true
+jobs:
+  windows:
+    name: Windows build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: {persist-credentials: false}
+      - &msvc
+        name: Set up MSVC
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /d /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" x64 >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              "$($Matches[1])=$($Matches[2])" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            }
+          }
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja --no-progress -y }
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = "C:\Program Files\LLVM\bin"; & "$bin\clang-cl.exe" --version
+          Get-ChildItem "C:\Program Files\LLVM\lib\clang" -Recurse -Filter "clang_rt.profile*" | ForEach-Object { $_.FullName }
+          $dir = (Get-ChildItem "C:\Program Files\LLVM\lib\clang" -Recurse -Filter "clang_rt.profile*" | Select-Object -First 1).DirectoryName.Replace('\','/')
+          @"
+          set(CMAKE_C_COMPILER "C:/Program Files/LLVM/bin/clang-cl.exe")
+          set(CMAKE_CXX_COMPILER "C:/Program Files/LLVM/bin/clang-cl.exe")
+          set(CMAKE_LINKER "C:/Program Files/LLVM/bin/lld-link.exe")
+          set(F "/DWIN32 /D_WINDOWS /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -w -fprofile-instr-generate=C:/cov/%8m.profraw -fcoverage-mapping -fprofile-update=atomic")
+          set(CMAKE_C_FLAGS_INIT "`${F}")
+          set(CMAKE_CXX_FLAGS_INIT "`${F} /EHsc")
+          set(CMAKE_EXE_LINKER_FLAGS_INIT "/libpath:\"$dir\"")
+          "@ | Out-File -Encoding ascii $env:RUNNER_TEMP\tc.cmake
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_TOOLCHAIN_FILE=$($env:RUNNER_TEMP.Replace('\','/'))/tc.cmake"
+          cmake --build build
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force C:\cov | Out-Null
+          build\mud.exe --version; Get-ChildItem C:\cov
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-bin
+          path: |
+            build/mud.exe
+            build/mud_unit.exe
+          retention-days: 3
+
+  windows-tests:
+    name: Windows ${{ matrix.part }}
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [unit, 1/3, 2/3, 3/3]
+    env: {CC: cl, CXX: cl, TEMP: 'D:\t', TMP: 'D:\t'}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: {persist-credentials: false}
+      - *msvc
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with: {name: windows-bin, path: build}
+      - name: Tests
+        shell: pwsh
+        env: {PART: '${{ matrix.part }}'}
+        run: |
+          New-Item -ItemType Directory -Force D:\t, C:\cov, out | Out-Null
+          if ($env:PART -eq 'unit') { python tests/unit/run.py build/mud_unit.exe *> out\test.log }
+          else { python tests/e2e/run.py --mud build/mud.exe --jobs 0 --shard $env:PART *> out\test.log }
+          Get-Content out\test.log -Tail 150
+          $b = "C:\Program Files\LLVM\bin"; $exe = if ($env:PART -eq 'unit') { "build\mud_unit.exe" } else { "build\mud.exe" }
+          Get-ChildItem C:\cov
+          & "$b\llvm-profdata.exe" merge --failure-mode=all -o p.profdata @(Get-ChildItem C:\cov\*.profraw | ForEach-Object FullName)
+          cmd /c "`"$b\llvm-cov.exe`" export -format=lcov -instr-profile=p.profdata $exe -ignore-filename-regex=third_party -ignore-filename-regex=tests > out\cov.lcov"
+          exit 0
+      - id: name
+        shell: bash
+        env: {PART: '${{ matrix.part }}'}
+        run: echo "name=windows-${PART%%/*}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: '${{ steps.name.outputs.name }}', path: out, retention-days: 3}
