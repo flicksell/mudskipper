@@ -28,6 +28,7 @@
 #include "driver/modules.hpp"
 #include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
+#include "deps/unbuilt.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
 #include "intercept/intercept.hpp"
@@ -270,6 +271,9 @@ struct State {
   std::map<std::string, std::string> paths;
   // What the graph took from this machine -> what that was then (Graph::machine).
   std::map<std::string, std::string> machine;
+  // profile -> the files its last configure found of the libraries that mud does not build -> what
+  // each was then (file_stamp).
+  std::map<std::string, std::map<std::string, std::string>> found_unbuilt;
   // What the last build's compiler was taken from -> what that was then (toolchain_files), and
   // the compiler's and the SDK's versions as they are said (toolchain_text).
   std::map<std::string, std::string> toolchain;
@@ -408,6 +412,18 @@ State read_state(const fs::path& path) {
       }
     }
   }
+  if (const auto all = json.find("found_unbuilt"); all != json.end() && all->is_object()) {
+    for (const auto& [profile, files] : all->items()) {
+      if (!files.is_object()) {
+        continue;
+      }
+      for (const auto& [file, identity] : files.items()) {
+        if (identity.is_string()) {
+          state.found_unbuilt[profile][file] = identity.get<std::string>();
+        }
+      }
+    }
+  }
   if (const auto all = json.find("msvc_runtime"); all != json.end() && all->is_object()) {
     for (const auto& [profile, runtime] : all->items()) {
       if (runtime.is_string()) {
@@ -520,6 +536,9 @@ Result<void> write_state(const fs::path& path, const State& state) {
   }
   if (!state.machine.empty()) {
     json["machine"] = state.machine;
+  }
+  if (!state.found_unbuilt.empty()) {
+    json["found_unbuilt"] = state.found_unbuilt;
   }
   if (!state.seen.empty()) {
     json["seen"] = state.seen;
@@ -710,8 +729,10 @@ std::string first_configure_environment() {
 // environment.
 std::string configure_environment(const Manifest& manifest) {
   std::string text;
+  const bool installed = std::ranges::any_of(
+      manifest.unbuilt, [](const Unbuilt& library) { return library.path.empty(); });
   if (!manifest.from_machine.empty() || !manifest.variables_from_machine.empty() ||
-      !manifest.pkg_config_from_machine.empty()) {
+      !manifest.pkg_config_from_machine.empty() || installed) {
     for (const std::string& name : machine_environment_names(inherited_environment())) {
       // Folders of the shell and of temporary files, which change from one terminal to the next
       // (TEMPDIR with each nix-shell).
@@ -723,6 +744,11 @@ std::string configure_environment(const Manifest& manifest) {
   }
   for (const std::string& name : manifest.environment) {
     text += "environment " + name + "=" + get_env(name).value_or("") + "\n";
+  }
+  for (const Unbuilt& library : manifest.unbuilt) {
+    if (library.path.starts_with("$env{")) {
+      text += "folder of " + library.name + "=" + expand_env_path(library.path).text + "\n";
+    }
   }
   return text;
 }
@@ -792,22 +818,41 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
   // The store the dependencies come from.
   add(home_dir().value_or(fs::path()).string());
   add(normalized_path(options.project_root));
+  // The machine, as far as the build may take something from it.
+  if (is_open(package.manifest)) {
+    add(first_configure_environment());
+  }
+  if (const std::string text = configure_environment(package.manifest); !text.empty()) {
+    add(text);
+  }
   // Wrapped mode: the checks of wrapped.md run again whenever the top-level CMakeLists.txt
   // changes. Native mode adds nothing, so its hash is what it was.
   if (is_wrapped(package)) {
-    if (is_open(package.manifest)) {
-      add(first_configure_environment());
-    }
-    add(configure_environment(package.manifest));
     add("wrapped");
     add(read_file(options.project_root / *package.manifest.root).value_or(""));
   }
   return sha256_hex(input);
 }
 
-// What mud.toml leaves to the machine, a line for each entry of from-machine and its kin.
-std::vector<std::string> left_to_machine(const Manifest& manifest) {
+// What mud.toml leaves to the machine, a line for each entry of from-machine and its kin, and for
+// each library that mud does not build, with all that says how it is found.
+std::vector<std::string> left_to_machine(const Manifest& manifest,
+                                         const std::vector<UnbuiltLink>& unbuilt) {
   std::vector<std::string> lines;
+  for (const UnbuiltLink& library : unbuilt) {
+    std::string line = "library " + library.name + " " + library.folder.generic_string();
+    for (const auto* names : {&library.finds, &library.components, &library.targets, &library.modules,
+                              &library.libraries, &library.include, &library.files}) {
+      line += ";";
+      for (const std::string& name : *names) {
+        line += " " + name;
+      }
+    }
+    for (const auto& [name, value] : library.find_variables) {
+      line += "; " + name + "=" + value;
+    }
+    lines.push_back(std::move(line));
+  }
   for (const auto& [kind, list] : {std::pair{"machine ", &manifest.from_machine},
                                    std::pair{"machine variable ", &manifest.variables_from_machine},
                                    std::pair{"machine module ", &manifest.pkg_config_from_machine}}) {
@@ -840,6 +885,13 @@ std::vector<std::string> dlls_of(const Graph& graph) {
     for (const fs::path& library : package.shared) {
       if (same_path(library.extension().string(), ".dll")) {
         dlls.push_back(library.string());
+      }
+    }
+  }
+  for (const UnbuiltLink& library : graph.unbuilt) {
+    for (const std::string& file : library.files) {
+      if (same_path(fs::path(file).extension().string(), ".dll")) {
+        dlls.push_back((library.folder / fs::path(file)).string());
       }
     }
   }
@@ -936,7 +988,12 @@ cmake_environment(const Compiler& compiler, const std::vector<std::string>& pkgc
     }
     if (!pkgconfig_dirs.empty()) {
       put_first("PKG_CONFIG_PATH", pkgconfig_dirs);
-      // A machine without a pkg-config: mud's reads those folders.
+    }
+    if (!pkgconfig_dirs.empty() ||
+        std::ranges::any_of(manifest.unbuilt, [](const Unbuilt& library) {
+          return !library.pkg_config.empty();
+        })) {
+      // A machine without a pkg-config: mud's reads those folders, and the user's PKG_CONFIG_PATH.
       if (open["PKG_CONFIG"].empty() && machine_pkg_config_program(open).empty()) {
         auto own = own_pkg_config(*home);
         if (!own) {
@@ -1010,14 +1067,34 @@ void leave_out_toolchain(std::map<std::string, std::string>& env, const BuildOpt
 Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_dirs,
                          const fs::path& project_root, const Manifest& manifest,
                          const Graph& graph) {
+  // A prebuilt shared library is found where it is, as one of the store is.
+  for (const UnbuiltLink& library : graph.unbuilt) {
+    for (const std::string& file : library.files) {
+      const std::string name = fs::path(file).filename().string();
+      if (name.ends_with(".so") || name.find(".so.") != std::string::npos ||
+          name.ends_with(".dylib") || name.ends_with(".framework")) {
+        hook.run_paths.push_back((library.folder / fs::path(file)).parent_path());
+      }
+    }
+  }
   if (is_open(manifest)) {
     // Nothing the project finds is refused, so nothing has to be put back. What the platform is
     // stays known: a store library made against it is no mixture (interception.md).
     hook.open = true;
     return {};
   }
-  if (manifest.from_machine.empty() && manifest.pkg_config_from_machine.empty() &&
-      manifest.variables_from_machine.empty()) {
+  // The lookups that mud-deps.cmake makes are left to the machine as those are that the lists name.
+  hook.machine = manifest.from_machine;
+  hook.machine_variables = manifest.variables_from_machine;
+  std::vector<std::string> modules_wanted = manifest.pkg_config_from_machine;
+  for (const UnbuiltLink& library : graph.unbuilt) {
+    hook.machine.insert(hook.machine.end(), library.finds.begin(), library.finds.end());
+    modules_wanted.insert(modules_wanted.end(), library.modules.begin(), library.modules.end());
+    if (!library.libraries.empty()) {
+      hook.machine_variables.push_back(std::string(machine_library_prefix) + "*");
+    }
+  }
+  if (hook.machine.empty() && modules_wanted.empty() && hook.machine_variables.empty()) {
     return {};
   }
   // A name a dependency answers is the dependency's: listing it too is an error, found here for
@@ -1049,15 +1126,13 @@ Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_di
     }
   }
   const std::map<std::string, std::string> user = inherited_environment();
-  hook.machine = manifest.from_machine;
-  hook.machine_variables = manifest.variables_from_machine;
   set_machine_environment(hook, user);
   hook.machine_pkg_config = machine_pkg_config_program(user);
-  if (manifest.pkg_config_from_machine.empty()) {
+  if (modules_wanted.empty()) {
     return {};
   }
   auto modules = machine_pkg_config(project_root / names::project_dir / "machine-pc",
-                                    manifest.pkg_config_from_machine, user);
+                                    modules_wanted, user);
   if (!modules) {
     return std::unexpected(modules.error());
   }
@@ -1071,6 +1146,32 @@ Result<void> add_machine(HookState& hook, std::vector<std::string>& pkgconfig_di
                                  modules->headers.end());
   }
   return {};
+}
+
+// Which file `path` is, by where its links lead, its size and its time; empty when it is gone. Not its
+// content, as machine_identity: some of these are large, each build asks, and no build key has it.
+std::string file_stamp(const fs::path& path) {
+  std::error_code error;
+  const fs::path real = fs::canonical(path, error);
+  if (error) {
+    return {};
+  }
+  std::string stamp = real.generic_string();
+  if (fs::is_regular_file(real, error)) {
+    stamp += " " + std::to_string(fs::file_size(real, error)) + " " +
+             std::to_string(static_cast<long long>(fs::last_write_time(real, error).time_since_epoch().count()));
+  }
+  return stamp;
+}
+
+// Whether each library that mud does not build, and that the last configure of `profile` found, is
+// still what it was.
+bool found_unchanged(const State& state, const std::string& profile) {
+  const auto found = state.found_unbuilt.find(profile);
+  return found == state.found_unbuilt.end() ||
+         std::ranges::all_of(found->second, [](const auto& file) {
+           return file_stamp(file.first) == file.second;
+         });
 }
 
 // Reads the error file written by mud-targets.cmake when the toolchain or hook check fails, and
@@ -1163,6 +1264,14 @@ Result<void> refresh_compile_commands(const BuildOptions& options, const fs::pat
   return {};
 }
 
+// Adds the libraries that mud does not build to what is linked, after those of the store.
+void link_unbuilt(std::vector<std::string>& targets, std::vector<std::string>& dev_targets,
+                  const std::vector<UnbuiltLink>& libraries) {
+  for (const UnbuiltLink& library : libraries) {
+    (library.dev ? dev_targets : targets).push_back(machine_target(library.name));
+  }
+}
+
 DependencyLinks dependency_links(const Graph& graph) {
   const LinkPlan plan = link_plan(graph);
   DependencyLinks links;
@@ -1171,6 +1280,8 @@ DependencyLinks dependency_links(const Graph& graph) {
   }
   links.targets = plan.targets;
   links.dev_targets = plan.dev_targets;
+  links.unbuilt = graph.unbuilt;
+  link_unbuilt(links.targets, links.dev_targets, graph.unbuilt);
   return links;
 }
 
@@ -1209,9 +1320,16 @@ Generated generate_project(const Project& project, const Graph& graph,
     out.targets.insert(out.targets.end(), plan.targets.begin(), plan.targets.end());
     out.dev_targets.insert(out.dev_targets.end(), plan.dev_targets.begin(),
                            plan.dev_targets.end());
+    std::vector<UnbuiltLink> own; // as this member's table says
+    for (const Unbuilt& library : member.manifest.unbuilt) {
+      if (library.used_here()) {
+        own.push_back({library.name, library.dev});
+      }
+    }
+    link_unbuilt(out.targets, out.dev_targets, own);
     members.push_back(std::move(out));
   }
-  return generate_workspace(members, links.finds, folder, links.profile);
+  return generate_workspace(members, links, folder);
 }
 
 // A member's library and a package of the store with one name would be one target.
@@ -2187,6 +2305,13 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     current_options.insert(variable);
     not_found_names.push_back(lookup.package);
   }
+  for (const UnbuiltLink& library : graph.unbuilt) {
+    if (!library.folder.empty()) {
+      const std::string variable = prebuilt_variable(library.name);
+      configure.args.push_back("-D" + variable + "=" + library.folder.generic_string());
+      current_options.insert(variable);
+    }
+  }
   // Declared content the project populates gets the source mud fetched and pinned for it, as
   // CMake's own FETCHCONTENT_SOURCE_DIR_<NAME> (wrapped.md, "FetchContent declarations").
   std::set<std::string> populated;
@@ -2226,7 +2351,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
 
   // A build directory is up to date when it was configured from these bytes by this command.
   std::string configure_input = display(configure) + '\n' + tools.cmake_version + '\n' + toolchain;
-  const std::vector<std::string> machine_lists = left_to_machine(package.manifest);
+  const std::vector<std::string> machine_lists = left_to_machine(package.manifest, graph.unbuilt);
   for (const std::string& line : machine_lists) {
     configure_input += line + '\n';
   }
@@ -2304,7 +2429,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
        old_prefixes->second != graph_prefixes || state.modules[profile_name] != modules_stamp ||
        (old_host == state.host_prefixes.end() ? !host_prefixes.empty()
                                               : old_host->second != host_prefixes) ||
-       machine_entry_gone);
+       machine_entry_gone || !found_unchanged(state, profile_name));
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -2479,6 +2604,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
         return missing;
       };
       if (exit_code != 0) {
+        if (auto unbuilt = read_unbuilt_error(hook_dir, package.manifest, this_os(),
+                                              host_os_release())) {
+          return std::unexpected(std::move(*unbuilt));
+        }
         // The toolchain and hook checks of wrapped.md say what went wrong themselves.
         if (wrapped && !open) {
           if (auto wrapped_error = read_wrapped_error(build_dir)) {
@@ -2658,6 +2787,12 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   }
   state.populated[profile_name] = populated_packages;
   state.machine_lists[profile_name] = machine_lists;
+  state.found_unbuilt.erase(profile_name);
+  for (const FoundUnbuilt& found : read_found_unbuilt(hook_dir)) {
+    for (const std::string& file : found.files) {
+      state.found_unbuilt[profile_name][file] = file_stamp(file);
+    }
+  }
   state.modules[profile_name] = modules_stamp;
   if (!host_prefixes.empty()) {
     state.host_prefixes[profile_name] = host_prefixes;
@@ -3097,6 +3232,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                        prefixes_exist(state, profile_name) && paths_unchanged(state) &&
                        toolchain_unchanged(state.toolchain) &&
                        machine_unchanged(state, home_dir().value_or(fs::path())) &&
+                       found_unchanged(state, profile_name) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          (open || !foreign_toolchain(build_dir,
@@ -3942,7 +4078,34 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
     }
   }
+  // The libraries that mud does not build: named and counted, and for one that it could build, the
+  // command that switches (manifest.md, "What is said").
+  std::size_t prebuilt = 0;    // that come with the project
+  std::size_t not_built = 0;   // of this machine
+  if (!package.manifest.unbuilt.empty()) {
+    const auto index = unseen ? load_index() : Result<Index>(Index{});
+    for (const FoundUnbuilt& found : read_found_unbuilt(hook_dir)) {
+      if (found.origin == FoundUnbuilt::Origin::platform) {
+        continue;
+      }
+      const bool own = found.origin == FoundUnbuilt::Origin::prebuilt &&
+                       resolves_inside(fs::path(found.folder), options.project_root);
+      ++(own ? prebuilt : not_built);
+      if (unseen && index && !version_to_build(*index, found.name, target_system()).empty()) {
+        status("Using", found.name +
+                            (own ? ", prebuilt in this project: "
+                             : found.origin == FoundUnbuilt::Origin::prebuilt
+                                 ? ", prebuilt on this machine: "
+                                 : " from this machine: ") +
+                            build_instead(found.name) + " has mud build it instead");
+      }
+    }
+  }
   if (open) {
+    if (not_built > 0) {
+      from_machine += unseen ? not_built : 0;
+      state.machine_unused.erase(profile_name);
+    }
     const std::string used = machine_use_text(from_machine, downloaded);
     if (unseen) {
       if (used.empty()) {
@@ -3968,16 +4131,20 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
     kind = state.machine_unused.contains(profile_name) ? ", no library from this machine"
                                                        : ", not isolated";
-  } else if (const std::size_t machine = package.manifest.from_machine.size() +
-                                  package.manifest.pkg_config_from_machine.size() +
-                                  package.manifest.variables_from_machine.size();
-      machine > 0) {
-    if (unseen) {
+  } else if (const std::size_t listed = package.manifest.from_machine.size() +
+                                        package.manifest.pkg_config_from_machine.size() +
+                                        package.manifest.variables_from_machine.size();
+             listed + not_built > 0) {
+    const std::size_t machine = listed + not_built;
+    if (unseen && listed > 0) {
       status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
                           " from this machine, not isolated: see " + std::string(names::tool) +
                           " status");
     }
     kind = ", isolated but for " + std::to_string(machine);
+  }
+  if (prebuilt > 0) {
+    kind += ", with " + std::to_string(prebuilt) + " prebuilt";
   }
   if (unseen) {
     state.seen[profile_name] = configure;

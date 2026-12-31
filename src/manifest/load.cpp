@@ -13,19 +13,22 @@ Result<Manifest> load_manifest(const std::filesystem::path& path) {
   return parse_manifest(*text, as_named(path).string());
 }
 
+EnvPath expand_env_path(std::string_view path) {
+  if (!path.starts_with("$env{")) return {std::string(path), {}};
+  const std::size_t close = path.find('}');
+  const std::string name(path.substr(5, close - 5));
+  const auto value = get_env(name);
+  if (!value || value->empty()) return {{}, name};
+  return {*value + std::string(path.substr(close + 1)), {}};
+}
+
 Result<std::filesystem::path> resolve_toolchain(const std::filesystem::path& project_root,
                                                 std::string_view toolchain) {
-  std::string text(toolchain);
-  if (text.starts_with("$env{")) {
-    const std::size_t close = text.find('}');
-    const std::string name = text.substr(5, close - 5);
-    const auto value = get_env(name);
-    if (!value || value->empty()) {
-      return fail("`cmake.toolchain` names `$env{" + name + "}`, which is not set",
-                  "set " + name + " to the folder it stands for, as for a plain CMake build",
-                  exit_usage);
-    }
-    text = *value + text.substr(close + 1);
+  const auto [text, unset] = expand_env_path(toolchain);
+  if (!unset.empty()) {
+    return fail("`cmake.toolchain` names `$env{" + unset + "}`, which is not set",
+                "set " + unset + " to the folder it stands for, as for a plain CMake build",
+                exit_usage);
   }
   std::filesystem::path path(text);
   if (path.is_relative()) {

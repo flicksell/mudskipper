@@ -67,11 +67,17 @@ TEST_CASE("manifest adoption: invalid entries are errors") {
   }
 }
 
-TEST_CASE("manifest adoption: the keys are wrapped mode's") {
-  for (const char* line : {"from-machine = [\"A\"]\n", "pkg-config-from-machine = [\"a\"]\n"}) {
-    CAPTURE(line);
-    CHECK(has(message(package + "\n[cmake]\n" + line), "needs `cmake.root`"));
-  }
+TEST_CASE("manifest adoption: without a CMakeLists.txt the keys are for build.cmake") {
+  const mud::Manifest manifest = parse_ok(
+      package + "\n[cmake]\nfrom-machine = [\"A\"]\npkg-config-from-machine = [\"a\"]\n"
+                "variables-from-machine = [\"V\"]\nenvironment = [\"WORD\"]\n");
+  CHECK_FALSE(manifest.root);
+  CHECK(manifest.from_machine == std::vector<std::string>{"A"});
+  CHECK(manifest.pkg_config_from_machine == std::vector<std::string>{"a"});
+  CHECK(manifest.variables_from_machine == std::vector<std::string>{"V"});
+  CHECK(manifest.environment == std::vector<std::string>{"WORD"});
+  CHECK_FALSE(mud::is_open(manifest));
+  CHECK(mud::is_open(parse_ok(package + "\n[cmake]\nfrom-machine = [\"*\"]\n")));
   // Every project may be built for another system.
   CHECK(parse_ok(package + "\n[cmake]\ntoolchain = \"tc.cmake\"\n").toolchain == "tc.cmake");
 }
@@ -159,8 +165,6 @@ TEST_CASE("manifest adoption: variables-from-machine") {
   CHECK(has(message(wrapped("variables-from-machine = [\"*\"]\n")), "every variable"));
   CHECK(has(message(wrapped("variables-from-machine = [\"A-B\"]\n")), "invalid CMake variable"));
   CHECK(has(message(wrapped("variables-from-machine = [\"1A\"]\n")), "invalid CMake variable"));
-  CHECK(has(message(package + "\n[cmake]\nvariables-from-machine = [\"A\"]\n"),
-            "needs `cmake.root`"));
 }
 
 TEST_CASE("manifest adoption: environment names variables for the build's programs only") {
