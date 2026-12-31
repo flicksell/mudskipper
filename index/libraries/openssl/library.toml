@@ -26,11 +26,6 @@ build = [["make", "-j{jobs}", "build_libs"]]
 # Its Makefile sets DESTDIR itself, which hides the environment's.
 install = [["make", "install_dev", "DESTDIR={destdir}"]]
 
-# CMake's FindOpenSSL gives the static libraries what they need of Windows, crypt32 and ws2_32, only
-# with this: a DLL built against them (Boost's cobalt) does not link without.
-[windows]
-find-variables = { OPENSSL_USE_STATIC_LIBS = true }
-
 # OpenSSL's own build for Visual C++: Perl from PATH (Strawberry Perl) and Visual Studio's nmake.
 # Without assembly, so that no NASM is needed.
 [windows.commands]
