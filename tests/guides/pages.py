@@ -502,8 +502,9 @@ def cmake_projects(guide):
     for block in guide:
         heading = block.heading
         if heading == "Isolate the project from the start":
-            machine_zlib(guide)
+            guide.env.pop("VCPKG_ROOT", None)
             guide.new(None, "isolated/viewer")
+            machine_zlib(guide)  # in this folder: vcpkg installs none beside a vcpkg.json
             guide.write("CMakeLists.txt", libs.VIEWER)
             guide.write("main.cpp", libs.VIEWER_MAIN)
             guide.play()

@@ -39,6 +39,7 @@ One source can also hold a second library. This makes `inih::inih` and `inih::IN
 git = "https://github.com/benhoyt/inih"
 tag = "r63"
 build = "sources"
+targets = ["inih::INIReader"]
 
 [dependencies.inih.sources]
 files = ["ini.c"]
@@ -50,7 +51,7 @@ include = ["cpp"]
 headers = ["cpp/INIReader.h"]
 ```
 
-The second library takes `files`, `include`, `headers`, `defines` and `links`, and links the first one.
+The second library takes `files`, `include`, `headers`, `defines` and `links`, and links the first one. Without `targets`, your program is linked with the first one only.
 
 A header is a file that ends in `.h`, `.hh`, `.hpp`, `.hxx`, `.inl` or `.ipp`, or one without an ending that starts like a header.
 
