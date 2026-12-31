@@ -284,6 +284,26 @@ class MoveOver(MudTestCase):
                 self.assertIn("nothing in the project's build uses it",
                               self.mud("build", cwd=project, env=env).err)
 
+    def test_a_package_that_a_folder_of_the_project_looks_up_for_itself(self):
+        """Its targets are not seen from the top-level folder (zeal, coturn)."""
+        env = self.gadget()
+        config = self.gadgets / "lib" / "cmake" / "Gadget" / "GadgetConfig.cmake"
+        config.write_text("add_library(Gadget::gadget INTERFACE IMPORTED)\n"
+                          "set_target_properties(Gadget::gadget PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "
+                          f'"{self.prefix.as_posix()}/include")\nset(Gadget_FOUND TRUE)\n',
+                          encoding="utf-8")
+        env["CMAKE_PREFIX_PATH"] = os.pathsep.join([str(self.gadgets), str(self.prefix)])
+        main = MAIN.replace("int main", "#ifdef TERN_OF_THE_MACHINE\n#error \"the machine's\"\n#endif\nint main")
+        project = self.make_project("inner", {
+            "CMakeLists.txt": HEAD + "add_subdirectory(part)\n",
+            "part/CMakeLists.txt": "find_package(Gadget REQUIRED)\nfind_library(TERN_LIBRARY tern)\n" + APP +
+                                   "target_link_libraries(app PRIVATE Gadget::gadget ${TERN_LIBRARY})\n",
+            "part/main.cpp": main})
+        self.assertOk(self.mud("add", "tern", cwd=project, env=env))
+        ran = self.mud("run", cwd=project, env=env)
+        self.assertOk(ran)
+        self.assertEqual(ran.out, "66\n")
+
     def test_headers_that_the_store_has_in_a_folder_of_their_own(self):
         """As FreeType: include/freetype2 in the store, and vcpkg has them beside all others."""
         env = self.machine()

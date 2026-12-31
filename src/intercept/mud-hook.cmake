@@ -1077,6 +1077,26 @@ function(_mud_frame_targets own_out created_out depth)
   set(${created_out} "${created}" PARENT_SCOPE)
 endfunction()
 
+# The imported targets of a directory are seen in it and below alone, so that what is looked at when
+# the whole project was read does not reach those that a folder of the project looked up for itself
+# (zeal, coturn). Deferred to the end of each such directory: what they give, for
+# _mud_shared_folders (gen.cpp), as _MUD_IMPORTED_<directory>_<target>_{FOLDERS,LINKS,FILES}.
+function(_mud_note_imported)
+  get_property(dir DIRECTORY PROPERTY SOURCE_DIR)
+  get_property(targets DIRECTORY PROPERTY IMPORTED_TARGETS)
+  foreach(target IN LISTS targets)
+    get_target_property(folders "${target}" INTERFACE_INCLUDE_DIRECTORIES)
+    get_target_property(links "${target}" INTERFACE_LINK_LIBRARIES)
+    _mud_locations(files "${target}")
+    foreach(kind IN ITEMS folders links files)
+      if(${kind})
+        string(TOUPPER "${kind}" upper)
+        set_property(GLOBAL PROPERTY "_MUD_IMPORTED_${dir}_${target}_${upper}" "${${kind}}")
+      endif()
+    endforeach()
+  endforeach()
+endfunction()
+
 # Ends the innermost frame and its record. `out` receives the imported targets the lookup
 # created, without those of the lookups nested in it, so that each target belongs to one record.
 # An optional fourth argument is why the answer is what it is.
@@ -1086,6 +1106,16 @@ function(_mud_finish out answer found)
   set_property(GLOBAL PROPERTY _MUD_DEPTH ${depth})
   get_property(index GLOBAL PROPERTY _MUD_FRAME_${depth}_RECORD)
   _mud_frame_targets(own created ${depth})
+  get_property(project GLOBAL PROPERTY _MUD_STATE_MUD_PROJECT)
+  get_property(store GLOBAL PROPERTY _MUD_STATE_MUD_STORE_PREFIXES)
+  if(depth EQUAL 0 AND project AND store)
+    get_property(noted DIRECTORY PROPERTY _MUD_NOTES_IMPORTED)
+    get_property(parent_dir DIRECTORY PROPERTY PARENT_DIRECTORY)
+    if(NOT noted AND parent_dir) # the top-level directory's are seen
+      set_property(DIRECTORY PROPERTY _MUD_NOTES_IMPORTED TRUE)
+      cmake_language(DEFER CALL _mud_note_imported)
+    endif()
+  endif()
   if(ARGC GREATER 3)
     set_property(GLOBAL PROPERTY _MUD_REQUEST_${index}_REASON "${ARGV3}")
   endif()
@@ -4163,6 +4193,10 @@ function(_mud_locations out target)
       list(TRANSFORM configs TOUPPER)
       list(TRANSFORM configs PREPEND IMPORTED_LOCATION_)
       list(APPEND properties ${configs})
+    endif()
+    if(CMAKE_HOST_WIN32) # a DLL's import library
+      string(REPLACE "IMPORTED_LOCATION" "IMPORTED_IMPLIB" implibs "${properties}")
+      list(APPEND properties ${implibs})
     endif()
     foreach(property IN LISTS properties)
       get_target_property(file "${target}" ${property})
