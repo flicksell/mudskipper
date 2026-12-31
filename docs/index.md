@@ -12,6 +12,7 @@
 ## Do one thing
 
 - [Use a library that `mud` doesn't know](adding-libraries.md)
+- [Use a library that is already on your machine](from-machine.md)
 - [Change how a library is built](library-settings.md)
 - [Do what `mud.toml` can't, with `build.cmake`](build-cmake.md)
 - [Set up your editor](editors.md)

@@ -62,7 +62,7 @@ This is how it works:
 - **CMake can't download anything** while it configures.
 - **Every library is checked** after it is compiled. If it used a header or a file from elsewhere, `mud` refuses it and names the file.
 
-A project with a `mud.toml` is always built this way. A [CMake project](adopting.md) starts with the libraries of your machine, and becomes isolated when you want it to.
+A project with a `mud.toml` is built this way, unless you tell it to [use a library from your machine](from-machine.md). A [CMake project](adopting.md) starts with the libraries of your machine, and becomes isolated when you want it to.
 
 ### What isolation does not cover
 

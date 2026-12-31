@@ -17,16 +17,6 @@ endif()
 
 A program called `hello` is the CMake target `bin_hello`. [Names you can use](#names-you-can-use) has the others.
 
-## Link a library of the system
-
-```cmake
-if(WIN32)
-  target_link_libraries(bin_tool PRIVATE ws2_32)
-elseif(APPLE)
-  target_link_libraries(bin_tool PRIVATE "-framework CoreFoundation")
-endif()
-```
-
 ## Generate a source file
 
 This fills in a template and compiles the result into the program `tool`:
@@ -42,14 +32,23 @@ To run a script or a program during the build, use CMake's `add_custom_command`.
 
 Some libraries come with a program that generates code, such as a shader compiler. `mud` builds it with the library, and you can run it from `add_custom_command` by its target name. The library's page in the [index](../index/libraries/) has the lines to copy.
 
-## Use Objective-C and Apple's frameworks
+## Use Objective-C
 
 `mud` doesn't pick up `.m` and `.mm` files by itself. Add them here, for a program called `viewer`:
 
 ```cmake
-enable_language(OBJCXX)
-target_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")
-target_link_libraries(bin_viewer PRIVATE "-framework Cocoa" "-framework Metal")
+if(APPLE)
+  enable_language(OBJCXX)
+  target_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")
+endif()
+```
+
+Apple's frameworks go into `mud.toml`:
+
+```toml
+[dependencies.apple]
+from-machine = true
+macos = { libs = ["Cocoa", "Metal"] }
 ```
 
 ## Pass a setting from `mud.toml`
@@ -60,6 +59,41 @@ options = { LARGE_PLANET_KM = 25000 }
 ```
 
 `build.cmake` can read it as `${LARGE_PLANET_KM}`.
+
+## Look something up on your machine
+
+You don't need this for a library. One that is [already on your machine](from-machine.md) goes into `mud.toml`, too.
+
+If `build.cmake` looks for something else, such as a program that writes your documentation, name it in `mud.toml`. Otherwise it isn't found, so that your project doesn't come to depend on it by accident:
+
+```toml
+[cmake]
+from-machine = ["Doxygen", "CUDAToolkit"]   # find_package
+variables-from-machine = ["NVCC"]           # find_program(NVCC nvcc), find_library, find_path
+pkg-config-from-machine = ["gtk4"]          # pkg_check_modules
+environment = ["BUILD_NUMBER"]              # $ENV{BUILD_NUMBER}
+```
+
+To open everything at once:
+
+```toml
+[cmake]
+from-machine = ["*"]
+```
+
+`build.cmake` then finds whatever CMake finds, sees all your environment variables and can download. Your libraries still come from `mud`. The build ends in `not isolated`, because another machine may give another result.
+
+## What stays fixed
+
+`build.cmake` runs last, so three things are settled before it:
+
+| Fixed | Where you choose it |
+|---|---|
+| The compiler | [`CC` and `CXX`](compilers.md#choose-a-compiler), or [`toolchain`](cross-compile.md) |
+| How a library is built | [Its entry in `mud.toml`](library-settings.md) |
+| Ninja, and the two builds, dev and release | Nowhere: they are always the same |
+
+If you need more than that, your project can have a [`CMakeLists.txt` of its own](adopting.md) and still get its libraries from `mud`.
 
 ## Names you can use
 

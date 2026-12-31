@@ -14,7 +14,8 @@
 
 ## Libraries
 
-- **Nothing is precompiled.** Libraries are compiled on your machine, once. That takes seconds for a small one and half an hour for the largest.
+- **`mud` has nothing precompiled.** Libraries are compiled on your machine, once. That takes seconds for a small one and half an hour for the largest. You can [use compiled files](from-machine.md#compiled-files-from-a-vendor) that you have.
+- **A library from your machine** is not checked against your compiler, and `mud.lock` doesn't hold its version. Libraries that `mud` builds [can't use it](from-machine.md#when-two-libraries-need-each-other), and neither can a `mud` library that others depend on.
 - **You can't share compiled libraries** between machines or users. Each has its own, though a build server can [keep them between runs](continuous-integration.md#what-to-cache).
 - **One version of each library** in a program. If two libraries need versions that don't go together, [you decide](dependencies.md#choose-a-version).
 - **You can't set an upper limit** for a version, such as "below 13".

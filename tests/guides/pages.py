@@ -189,25 +189,34 @@ def build_cmake(guide):
             guide.new()
             guide.write("build.cmake")
             guide.expect("mud run", has="Hello from hello!")
-        elif heading == "Link a library of the system":
-            guide.new("mud new tool")
-            guide.write("build.cmake")
-            guide.expect("mud build")
         elif heading == "Generate a source file":
             guide.new("mud new tool")
             guide.write("src/version.cpp.in", 'const char* version() { return "@MUD_PACKAGE_VERSION@"; }\n')
             guide.write("src/main.cpp", '#include <cstdio>\nconst char* version();\nint main() { std::puts(version()); }\n')
             guide.write("build.cmake")
             guide.expect("mud run", has="0.1.0")
-        elif heading == "Use Objective-C and Apple's frameworks":
+        elif heading == "Use Objective-C":
             if not MACOS:
                 guide.leave("for macOS")
-                continue
-            guide.new("mud new viewer")
-            guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
-            guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
-            guide.write("build.cmake")
-            guide.expect("mud run")
+            elif block.lang == "cmake":
+                guide.new("mud new viewer")
+                guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
+                guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
+                guide.write("build.cmake")
+            else:
+                guide.append("mud.toml")
+                guide.expect("mud run", has=", isolated")
+        elif heading == "Look something up on your machine":
+            guide.new()
+            guide.append("mud.toml")
+            if '"*"' in block.text:
+                guide.write("build.cmake", 'if(NOT "$ENV{ANYTHING}" STREQUAL "seen")\n  message(FATAL_ERROR "not open")\nendif()\n')
+                guide.env["ANYTHING"] = "seen"
+                guide.expect("mud build", has="not isolated")
+            else:
+                guide.write("build.cmake", 'if(NOT "$ENV{BUILD_NUMBER}" STREQUAL "68")\n  message(FATAL_ERROR "not let through")\nendif()\n')
+                guide.env["BUILD_NUMBER"] = "68"
+                guide.expect("mud build")
         elif heading == "Pass a setting from `mud.toml`":
             guide.new("mud new planets")
             guide.append("mud.toml")
@@ -280,6 +289,17 @@ def dependencies(guide):
             guide.expect("mud run", has="hello from fmt")
         elif heading == "Private repositories":
             guide.leave("needs somebody's token")
+
+
+@page("docs/from-machine.md", network=False)
+def from_machine(guide):
+    for block in guide:
+        if block.heading == "A library of the system":
+            guide.new()
+            guide.append("mud.toml")
+            guide.expect("mud run", has=", isolated")
+        else:
+            guide.leave("what a machine has installed: tests/e2e/test_from_machine.py makes one of each")
 
 
 @page("docs/library-settings.md")

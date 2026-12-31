@@ -62,7 +62,7 @@ Put the code that uses such a library inside `#ifdef _WIN32` or the like. The [l
 
 ## Your own code
 
-`warnings` and `defines` in [`[build]`](manifest.md#build) work with every compiler. For flags or system libraries that only one system needs, use [`build.cmake`](build-cmake.md#link-a-library-of-the-system).
+`warnings` and `defines` in [`[build]`](manifest.md#build) work with every compiler. For a flag that only one system needs, use [`build.cmake`](build-cmake.md).
 
 ## Programs that need no Visual C++ Redistributable
 
@@ -77,4 +77,6 @@ This also applies to your libraries. It can't be used together with a [shared li
 
 ## Libraries of the system
 
-`mud` never compiles the libraries that belong to the system, such as OpenGL, X11 or Apple's frameworks. On Linux you may have to install packages for them. If one is missing, the error gives you the command, and the page of a library in the [index](../index/libraries/) lists what it needs.
+`mud` never compiles the libraries that belong to the system, such as OpenGL, X11 or Apple's frameworks. To link one, [give its name in `mud.toml`](from-machine.md#a-library-of-the-system).
+
+On Linux you may have to install packages for them. If one is missing, the error gives you the command, and the page of a library in the [index](../index/libraries/) lists what it needs.

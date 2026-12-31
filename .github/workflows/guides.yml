@@ -32,7 +32,7 @@ jobs:
       PAGES: >-
         ${{ inputs.only || matrix.part == 'Examples' && 'examples' ||
         matrix.part == 'Systems' && 'docs/troubleshooting.md docs/troubleshooting-libraries.md docs/troubleshooting-cmake.md docs/cross-platform.md docs/cross-compile.md docs/compilers.md' ||
-        'README.md docs/getting-started.md docs/install.md docs/new-project.md docs/build-cmake.md docs/editors.md docs/dependencies.md docs/library-settings.md docs/adding-libraries.md docs/recipes.md docs/library-authors.md docs/adopting.md docs/cmake-projects.md docs/workspaces.md docs/continuous-integration.md docs/examples.md' }}
+        'README.md docs/getting-started.md docs/install.md docs/new-project.md docs/build-cmake.md docs/editors.md docs/dependencies.md docs/from-machine.md docs/library-settings.md docs/adding-libraries.md docs/recipes.md docs/library-authors.md docs/adopting.md docs/cmake-projects.md docs/workspaces.md docs/continuous-integration.md docs/examples.md' }}
       GH_TOKEN: ''
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

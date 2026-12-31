@@ -2,6 +2,8 @@
 
 When `mud search` doesn't find a library, tell `mud add` where its source is. For many libraries with a CMake build, that one command is enough.
 
+If you have only compiled files, or the library is installed already, see [Use a library that is already on your machine](from-machine.md).
+
 ## From a git repository
 
 ```mud

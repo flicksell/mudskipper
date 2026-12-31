@@ -83,11 +83,12 @@ Compiles your libraries if they are new, then your project. The last line tells 
 | The line ends in | Meaning |
 |---|---|
 | `isolated` | From `mud`. [Nothing on your machine was used](how-it-works.md#isolation) but the compiler and the system |
-| `isolated but for <N>` | The same, except `<N>` that you listed under `[cmake]` |
+| `isolated but for <N>` | The same, except `<N>` that your `mud.toml` [takes from your machine](from-machine.md) |
+| `..., with <N> prebuilt` | `<N>` libraries are compiled files that came with the project |
 | `no library from this machine` | From `mud`, but a later build could use one from the machine |
 | `not isolated` | Some came from your machine. `mud status` shows which |
 
-The last three are for [CMake projects](adopting.md).
+The last two are for [CMake projects](adopting.md), and for a `build.cmake` that [may look at everything](build-cmake.md#look-something-up-on-your-machine).
 
 ### `mud run`
 
@@ -118,6 +119,7 @@ mud add <name>[@<version>]...
 mud add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>]
 mud add <name> --url <url> [--sha256 <hash>]
 mud add <name> --path <folder>
+mud add <name>... --from-machine
 ```
 
 [Adds libraries](dependencies.md) to `mud.toml`. The next build compiles them.
@@ -131,6 +133,7 @@ mud add <name> --path <folder>
 | `--url <url>` | From an archive |
 | `--sha256 <hash>` | The archive's checksum. Default: `mud` works it out |
 | `--path <folder>` | From a folder on your disk |
+| `--from-machine` | [Already installed](from-machine.md) on your machine. `mud add <name>` later has `mud` build it |
 | `-p <member>` | In a workspace, the member that gets them |
 
 ### `mud remove`
@@ -162,6 +165,8 @@ Shows each library and where it comes from, as of the last build. In a CMake pro
 | `this workspace: <folder>` | Another member of the workspace |
 | `the platform` | Part of the system |
 | `this machine: <folder>, not isolated` | Installed on your machine |
+| `prebuilt: <folder>` | Compiled files that somebody gave you |
+| `not used here: ...` | Your `mud.toml` has it for other systems only |
 | `not built here: ...` | Only for other systems |
 
 ### `mud tree`
@@ -218,7 +223,7 @@ mud help [<command> | <topic>]
 mud help --all
 ```
 
-The topics are `manifest`, `dependencies`, `existing-cmake`, `recipes`, `errors` and `platforms`.
+The topics are `manifest`, `dependencies`, `existing-cmake`, `from-machine`, `recipes`, `errors` and `platforms`.
 
 ## In scripts
 

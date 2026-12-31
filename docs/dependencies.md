@@ -22,7 +22,7 @@ yyjson         0.13.0  cmake     JSON parser and writer in C
 
 The libraries you can add by name are called the index. Each one has a page in the [library index](../index/libraries/): how to use it, which systems it works on, and what it needs installed first, if anything. In the terminal, `mud info fmt` shows its versions and what it needs.
 
-If yours isn't there, `mud` can [take it from its git repository](adding-libraries.md).
+If yours isn't there, `mud` can [take it from its git repository](adding-libraries.md). You can also [use one that is already on your machine](from-machine.md), such as a vendor's SDK.
 
 ## Add it
 

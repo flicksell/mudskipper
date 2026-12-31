@@ -36,7 +36,7 @@ options = { GAME_ENABLE_TRACE = false }
 | [`[package]`](#package) | Name, version, C++ version |
 | [`[build]`](#build) | Warnings and definitions for your code |
 | [`[lib]`](#lib), [`[[bin]]`](#bin), [`[[test]]`](#test) | Your library, programs and tests, if your folders have [other names](new-project.md#your-own-folder-names) |
-| [`[dependencies]`](#dependencies), `[dev-dependencies]` | The libraries you use |
+| [`[dependencies]`](#dependencies), `[dev-dependencies]` | The libraries you use, also [those that `mud` doesn't build](#libraries-that-mud-does-not-build) |
 | [`[overrides]`](#overrides) | Changes to libraries that other libraries bring |
 | [`[cmake]`](#cmake) | Options for `build.cmake`, and settings for a CMake project |
 | [`[workspace]`](#workspace) | Several packages in one repository |
@@ -44,7 +44,7 @@ options = { GAME_ENABLE_TRACE = false }
 ## General rules
 
 - If you misspell a key, `mud` stops and names the line.
-- Paths start at the folder of `mud.toml`, use `/` on every system and stay inside the project. Only a library's `path` and `[cmake] toolchain` may lead outside.
+- Paths start at the folder of `mud.toml`, use `/` on every system and stay inside the project. Only a library's `path` and `[cmake] toolchain` may lead outside. `toolchain`, and the `path` of compiled files, may start with an environment variable: `$env{NAME}`.
 - A definition is `"NAME"` or `"NAME=VALUE"`. CMake's `$<...>` doesn't work here; use [`build.cmake`](build-cmake.md) for that.
 
 ## `[package]`
@@ -199,6 +199,32 @@ A table with none of these is a library of the index, at any version. Don't put 
 
 You can't set these, because `mud` needs them: `CMAKE_INSTALL_PREFIX`, `CMAKE_TOOLCHAIN_FILE`, `CMAKE_BUILD_TYPE`, `CMAKE_PREFIX_PATH`, `CMAKE_PROJECT_TOP_LEVEL_INCLUDES`, `CMAKE_MAKE_PROGRAM`, `MUD_HOOK_DIR` and names that start with `FETCHCONTENT_SOURCE_DIR_`.
 
+### Libraries that `mud` does not build
+
+These are [already on your machine](from-machine.md), installed or as compiled files. That page has an example of each. `mud` 0.1.1 and older refuse these keys.
+
+An installed library has `from-machine = true`. If the index doesn't know it, add one of these:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `find` | array of strings | Names for `find_package`. The first one that your machine has is used |
+| `pkg-config` | array of strings | pkg-config modules, all of them |
+| `libs` | array of strings | Names of system libraries, such as `ws2_32`, or of Apple's frameworks, such as `Metal` |
+
+A CMake package can also have `components`, `targets` and `find-variables`, as [above](#settings). Without `targets`, those of the `components` are linked, or the one named after the library.
+
+Compiled files have a `path`, the folder they are in:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `libs` | array of strings | Files to link: `.a`, `.so`, `.dylib`, `.lib` or `.framework`. A `.dll` is copied beside your programs |
+| `debug-libs` | array of strings | The same for dev builds, if they need other files |
+| `include` | array of strings | Folders with headers. Default: `include`, if there is one |
+
+- `linux`, `macos` and `windows` hold these keys for one system, except `find` and `find-variables`. If a library has only such tables, it is left out on the other systems.
+- `profiles` works as for other libraries. `options` and the other settings don't, because `mud` doesn't build the library. It can't be in `[overrides]` either.
+- In `build.cmake`, the library is the target `mud::<name>`.
+
 ## `[overrides]`
 
 Changes a [library that another one brings](library-settings.md#change-a-library-that-another-one-brings). The entries look like those in `[dependencies]`. A library can be in one of the two, not in both. The `[overrides]` of a library you use don't count, only your own.
@@ -218,15 +244,15 @@ libpng = { options = { PNG_TOOLS = false } }
 | `root` | string | | The `CMakeLists.txt` of your [CMake project](adopting.md) |
 | `toolchain` | string | | A CMake toolchain file, to [build for another system](cross-compile.md) or for [vcpkg or Conan](cmake-projects.md#vcpkg-and-conan): a path, or `$env{NAME}/...` |
 
-These are for a project with `root`:
+These say what your own CMake may take from your machine, in [`build.cmake`](build-cmake.md#look-something-up-on-your-machine) or in the `CMakeLists.txt` of a [CMake project](adopting.md). You don't need them for a library in `[dependencies]`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `from-machine` | array of strings | `[]` | Packages to take from the machine, by the names your CMake files use. `"Qt6*"` means every name that starts so, and `["*"]` everything that isn't in `[dependencies]` |
+| `from-machine` | array of strings | `[]` | Packages to take from the machine, by the names your CMake files use. `"Qt6*"` means every name that starts so, and `["*"]` everything that isn't in `[dependencies]`. The build is then not isolated |
 | `pkg-config-from-machine` | array of strings | `[]` | The same for pkg-config modules |
 | `variables-from-machine` | array of strings | `[]` | The same for `find_library`, `find_path`, `find_file` and `find_program`, by the variable they set |
 | `environment` | array of strings | `[]` | Environment variables that your build may see |
-| `conventions` | boolean | `false` | Also look for programs and tests in [`src/` and `tests/`](new-project.md#where-files-go) |
+| `conventions` | boolean | `false` | Only with `root`: also look for programs and tests in [`src/` and `tests/`](new-project.md#where-files-go) |
 
 ```toml
 [cmake]
