@@ -1,7 +1,7 @@
 name: To pure
 
 # Two real projects from their CMake files to none (docs/contracts/pure.md): the first mud.pure.toml as
-# it is written, what had to be edited, and the comparison at the end. Temporary.
+# it is written, what had to be edited, and the comparison at the end. Temporary: it goes with its run.
 on:
   push:
     branches: [to-pure]
