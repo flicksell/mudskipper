@@ -67,6 +67,21 @@ class FirstRunTest(MudTestCase):
         self.assertExit(res, 1)
         self.assertIn("  help: `fmt/format.h` belongs to `fmt`: mud add fmt\n", res.err, msg=repr(res))
 
+    def test_a_link_without_the_library_of_a_header_says_which_to_add(self):
+        """As after `mud remove zlib` where the system has a zlib.h too: only the link fails."""
+        project = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n'
+                        '[[bin]]\nname = "app"\nmain = "src/main.cpp"\ninclude = ["theirs"]\n',
+            "theirs/zlib.h": 'extern "C" const char* zlibVersion(void);\n',
+            "src/main.cpp": "#include <cstdio>\n#include <zlib.h>\nint main() { std::puts(zlibVersion()); }\n"})
+        env = self.env()
+        env.pop("MUD_REGISTRY", None)
+        env["MUD_INDEX"] = "builtin"
+        failed = self.mud("build", cwd=project, env=env)
+        self.assertExit(failed, 1)
+        self.assertIn("  help: `zlib.h`, which `src/main.cpp` includes, belongs to `zlib`, and the build does not "
+                      "link that: mud add zlib\n", failed.err, msg=repr(failed))
+
     def test_a_test_without_a_main_is_told_where_one_is(self):
         url, rev = self.lib_repo("basic-leaf", tag="v1", branch="main")
         self.registry({"doctest": {"version": "2.5.3", "git": url, "tag": "v1", "rev": rev}})

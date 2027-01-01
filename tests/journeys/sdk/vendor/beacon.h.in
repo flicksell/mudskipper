@@ -1,0 +1,29 @@
+/* Beacon SDK. Copyright Lighthouse Ltd. Link the import library, or define BEACON_STATIC and link the static one. */
+#ifndef BEACON_H
+#define BEACON_H
+
+#if defined(_WIN32) && !defined(BEACON_STATIC)
+#ifdef BEACON_BUILDING
+#define BEACON_API __declspec(dllexport)
+#else
+#define BEACON_API __declspec(dllimport)
+#endif
+#else
+#define BEACON_API
+#endif
+
+#define BEACON_HEADER_VERSION "@VERSION@"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+BEACON_API const char* beacon_version(void);
+BEACON_API const char* beacon_kind(void);
+BEACON_API int beacon_flashes(const char* text);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

@@ -79,7 +79,7 @@ $ mud compare
 1 difference in the dev build on macos
 ```
 
-It looks at source files, definitions, include folders, C and C++ versions, flags, libraries, generated headers and tests. Edit the two files until nothing is left, and run `mud compare --release` as well. Then build and test:
+It looks at source files, definitions, include folders, C and C++ versions, flags, libraries, generated headers and tests. On a build server, the exit code tells you the result: 0 when there is no difference, 1 when there is one. Edit the two files until nothing is left, and run `mud compare --release` as well. Then build and test:
 
 ```sh
 mud test --pure

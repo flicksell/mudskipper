@@ -116,6 +116,8 @@ inline constexpr Sign damaged_library[] = {
 inline constexpr Sign cmake_error = "CMake Error";
 inline constexpr Sign step_failed = "FAILED: "; // Ninja, before the outputs of the step
 inline constexpr Sign configure_failed = "rebuilding 'build.ninja': subcommand failed"; // Ninja
+// "Maybe need administrative privileges.", which CMake breaks after this word.
+inline constexpr Sign install_refused = "administrative";
 inline constexpr Sign target_not_found = "but the target was not found";
 // Of FindPkgConfig; a list follows.
 inline constexpr Sign modules_not_found = "required packages were not found:";

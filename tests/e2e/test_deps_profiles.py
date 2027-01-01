@@ -195,6 +195,11 @@ class Profiles(MudTestCase):
         res = self.mud("add", "alpha", "--profile", "dev", cwd=proj)
         self.assertExit(res, 2)
         self.assertIn('write `profiles = ["dev"]` in its entry in mud.toml', res.err, msg=repr(res))
+        kept = self.mud("add", "basic-leaf", cwd=proj)
+        self.assertOk(kept)
+        self.assertIn("Keeping basic-leaf 1.0.0 in dependencies", kept.err)
+        self.assertIn("warning: `basic-leaf` is in the dev profile only: to have it in every build, "
+                      "remove `profiles` from its entry in mud.toml\n", kept.err)
         res = self.mud("add", "alpha", "--profile", "debug", cwd=proj)
         self.assertExit(res, 2)
         self.assertIn("the profiles are: dev, release", res.err, msg=repr(res))
