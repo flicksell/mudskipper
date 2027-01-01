@@ -1,7 +1,7 @@
 name: Ports
 
 # Eight real projects from their CMake files to mud.toml (docs/notes/no-cmake-2.md). Temporary: it goes
-# with its last run. This is the fourth.
+# with its last run. This is the fifth.
 on:
   push:
     branches: [study-2]
@@ -19,9 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, projects: FTXUI timg }
-          - { os: windows-2022, projects: FTXUI julius }
-          - { os: macos-15-intel, projects: FTXUI }
+          - { os: macos-15-intel, projects: fastfetch }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

@@ -79,9 +79,10 @@ links = ["m", "dl"]
 [lib.macos]
 sources = [
   "src/**/*_apple.c",
-  "src/**/*.m",
+  "src/**/*_apple.m",
   "src/3rdparty/sixel/*.c",
   "src/common/apple/*.c",
+  "src/common/apple/*.m",
   "src/common/impl/memrchr.c",
   "src/common/impl/netif_bsd.c",
   "src/common/impl/networking_linux.c",
