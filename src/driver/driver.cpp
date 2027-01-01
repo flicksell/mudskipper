@@ -1223,23 +1223,13 @@ std::string file_stamp(const fs::path& path) {
   return stamp;
 }
 
-// The same for every file below `folder`.
-std::string folder_stamp(const fs::path& folder) {
-  std::string stamps;
-  for (const std::string& file : list_files(folder)) {
-    stamps += file + " " + file_stamp(folder / fs::path(file)) + "\n";
-  }
-  return sha256_hex(stamps);
-}
-
 // Whether each library that mud does not build, and that the last configure of `profile` found, is
-// still what it was. A name that ends in `/` is a folder of headers.
+// still what it was.
 bool found_unchanged(const State& state, const std::string& profile) {
   const auto found = state.found_unbuilt.find(profile);
   return found == state.found_unbuilt.end() ||
          std::ranges::all_of(found->second, [](const auto& file) {
-           return (file.first.ends_with('/') ? folder_stamp(file.first) : file_stamp(file.first)) ==
-                  file.second;
+           return file_stamp(file.first) == file.second;
          });
 }
 
@@ -2555,11 +2545,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   // A cache that names another toolchain file is no longer one mud made.
   const bool replaced_toolchain =
       !open && build_exists && foreign_toolchain(build_dir, toolchain_path).has_value();
-  // Another version of a library that mud does not build, in the place of the last: its files have the
-  // times their maker gave them, which may be before the last build. Ninja would compile nothing.
-  const bool replaced_library = build_exists && !found_unchanged(state, profile_name);
-  const bool reset_build =
-      new_toolchain || moved || reset_for_options || replaced_toolchain || replaced_library;
+  const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
   // may still name old entries and would be used again; so may what pkg-config said, when the
@@ -2582,7 +2568,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
        old_prefixes->second != graph_prefixes || state.modules[profile_name] != modules_stamp ||
        (old_host == state.host_prefixes.end() ? !host_prefixes.empty()
                                               : old_host->second != host_prefixes) ||
-       machine_entry_gone);
+       machine_entry_gone || !found_unchanged(state, profile_name));
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -2951,16 +2937,6 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   for (const FoundUnbuilt& found : read_found_unbuilt(hook_dir)) {
     for (const std::string& file : found.files) {
       state.found_unbuilt[profile_name][file] = file_stamp(file);
-    }
-  }
-  for (const UnbuiltLink& library : graph.unbuilt) {
-    // Not where the project itself is in that folder (`path = "."`): its headers are edited here.
-    if (library.folder.empty() || resolves_inside(options.project_root, library.folder)) {
-      continue;
-    }
-    for (const std::string& include : library.include) {
-      const std::string folder = (library.folder / fs::path(include)).generic_string() + "/";
-      state.found_unbuilt[profile_name][folder] = folder_stamp(folder);
     }
   }
   state.modules[profile_name] = modules_stamp;
