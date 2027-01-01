@@ -211,7 +211,7 @@ std::string install_text(const Package& package, const InstallData& data) {
   out += set_flag("_mud_header_only", library && library->lib_type == LibType::header_only);
   out += set_flag("_mud_shared", library && library->lib_type == LibType::shared_lib);
   // The code that the programs share, in src/ alone: nobody else could include a header of it.
-  out += set_flag("_mud_private", library && library->lib_type == LibType::static_lib &&
+  out += set_flag("_mud_private", library && library->lib_type != LibType::shared_lib &&
                                       !package.executables.empty() && library->public_includes.empty());
   out += set_flag("_mud_cxx", cxx);
   out += set_flag("_mud_own_shared", data.own_shared);

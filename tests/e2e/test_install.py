@@ -182,6 +182,15 @@ class Programs(InstallCase):
                              self.installed())
 
     @unittest.skipUnless(WINDOWS, "a prefix has a drive there")
+    def test_no_library_is_no_package(self):
+        """`sources = []` says that what is left in src/ is no library. Nobody could find anything in one."""
+        project = self.make_project("hello", {
+            "mud.toml": '[package]\nname = "hello"\nversion = "0.1.0"\n\n[lib]\nsources = []\n\n'
+                        '[[bin]]\nname = "hello"\nmain = "src/main.cpp"\n',
+            "src/main.cpp": "int main() {}\n", "src/console.cpp": "#include <no_such_console.h>\n"})
+        self.assertOk(self.mud("install", "--prefix", self.out, cwd=project))
+        self.assertEqual({f"bin/hello{EXE}"}, self.installed())
+
     def test_destdir_with_a_drive(self):
         project = self.make_project("greet", GREET)
         ran = self.mud("install", "--prefix", "C:/opt/greet", cwd=project,

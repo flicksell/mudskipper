@@ -13,6 +13,9 @@ Fixed:
   - Files in `src/` that your CMake files don't compile stay out. In a project without a library, they became one.
   - `build.pure.cmake` doesn't set `CMAKE_BUILD_TYPE` any more, which made every build of `mud` the one it named.
   - A linker flag that all programs have is written once, and the compiler's own flags are not written as linker flags.
+  - A framework that CMake is given as `$<LINK_LIBRARY:FRAMEWORK,Cocoa>` is `"-framework Cocoa"` in `links`.
+- `mud install` in a project with `[lib]` and `sources = []` puts no CMake package for an empty library into the folder.
+- `mud compare` takes a test that `main = "tests/*.c"` names after its file for the program that your CMake files make of that file.
 - `mud compare` and `mud init --pure` know the folder in `target_include_directories(app PRIVATE .)`. They called it `app//` and said that the other build lacks it.
 - Errors that had no help in some wordings of CMake, `curl`, Clang, Visual C++ and Windows now have it, such as a missing library or target, missing certificates and a folder that may not be written.
 
