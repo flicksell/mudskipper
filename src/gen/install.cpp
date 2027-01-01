@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 
+#include "gen/fill.hpp"
 #include "model/source_kind.hpp"
 #include "util/cmake_text.hpp"
 #include "util/embedded.hpp"
@@ -27,8 +28,6 @@ bool one_of(const std::array<std::string_view, N>& all, std::string_view one) {
 
 constexpr std::array<std::string_view, 7> source_endings = {".c",   ".cc", ".cpp", ".cxx",
                                                             ".c++", ".m",  ".mm"};
-constexpr std::array<std::string_view, 9> header_endings = {
-    ".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp", ".inc"};
 
 std::string ending(std::string_view file) {
   const std::string_view name = file.substr(file.rfind('/') + 1);
@@ -55,8 +54,9 @@ std::string set_flag(std::string_view name, bool value) {
 std::string file_lines(std::string_view command, const std::vector<InstallFile>& files) {
   std::string out;
   for (const InstallFile& one : files) {
-    out += std::string(command) + "(\"${MUD_PROJECT_DIR}/" + cmake_escaped(one.file) + "\" " +
-           cmake_quoted(one.folder) + ")\n";
+    out += std::string(command) +
+           (one.filled ? "(\"${CMAKE_CURRENT_BINARY_DIR}/filled/" : "(\"${MUD_PROJECT_DIR}/") +
+           cmake_escaped(one.file) + "\" " + cmake_quoted(one.folder) + ")\n";
   }
   return out;
 }
@@ -83,19 +83,26 @@ std::vector<InstallFile> installed_headers(const Package& package,
   for (const std::string& folder : package.library->public_includes) {
     const bool whole_project = folder == ".";
     const std::string start = whole_project ? "" : folder + "/";
+    std::vector<InstallFile> here;
     for (const std::string& file : files) {
+      const bool is_template = std::ranges::any_of(
+          package.templates, [&](const Template& one) { return one.file == file; });
+      here.push_back({is_template ? file.substr(0, file.size() - 3) : file, {}, is_template});
+    }
+    for (const auto& [file, unset, filled] : here) {
       if (!file.starts_with(start)) {
         continue;
       }
       const std::string inside = file.substr(start.size());
       const std::string end = ending(inside);
       if (hidden(inside) || one_of(source_endings, end) ||
-          (whole_project && (!one_of(header_endings, end) || inside.starts_with("tests/")))) {
+          (whole_project && (!is_header(inside) || inside.starts_with("tests/")))) {
         continue;
       }
       const std::size_t slash = inside.rfind('/');
       out.push_back({file, slash == std::string::npos ? "include"
-                                                      : "include/" + inside.substr(0, slash)});
+                                                      : "include/" + inside.substr(0, slash),
+                     filled});
     }
   }
   return out;
@@ -110,7 +117,7 @@ std::vector<InstallFile> installed_licences(const Package& package,
     const std::string name = lower(file);
     const std::string end = ending(name);
     if (file.find('/') == std::string::npos && !one_of(source_endings, end) &&
-        !one_of(header_endings, end) &&
+        !is_header(name) &&
         std::ranges::any_of(starts, [&](std::string_view s) { return name.starts_with(s); })) {
       out.push_back({file, "share/licenses/" + package.manifest.name});
     }
@@ -219,6 +226,9 @@ std::string install_text(const Package& package, const InstallData& data) {
   if (library) {
     for (const std::string& folder : library->public_includes) {
       out += " \"${MUD_PROJECT_DIR}/" + cmake_escaped_item(folder) + '"';
+    }
+    for (const std::string& folder : filled_folders(package, library->public_includes)) {
+      out += ' ' + filled_path(folder);
     }
   }
   out += ")\n";

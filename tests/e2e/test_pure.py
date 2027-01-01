@@ -66,7 +66,7 @@ if(BUILD_TESTING)
 endif()
 """
 SHAPES_FILES = {
-    "src/lexer.cc": "int lex() { return 1; }\n",
+    "src/lexer.cc": '#include "time.h"\nint lex() { return NOT_THE_SYSTEMS; }\n',
     "src/time.h": "#define NOT_THE_SYSTEMS 1\n",
     "src/core.cc": '#include <time.h>\n#ifdef NOT_THE_SYSTEMS\n#error src/time.h is no header of the system\n'
                    '#endif\n#include "shapes_export.h"\nSHAPES_EXPORT int core() { return time(nullptr) != 0; }\n',
@@ -147,7 +147,7 @@ class Pure(MudTestCase):
                          'sources = ["src/pipe_win32.cpp"]\ndefines = ["NOMINMAX"]\nlinks = ["ws2_32"]\n'}
         for part in ('name = "viewer"\nversion = "1.2.0"\ncpp = 17\n',
                      'sources = ["src/*.cpp"]\ninclude = ["include"]\ndefines = ["IMAGE_MAX=64"]\n',
-                     '[[bin]]\nname = "viewer"\nmain = "apps/viewer.cpp"\ndefines = ["TITLE=\\"a viewer\\"", "USE_SSL"]\n',
+                     '[[bin]]\nname = "viewer"\nmain = "apps/viewer.cpp"\ninclude = ["third_party/stb"]\ndefines = ["TITLE=\\"a viewer\\"", "USE_SSL"]\n',
                      '[[test]]\nname = "image_test"\nmain = "checks/image_test.cpp"\n',
                      'basic-leaf = "1.0.0"\n',
                      'kit = { from-machine = true, find = ["Kit"], targets = ["Kit::widget"] }\n'):
@@ -162,7 +162,8 @@ class Pure(MudTestCase):
                      "# install(FILES README.txt DESTINATION share/viewer)\n"):
             self.assertIn(part, script)
 
-        self.same(project)
+        # One of the two tests has a program of its own, which is counted as a test alone.
+        self.assertRegex(self.same(project), r": 1 program, \d+ source files, 2 tests$")
         self.same(project, "--release")
         tested = self.mud("test", "--pure", cwd=project)
         self.assertOk(tested)
@@ -192,10 +193,11 @@ class Pure(MudTestCase):
         manifest = project / "mud.pure.toml"
         text = manifest.read_text(encoding="utf-8")
         manifest.write_text(text.replace(', "USE_SSL"', "").replace("cpp = 17", "cpp = 20")
-                            .replace("IMAGE_MAX=64", "IMAGE_MAX=32"), encoding="utf-8")
+                            .replace("IMAGE_MAX=64", "IMAGE_MAX=32")
+                            .replace('include = ["third_party/stb"]\n', ""), encoding="utf-8")
         script = project / "build.pure.cmake"
         lines = script.read_text(encoding="utf-8").splitlines(keepends=True)
-        script.write_text("".join(line for line in lines if "stb" not in line and "IMAGE_BUILD" not in line)
+        script.write_text("".join(line for line in lines if "IMAGE_BUILD" not in line)
                           .replace('set(PROJECT_VERSION "1.2")', "") + 'set_tests_properties(smoke PROPERTIES WORKING_DIRECTORY "")\n',
                           encoding="utf-8")
         self.assertEqual(self.compared(project, 1), [

@@ -1498,6 +1498,7 @@ Result<int> execute(const Args& args) {
       status("Adding", one.label + (one.from_machine ? " from this machine" : "") + " to " + one.table +
                            (args.only.empty() ? "" : ", " + only_text(args.only)) +
                            (one.in_place_of.empty() ? "" : ", in place of " + one.in_place_of) +
+                           (one.settings_of.empty() ? "" : ", with the settings that " + ticked(one.settings_of) + " has") +
                            (reason == why.end() ? "" : ": " + reason->second));
       if (!one.buildable.empty()) {
         status("Note", ticked(tool + " add " + one.name) + " has " + tool + " build " + one.name + " " +

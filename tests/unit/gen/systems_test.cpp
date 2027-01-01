@@ -44,7 +44,7 @@ links = ["X11", "Xext"]
 )", {"src/a.cpp", "src/main.cpp"});
   CAPTURE(text);
   CHECK(contains(text, "\n# links\nfind_package(OpenGL REQUIRED)\nfind_package(Threads REQUIRED)\n"
-                       "find_package(X11 REQUIRED)\n\nadd_library(app STATIC\n"));
+                       "find_package(X11 REQUIRED)\n\n"));
   CHECK(contains(text, "target_link_libraries(app PUBLIC OpenGL::GL)\n"));
   CHECK(contains(text, "target_link_libraries(bin_app PRIVATE \"$<LINK_LIBRARY:WHOLE_ARCHIVE,app>\" "
                        "X11::X11 Xext)\n"));

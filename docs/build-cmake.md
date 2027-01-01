@@ -29,14 +29,16 @@ endif()
 
 ## Generate a source file
 
-This fills in a template and compiles the result into the program `tool`:
+You don't need this for the version or the commit: `mud` [fills them in by itself](new-project.md#the-version-in-your-code). A file with `#cmakedefine` needs a check first. This one is for the program `tool`:
 
 ```cmake
-configure_file("${MUD_PROJECT_DIR}/src/version.cpp.in" "${CMAKE_BINARY_DIR}/version.cpp" @ONLY)
-target_sources(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/version.cpp")
+include(CheckSymbolExists)
+check_symbol_exists(poll poll.h HAVE_POLL)
+configure_file("${MUD_PROJECT_DIR}/src/config.h.in" "${CMAKE_BINARY_DIR}/checked/config.h")
+target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/checked")
 ```
 
-In `src/version.cpp.in`, `@MUD_PACKAGE_VERSION@` becomes the version from `mud.toml`.
+In `src/config.h.in`, `#cmakedefine HAVE_POLL` becomes `#define HAVE_POLL` where the system has `poll()`. `mud` leaves every `.in` file alone that `build.cmake` names.
 
 To run a script or a program during the build, use CMake's `add_custom_command`. The [generated-source](../examples/generated-source/) example does.
 

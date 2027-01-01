@@ -681,9 +681,28 @@ private:
                                [&](const auto& header) { return header.second.path.starts_with(folder); });
   }
 
-  // mud gives src/ to every target. Where a header in it is called as one of the system's, a target
-  // that has no such folder in the CMake build would take it for that.
+  // Whether a file of the project has `#include <x.h>` for a header in src/, which mud gives its
+  // targets for `#include "x.h"` only. One that is called as the system's is the system's.
+  bool has_angled_src() const {
+    for (const std::string& file : in_.files) {
+      if (is_vendored(file) || !in_.read || (source_kind(file) == SourceKind::none && !is_header(file))) continue;
+      const std::string text = in_.read(file);
+      for (std::string_view line : lines_of(text)) {
+        const std::size_t open = line.find('<');
+        const std::size_t close = line.find('>', open == std::string_view::npos ? 0 : open);
+        if (close == std::string_view::npos || line.substr(0, open).find("include") == std::string_view::npos) continue;
+        const std::string name(line.substr(open + 1, close - open - 1));
+        if (!is_system_header(name) && std::ranges::binary_search(in_.files, "src/" + name)) return true;
+      }
+    }
+    return false;
+  }
+
+  // With Visual C++ mud gives src/ to every target for both kinds of include. Where a header in it is
+  // called as one of the system's, a target that has no such folder in the CMake build would take it
+  // for that.
   void keep_system_headers(const Uses& uses) {
+    if (in_.system != "windows") return;
     const bool everywhere = uses.size() == parts_.size() &&
                             std::ranges::all_of(uses, [](const auto& each) { return each.second.whole; });
     const auto header = std::ranges::find_if(in_.files, [](const std::string& file) {
@@ -744,11 +763,13 @@ private:
         }
         continue;
       }
+      const bool named = folder != "src" || has_angled_src();
       for (const auto& [part, use] : uses) {
-        // mud gives `src` to every target, and `tests` to tests.
-        if (folder == "src" || (folder == "tests" && part->is == Part::Is::test)) continue;
-        add(built ? generated : settings,
-            "target_include_directories(" + part->target + " PRIVATE " + path + ")\n");
+        if (built) {
+          add(generated, "target_include_directories(" + part->target + " PRIVATE " + path + ")\n");
+        } else if (named && !(folder == "tests" && part->is == Part::Is::test)) {
+          add_once(own_includes_[part], folder);
+        }
       }
     }
   }
@@ -1410,6 +1431,11 @@ private:
     }
   }
 
+  std::string own_includes(const std::string& key, const Part& part) const {
+    const auto found = own_includes_.find(&part);
+    return found == own_includes_.end() ? std::string() : toml_list(key, found->second);
+  }
+
   std::string manifest() {
     std::string out = "# Written by `mud init --pure` from what CMake builds on " + in_.system +
                       ". `mud build --pure` builds from it,\n"
@@ -1437,6 +1463,7 @@ private:
         });
         if (shared && !others) more += "type = \"shared\"\n";
         if (!compiled) more += "sources = []\n";
+        more += own_includes("private-include", part);
         if (!public_includes_.empty() || has_folder("include")) {
           more = more + (table.sources.empty() ? "" : toml_list("sources", table.sources)) +
                  toml_list("include", {public_includes_.begin(), public_includes_.end()});
@@ -1449,6 +1476,7 @@ private:
       } else {
         name = part.is == Part::Is::program ? "bin" : "test";
         more = "name = " + toml_text(part.name) + "\nmain = " + toml_text(part.main) + "\n";
+        more += own_includes("include", part);
         out += "\n" + table_text("[[" + name + "]]", table, more);
       }
       add_system_tables(out, name, part.tables);
@@ -1519,6 +1547,8 @@ private:
   }
 
   const PureInput& in_;
+  // The include folders of the project that a part alone has, which no user of the library gets.
+  std::map<const Part*, std::vector<std::string>> own_includes_;
   const BuildDescription& build_;
   std::map<std::pair<std::string, std::size_t>, const ScriptCommand*> by_place_;
   std::vector<Part> parts_; // the library first, then programs, then tests

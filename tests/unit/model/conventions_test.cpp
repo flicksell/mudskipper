@@ -23,7 +23,7 @@ TEST_CASE("model: the example project of the contracts") {
   CHECK(p.library->lib_type == mud::LibType::static_lib);
   CHECK(p.library->sources == Strings{"src/physics.cpp", "src/world.cpp"});
   CHECK(p.library->public_includes == Strings{"include"});
-  CHECK(p.library->private_includes == Strings{"src"});
+  CHECK(p.library->quote_includes == Strings{"src"});
   CHECK(p.library->public_defines.empty());
 
   REQUIRE(p.executables.size() == 1);
@@ -32,7 +32,7 @@ TEST_CASE("model: the example project of the contracts") {
   CHECK(p.executables[0].cmake_name == "bin_game");
   CHECK(p.executables[0].sources == Strings{"src/main.cpp"});
   CHECK(p.executables[0].public_includes.empty());
-  CHECK(p.executables[0].private_includes == Strings{"src"});
+  CHECK(p.executables[0].quote_includes == Strings{"src"});
   CHECK(p.executables[0].public_defines.empty());
 
   REQUIRE(p.tests.size() == 1);
@@ -41,7 +41,7 @@ TEST_CASE("model: the example project of the contracts") {
   CHECK(p.tests[0].cmake_name == "test_world");
   CHECK(p.tests[0].sources == Strings{"tests/world.cpp"});
   CHECK(p.tests[0].public_includes.empty());
-  CHECK(p.tests[0].private_includes == Strings{"src", "tests"});
+  CHECK(p.tests[0].quote_includes == Strings{"src", "tests"});
 
   CHECK(p.script == "build.cmake");
 }
@@ -123,7 +123,7 @@ TEST_CASE("model: the library exists when it has sources") {
   CHECK(p.library->lib_type == mud::LibType::static_lib);
   CHECK(p.library->sources == Strings{"src/deep/er/physics.c", "src/world.cpp"});
   CHECK(p.library->public_includes.empty());
-  CHECK(p.library->private_includes == Strings{"src"});
+  CHECK(p.library->quote_includes == Strings{"src"});
   CHECK(p.executables.empty());
   CHECK(p.tests.empty());
 }
@@ -136,7 +136,7 @@ TEST_CASE("model: the library exists when include/ exists, and is header-only wi
   CHECK(p.library->cmake_name == "game");
   CHECK(p.library->sources.empty());
   CHECK(p.library->public_includes == Strings{"include"});
-  CHECK(p.library->private_includes.empty());
+  CHECK(p.library->quote_includes.empty());
 
   // An executable and a test next to it do not make it a compiled library.
   const mud::Package with_main = resolve_ok({"include/game.hpp", "src/main.cpp", "tests/t.cpp"});

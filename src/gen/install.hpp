@@ -29,6 +29,7 @@ struct InstallDependency {
 struct InstallFile {
   std::string file; // relative to the package's folder
   std::string folder;
+  bool filled = false; // mud fills it in (gen/fill.hpp)
 };
 
 struct InstallData {

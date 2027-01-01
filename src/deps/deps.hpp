@@ -291,6 +291,8 @@ struct Added {
   std::optional<Held> held = {}; // when nobody named a version
   // One that mud did not build and does now: "this machine's" or "the prebuilt one".
   std::string in_place_of = {};
+  // The member of the workspace whose settings for it the new entry has too.
+  std::string settings_of = {};
   // AddEntry::from_machine: the version that mud could build instead; empty when it cannot.
   bool from_machine = false;
   std::string buildable = {};

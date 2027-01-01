@@ -105,21 +105,27 @@ struct SystemSources {
 // system built for say as well, here and in ExeSpec and Manifest.
 struct LibSpec {
   std::optional<LibType> type;
-  std::optional<std::vector<std::string>> sources; // globs
+  std::optional<std::vector<std::string>> sources; // globs; one that starts with `!` leaves files out
   std::optional<std::vector<std::string>> include;
   std::vector<std::string> defines; // public
   std::vector<std::string> links = {}; // public: util/links.hpp
   std::vector<SystemSources> system_sources = {};
+  std::vector<std::string> private_include = {}; // besides src/
 };
 
 // [[bin]] and [[test]].
 struct ExeSpec {
-  std::string name;
-  std::string main;
-  std::vector<std::string> sources; // globs
+  std::string name; // empty when `main` is a pattern: each file it matches gives its own
+  std::string main; // a file, or a pattern
+  std::vector<std::string> sources; // globs, as in LibSpec
   std::vector<std::string> defines = {};
   std::vector<std::string> links = {};
   std::vector<SystemSources> system_sources = {};
+  std::vector<std::string> include = {}; // besides src/ and tests/
+  // Of a [[test]] only. Words may hold `{bin.<name>}`, a program of the package.
+  std::vector<std::string> args = {};
+  std::string folder = {};              // where it runs; empty: the project's folder
+  std::vector<std::string> script = {}; // the command that is the test, which then has no `main`
 };
 
 // [workspace]: which folders are its members (docs/contracts/workspace.md). Normalised paths below
@@ -257,6 +263,10 @@ Result<std::string> with_dependency(std::string_view toml_text, bool dev,
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name);
 // The same for a library that is installed on the machine, of which only `pkg_config` is written.
 Result<std::string> with_machine_library(std::string_view toml_text, const Unbuilt& library);
+// with_dependency for a library of the index that the mud.toml `other_text` has too: with the settings
+// of that entry, for whatever system. Nothing when it has none.
+Result<std::optional<std::string>> with_settings_of(std::string_view toml_text, const Dependency& dependency, bool dev,
+                                     std::string_view other_text);
 
 // The manifest text with the entries in `names` removed from the array `cmake.<key>`
 // (`from-machine` or `pkg-config-from-machine`). Every other byte is unchanged. An entry that is

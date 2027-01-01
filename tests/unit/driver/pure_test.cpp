@@ -251,6 +251,12 @@ TEST_CASE("pure: include folders, and one that hides a header of the system") {
   help.system_header = [](const std::string& folder) { return folder == "src" ? "src/getopt.h" : ""; };
   CHECK(pair.differences(help) ==
         Words{"`viewer`: with the include folder `src/`, which only the mud.pure.toml build has, `src/getopt.h` takes the place of the system's `<getopt.h>`"});
+  // For `#include "x.h"` alone it hides nothing, and is as good as the folder of the CMake build.
+  pair.pure.targets[1].groups[0].includes.clear();
+  pair.pure.targets[1].groups[0].quoted = {item("src")};
+  CHECK(pair.differences(help).empty());
+  pair.cmake.targets[1].groups[0].includes = {item("src")};
+  CHECK(pair.differences(help).empty());
 }
 
 TEST_CASE("pure: definitions that come with a library of another are not the project's") {
@@ -472,6 +478,35 @@ doctest = "2.5"
   }
 }
 
+TEST_CASE("pure: include folders of one target, and src/ where <x.h> looks for it") {
+  const auto manifest = [](const std::string& include) {
+    Draft draft("", {"CMakeLists.txt", "app/viewer.cpp", "extern/stb.h", "include/image.h", "src/a.cpp",
+                     "src/util/log.h", "tests/t.cpp", "tests/support/check.h"});
+    draft.input.read = [&](const std::string& file) { return file == "src/a.cpp" ? include : ""; };
+    auto& targets = draft.build.targets;
+    targets.push_back(target("image", Kind::static_library, {"src/a.cpp"}, group("CXX", "17")));
+    targets[0].groups[0].includes = {item("include"), item("src"), item("extern")};
+    targets[0].interface_includes = {"include"};
+    targets.push_back(target("viewer", Kind::program, {"app/viewer.cpp"}, group("CXX", "17")));
+    targets[1].groups[0].includes = {item("app")};
+    targets.push_back(target("t", Kind::program, {"tests/t.cpp"}, group("CXX", "17")));
+    targets[2].groups[0].includes = {item("tests"), item("tests/support")};
+    mud::BuildTest test;
+    test.name = "t";
+    test.target = "t";
+    draft.build.tests = {test};
+    const mud::PureFiles files = draft.write();
+    CHECK_FALSE(has(files.script, "include_directories"));
+    return files.manifest;
+  };
+  const std::string quoted = manifest("#include \"util/log.h\"\n#include <vector>\n");
+  CAPTURE(quoted);
+  CHECK(has(quoted, "private-include = [\"extern\"]\n"));
+  CHECK(has(quoted, "main = \"app/viewer.cpp\"\ninclude = [\"app\"]\n"));
+  CHECK(has(quoted, "main = \"tests/t.cpp\"\ninclude = [\"tests/support\"]\n"));
+  CHECK(has(manifest("#  include <util/log.h>\n"), "private-include = [\"src\", \"extern\"]\n"));
+}
+
 TEST_CASE("pure: generated files") {
   Draft draft("configure_file(src/version.h.in version.h @ONLY)\n"
               "configure_file(tool.pc.in tool.pc)\n"
@@ -523,7 +558,10 @@ TEST_CASE("pure: settings of all targets, of one and of one file") {
   CHECK(has(files.script, "  target_compile_definitions(${target} PRIVATE \"$<$<CONFIG:Debug>:CHECKS>\")"));
   CHECK(has(files.script, "  set_property(SOURCE \"${MUD_PROJECT_DIR}/b_fast.cpp\"\n    APPEND PROPERTY COMPILE_OPTIONS \"-mavx2\")"));
   CHECK(has(files.script, "set_target_properties(bin_b PROPERTIES CXX_STANDARD 14)"));
-  CHECK(has(files.script, "# src/time.h would take the place of the system's <time.h>"));
+  // Only Visual C++ looks in src/ for <time.h>.
+  CHECK_FALSE(has(files.script, "src/time.h"));
+  draft.input.system = "windows";
+  CHECK(has(draft.write().script, "# src/time.h would take the place of the system's <time.h>"));
 }
 
 TEST_CASE("pure: a library of headers alone") {

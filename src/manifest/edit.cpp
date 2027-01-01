@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -535,6 +536,14 @@ Result<std::string> with_entry(std::string_view toml_text, bool dev, std::string
   return out;
 }
 
+// A table of an inline one is inline too.
+void set_inline(toml::table& table) {
+  table.is_inline(true);
+  for (auto&& [key, value] : table) {
+    if (toml::table* inner = value.as_table()) set_inline(*inner);
+  }
+}
+
 } // namespace
 
 Result<std::string> with_dependency(std::string_view toml_text, bool dev,
@@ -552,6 +561,36 @@ Result<std::string> with_machine_library(std::string_view toml_text, const Unbui
     line += "]";
   }
   return with_entry(toml_text, library.dev, library.name, line + entry_end(library.only));
+}
+
+Result<std::optional<std::string>> with_settings_of(std::string_view toml_text, const Dependency& dependency,
+                                                    bool dev, std::string_view other_text) {
+  const auto root = parse_toml_or_fail(other_text);
+  if (!root) return std::unexpected(root.error());
+  std::string settings;
+  for (const std::string_view table_name : {"dependencies", "dev-dependencies"}) {
+    const toml::table* table = root->get_as<toml::table>(table_name);
+    const toml::table* entry = table == nullptr ? nullptr : table->get_as<toml::table>(dependency.name);
+    if (entry == nullptr) continue;
+    for (auto&& [key, value] : *entry) {
+      if (key == "version" || key == "profiles" || key == "systems") continue; // which builds have it is each one's
+      std::ostringstream text;
+      toml::table one;
+      one.insert(key, value);
+      one.is_inline(true);
+      if (toml::table* inner = one.begin()->second.as_table()) set_inline(*inner);
+      // `{ key = value }`, with the quotes that mud writes.
+      text << toml::toml_formatter{one, toml::toml_formatter::default_flags &
+                                            ~toml::format_flags::allow_literal_strings};
+      const std::string inside = text.str();
+      settings += ", " + inside.substr(2, inside.size() - 4);
+    }
+  }
+  if (settings.empty()) return std::nullopt;
+  return with_entry(toml_text, dev, dependency.name,
+                    format_key(dependency.name) + " = { version = " +
+                        quote_toml_string(dependency.version.empty() ? "*" : dependency.version) + settings +
+                        entry_end(dependency.only));
 }
 
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name) {

@@ -444,6 +444,22 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
                  ? tool + " add " + library.name
                  : ""});
   }
+  // The system libraries that `links` names, in any of its tables for this system.
+  std::vector<const Manifest*> own_manifests;
+  if (workspace == nullptr) own_manifests.push_back(&manifest);
+  for (const Member* member : shown) own_manifests.push_back(&member->manifest);
+  for (const Manifest* one : own_manifests) {
+    std::vector<std::string> links = one->links;
+    if (one->lib) links.insert(links.end(), one->lib->links.begin(), one->lib->links.end());
+    for (const auto* programs : {&one->bins, &one->tests}) {
+      for (const ExeSpec& program : *programs) {
+        links.insert(links.end(), program.links.begin(), program.links.end());
+      }
+    }
+    for (const std::string& link : links) {
+      add_row(rows, seen, {link.substr(link.find(' ') + 1), "the platform", ""}); // `-framework Cocoa`
+    }
+  }
   // Whether the last configure left the declaration a package is pinned for to FetchContent: the
   // pin is another profile's then, and the declaration has a row of its own below.
   const auto left = [&](const LockedPackage& locked) {

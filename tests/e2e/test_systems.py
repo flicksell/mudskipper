@@ -143,6 +143,12 @@ int main() {
             '\n[dependencies]\nmeasure = { path = "../measure" }\n',
             "src/main.cpp": "#include <measure.hpp>\nint main() { return length() - 3; }\n"})
         self.assertOk(self.mud("run", cwd=user))
+        # Each has a row, those of the other systems' tables none.
+        status = self.mud("status", cwd=self.tmp / "measure")
+        self.assertOk(status)
+        here = {"macos": ["CoreFoundation"], "windows": ["ws2_32"], "linux": []}[HOST]
+        self.assertEqual([line.split() for line in status.out.splitlines()[1:]],
+                         [[name, "the", "platform"] for name in [*here, "Threads"]], msg=repr(status))
 
     def test_a_workspace(self):
         root = self.make_project("space", {

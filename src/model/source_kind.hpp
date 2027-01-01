@@ -21,5 +21,7 @@ SourceKind source_kind(std::string_view path);
 bool compiled_on(SourceKind kind, std::string_view system);
 // Whether a file of the kind can define main().
 bool can_be_program(SourceKind kind);
+// Whether the file is a header by its ending, in either case.
+bool is_header(std::string_view path);
 
 } // namespace mud

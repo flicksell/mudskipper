@@ -5,6 +5,11 @@
 
 namespace mud {
 
+// Whether a path of mud.toml is a pattern and not one file.
+inline bool is_pattern(std::string_view path) {
+  return path.find_first_of("*?") != std::string_view::npos;
+}
+
 // `*` is any run of characters and `?` is any one character, within one path segment.
 inline bool segment_matches(std::string_view pattern, std::string_view text) {
   constexpr std::size_t none = std::string_view::npos;

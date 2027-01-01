@@ -64,7 +64,7 @@ def squeeze(me):
     me.run("mud status", has=["zlib", "mud store", "isolated"], lacks=["this machine"])
     me.run("mud tree", has=["zlib"])
     me.run("mud remove zlib", has=["Removing zlib"])
-    me.run("mud build", code=1)  # Linux and macOS have its header: only the link fails there
+    me.run("mud build", code=1, has=["zlib.h", "mud add zlib"])  # on Linux and macOS only the link fails
     me.run("mud add zlib@1.3.1 --from-machine", code=2, has=["leave out `@1.3.1`"])
     me.cd("..")
 

@@ -8,6 +8,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- **Windows:** a dev build stopped with errors in `mud-no-window.cpp`, a file of `mud`'s own, when the project had a header called `io.h` or `signal.h`.
 - `find_library` and its kin with `REQUIRED`, whose variable `variables-from-machine` lists, stopped the configure before the machine was searched.
 - **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
 - **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`, or what to install on Windows. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
@@ -56,7 +57,9 @@ Fixed:
 - When the release build lacks a header of compiled files with `profiles = ["dev"]`, the error says so, as it does for other libraries.
 - A name in `targets` that a CMake package does not have is named in the error.
 - **Linux:** a program was linked again in every build when compiled files that it uses are in a folder with a space in its name.
-- `mud add <name>` warns when the library is there in some builds only.
+- `mud add <name>` warns when the library is there in some builds only. In a workspace it takes the settings that another member has for the library. It was refused, because the two entries differed.
+- After `mud remove zlib` on a system with a `zlib.h` of its own only the link failed, and nothing said why. The error now says which library to add.
+- `mud status` lists the system libraries that `links` names, and `mud compare` counts a test as a test, and not as a program too.
 - `mud update` says that `mud.toml` has a library from elsewhere when it takes one out of `mud.lock` for that. It said that nothing needs it any more.
 - When a source file for Windows is compiled on another system, or the reverse, the error says where to name it in `mud.toml`. `[lib.win32]` and the like are told how the four tables are called.
 - `mud compare` and `mud init --pure` no longer name a header twice, once with `{cmake_ninja_workdir}` in front, when the build makes it at the top of its folder.
@@ -64,6 +67,10 @@ Fixed:
 
 New:
 
+- **The version and the commit in your code**, without a `build.cmake`: `src/version.h.in` with `@PROJECT_VERSION@` and `@GIT_COMMIT@` in it is filled in, and your code includes `version.h` ([The version in your code](docs/new-project.md#the-version-in-your-code)). The templates of a CMake project work as they are.
+- **Tests with arguments, in a folder, or that are scripts:** `args`, `folder` and `script` in `[[test]]`. In a script, `{bin.calc}` is your program `calc`. `main = "checks/*.cpp"` is a test for each file, and the same works for `[[bin]]` ([Tests](docs/new-project.md#tests)).
+- **Files left out of a pattern:** `sources = ["src/**/*.cpp", "!src/**/*_bench.cpp"]`.
+- **Header folders for one part of a project:** `include` in `[[bin]]` and `[[test]]`, and `private-include` in `[lib]` for what only the library itself needs.
 - **`mud install --prefix <folder>`** puts what you built where others can use it: programs in `bin`, with the shared libraries that `mud` built for them, or a library with its headers, a CMake package for `find_package` and a `.pc` file for pkg-config. Nobody needs `mud` to use the result ([Give your program or library to others](docs/ship.md)).
 - **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/from-machine.md)). `mud` 0.1.1 refuses these keys.
 - **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([`build.cmake`](docs/build-cmake.md#look-something-up-on-your-machine)).
@@ -78,6 +85,8 @@ New:
 
 Changed:
 
+- **A `src/signal.h` no longer takes the place of the system's `<signal.h>`**, except with Visual C++ and `clang-cl`: `#include <x.h>` does not look in `src/`. A project that writes `<...>` for its own headers builds as before, and a warning names the first such line ([What `#include` finds](docs/manifest.md#what-include-finds)).
+- A test may include one of the library's source files, to reach its `static` functions. Each symbol was there twice.
 - **Windows: your own code is compiled with `/utf-8` and `/Zc:__cplusplus`, and without warnings about `fopen` and `strcpy`.** Libraries are not. The [reference](docs/manifest.md#build) says how to undo each.
 - **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/new-project.md#dev-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.

@@ -9,6 +9,7 @@ import hashlib
 import os
 import re
 import shutil
+import sys
 import tarfile
 import traceback
 import zipfile
@@ -146,6 +147,23 @@ def new_project(guide):
             guide.play()
             guide.told("mud build")
             guide.told("mud test")
+        elif block.heading == "Tests" and "args" in block.text:
+            guide.write("tests/parse.cpp", '#include <cstdio>\nint main(int count, char** words) { return count != 2 || !std::fopen(words[1], "r"); }\n')
+            guide.write("tests/data/small.txt", "x\n")
+            guide.append("mud.toml", "\n" + block.text)
+            guide.played()
+            guide.expect("mud test", has="100% tests passed out of 1")
+        elif block.heading == "Tests" and "script" in block.text:
+            # Its `python3` is the one that plays this page.
+            guide.write("src/bin/calc.cpp", "int main() {}\n")
+            guide.write("tests/spec.py", "import subprocess, sys\nsys.exit(subprocess.run([sys.argv[1]]).returncode)\n")
+            guide.append("mud.toml", "\n" + block.text.replace("python3", Path(sys.executable).name))
+            guide.played()
+            guide.env["PATH"] += os.pathsep + str(Path(sys.executable).parent)
+            guide.expect("mud test", has="100% tests passed out of 2")
+            guide.append("mud.toml", '\n[[test]]\nmain = "tests/*.cpp"\n')  # as the text after it says
+            guide.write("tests/fails.cpp", "int main() {}\n")
+            guide.expect("mud test", has="100% tests passed out of 4")
         elif block.heading == "Tests":
             guide.write("tests/add.cpp", "int main() {}\n")
             guide.write("tests/parse.cpp", "int main() {}\n")
@@ -153,6 +171,12 @@ def new_project(guide):
             guide.play()
             guide.write("tests/fails.cpp", '#include <cassert>\n#include <cstdio>\nint main() { std::puts("said so"); std::fflush(stdout); assert(1 == 2); }\n')
             guide.expect("mud test fails", code=1, has=["said so", "1 == 2"])
+        elif block.heading == "The version in your code" and block.lang == "c":
+            guide.new("mud new calc", "calc-version")
+            guide.write("src/version.h.in")
+        elif block.heading == "The version in your code":
+            guide.write("src/main.cpp")
+            guide.expect("mud run", has="calc 0.1.0 (")
         elif block.heading == "C++ version and warnings" and "flags" in block.text:
             guide.append("mud.toml", "\n" + block.text)
             guide.played()
@@ -163,6 +187,18 @@ def new_project(guide):
             guide.write("mud.toml")
             guide.write("src/main.cpp", "static_assert(__cplusplus > 202002L || _MSVC_LANG > 202002L);\nint main() { return GAME_TRACE - 1; }\n".replace("_MSVC_LANG", "_MSVC_LANG" if WINDOWS else "0"))
             guide.expect("mud run")
+        elif block.heading == "Your own folder names" and "private-include" in block.text:
+            guide.new(None, "own-patterns")
+            guide.write("mud.toml", '[package]\nname = "calc"\nversion = "0.1.0"\n\n' + block.text)
+            guide.write("headers/calc.hpp", "int add(int, int);\n")
+            guide.write("extern/stb/zero.h", "#define ZERO 0\n")
+            guide.write("core/add.cpp", "#include <calc.hpp>\n#include <zero.h>\nint add(int a, int b) { return a + b + ZERO; }\n")
+            guide.write("core/deep/add_bench.cpp", "#error a benchmark\n")
+            guide.write("checks/support/check.hpp", "#define CHECK(x) return !(x)\n")
+            for name in ("arith", "more"):
+                guide.write(f"checks/{name}.cpp", "#include <calc.hpp>\n#include <check.hpp>\nint main() { CHECK(add(1, 2) == 3); }\n")
+            guide.played()
+            guide.expect("mud test", has="100% tests passed out of 2")
         elif block.heading == "Your own folder names":
             guide.new(None, "own")
             guide.write("mud.toml")
@@ -203,10 +239,10 @@ def build_cmake(guide):
             guide.expect("mud run", has="Hello from hello!")
         elif heading == "Generate a source file":
             guide.new("mud new tool")
-            guide.write("src/version.cpp.in", 'const char* version() { return "@MUD_PACKAGE_VERSION@"; }\n')
-            guide.write("src/main.cpp", '#include <cstdio>\nconst char* version();\nint main() { std::puts(version()); }\n')
+            guide.write("src/config.h.in", "#cmakedefine HAVE_POLL\n")
+            guide.write("src/main.cpp", '#include <config.h>\n#if defined(HAVE_POLL) == defined(_WIN32)\n#error not checked\n#endif\nint main() {}\n')
             guide.write("build.cmake")
-            guide.expect("mud run", has="0.1.0")
+            guide.expect("mud run")
         elif heading == "Use a C++20 module":
             if not WINDOWS:
                 guide.leave("needs Visual C++ or GCC 14: tests/e2e/test_systems.py builds it on Windows")

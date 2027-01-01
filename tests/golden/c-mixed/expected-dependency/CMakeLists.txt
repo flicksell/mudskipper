@@ -22,14 +22,29 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(mixed STATIC
   "${MUD_PROJECT_DIR}/src/checksum.c"
 )
 add_library(mixed::mixed ALIAS mixed)
 target_include_directories(mixed
   PUBLIC "$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/include>" "$<INSTALL_INTERFACE:include>"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(mixed "${MUD_PROJECT_DIR}/src")
 target_compile_features(mixed PUBLIC c_std_11)
 
 set(MUD_LIB mixed)

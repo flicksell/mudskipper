@@ -22,16 +22,21 @@ debug-dependencies = false      true: dev's dependencies built to be debugged
 
 [lib]                           the library's settings
 type = "static"                 "static" | "shared" | "header-only"
-sources = ["src/**/*.cpp"]      replaces the default; * ? **; each must match
+sources = ["src/**/*.cpp"]      replaces the default; * ? **; each must match;
+                                "!src/old/**" leaves files out
 include = ["include"]           public include folders
+private-include = ["extern"]    of the library alone, besides src/
 defines = ["NAME=VALUE"]        public, as links: for users of the library too
 
 [[bin]]                         repeatable; disables finding executables
 name = "tool"
-main = "src/tool.cpp"           source file that defines main()
-sources = ["tools/*.cpp"]       of this one only, as defines and links
+main = "src/tool.cpp"           has main(); "tools/*.cpp": one each, unnamed
+sources = ["tools/*.cpp"]       of this one only, as include, defines and links
 
-[[test]]                        repeatable; same keys as [[bin]]
+[[test]]                        repeatable; same keys as [[bin]], and
+args = ["--quick"]              what it is started with
+folder = "tests/data"           where it runs; default: the project's folder
+script = ["python3", "tests/spec.py", "{bin.tool}"]   a command, not main
 
 [lib.windows]                   for one system: .windows .macos .linux .unix
 sources = ["src/*_win.cpp"]     (all but Windows). Also of build, bin, test
@@ -65,15 +70,9 @@ Folder layout, used where [lib], [[bin]] or [[test]] does not override:
                         on Windows, .asm .rc .manifest on Windows
   include/              library's public headers
   tests/<name>.cpp      test called <name>: passes when it exits 0
+  src/version.h.in      version.h with @PROJECT_VERSION@, @GIT_COMMIT@ filled in
+
+#include "x.h" looks in src/ (tests/ too in a test); <x.h> is for libraries and
+the system. A project that has it for its own headers builds, with a warning.
 
 In build.cmake, targets are <pkg> (<pkg>::<pkg>), bin_<name>, and test_<name>.
-
-Example:
-
-  [package]
-  name = "game"
-  version = "0.1.0"
-  cpp = 23
-
-  [dependencies]
-  fmt = "12"

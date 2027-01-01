@@ -21,14 +21,29 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(geo STATIC
   "${MUD_PROJECT_DIR}/src/geo.cpp"
 )
 add_library(geo::geo ALIAS geo)
 target_include_directories(geo
   PUBLIC "$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/include>" "$<INSTALL_INTERFACE:include>"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(geo "${MUD_PROJECT_DIR}/src")
 target_link_libraries(geo PUBLIC ${MUD_DEP_TARGETS})
 target_compile_features(geo PUBLIC cxx_std_20)
 

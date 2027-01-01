@@ -127,10 +127,6 @@ def play(me):
     me.run("mud tree", has=["tracy"])
     me.run("mud status", has=["tracy"])
     # The tool is for the developers: it has the profiler in every build, and so has all of it.
-    me.run("mud add tracy -p viewer", code=2, has=["in different ways", "write the same entry in both"])
-    entry = next(line for line in (me.cwd / "sim" / "mud.toml").read_text(encoding="utf-8").split("\n")
-                 if line.startswith("tracy")).replace('profiles = ["dev"], ', "")
-    me.write("viewer/mud.toml", (me.cwd / "viewer" / "mud.toml").read_text(encoding="utf-8").replace(
-        "[dependencies]\n", f"[dependencies]\n{entry}\n"))
+    me.run("mud add tracy -p viewer", has=["Adding tracy", "with the settings that `sim` has"])
     me.run("mud run -p viewer --release", has=["5", "profiled"], lacks=["Skipping `tracy`"])
     me.run("mud test --release", has=["100% tests passed"])

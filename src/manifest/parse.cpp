@@ -20,6 +20,7 @@
 #include "spec/spec.hpp"
 #include "tomlplusplus/toml.hpp"
 #include "util/credentials.hpp"
+#include "util/glob.hpp"
 #include "util/links.hpp"
 #include "util/names.hpp"
 #include "util/suggest.hpp"
@@ -480,6 +481,27 @@ struct Section {
     return strings(key,
                    [&](const Region& where, std::string& item) { check_path(key, where, item); });
   }
+  // Patterns for source files. One that starts with `!` leaves files out.
+  std::optional<std::vector<std::string>> patterns(std::string_view key) const {
+    return strings(key, [&](const Region& where, std::string& item) {
+      const bool leaves_out = item.starts_with('!');
+      if (leaves_out) item.erase(0, 1);
+      check_path(key, where, item);
+      if (leaves_out) item.insert(0, 1, '!');
+    });
+  }
+  // The words of a command, which CMake writes into a test's.
+  std::vector<std::string> words(std::string_view key) const {
+    auto found = strings(key, [&](const Region& where, std::string& item) {
+      if (item.find("$<") != std::string::npos) {
+        ctx.fail(where, name_of(key) + " contains `$<`, which CMake would read as a generator " +
+                            "expression: " + ticked(one_line(item)));
+      } else if (item.find_first_of("\r\n") != std::string::npos) {
+        ctx.fail(where, name_of(key) + " has a line break in " + ticked(one_line(item)));
+      }
+    });
+    return found.value_or(std::vector<std::string>{});
+  }
   std::vector<std::string> defines(std::string_view key) const {
     auto found = strings(key, [&](const Region& where, std::string& item) {
       if (!valid_define(item)) {
@@ -682,7 +704,7 @@ void read_code(const Section& table, const CodeLists& lists) {
     }
     read(*own, means_system(system, table.ctx.system));
     if (lists.system_sources != nullptr) {
-      if (auto sources = own->paths("sources")) {
+      if (auto sources = own->patterns("sources")) {
         lists.system_sources->push_back({std::string(system), std::move(*sources)});
       }
     }
@@ -705,16 +727,36 @@ void read_build(const Section& build, Manifest& manifest) {
 }
 
 LibSpec read_lib(const Section& lib) {
-  lib.check_keys({"type", "sources", "include", "defines", "links", "windows", "macos", "linux",
-                  "unix"});
+  lib.check_keys({"type", "sources", "include", "private-include", "defines", "links", "windows",
+                  "macos", "linux", "unix"});
   LibSpec spec;
   spec.type = lib.choice<LibType>("type", {{"static", LibType::static_lib},
                                            {"shared", LibType::shared_lib},
                                            {"header-only", LibType::header_only}});
-  spec.sources = lib.paths("sources");
+  spec.sources = lib.patterns("sources");
   spec.include = lib.paths("include");
+  spec.private_include = lib.paths("private-include").value_or(std::vector<std::string>{});
   read_code(lib, {&spec.defines, &spec.links, nullptr, &spec.system_sources});
   return spec;
+}
+
+// What only a [[test]] has: how it is run, and that a command may be the whole test.
+void read_test(const Section& test, ExeSpec& spec) {
+  spec.args = test.words("args");
+  if (auto folder = test.file_path("folder")) spec.folder = *folder == "." ? "" : *folder;
+  if (!test.has("script")) return;
+  spec.script = test.words("script");
+  if (spec.script.empty() || spec.script.front().empty()) {
+    test.ctx.fail(test.at("script"), test.name_of("script") + " names no program",
+                  "write the command word by word: script = [\"python3\", \"tests/check.py\"]");
+  }
+  for (const std::string_view key :
+       {"main", "sources", "include", "defines", "links", "args", "windows", "macos", "linux", "unix"}) {
+    if (!test.has(key)) continue;
+    test.ctx.fail(test.at(key), test.name_of(key) + " does not go with " + test.name_of("script"),
+                  key == "args" ? "put them into `script`, after the program"
+                                : "a script is a command, and nothing is compiled for it");
+  }
 }
 
 // [[bin]] or [[test]].
@@ -738,14 +780,26 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
   }
   for (const toml::node& element : *node->as_array()) {
     const Section exe{top.ctx, *element.as_table(), std::string(key), header};
-    exe.check_keys({"name", "main", "sources", "defines", "links", "windows", "macos", "linux",
-                    "unix"});
-    exe.require("name");
-    exe.require("main");
     ExeSpec spec;
-    if (auto name = exe.name("name")) spec.name = *name;
+    if (key == "test") {
+      exe.check_keys({"name", "main", "sources", "include", "defines", "links", "windows", "macos",
+                      "linux", "unix", "args", "folder", "script"});
+      read_test(exe, spec);
+    } else {
+      exe.check_keys({"name", "main", "sources", "include", "defines", "links", "windows", "macos",
+                      "linux", "unix"});
+    }
     if (auto main = exe.file_path("main")) spec.main = *main;
-    if (auto sources = exe.paths("sources")) spec.sources = *sources;
+    if (!is_pattern(spec.main)) {
+      exe.require("name");
+      if (spec.script.empty()) exe.require("main");
+    } else if (exe.has("name")) {
+      exe.ctx.fail(exe.at("name"), exe.name_of("name") + " does not go with a pattern in `main`",
+                   "remove it: each file that " + ticked(spec.main) + " matches is named after itself");
+    }
+    if (auto name = exe.name("name")) spec.name = *name;
+    if (auto sources = exe.patterns("sources")) spec.sources = *sources;
+    if (auto include = exe.paths("include")) spec.include = *include;
     read_code(exe, {&spec.defines, &spec.links, nullptr, &spec.system_sources});
     specs.push_back(std::move(spec));
   }

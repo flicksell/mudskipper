@@ -105,6 +105,7 @@ With MSVC and `clang-cl`, your code also gets what other compilers do by themsel
 | `type` | string | `"static"`, or `"header-only"` without sources | `"static"`, `"shared"` or `"header-only"` |
 | `sources` | array of [patterns](#source-patterns) | Everything in `src/` but `main` files and `src/bin/` | Files to compile. `[]` makes the library header-only |
 | `include` | array of strings | `["include"]` | Public header folders |
+| `private-include` | array of strings | `[]` | Header folders that only the library itself needs. Who uses it doesn't get them |
 | `defines` | array of strings | `[]` | Definitions for the library and whoever uses it |
 | `links` | array of strings | `[]` | [Libraries of the system](#libraries-of-the-system) for the library and whoever uses it |
 
@@ -123,8 +124,9 @@ A program. Repeat the table for each one. Once you list one, `mud` no longer loo
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `name` | string | required | The program's name, written like `package.name` |
-| `main` | string | required | The file with `main()` |
+| `main` | string | required | The file with `main()`. With a pattern such as `"tools/*.cpp"`, each file is a program named after itself, and there is no `name` |
 | `sources` | array of [patterns](#source-patterns) | `[]` | More files, for this program only |
+| `include` | array of strings | `[]` | More header folders, for this program only |
 | `defines`, `links` | array of strings | `[]` | Definitions and [libraries of the system](#libraries-of-the-system), for this program only |
 
 ```toml
@@ -140,9 +142,73 @@ A test, with the same keys as `[[bin]]`. Once you list one, `mud` no longer look
 
 ```toml
 [[test]]
-name = "arith"
-main = "checks/arith.cpp"
+name = "tokens"
+main = "checks/tokens.cpp"
+args = ["--file", "small.txt"]
+folder = "checks/data"
+
+[[test]]
+name = "spec"
+script = ["python3", "checks/spec.py", "{bin.calc-cli}"]
 ```
+
+A test has three keys more:
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `args` | array of strings | `[]` | What the test is started with |
+| `folder` | string | the project's folder | Where the test runs |
+| `script` | array of strings | | A command that is the test, one word each, in place of `main`. The first is a program on your `PATH`, or a file of the project if it has a `/` |
+
+- `{bin.calc-cli}` stands for the path of your program `calc-cli`, in `args` and in `script`.
+- A test with a `script` has only `name` and `folder` besides. `mud` still looks for other tests in `tests/`.
+
+`mud` 0.1.1 and older refuse these three keys, `include` here and `private-include`, and take no pattern in `main`.
+
+## What `#include` finds
+
+| | Looks in |
+|---|---|
+| `#include "x.h"` | The folder of the file, `src/`, in a test also `tests/`, and then where `<x.h>` looks |
+| `#include <x.h>` | Your `include` folders, your libraries, the system |
+
+So a `src/signal.h` of yours doesn't take the place of the system's `<signal.h>`.
+
+If you write `<...>` for a header in `src/`, your project still builds, but without this protection. `mud` tells you:
+
+```
+warning: src/app.cpp:3 includes `<util.h>`, which is this project's own `src/util.h`: write `"util.h"`; the same in 2 more places
+```
+
+To keep the `<...>`, name the folder: `include = ["src"]` for a program or a test, `private-include = ["src"]` for the library.
+
+With Visual C++ and `clang-cl`, both forms always look in `src/`. Don't name a header there like one of the system. In `mud` 0.1.1 and older it was so everywhere.
+
+## Files to fill in
+
+```c
+// src/version.h.in
+#define VERSION "@PROJECT_VERSION@"
+#define COMMIT "@GIT_COMMIT@"
+```
+
+Your code includes `version.h`. `mud` writes it in the build folder, with these names filled in:
+
+| Name | Becomes |
+|---|---|
+| `@PROJECT_NAME@` | The name in `[package]` |
+| `@PROJECT_VERSION@`, `@PROJECT_VERSION_MAJOR@`, `_MINOR`, `_PATCH` | The version without what comes after a `-`, and its parts. `@game_VERSION@` with your project's name works too |
+| `@MUD_PACKAGE_VERSION@` | The version as you wrote it |
+| `@GIT_COMMIT@` | The commit that is checked out, or `unknown` outside git |
+| `@CMAKE_SYSTEM_NAME@` and other `CMAKE_` names | CMake's own variables |
+| `@GREETING@` | What `options = { GREETING = "Hi" }` under [`[cmake]`](#cmake) says |
+
+- It works for headers and source files in `src/`, in your `include` folders and beside your sources. `src/version.cpp.in` is compiled like any other file.
+- The commit is looked up again in each build.
+- If `version.h` is there already, `mud` leaves both alone. So it does with a file that [`build.cmake`](build-cmake.md#generate-a-source-file) names.
+- A file with `#cmakedefine` needs a check of the system, which only [`build.cmake`](build-cmake.md#generate-a-source-file) can make. `mud` tells you so.
+
+`mud` 0.1.1 and older don't fill in files.
 
 ## For one system only
 
@@ -200,8 +266,14 @@ In `sources` you can write a path or a pattern:
 | `*` | Any characters within one file or folder name |
 | `?` | One character |
 | `**` | Any number of folders, as in `src/**/*.cpp` |
+| `!` at the start | Leaves out the files that match |
 
-Only [source files](#source-files) match. A pattern that matches no file is an error. You can't exclude files.
+```toml
+[lib]
+sources = ["src/**/*.cpp", "!src/**/*_bench.cpp"]
+```
+
+Only [source files](#source-files) match. A pattern that matches no file is an error. If `[lib]` only leaves files out, as in `sources = ["!src/old/**"]`, it keeps all others in `src/`. `mud` 0.1.1 and older can't leave files out.
 
 ## `[dependencies]`
 
