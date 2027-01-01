@@ -64,6 +64,10 @@ foreach(_mud_target IN LISTS MUD_TARGETS)
   target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})
 endforeach()
 
+if(MUD_INSTALL)
+  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
+endif()
+
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.
   foreach(_mud_target IN LISTS MUD_TARGETS)

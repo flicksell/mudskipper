@@ -79,7 +79,7 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 // --- Arguments ----------------------------------------------------------------------------
 
 constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
-                                         "test",   "clean",  "add",    "remove",
+                                         "test",   "install", "clean", "add", "remove",
                                          "update", "status", "tree",   "search", "info",
                                          "doctor", "completions", "index", "help"};
 
@@ -100,11 +100,12 @@ const std::vector<Flag>& flags() {
       {"--help", false, {}},
       {"--version", false, {}},
       {"--release", false, {"build", "run", "test"}},
-      {"-j", true, {"build", "run", "test"}},
-      {"--jobs", true, {"build", "run", "test"}},
-      {"--toolchain", true, {"build", "run", "test"}},
-      {"-p", true, {"build", "run", "test", "add", "remove"}},
-      {"--package", true, {"build", "run", "test", "add", "remove"}},
+      {"-j", true, {"build", "run", "test", "install"}},
+      {"--jobs", true, {"build", "run", "test", "install"}},
+      {"--toolchain", true, {"build", "run", "test", "install"}},
+      {"-p", true, {"build", "run", "test", "install", "add", "remove"}},
+      {"--package", true, {"build", "run", "test", "install", "add", "remove"}},
+      {"--prefix", true, {"install"}},
       {"--bin", true, {"run"}},
       {"--lib", false, {"new", "init"}},
       {"--name", true, {"init"}},
@@ -114,7 +115,7 @@ const std::vector<Flag>& flags() {
       {"--all", false, {"help"}},
       {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
-      {"--profile", true, {"add"}},
+      {"--profile", true, {"add", "install"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
       {"--branch", true, {"add"}},
@@ -137,6 +138,7 @@ struct Args {
   bool release = false;
   std::optional<int> jobs;
   std::optional<std::string> toolchain;
+  std::string prefix;
   std::vector<std::string> packages; // -p, as given
   std::string bin;
   bool lib = false;
@@ -165,7 +167,7 @@ struct Args {
 // name, or one whose name is close.
 std::string meant_command(std::string_view name) {
   constexpr std::pair<std::string_view, std::string_view> elsewhere[] = {
-      {"list", "status"}, {"ls", "status"}, {"install", "add"}, {"uninstall", "remove"},
+      {"list", "status"}, {"ls", "status"}, {"uninstall", "remove"},
       {"upgrade", "update"}, {"create", "new"}};
   for (const auto& [word, command] : elsewhere) {
     if (word == name) {
@@ -276,6 +278,8 @@ Result<Args> parse(int argc, char** argv) {
       args.jobs = jobs;
     } else if (name == "--toolchain") {
       args.toolchain = value;
+    } else if (name == "--prefix") {
+      args.prefix = value;
     } else if (name == "-p" || name == "--package") {
       args.packages.push_back(value);
     } else if (name == "--bin") {
@@ -335,6 +339,9 @@ Result<Args> parse(int argc, char** argv) {
       return usage_error("`--profile` names a profile that does not exist: " + ticked(profile),
                          "the profiles are: " + known);
     }
+  }
+  if (args.command == "install" && args.profiles.size() > 1) {
+    return usage_error("`--profile` can be given once: an install is of one profile");
   }
   if (std::ranges::all_of(names::profiles, [&](std::string_view profile) {
         return std::ranges::find(args.profiles, profile) != args.profiles.end();
@@ -410,6 +417,24 @@ std::string usage(std::string_view command) {
            "Builds, then runs the tests: all of them, or only the ones named.\n"
            "In a workspace: every member's at its root, and in a member's folder its own.\n\n"
            "Options:\n" + build_flags + members_flag;
+  }
+  if (command == "install") {
+    return "Usage: " + tool +
+           " install --prefix <folder> [--profile <name>] [-p <member>]... [-j <n>]\n"
+           "           [--toolchain <file>]\n\n"
+           "Builds, then puts the project's programs, or its library with its headers and what\n"
+           "CMake and pkg-config need to find it, into <folder>: bin, lib, include and share.\n"
+           "Shared libraries that " + tool + " built for a program go along.\n"
+           "With DESTDIR in the environment, everything is written below that folder.\n\n"
+           "Options:\n"
+           "      --prefix <folder>\n"
+           "                     Where to; it is made when it is not there\n"
+           "      --profile <name>\n"
+           "                     The profile to install: release, unless you say dev\n"
+           "  -j, --jobs <n>     Parallel build jobs, 1 or more\n"
+           "      --toolchain <file>\n"
+           "                     Build with this CMake toolchain file, for the\n"
+           "                     system it names, in a folder of its own\n" + members_flag;
   }
   if (command == "clean") {
     return "Usage: " + tool + " clean\n\n"
@@ -517,6 +542,7 @@ std::string usage(std::string_view command) {
          "  build               Build every target\n"
          "  run                 Build, then run an executable\n"
          "  test                Build, then run the tests\n"
+         "  install             Build, then put the result into a folder or a system\n"
          "  clean               Delete what " + tool + " generated\n"
          "  add <name>...       Add dependencies to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
@@ -959,6 +985,12 @@ Result<int> execute(const Args& args) {
                     command == "index"
                 ? 1
                 : 0;
+  if (command == "install" && !args.positional.empty()) { // what npm and pip call `mud add`
+    return usage_error("unexpected argument " + ticked(args.positional.front()),
+                       "to add a library to the project, run " +
+                           ticked(tool + " add " + args.positional.front()) + "; " +
+                           ticked(tool + " install --prefix <folder>") + " installs what you built");
+  }
   if (args.positional.size() > accepted) {
     return usage_error("unexpected argument " + ticked(args.positional[accepted]),
                        command == "run" ? "arguments for the program go after `--`; --bin names the "
@@ -1175,6 +1207,10 @@ Result<int> execute(const Args& args) {
       return usage_error("`--sha256` must be 64 hexadecimal characters");
     }
   }
+  if (command == "install" && args.prefix.empty()) {
+    return usage_error(ticked(tool + " install") + " needs `--prefix <folder>`, where to install to",
+                       "for example: " + tool + " install --prefix out");
+  }
   if (command == "remove" && args.positional.empty()) {
     return usage_error(ticked(tool + " remove") + " needs at least one dependency name",
                        "for example: " + tool + " remove fmt");
@@ -1186,7 +1222,7 @@ Result<int> execute(const Args& args) {
   // Wrapped mode without a manifest: a CMake project in the starting folder (wrapped.md,
   // "Choosing the mode"). `remove` and `update` still need a manifest.
   const bool accepts_cmake = command == "build" || command == "run" || command == "test" ||
-                             command == "clean" || command == "add" || command == "tree" ||
+                             command == "install" || command == "clean" || command == "add" || command == "tree" ||
                              command == "status";
   if (!root && accepts_cmake) {
     std::error_code fs_error;
@@ -1433,6 +1469,19 @@ Result<int> execute(const Args& args) {
     // As `[cmake] toolchain` writes it: relative to the project when it is in it.
     const fs::path inside = file.lexically_relative(*root);
     options.toolchain = (inside.empty() || *inside.begin() == ".." ? file : inside).generic_string();
+  }
+  if (command == "install") {
+    options.install = true;
+    options.profile = args.profiles == std::vector<std::string>{"dev"} ? ProfileName::dev
+                                                                       : ProfileName::release;
+    fs::path prefix = (cwd / args.prefix).lexically_normal();
+    if (!prefix.has_filename() && prefix.has_relative_path()) {
+      prefix = prefix.parent_path(); // `out/`
+    }
+    if (auto installed = install(options, prefix); !installed) {
+      return std::unexpected(installed.error());
+    }
+    return 0;
   }
   if (command == "run") {
     return run(options, args.bin, args.program_args, cwd);

@@ -1095,11 +1095,22 @@ TEST_CASE("cli: doctor prints one line per check, and fails only when building c
   CHECK(contains(usage_error(temp.path, {"doctor", "now"}), "unexpected argument `now`"));
 }
 
+TEST_CASE("cli: install needs a prefix, and is of one profile") {
+  test::TempDir temp;
+  CHECK(contains(usage_error(temp.path, {"install"}),
+                 "`mud install` needs `--prefix <folder>`, where to install to"));
+  CHECK(contains(usage_error(temp.path, {"install", "--prefix", "out", "--profile", "dev",
+                                         "--profile", "release"}),
+                 "`--profile` can be given once"));
+  CHECK(contains(usage_error(temp.path, {"install", "--release", "--prefix", "out"}),
+                 "`--release` cannot be used with `mud install`"));
+}
+
 TEST_CASE("cli: completions prints a script made from the command table") {
   test::TempDir temp;
   const std::vector<std::string> all = {"new",    "init",   "build", "run",    "test",
                                         "clean",  "add",    "remove", "update", "tree",
-                                        "search", "info",   "doctor", "completions", "help"};
+                                        "install", "search", "info",   "doctor", "completions", "help"};
   for (const std::string shell : {"bash", "zsh", "fish", "powershell"}) {
     CAPTURE(shell);
     const Outcome outcome = mud_in(temp.path, {"completions", shell});

@@ -217,6 +217,8 @@ def build_cmake(guide):
                 guide.write("build.cmake", 'if(NOT "$ENV{BUILD_NUMBER}" STREQUAL "68")\n  message(FATAL_ERROR "not let through")\nendif()\n')
                 guide.env["BUILD_NUMBER"] = "68"
                 guide.expect("mud build")
+        elif heading == "Install more files":
+            guide.leave("a library that users of another link: tests/e2e/test_install.py installs one")
         elif heading == "Pass a setting from `mud.toml`":
             guide.new("mud new planets")
             guide.append("mud.toml")
@@ -228,6 +230,27 @@ def build_cmake(guide):
             guide.write("src/main.cpp", 'static_assert(sizeof(GAME_NAME) == 5);\n' + main)
             guide.write("tests/one.cpp", 'static_assert(sizeof(GAME_NAME) == 5);\n' + main)
             guide.expect("mud test", has="100% tests passed out of 1")
+
+
+@page("docs/ship.md", network=False)
+def ship(guide):
+    elsewhere = "a project that mud does not build: tests/e2e/test_install.py builds it"
+    for block in guide:
+        if block.lang == "mud":
+            guide.new("mud new calc --lib" if block.heading == "A library" else "mud new hello")
+            guide.play()
+        elif "assets" in block.text:
+            guide.write("assets/logo.txt", "logo\n")
+            guide.write("build.cmake")
+            guide.expect("mud install --prefix dist", has="Installing share/hello/ (1 file)")
+        elif "find_package" in block.text:
+            guide.leave(elsewhere)
+        elif "links" in block.text:
+            guide.leave("needs a library: tests/e2e/test_install.py takes one off the list")
+        else:
+            guide.sh()
+            if not WINDOWS and not (guide.cwd / "stage/usr/local/lib/libcalc.a").is_file():
+                guide.problem("the files are in stage/usr/local", "they are not")
 
 
 @page("docs/editors.md")

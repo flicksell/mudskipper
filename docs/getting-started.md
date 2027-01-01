@@ -194,7 +194,7 @@ Your program can include `hello/greeting.hpp` too.
 $ mud build --release
 ```
 
-This makes an optimised program, `.mud/build/release/bin/hello`.
+This makes an optimised program, `.mud/build/release/bin/hello`. To put it into a folder that you can give away, use [`mud install`](ship.md).
 
 To share the project, commit `mud.toml`, `mud.lock` and your sources. `mud.lock` holds the exact version of every library, so anyone who clones the project and runs `mud build` gets the same ones.
 

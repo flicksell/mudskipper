@@ -112,6 +112,8 @@ Once you list one program, `mud` stops looking for others in `src/`, so list the
 
 Libraries are compiled once for each of the two, so your first release build takes longer.
 
+To take your program or library to another machine, use [`mud install`](ship.md), which collects everything it needs.
+
 Your debugger steps over the code of a library. To [step into it](library-settings.md#debug-a-library), or to have a library [in dev builds only](library-settings.md#only-in-dev-builds), see the settings for libraries.
 
 ## Custom CMake: `build.cmake`
