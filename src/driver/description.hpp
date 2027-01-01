@@ -33,7 +33,7 @@ struct BuildItem {
 
 // The sources of a target that are compiled alike.
 struct CompileGroup {
-  std::string language;            // "C", "CXX", "OBJC", "RC", ...
+  std::string language;            // "C", "CXX", "OBJC", "RC", ...; "MANIFEST", which nothing compiles
   std::string standard;            // "17"; the compiler's default when the build names none; or empty
   bool named_standard = false;     // the build names it
   bool extensions = true;          // -std=gnu17, or no -std at all
@@ -84,6 +84,11 @@ struct BuildTest {
   CMakePlace from = {};
 };
 
+struct GeneratedHeader {
+  std::string path;                // relative to the build folder
+  std::optional<std::string> text; // of one that the configure made, not of one that the build makes
+};
+
 struct BuildDescription {
   std::filesystem::path root;
   std::filesystem::path build_dir;
@@ -92,9 +97,8 @@ struct BuildDescription {
   std::vector<BuildTest> tests;
   // The project() calls below the top one: name and folder.
   std::vector<std::pair<std::string, std::string>> subprojects;
-  // The generated headers a target can include, by file name; the text of one that the configure
-  // made, nothing for one that the build makes.
-  std::map<std::string, std::optional<std::string>> headers;
+  // The generated headers a target can include, by file name.
+  std::map<std::string, GeneratedHeader> headers;
   std::map<std::string, std::string> cache;  // CMakeCache.txt
   std::map<std::string, std::string> cache_types;
 

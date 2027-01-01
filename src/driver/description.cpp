@@ -332,8 +332,16 @@ private:
       const bool built = own->starts_with("<build>/");
       const std::string path = built ? own->substr(8) : *own;
       const auto group = number_at(source, "compileGroupIndex");
+      if (!group && !built && path.ends_with(".manifest")) { // the linker's
+        CompileGroup manifest;
+        manifest.language = "MANIFEST";
+        target.groups.push_back(std::move(manifest));
+        target.sources.push_back({path, false, target.groups.size() - 1, place(given, source)});
+        continue;
+      }
       if (!group || *group >= target.groups.size()) {
-        if ((built || source.value("isGenerated", false)) && !is_cmakes_own(path)) {
+        if ((built || source.value("isGenerated", false)) && !is_cmakes_own(path) &&
+            !path.ends_with(".rule")) {
           target.generated.push_back(file_name(path));
         }
         continue;
@@ -455,7 +463,7 @@ private:
                                     : output;
       if (!is_header(whole) || is_cmakes_own(whole) || whole.find("${") != std::string::npos) continue;
       by_build.insert(whole);
-      out_.headers[file_name(whole)];
+      out_.headers[file_name(whole)].path = whole;
     }
     std::set<std::string> folders;
     for (const BuildTarget& target : out_.targets) {
@@ -479,7 +487,7 @@ private:
           continue;
         }
         if (!is_header(inside) || by_build.contains(inside)) continue;
-        if (auto text = read_file(it->path())) out_.headers[file_name(inside)] = plain(*text);
+        if (auto text = read_file(it->path())) out_.headers[file_name(inside)] = {inside, plain(*text)};
       }
       error.clear();
     }

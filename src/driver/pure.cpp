@@ -78,6 +78,14 @@ std::vector<ScriptCommand> commands_of(const BuildDescription& build) {
       }
     }
   }
+  // An option has the value of this configure; what a check or a lookup found is no option.
+  KnownOptions options;
+  for (const auto& [name, type] : build.cache_types) {
+    if (type != "BOOL" || name.starts_with("CMAKE_")) continue;
+    std::string value = build.cache.at(name);
+    for (char& c : value) c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+    options[name] = value == "ON" || value == "TRUE" || value == "YES" || value == "Y" || value == "1";
+  }
   std::vector<ScriptCommand> out;
   std::error_code error;
   const fs::path real = fs::weakly_canonical(build.root, error);
@@ -89,7 +97,7 @@ std::vector<ScriptCommand> commands_of(const BuildDescription& build) {
                       read.contains((build.root / relative).lexically_normal().generic_string());
     if (!used && !read.empty()) continue;
     if (const auto text = read_file(file)) {
-      for (ScriptCommand& command : read_script(*text, relative)) out.push_back(std::move(command));
+      for (ScriptCommand& command : read_script(*text, relative, options)) out.push_back(std::move(command));
     }
   }
   return out;
@@ -231,7 +239,8 @@ private:
           }
         }
       }
-      if (!targets.empty()) entry += ", targets = " + toml_list(targets);
+      if (targets.empty()) return; // a tool, or something that no target links
+      entry += ", targets = " + toml_list(targets);
     } else if (way.kind == Way::Kind::pkg_config) {
       entry += ", pkg-config = " + toml_list({way.name});
     } else if (way.kind == Way::Kind::variable) {
@@ -415,6 +424,15 @@ Result<Comparison> compare_pure(const fs::path& root, ProfileName profile, std::
       if (!fs::is_regular_file(folder / names::entry_meta, error)) continue;
       const auto meta = parse_meta(read_file(folder / names::entry_meta).value_or(""));
       return meta ? meta->name : std::string();
+    }
+    return {};
+  };
+  const std::vector<std::string> files = list_files(root);
+  help.system_header = [&](const std::string& folder) -> std::string {
+    for (auto at = std::ranges::lower_bound(files, folder + "/");
+         at != files.end() && at->starts_with(folder + "/"); ++at) {
+      const std::string name = at->substr(folder.size() + 1);
+      if (is_system_header(name)) return *at;
     }
     return {};
   };

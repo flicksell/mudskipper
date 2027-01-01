@@ -44,7 +44,8 @@ std::string without_reference(std::string_view word) {
 // (which older policies and newer agree on for what people write).
 class Condition {
 public:
-  explicit Condition(const std::vector<std::string>& words) : words_(words) {}
+  Condition(const std::vector<std::string>& words, const KnownOptions& known)
+      : words_(words), known_(known) {}
 
   Systems value() {
     Systems left = term();
@@ -87,7 +88,10 @@ private:
     return variable(name);
   }
 
-  static Systems variable(const std::string& name) {
+  Systems variable(const std::string& name) const {
+    if (const auto value = known_.find(name); value != known_.end()) {
+      return value->second ? Systems{} : only(false, false, false);
+    }
     if (name == "WIN32" || name == "MSVC" || name == "MINGW" || name == "CMAKE_HOST_WIN32") {
       return name == "MINGW" ? Systems{{Holds::maybe, Holds::no, Holds::no}} : only(true, false, false);
     }
@@ -128,6 +132,7 @@ private:
   }
 
   const std::vector<std::string>& words_;
+  const KnownOptions& known_;
   std::size_t at_ = 0;
 };
 
@@ -219,8 +224,8 @@ Systems Systems::operator!() const {
 }
 Systems Systems::operator|(const Systems& other) const { return !(!*this & !other); }
 
-Systems systems_of(const std::vector<std::string>& condition, bool parentheses) {
-  const Systems value = Condition(condition).value();
+Systems systems_of(const std::vector<std::string>& condition, bool parentheses, const KnownOptions& known) {
+  const Systems value = Condition(condition, known).value();
   const bool mixed =
       std::ranges::any_of(condition, [](const std::string& word) { return upper(word) == "OR"; }) &&
       std::ranges::any_of(condition, [](const std::string& word) { return upper(word) == "AND"; });
@@ -229,7 +234,8 @@ Systems systems_of(const std::vector<std::string>& condition, bool parentheses) 
   return parentheses && (mixed || negates) ? unknown : value;
 }
 
-std::vector<ScriptCommand> read_script(std::string_view text, const std::string& file) {
+std::vector<ScriptCommand> read_script(std::string_view text, const std::string& file,
+                                       const KnownOptions& known) {
   std::vector<ScriptCommand> out;
   std::vector<Block> blocks;
   Systems now;
@@ -240,7 +246,7 @@ std::vector<ScriptCommand> read_script(std::string_view text, const std::string&
     const std::size_t close = command->close == std::string_view::npos ? text.size() : command->close + 1;
     const std::string_view inside =
         text.substr(command->open + 1, close > command->open + 2 ? close - command->open - 2 : 0);
-    const auto value = [&] { return systems_of(command->args, inside.find('(') != std::string_view::npos); };
+    const auto value = [&] { return systems_of(command->args, inside.find('(') != std::string_view::npos, known); };
     if (command->name == "if") {
       const Systems holds = value();
       blocks.push_back({now, !holds, holds, "if(" + std::string(inside) + ")", condition});

@@ -1871,7 +1871,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   }
   command.share_stdin = true;
   BuildOutput output({terminal, verbose, false, options.project_root.generic_string(),
-                      [&] { status("Building", title); }});
+                      [&] { status(options.configure_only ? "Configuring" : "Building", title); }});
   command.on_output = [&](std::string_view text) { output.write(text); };
   // A first step that takes long is announced before Ninja says anything of it.
   std::mutex mutex;

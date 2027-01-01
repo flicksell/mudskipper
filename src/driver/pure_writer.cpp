@@ -70,13 +70,6 @@ std::string build_path(const std::string& path) {
                       : "\"${CMAKE_CURRENT_BINARY_DIR}/" + cmake_escaped_item(path) + "\"";
 }
 
-// The C and C++ standards from the oldest to the newest.
-int standard_rank(const std::string& standard) {
-  static const std::vector<std::string> order = {"90", "98", "99", "03", "11", "14", "17", "20", "23", "26"};
-  const auto at = std::ranges::find(order, standard);
-  return at == order.end() ? -1 : static_cast<int>(at - order.begin());
-}
-
 // What goes into one table of mud.toml, such as [lib.windows].
 struct Table {
   std::vector<std::string> sources;
@@ -84,6 +77,7 @@ struct Table {
   std::vector<std::string> links;
   std::vector<std::string> flags;
   std::vector<std::string> unseen; // where what this system does not have was read
+  std::vector<std::string> asked;  // where what depends on more than the system was read
   bool empty() const { return sources.empty() && defines.empty() && links.empty() && flags.empty(); }
 };
 
@@ -117,6 +111,7 @@ public:
     place_sources();
     place_definitions();
     place_includes();
+    read_switches();
     place_flags();
     place_links();
     read_other_systems();
@@ -149,12 +144,15 @@ private:
     return !parts_.empty() && parts_.front().is == Part::Is::library ? &parts_.front() : nullptr;
   }
 
+  // A word of a command with the project's name in place of its variable.
+  std::string part_name(const std::string& word) const {
+    const auto known = build_.cache.find("CMAKE_PROJECT_NAME");
+    if (known == build_.cache.end()) return word;
+    return replaced(replaced(word, "${PROJECT_NAME}", known->second), "${CMAKE_PROJECT_NAME}", known->second);
+  }
+
   Part* part_of(const std::string& cmake_target) {
-    std::string name = cmake_target;
-    if (name.find("PROJECT_NAME}") != std::string::npos && name.starts_with("${") && name.ends_with("}")) {
-      const auto known = build_.cache.find("CMAKE_PROJECT_NAME");
-      name = known == build_.cache.end() ? name : known->second;
-    }
+    const std::string name = part_name(cmake_target);
     for (Part& part : parts_) {
       for (const BuildTarget* target : part.of) {
         if (target->name == name) return &part;
@@ -205,8 +203,7 @@ private:
       Part part;
       part.is = whole != nullptr ? Part::Is::test : Part::Is::program;
       if (whole != nullptr) {
-        const bool cases = whole->discovered || !whole->args.empty();
-        part.name = free_name(cases ? target.output : whole->name, test_names);
+        part.name = free_name(target.output, test_names); // `mud compare` pairs them by it
         part.target = "test_" + part.name;
         registered_.insert(whole);
       } else {
@@ -246,8 +243,12 @@ private:
 
   // The tables for what this system has: none but the plain one where the condition asks more.
   std::vector<std::string> tables_for(const Systems& systems) const {
-    if (systems.everywhere() || !systems.certain() || systems.holds(in_.system) != Systems::Holds::yes) {
-      return {""};
+    if (systems.everywhere() || systems.holds(in_.system) == Systems::Holds::no) return {""};
+    if (!systems.certain()) {
+      // An option, or the answer of a check: here it holds. Where another system is ruled out by the
+      // same condition, no more than this one is known.
+      const bool ruled_out = std::ranges::find(systems.on, Systems::Holds::no) != systems.on.end();
+      return {ruled_out ? in_.system : ""};
     }
     std::vector<std::string> out = systems.tables();
     return out.empty() ? std::vector<std::string>{""} : out;
@@ -354,12 +355,14 @@ private:
       const auto& [systems, commands] = mention;
       if (compiled_.contains(file) || systems.everywhere() || !systems.certain()) continue;
       if (systems.holds(in_.system) == Systems::Holds::yes) continue;
-      Part* owner = owner_of(*commands.front(), 0);
-      if (owner == nullptr || systems.tables().empty()) continue;
-      for (const std::string& table : systems.tables()) {
-        foreign_[table][owner].insert(file);
-        elsewhere_.insert(file);
-        add_once(owner->tables[table].unseen, place_text(*commands.front()));
+      for (const ScriptCommand* command : commands) {
+        Part* owner = owner_of(*command, 0);
+        if (owner == nullptr) continue;
+        for (const std::string& table : command->systems.tables()) {
+          foreign_[table][owner].insert(file);
+          elsewhere_.insert(file);
+          add_once(owner->tables[table].unseen, place_text(*command));
+        }
       }
     }
     std::set<std::string> claimed; // by programs and tests
@@ -465,6 +468,7 @@ private:
       for (const BuildTarget* target : part.of) {
         for (const BuildSource& source : target->sources) {
           const CompileGroup& group = target->groups[source.group];
+          if (group.language == "RC" || group.language == "MANIFEST") continue;
           auto& [some, all] = languages[group.language];
           ++all;
           ++count;
@@ -533,9 +537,24 @@ private:
           std::ranges::count(argument, '<') != std::ranges::count(argument, '>')) {
         continue;
       }
-      return argument;
+      return replaced(replaced(argument, ":-D", ":"), ":/D", ":");
     }
     return {};
+  }
+
+  // Calls add_setting for each part, or once for all of them.
+  void add_settings(const Uses& uses, const std::string& kind, const std::string& property,
+                    const std::string& value, const std::string& table, const std::string& from) {
+    const bool all = uses.size() == parts_.size() && uses.size() > 1 &&
+                     std::ranges::all_of(uses, [](const auto& each) { return each.second.whole; }) &&
+                     (library() == nullptr || !library()->sources.empty());
+    if (!all) {
+      for (const auto& [part, use] : uses) add_setting(*part, use, kind, property, value, table, from);
+      return;
+    }
+    add(settings, guarded(table, "foreach(target IN LISTS MUD_TARGETS)\n  target_" + kind +
+                                     "(${target} PRIVATE " + value + ")" +
+                                     (from.empty() ? "\n" : "  # " + from + "\n") + "endforeach()\n"));
   }
 
   // The lines of build.pure.cmake that give a part what mud.toml cannot.
@@ -585,10 +604,8 @@ private:
       });
       const std::string from = place_text(first->from);
       if (const std::string written = expression(command, name); !written.empty()) {
-        for (const auto& [part, use] : uses) {
-          add_setting(*part, {}, "compile_definitions", "COMPILE_DEFINITIONS", "\"" + cmake_escaped_expression(written) + "\"",
-                      "", from);
-        }
+        add_settings(uses, "compile_definitions", "COMPILE_DEFINITIONS",
+                     "\"" + cmake_escaped_expression(written) + "\"", "", from);
         continue;
       }
       const std::vector<std::string> tables = tables_for(systems_at(first->from));
@@ -603,6 +620,9 @@ private:
           library()->tables[table].defines.push_back(define);
         } else if (in_toml && everywhere) {
           build_tables_[table].defines.push_back(define);
+          if (!table.empty() && command != nullptr && !command->systems.certain()) {
+            add_once(build_tables_[table].asked, place_text(*command) + ", in " + command->condition);
+          }
           continue;
         }
         for (const auto& [part, use] : uses) {
@@ -638,6 +658,36 @@ private:
     return at != in_.files.end() && at->starts_with(folder + "/");
   }
 
+  bool has_header(const std::string& folder) const {
+    return std::ranges::any_of(build_.headers,
+                               [&](const auto& header) { return header.second.path.starts_with(folder); });
+  }
+
+  // mud gives src/ to every target. Where a header in it is called as one of the system's, a target
+  // that has no such folder in the CMake build would take it for that.
+  void keep_system_headers(const Uses& uses) {
+    const bool everywhere = uses.size() == parts_.size() &&
+                            std::ranges::all_of(uses, [](const auto& each) { return each.second.whole; });
+    const auto header = std::ranges::find_if(in_.files, [](const std::string& file) {
+      return file.starts_with("src/") && is_system_header(file.substr(4));
+    });
+    if (everywhere || header == in_.files.end() || for_users_.contains("src")) return;
+    add(settings, "# " + *header + " would take the place of the system's <" + header->substr(4) +
+                      ">: mud gives src/ to every target.\n"
+                      "foreach(target IN LISTS MUD_TARGETS)\n"
+                      "  get_target_property(folders ${target} INCLUDE_DIRECTORIES)\n"
+                      "  list(REMOVE_ITEM folders \"${MUD_PROJECT_DIR}/src\")\n"
+                      "  set_target_properties(${target} PROPERTIES INCLUDE_DIRECTORIES \"${folders}\")\n"
+                      "endforeach()\n");
+    for (const auto& [part, use] : uses) {
+      if (use.whole) {
+        add(settings, "target_include_directories(" + part->target + " PRIVATE " + project_path("src") + ")\n");
+      } else {
+        add_setting(*part, use, "include_directories", "INCLUDE_DIRECTORIES", project_path("src"), "", "");
+      }
+    }
+  }
+
   void place_includes() {
     std::vector<std::string> all;
     for (const Part& part : parts_) {
@@ -652,6 +702,9 @@ private:
       }
     }
     if (library() == nullptr) for_users_.clear();
+    keep_system_headers(uses_of([](const CompileGroup& group) {
+      return std::ranges::find(group.includes, "src", &BuildItem::text) != group.includes.end();
+    }));
     for (const std::string& folder : all) {
       const bool built = folder.starts_with("<build>");
       if (!built && !has_folder(folder)) continue;
@@ -662,7 +715,7 @@ private:
       if (library() != nullptr && uses.contains(library()) && uses.size() > 1) for_users_.insert(folder);
       const std::string path =
           built ? build_path(folder == "<build>" ? "" : folder.substr(8)) : project_path(folder);
-      if (built && build_.headers.empty()) continue; // nothing in it to include
+      if (built && !has_header(folder == "<build>" ? "" : folder.substr(8) + "/")) continue;
       if (for_users_.contains(folder)) {
         if (built) {
           const bool interface = library()->sources.empty();
@@ -680,6 +733,35 @@ private:
             "target_include_directories(" + part->target + " PRIVATE " + path + ")\n");
       }
     }
+  }
+
+  // What the project sets for all its targets with a variable of CMake's, which [cmake] options of
+  // mud.toml can hold as well.
+  void read_switches() {
+    static const std::set<std::string_view> names = {
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION", "CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE",
+        "CMAKE_C_VISIBILITY_PRESET", "CMAKE_CXX_VISIBILITY_PRESET", "CMAKE_VISIBILITY_INLINES_HIDDEN",
+        "CMAKE_POSITION_INDEPENDENT_CODE", "CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS"};
+    for (const ScriptCommand& command : in_.commands) {
+      if (command.name != "set" || command.args.size() != 2 || is_vendored(command.file)) continue;
+      const std::string& value = command.args[1];
+      if (command.args[0] == "CMAKE_MSVC_RUNTIME_LIBRARY") {
+        static_runtime_ = static_runtime_ || (value.starts_with("MultiThreaded") && !value.ends_with("DLL"));
+      }
+      if (!names.contains(command.args[0]) || value.find('$') != std::string::npos ||
+          command.systems.holds(in_.system) == Systems::Holds::no) {
+        continue;
+      }
+      switches_[command.args[0]] = value;
+    }
+  }
+  // Whether one of those brings the flag.
+  bool is_switched(const std::string& flag) const {
+    const auto has = [&](const std::string& name) { return switches_.contains("CMAKE_" + name); };
+    if (flag.starts_with("-fvisibility=")) return has("C_VISIBILITY_PRESET") || has("CXX_VISIBILITY_PRESET");
+    if (flag == "-fvisibility-inlines-hidden") return has("VISIBILITY_INLINES_HIDDEN");
+    return (flag.starts_with("-flto") || flag == "-fno-fat-lto-objects" || flag == "/GL" || flag == "-GL") &&
+           has("INTERPROCEDURAL_OPTIMIZATION");
   }
 
   // The words of one flag in `flags` of mud.toml.
@@ -706,6 +788,7 @@ private:
       }
     }
     for (const std::string& flag : all) {
+      if (is_switched(flag)) continue;
       const BuildItem* first = origin(items, flag);
       const Uses uses = uses_of([&](const CompileGroup& group) {
         return std::ranges::find(group.flags, flag, &BuildItem::text) != group.flags.end();
@@ -728,15 +811,13 @@ private:
       for (const std::string& word : flag_words(flag)) value += (value.empty() ? "" : " ") + word;
       value = flag.find(' ') == std::string::npos ? cmake_value(flag) : cmake_value("SHELL:" + value);
       for (const std::string& table : tables) {
-        for (const auto& [part, use] : uses) {
-          add_setting(*part, use, "compile_options", "COMPILE_OPTIONS", value, table, place_text(first->from));
-        }
+        add_settings(uses, "compile_options", "COMPILE_OPTIONS", value, table, place_text(first->from));
       }
     }
     for (const Part& part : parts_) {
       for (const BuildTarget* target : part.of) {
         for (const BuildItem& flag : target->link_flags) {
-          if (flag.inherited()) continue;
+          if (flag.inherited() || is_switched(flag.text)) continue;
           const std::vector<std::string> where = tables_for(systems_at(flag.from));
           for (const std::string& table : where) {
             add(settings, guarded(table.empty() ? in_.system == "windows" ? "msvc" : "gnu" : table,
@@ -824,7 +905,7 @@ private:
       if (tables.empty()) continue;
       const bool of_target = command.name.starts_with("target_");
       Part* part = of_target && !command.args.empty() ? part_of(command.args[0]) : nullptr;
-      bool left = !command.systems.certain() || (of_target && part == nullptr);
+      bool left = false;
       std::vector<std::string> taken;
       for (std::size_t i = of_target ? 1 : 0; i < command.args.size() && !left; ++i) {
         std::string word = command.args[i];
@@ -844,11 +925,11 @@ private:
         }
         if (!word.empty()) taken.push_back(std::move(word));
       }
-      if (left) {
+      if (!left && taken.empty()) continue;
+      if (left || !command.systems.certain() || (of_target && part == nullptr)) {
         add(others, commented(place_text(command) + ", for " + listed(tables) + ":\n" + command.text));
         continue;
       }
-      if (taken.empty()) continue;
       for (const std::string& table : tables) {
         if (flags && of_target) {
           for (const std::string& flag : taken) {
@@ -1169,6 +1250,34 @@ private:
       generated_.erase(made);
       written_.insert(made);
     }
+    for (const ScriptCommand& command : in_.commands) {
+      if (command.name != "generate_export_header" || command.args.empty() || is_vendored(command.file)) continue;
+      const Part* part = part_of(command.args[0]);
+      if (part == nullptr || part->is != Part::Is::library) continue;
+      std::string base = part_name(command.args[0]);
+      std::string rest;
+      bool plain = true;
+      std::string file;
+      for (std::size_t i = 1; i + 1 < command.args.size(); i += 2) {
+        const std::string value = part_name(command.args[i + 1]);
+        if (command.args[i] == "BASE_NAME") {
+          base = value;
+        } else if (command.args[i] == "EXPORT_FILE_NAME") {
+          file = file_name(value);
+        } else {
+          plain = plain && value.find('$') == std::string::npos;
+          rest += " " + command.args[i] + " " + cmake_quoted(value);
+        }
+      }
+      if (file.empty()) file = lowered(base) + "_export.h";
+      const auto header = build_.headers.find(file);
+      if (!plain || base.find('$') != std::string::npos || header == build_.headers.end()) continue;
+      done_.insert(&command);
+      written_.insert(file);
+      first.push_back("include(GenerateExportHeader)\ngenerate_export_header(" + part->target + " BASE_NAME " +
+                      cmake_quoted(base) + "\n  EXPORT_FILE_NAME " + build_path(header->second.path) + rest +
+                      ")  # " + place_text(command) + "\n");
+    }
     for (const auto& [file, targets] : generated_) {
       std::string users;
       for (const std::string& target : targets) users += (users.empty() ? "" : ", ") + target;
@@ -1205,6 +1314,16 @@ private:
         if (!said(command.text)) add(checks, commented(note + command.text));
       } else if (name == "install" && kind != "TARGETS" && kind != "EXPORT") {
         add(installs, commented(note + command.text));
+      } else if ((name == "set_source_files_properties" ||
+                  (name == "set_property" && kind == "SOURCE")) &&
+                 std::ranges::any_of(command.args, [&](const std::string& argument) {
+                   return elsewhere_.contains(named_file(argument, command.file, in_.files)) &&
+                          !compiled_.contains(named_file(argument, command.file, in_.files));
+                 })) {
+        add(others, commented(note + command.text));
+      } else if ((name == "add_subdirectory" || name == "include") &&
+                 command.systems.holds(in_.system) == Systems::Holds::no && !command.systems.tables().empty()) {
+        add(others, commented(note + command.text));
       } else if (name == "configure_file") {
         add(installs, commented(note + command.text));
       }
@@ -1239,6 +1358,9 @@ private:
         places += (i == 0 ? "" : i + 1 == table.unseen.size() ? " and " : ", ") + table.unseen[i];
       }
       out += "# Read in " + places + ": this system could not check it.\n";
+    }
+    for (const std::string& place : table.asked) {
+      out += "# " + place + ": it holds here, the other systems may differ.\n";
     }
     out += more;
     if (!table.sources.empty()) out += toml_list("sources", table.sources);
@@ -1297,6 +1419,16 @@ private:
         out += "\n" + table_text("[[" + name + "]]", table, more);
       }
       add_system_tables(out, name, part.tables);
+    }
+    if (!switches_.empty()) {
+      std::string list;
+      for (const auto& [name, value] : switches_) {
+        const std::string word = lowered(value);
+        const bool on = word == "1" || word == "on" || word == "true" || word == "yes";
+        const bool off = word == "0" || word == "off" || word == "false" || word == "no";
+        list += (list.empty() ? "" : ", ") + name + " = " + (on ? "true" : off ? "false" : toml_text(value));
+      }
+      out += "\n[cmake]\noptions = { " + list + " }\n";
     }
     out += dependencies();
     return out;
@@ -1368,6 +1500,7 @@ private:
   std::string cpp_;
   std::string c_;
   bool static_runtime_ = false;
+  std::map<std::string, std::string> switches_;
   std::array<std::vector<std::string>, std::size(sections)> script_;
 };
 

@@ -4,7 +4,7 @@
 #pragma once
 #include <array>
 #include <cstddef>
-#include <optional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,7 +32,10 @@ struct Systems {
 
 // The value of the condition of an if(), its words as CMakeReader gives them. Parentheses are not
 // among those words: text with any is `maybe` wherever it is not decided without them.
-Systems systems_of(const std::vector<std::string>& condition, bool parentheses = false);
+// `known`: the options whose value is known, and the same on every system.
+using KnownOptions = std::map<std::string, bool>;
+Systems systems_of(const std::vector<std::string>& condition, bool parentheses = false,
+                   const KnownOptions& known = {});
 
 // A command of a CMake file, as written.
 struct ScriptCommand {
@@ -46,7 +49,8 @@ struct ScriptCommand {
 };
 
 // The commands of the CMake file `text`, called `file`.
-std::vector<ScriptCommand> read_script(std::string_view text, const std::string& file);
+std::vector<ScriptCommand> read_script(std::string_view text, const std::string& file,
+                                       const KnownOptions& known = {});
 
 // The file or pattern of the project that `argument` of a command in `file` names, relative to the
 // project: below the folder of `file` or the project's, a variable for either at its start left

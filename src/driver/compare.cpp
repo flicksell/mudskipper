@@ -131,10 +131,27 @@ public:
     }
     compare_headers();
     compare_tests();
+    finish();
     return std::move(out_);
   }
 
 private:
+  // Of a whole target: the same of another goes into one line with it.
+  void say_of(const std::string& name, const std::string& what) {
+    const auto at = std::ranges::find(together_, what, &Together::what);
+    if (at == together_.end()) {
+      together_.push_back({out_.differences.size(), what, {name}});
+      out_.differences.emplace_back(); // written by finish()
+    } else if (std::ranges::find(at->names, name) == at->names.end()) {
+      at->names.push_back(name);
+    }
+  }
+  void finish() {
+    for (const Together& one : together_) {
+      out_.differences[one.line] = few(one.names, true) + ": " + one.what;
+    }
+  }
+
   void say(std::string line) {
     if (std::ranges::find(out_.differences, line) == out_.differences.end()) {
       out_.differences.push_back(std::move(line));
@@ -224,7 +241,11 @@ private:
           pure_build + " does not");
     }
     for (const auto& [what, files] : differing) {
-      say(name + (files.size() == both ? "" : ", in " + few(files)) + ": " + what);
+      if (files.size() == both) {
+        say_of(shown(target), what);
+      } else {
+        say(name + ", in " + few(files) + ": " + what);
+      }
     }
   }
 
@@ -238,7 +259,9 @@ private:
                     language_name(b.language) + " in " + pure_build);
       return out; // the rest follows from it
     }
-    if (a.standard != b.standard && !a.standard.empty() && !b.standard.empty()) {
+    // A project that names no standard takes whatever its compiler has, and the next has a newer one.
+    const bool newer = !a.named_standard && standard_rank(b.standard) > standard_rank(a.standard);
+    if (a.standard != b.standard && !a.standard.empty() && !b.standard.empty() && !newer) {
       const auto standard = [](const CompileGroup& group) {
         return language_name(group.language) + group.standard +
                (group.named_standard ? "" : ", the compiler's default,");
@@ -274,6 +297,13 @@ private:
       if (std::ranges::find(b.includes, include.text, &BuildItem::text) != b.includes.end()) continue;
       out.push_back(cmake_build + " has the include folder " +
                     ticked(include.text == "." ? "./" : include.text + "/") + ", " + pure_build + " does not");
+    }
+    for (const BuildItem& include : b.includes) {
+      if (std::ranges::find(a.includes, include.text, &BuildItem::text) != a.includes.end()) continue;
+      const auto header = help_.system_header ? help_.system_header(include.text) : std::string();
+      if (header.empty()) continue;
+      out.push_back("with the include folder " + ticked(include.text + "/") + ", which only " + pure_build +
+                    " has, " + ticked(header) + " takes the place of the system's " + ticked("<" + file_name(header) + ">"));
     }
     add_flags(out, a.flags, b.flags, cmake_build + " passes ", ", " + pure_build + " does not");
     add_flags(out, b.flags, a.flags, pure_build + " passes ", ", " + cmake_build + " does not");
@@ -335,13 +365,13 @@ private:
       // libfmtd.a, a library's debug build
       if (name.ends_with('d') && there.contains(name.substr(0, name.size() - 1))) continue;
       if (!said.insert(package.empty() ? name : package).second) continue;
-      say(ticked(shown(target)) + ": " + cmake_build + " links " + ticked(package.empty() ? name : package) +
-          ", " + pure_build + " does not");
+      say_of(shown(target), cmake_build + " links " + ticked(package.empty() ? name : package) + ", " +
+                                pure_build + " does not");
     }
     std::vector<std::string> flags;
     add_flags(flags, target.link_flags, other->link_flags, cmake_build + " links with ",
               ", " + pure_build + " does not");
-    for (std::string& line : flags) say(ticked(shown(target)) + ": " + line);
+    for (const std::string& line : flags) say_of(shown(target), line);
   }
 
   // A header's text for comparing: no comments, no empty lines, single spaces.
@@ -368,6 +398,11 @@ private:
         }
       }
       while (kept.ends_with(' ')) kept.pop_back();
+      // In an export header: the definition that CMake gives a shared library, by its target's name.
+      if (const std::size_t sign = kept.find("_EXPORTS"); sign != std::string::npos) {
+        const std::size_t start = kept.rfind(' ', sign);
+        kept.erase(start == std::string::npos ? 0 : start + 1, sign - (start == std::string::npos ? 0 : start + 1));
+      }
       if (!kept.empty()) out.push_back(std::move(kept));
     }
     return out;
@@ -392,9 +427,9 @@ private:
         continue;
       }
       const auto here = cmake_.headers.find(name);
-      if (here == cmake_.headers.end() || !here->second || !other->second) continue;
-      const std::vector<std::string> a = meaning(*here->second);
-      const std::vector<std::string> b = meaning(*other->second);
+      if (here == cmake_.headers.end() || !here->second.text || !other->second.text) continue;
+      const std::vector<std::string> a = meaning(*here->second.text);
+      const std::vector<std::string> b = meaning(*other->second.text);
       if (a == b) continue;
       const auto [x, y] = std::ranges::mismatch(a, b);
       say("the generated header " + ticked(name) + " differs: " +
@@ -508,6 +543,12 @@ private:
   const BuildDescription& cmake_;
   const BuildDescription& pure_;
   const CompareHelp& help_;
+  struct Together {
+    std::size_t line; // in `differences`
+    std::string what;
+    std::vector<std::string> names;
+  };
+  std::vector<Together> together_;
   std::set<std::string> missing_; // ids of the programs that only the CMake build makes
   Comparison out_;
 };
@@ -524,6 +565,27 @@ std::string key_name(std::string_view name) {
     }
   }
   return out;
+}
+
+bool is_system_header(std::string_view name) {
+  static const std::set<std::string_view> names = {
+      "assert.h", "complex.h", "ctype.h", "errno.h", "fenv.h", "float.h", "inttypes.h", "iso646.h",
+      "limits.h", "locale.h", "math.h", "setjmp.h", "signal.h", "stdalign.h", "stdarg.h", "stdatomic.h",
+      "stdbool.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h", "stdnoreturn.h", "string.h", "tgmath.h",
+      "threads.h", "time.h", "uchar.h", "wchar.h", "wctype.h", "memory.h", "malloc.h", "alloca.h",
+      "dirent.h", "dlfcn.h", "fcntl.h", "getopt.h", "glob.h", "grp.h", "iconv.h", "langinfo.h", "libgen.h",
+      "netdb.h", "poll.h", "pthread.h", "pwd.h", "regex.h", "sched.h", "search.h", "semaphore.h", "spawn.h",
+      "strings.h", "syslog.h", "termios.h", "ucontext.h", "unistd.h", "utime.h", "wordexp.h", "endian.h",
+      "byteswap.h", "elf.h", "err.h", "error.h", "features.h", "fnmatch.h", "fts.h", "link.h", "pty.h",
+      "queue.h", "stab.h", "sysexits.h", "term.h", "io.h", "process.h", "direct.h", "conio.h", "windows.h",
+      "winsock2.h", "intrin.h", "tchar.h", "version", "new", "memory", "string", "span", "ranges"};
+  return names.contains(name);
+}
+
+int standard_rank(const std::string& standard) {
+  static const std::vector<std::string> order = {"90", "98", "99", "03", "11", "14", "17", "20", "23", "26"};
+  const auto at = std::ranges::find(order, standard);
+  return at == order.end() ? -1 : static_cast<int>(at - order.begin());
 }
 
 std::string program_key(const BuildTarget& target) {
