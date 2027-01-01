@@ -87,10 +87,11 @@ In this order:
 5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies in either table. Then, below the comment `# links`, `find_package(<name> REQUIRED)` for each platform package that a `links` names ([manifest.md](manifest.md), "System libraries"), once each and sorted. In a workspace these too are in the root's file, because a target of a lookup is known only in the folder of the lookup and below it.
 6. The files that are filled in ([below](#files-that-are-filled-in)), when there are any, and the function `_mud_own_headers`, which gives a target `src/`, and a test `tests/`, for `#include "x.h"` alone: `-iquote` for the files of a C, C++ or Objective-C compiler, and an ordinary include directory for what else reads headers (an assembler, `rc`) and with Visual C++ and `clang-cl`, which have no such flag. A project that includes its own headers with `<x.h>` has ordinary include directories in place of it ([manifest.md](manifest.md), "Include directories"). Then the library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`. `[lib] links` come after them, `PUBLIC` or `INTERFACE`; a program's and a test's own `defines` and `links` are `PRIVATE`.
 7. `enable_testing()`, when there are tests or an escape-hatch script, which may add some, and one `add_test(NAME <name> COMMAND test_<name> [<args>] WORKING_DIRECTORY "${MUD_PROJECT_DIR}[/<folder>]")` per test. Then one per `script`, sorted by name, whose command is its words: a file of the project by its whole path, `{bin.<name>}` as `$<TARGET_FILE:bin_<name>>`, or as `bin_<name>` where it is all of the first word, so that CMake puts the emulator of a build for another system before it.
-8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`. When there are programs or tests, a block for MSVC and `clang-cl` in the `dev` profile follows. It adds a source of `mud`'s own, `mud-no-window.cpp` (`.c` in a package without C++), to each. The debug runtime of Visual C++ tells of a failed `assert()` and of an exception that nothing catches in a window that waits for an answer; with that source it writes to the standard error output, and the program ends with the status a release build has (0xC0000409), by which `mud run` and `mud test` say what ended it. A handler for `SIGABRT` or a report mode that the program sets itself comes after it and counts.
+8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`.
 9. `if(MUD_INSTALL)`, the `include` of `"${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake"`, the install rules ([install.md](install.md)). `-DMUD_INSTALL=ON` is on the configure command line for `mud install` alone, and `OFF` for every other command; the file is written for that command too. Not in the form for a package built as a dependency.
 10. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists, between the two calls of ["Sources that `build.cmake` adds too"](#sources-that-buildcmake-adds-too).
-11. On Windows, when the project's path has a letter beyond ASCII, `OBJECT_NAME` of each source in the project's folder, its path from there (known to CMake from 4.2 on). CMake names the object of a source outside its own folder by the whole path. A link command that is too long for a command line goes into a file, which CMake writes in UTF-8 and the linker of Visual C++ reads in the machine's code page, so it found no such object (`LNK1104`). Not in the form for a package built as a dependency. A library in a store below such a folder still has its whole path in that file: `MUD_HOME` is then to name another folder ([troubleshooting.md](../troubleshooting.md)).
+11. When there are programs or tests, a function `_mud_no_window` and its call, for Visual C++ and `clang-cl` in the `dev` profile. It adds the object of a source of `mud`'s own, `mud-no-window.cpp` (`.c` in a package without C++), to each. The debug runtime of Visual C++ tells of a failed `assert()` and of an exception that nothing catches in a window that waits for an answer; with that source it writes to the standard error output, and the program ends with the status a release build has (0xC0000409), by which `mud run` and `mud test` say what ended it. A handler for `SIGABRT` or a report mode that the program sets itself comes after it and counts. The source is compiled in a target of its own for each (`bin_<name>-no-window`), without the include folders, definitions and options of the project: a header of its own may be called `io.h` or `signal.h`. It is made after the script, and has the runtime library that the program has by then.
+12. On Windows, when the project's path has a letter beyond ASCII, `OBJECT_NAME` of each source in the project's folder, its path from there (known to CMake from 4.2 on). CMake names the object of a source outside its own folder by the whole path. A link command that is too long for a command line goes into a file, which CMake writes in UTF-8 and the linker of Visual C++ reads in the machine's code page, so it found no such object (`LNK1104`). Not in the form for a package built as a dependency. A library in a store below such a folder still has its whole path in that file: `MUD_HOME` is then to name another folder ([troubleshooting.md](../troubleshooting.md)).
 
 A package without dependencies gets no `mud-deps.cmake`, no `include` of it and none of those link lines: its generated text is what milestone 0 wrote.
 
@@ -316,9 +317,32 @@ set(MUD_LIB game)
 set(MUD_BINS bin_game)
 set(MUD_TESTS test_world)
 set(MUD_TARGETS game bin_game test_world)
+# [build] warnings = "default"
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+  set(_mud_warnings /W3)
+else()
+  set(_mud_warnings -Wall -Wextra)
+endif()
+foreach(_mud_target IN LISTS MUD_TARGETS)
+  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
+  if(MSVC)
+    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
+    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
+  endif()
+endforeach()
 
-if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # A program that aborts says so and ends, and opens no window that waits.
+if(MUD_INSTALL)
+  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
+endif()
+
+include("${MUD_PROJECT_DIR}/build.cmake")
+
+# In a dev build with Visual C++: a program that aborts says so and ends, and opens no window
+# that waits.
+function(_mud_no_window)
+  if(NOT MSVC OR NOT MUD_PROFILE STREQUAL "dev")
+    return()
+  endif()
   file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
 #include <crtdbg.h>
 #include <intrin.h>
@@ -340,29 +364,19 @@ static int __cdecl mud_no_window(void) {
 #pragma section(".CRT$XIU", long, read)
 __declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
 ]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+  foreach(program IN LISTS MUD_BINS MUD_TESTS)
+    set(own "${program}-no-window")
+    add_library(${own} OBJECT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+    set_target_properties(${own} PROPERTIES INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS ""
+      COMPILE_OPTIONS "")
+    get_target_property(runtime ${program} MSVC_RUNTIME_LIBRARY)
+    if(runtime)
+      set_target_properties(${own} PROPERTIES MSVC_RUNTIME_LIBRARY "${runtime}")
+    endif()
+    target_sources(${program} PRIVATE "$<TARGET_OBJECTS:${own}>")
   endforeach()
-endif()
-# [build] warnings = "default"
-if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-  set(_mud_warnings /W3)
-else()
-  set(_mud_warnings -Wall -Wextra)
-endif()
-foreach(_mud_target IN LISTS MUD_TARGETS)
-  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
-  if(MSVC)
-    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
-    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
-  endif()
-endforeach()
-
-if(MUD_INSTALL)
-  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
-endif()
-
-include("${MUD_PROJECT_DIR}/build.cmake")
+endfunction()
+_mud_no_window()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

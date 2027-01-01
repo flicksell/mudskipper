@@ -336,6 +336,7 @@ private:
     if (folder->starts_with("<build>") || *folder == "_deps" || folder->find("/_deps/") != std::string::npos) {
       return;
     }
+    if (target.name.ends_with("-no-window")) return; // of mud's own (gen.cpp)
     target.folder = *folder;
     target.output = target.name;
     if (*kind == BuildTarget::Kind::program) {
@@ -369,7 +370,7 @@ private:
         add_unity(target, path, *group);
         continue;
       }
-      if (built && (is_cmakes_own(path) || file_name(path).starts_with("mud-no-window."))) continue;
+      if (built && is_cmakes_own(path)) continue;
       target.sources.push_back({path, built || source.value("isGenerated", false), *group,
                                 place(given, source)});
     }

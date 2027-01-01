@@ -61,34 +61,6 @@ set(MUD_LIB game)
 set(MUD_BINS bin_game)
 set(MUD_TESTS test_world)
 set(MUD_TARGETS game bin_game test_world)
-
-if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # A program that aborts says so and ends, and opens no window that waits.
-  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
-#include <crtdbg.h>
-#include <intrin.h>
-#include <io.h>
-#include <signal.h>
-static void __cdecl mud_aborted(int signal_number) {
-  (void)signal_number;
-  _write(2, "\n", 1); // after `abort() has been called`, which does not end its line
-  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
-}
-static int __cdecl mud_no_window(void) {
-  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
-  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
-  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
-  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
-  signal(SIGABRT, mud_aborted);
-  return 0;
-}
-#pragma section(".CRT$XIU", long, read)
-__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
-]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
-  endforeach()
-endif()
 # [build] warnings = "default"
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   set(_mud_warnings /W3)
@@ -111,6 +83,47 @@ include("${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake")
 _mud_note_sources()
 include("${MUD_PROJECT_DIR}/build.cmake")
 _mud_keep_one()
+
+# In a dev build with Visual C++: a program that aborts says so and ends, and opens no window
+# that waits.
+function(_mud_no_window)
+  if(NOT MSVC OR NOT MUD_PROFILE STREQUAL "dev")
+    return()
+  endif()
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
+#include <crtdbg.h>
+#include <intrin.h>
+#include <io.h>
+#include <signal.h>
+static void __cdecl mud_aborted(int signal_number) {
+  (void)signal_number;
+  _write(2, "\n", 1); // after `abort() has been called`, which does not end its line
+  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
+}
+static int __cdecl mud_no_window(void) {
+  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  signal(SIGABRT, mud_aborted);
+  return 0;
+}
+#pragma section(".CRT$XIU", long, read)
+__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
+]=] @ONLY)
+  foreach(program IN LISTS MUD_BINS MUD_TESTS)
+    set(own "${program}-no-window")
+    add_library(${own} OBJECT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+    set_target_properties(${own} PROPERTIES INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS ""
+      COMPILE_OPTIONS "")
+    get_target_property(runtime ${program} MSVC_RUNTIME_LIBRARY)
+    if(runtime)
+      set_target_properties(${own} PROPERTIES MSVC_RUNTIME_LIBRARY "${runtime}")
+    endif()
+    target_sources(${program} PRIVATE "$<TARGET_OBJECTS:${own}>")
+  endforeach()
+endfunction()
+_mud_no_window()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

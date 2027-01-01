@@ -316,10 +316,19 @@ std::string installable_filled_path(std::string_view relative) {
 // a window that waits for an answer, which a run of tests or a build server never gives. A source of
 // mud's own in each program and test has it write to the standard error output instead, and end the
 // program as a release build ends, before main() and what runs ahead of it.
-std::string no_window_text(std::string_view extension) {
-  const std::string file = "\"${CMAKE_CURRENT_BINARY_DIR}/mud-no-window." + std::string(extension) + "\"";
-  return "\nif(MSVC AND MUD_PROFILE STREQUAL \"dev\")\n"
-         "  # A program that aborts says so and ends, and opens no window that waits.\n"
+// It is compiled by itself, in a target beside each: neither the project's include folders, where a
+// header may be called <io.h>, nor its definitions are for it. After the script, which may have
+// chosen another runtime library for a program.
+std::string no_window_text(const Package& package, const Shape& shape, bool script, bool deferred = false) {
+  if (package.executables.empty() && package.tests.empty()) return {};
+  const std::string file = std::string("\"${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.") +
+                           (shape.needs_cxx(script) ? "cpp\"" : "c\"");
+  return "\n# In a dev build with Visual C++: a program that aborts says so and ends, and opens no window\n"
+         "# that waits.\n"
+         "function(_mud_no_window)\n"
+         "  if(NOT MSVC OR NOT MUD_PROFILE STREQUAL \"dev\")\n"
+         "    return()\n"
+         "  endif()\n"
          "  file(CONFIGURE OUTPUT " + file + " CONTENT [=[\n"
          "#include <crtdbg.h>\n"
          "#include <intrin.h>\n"
@@ -341,10 +350,19 @@ std::string no_window_text(std::string_view extension) {
          "#pragma section(\".CRT$XIU\", long, read)\n"
          "__declspec(allocate(\".CRT$XIU\")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;\n"
          "]=] @ONLY)\n"
-         "  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)\n"
-         "    target_sources(${_mud_target} PRIVATE " + file + ")\n"
+         "  foreach(program IN LISTS MUD_BINS MUD_TESTS)\n"
+         "    set(own \"${program}-no-window\")\n"
+         "    add_library(${own} OBJECT " + file + ")\n"
+         "    set_target_properties(${own} PROPERTIES INCLUDE_DIRECTORIES \"\" COMPILE_DEFINITIONS \"\"\n"
+         "      COMPILE_OPTIONS \"\")\n"
+         "    get_target_property(runtime ${program} MSVC_RUNTIME_LIBRARY)\n"
+         "    if(runtime)\n"
+         "      set_target_properties(${own} PROPERTIES MSVC_RUNTIME_LIBRARY \"${runtime}\")\n"
+         "    endif()\n"
+         "    target_sources(${program} PRIVATE \"$<TARGET_OBJECTS:${own}>\")\n"
          "  endforeach()\n"
-         "endif()\n";
+         "endfunction()\n" +
+         std::string(deferred ? "cmake_language(DEFER CALL _mud_no_window)\n" : "_mud_no_window()\n");
 }
 
 // A word of a test's command.
@@ -523,9 +541,6 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   out += "set(MUD_TESTS " + names_of(package.tests) + ")\n";
   out += "set(MUD_TARGETS " + (all.empty() ? std::string("\"\"") : all) + ")\n";
   out += fill_order_text(package, gen_dir);
-  if (!package.executables.empty() || !package.tests.empty()) {
-    out += no_window_text(shape.needs_cxx(package.script.has_value()) ? "cpp" : "c");
-  }
   return out;
 }
 
@@ -727,6 +742,7 @@ std::string wrapped_text(const Package& package, const Shape& shape, std::string
                      "cmake_language(DEFER CALL _mud_note_sources)\n" + include +
                      "cmake_language(DEFER CALL _mud_keep_one)\n";
   }
+  out += no_window_text(package, shape, false, true);
   return out;
 }
 
@@ -909,7 +925,8 @@ std::string native_text(const Package& package, const Shape& shape, bool install
     return out + script_text(package);
   }
   return out + install_include("${CMAKE_CURRENT_LIST_DIR}") +
-         watched_script_text(package, "${CMAKE_CURRENT_LIST_DIR}") + object_names;
+         watched_script_text(package, "${CMAKE_CURRENT_LIST_DIR}") +
+         no_window_text(package, shape, script) + object_names;
 }
 
 Shape member_shape(const GeneratedMember& member) {
@@ -934,7 +951,8 @@ std::string member_text(const GeneratedMember& member, bool each_profile) {
   out += targets_text(member.package, shape, Form::member);
   out += settings_text(member.package, shape, shape.needs_cxx(member.package.script.has_value()), "");
   return out + install_include("${CMAKE_SOURCE_DIR}", manifest.name) +
-         watched_script_text(member.package, "${CMAKE_SOURCE_DIR}") + object_names;
+         watched_script_text(member.package, "${CMAKE_SOURCE_DIR}") +
+         no_window_text(member.package, shape, member.package.script.has_value()) + object_names;
 }
 
 // <name>-config.cmake: the package's dependencies, looked up as its own build looked them up,
