@@ -178,14 +178,23 @@ void find_own_includes(Package& package, const std::vector<std::string>& files,
   package.angled = std::move(angled);
   if (package.angled.empty()) return;
 
-  for (const std::string folder : {"src/", "tests/"}) {
+  for (std::string& file : named_as_the_systems(files)) {
+    if (std::ranges::find(package.angled, file, &OwnInclude::header) == package.angled.end()) {
+      package.hiding.push_back(std::move(file));
+    }
+  }
+}
+
+std::vector<std::string> named_as_the_systems(const std::vector<std::string>& files) {
+  std::vector<std::string> out;
+  for (const std::string_view folder : {"src/", "tests/"}) {
     for (const std::string& file : files) {
-      if (file.starts_with(folder) && is_of_some_system(std::string_view(file).substr(folder.size())) &&
-          std::ranges::find(package.angled, file, &OwnInclude::header) == package.angled.end()) {
-        package.hiding.push_back(file);
+      if (file.starts_with(folder) && is_of_some_system(std::string_view(file).substr(folder.size()))) {
+        out.push_back(file);
       }
     }
   }
+  return out;
 }
 
 std::string own_includes_warning(const std::vector<std::pair<std::string, const Package*>>& packages) {

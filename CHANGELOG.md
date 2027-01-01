@@ -2,6 +2,23 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+Fixed:
+
+- **A project went on building with a file that is no longer made.** After `src/version.h.in` was renamed or deleted, the `version.h` made from it stayed, and the build failed only on another machine.
+- **`mud install` into the same folder again** deletes the files that your project no longer has, unless you changed them there. An old picture, or a header you had deleted, was given to people with the rest ([how](docs/ship.md)).
+- `script = ["./check.sh"]` in a `[[test]]` starts a script that is beside `mud.toml`. It said that there is no such file.
+- **Windows:** `script = ["python3", "tests/spec.py"]` runs with the Python you have installed. Nothing there is called `python3` but a stand-in that points to the Microsoft Store.
+- When a script's program is not on your `PATH`, the error says so.
+- When a header of your own is not found, the error says what to write: the line for `mud.toml`, the folder in front of its name, or the command that adds the other package of the workspace.
+- A header of a test library that only your tests include is added with `mud add <name> --dev`, as the error now says. Without `--dev`, everyone who uses your library would need it.
+- A name that isn't known in a file to fill in, such as `@VERSION@`, is told the right one.
+- A key under the wrong table, such as `gui` in `[package]`, or under another name, such as `exclude`, is told where it goes. `[bin.mac]` was taken for `main`.
+- `mud test -v` shows what each test prints.
+- When a file that a pattern in `main` matches has no `main()`, the error names the pattern.
+- **Windows:** when a header in `src/` takes the place of the system's with the same name, the error says so.
+
 ## 0.1.2
 
 - **From a CMake project to one without CMake files**, if you ever want to. `mud init --pure` writes a first `mud.pure.toml` from what CMake builds, `mud build --pure` builds from it, and `mud compare` lists what is different. Your CMake files go on working until you delete them ([how](docs/drop-cmake.md)).

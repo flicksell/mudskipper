@@ -548,8 +548,10 @@ Result<void> check_commands(const Package& package, const std::vector<std::strin
     }
     if (auto checked = check(test.name, test.command); !checked) return checked;
     const std::string& program = test.command.front();
+    // `./check.sh` is how a file in the folder of mud.toml is told from a program of the machine.
+    const std::string file = program.starts_with("./") ? program.substr(2) : program;
     if (program.find('/') != std::string::npos && !program.starts_with("{bin.") &&
-        !std::ranges::binary_search(files, program)) {
+        !std::ranges::binary_search(files, file)) {
       return fail("`script` of test `" + test.name + "` starts with a file that does not exist: `" +
                       program + "`",
                   "write its path from the folder of " + std::string(names::manifest) +

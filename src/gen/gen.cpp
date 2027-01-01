@@ -380,7 +380,9 @@ std::string command_word(std::string_view word) {
 std::string script_program(const std::string& word) {
   const std::vector<CommandPiece> pieces = command_pieces(word);
   if (pieces.size() == 1 && pieces.front().is_program) return "bin_" + pieces.front().text;
-  const bool is_file = word.find('/') != std::string::npos && !pieces.front().is_program;
+  // The Python of a Windows machine is an absolute path (name_python in driver.cpp).
+  const bool is_file = word.find('/') != std::string::npos && !pieces.front().is_program &&
+                       !std::filesystem::path(word).is_absolute();
   return is_file ? project_path(word) : command_word(word);
 }
 

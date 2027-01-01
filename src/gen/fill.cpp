@@ -69,6 +69,7 @@ std::string fill_text(const Package& package, std::string_view gen_dir) {
   std::string with_commit; // the list of them
   std::string outputs;
   std::string inputs;
+  std::string made; // all that belongs in the folder
   for (const Template& one : package.templates) {
     values.merge(template_values(one, package.manifest));
     for (const std::string& name : one.names) {
@@ -80,7 +81,9 @@ std::string fill_text(const Package& package, std::string_view gen_dir) {
     const std::string to = "\"" + std::string(filled) + output + (later ? ".in\"" : "\"");
     files += "  configure_file(\"${MUD_PROJECT_DIR}/" + cmake_escaped(one.file) + "\" " + to +
              (one.braces ? "" : " @ONLY") + ")\n";
+    made += " \"" + cmake_escaped_item(one.output()) + "\"";
     if (later) {
+      made += " \"" + cmake_escaped_item(one.output()) + ".in\"";
       with_commit += (with_commit.empty() ? "" : ";") + cmake_escaped_item(one.output());
       outputs += " \"" + std::string(filled) + output + '"';
       inputs += ' ' + to;
@@ -88,6 +91,13 @@ std::string fill_text(const Package& package, std::string_view gen_dir) {
   }
 
   std::string out = "\n# Files that mud fills in.\nblock()\n";
+  // What a template made that has gone, or has another name: the code would still find it.
+  const std::string folder = std::string(filled.substr(0, filled.size() - 1));
+  out += "  file(GLOB_RECURSE left RELATIVE \"" + folder + "\" \"" + std::string(filled) + "*\")\n"
+         "  list(REMOVE_ITEM left \"commit.d\"" + made + ")\n"
+         "  foreach(file IN LISTS left)\n"
+         "    file(REMOVE \"" + std::string(filled) + "${file}\")\n"
+         "  endforeach()\n";
   for (const std::string& name : of_cmake) {
     out += "  if(NOT DEFINED " + name + ")\n    message(FATAL_ERROR \"" + std::string(names::tool) +
            ": a file to fill in has @" + name + "@, a variable that CMake does not set here\")\n" +

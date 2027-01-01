@@ -24,6 +24,7 @@
 #include <thread>
 #include <utility>
 
+#include "deps/backends.hpp"
 #include "deps/deps.hpp"
 #include "deps/downloads.hpp"
 #include "driver/install.hpp"
@@ -45,6 +46,7 @@
 #include "util/distribution.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
+#include "util/glob.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
@@ -228,6 +230,23 @@ Result<Project> load_as_written(const BuildOptions& options) {
   return project;
 }
 
+// Windows: the `python3` that starts a script is the Python of the machine, which is called python.exe
+// there and may not be on the PATH, where the Microsoft Store has one of that name that is none.
+void name_python(Project& project) {
+  if (host_system() != "windows") return;
+  std::vector<std::vector<ScriptTest>*> lists = {&project.package.script_tests};
+  for (Package& member : project.members) lists.push_back(&member.script_tests);
+  std::optional<fs::path> python;
+  for (std::vector<ScriptTest>* tests : lists) {
+    for (ScriptTest& test : *tests) {
+      std::string& word = test.command.front();
+      if (word != "python3" && word != "python") continue;
+      if (!python) python = chosen_python();
+      if (!python->empty()) word = python->generic_string();
+    }
+  }
+}
+
 Result<Project> load(const BuildOptions& options) {
   if (options.project_root.string().find(';') != std::string::npos) {
     return fail("the path of the project has a `;`, at which CMake cuts it in two: " +
@@ -246,6 +265,7 @@ Result<Project> load(const BuildOptions& options) {
   }
 #endif
   auto project = load_as_written(options);
+  if (project) name_python(*project);
   if (project && options.toolchain) {
     project->package.manifest.toolchain = options.toolchain;
   }
@@ -1824,6 +1844,90 @@ std::string other_system_help(std::string_view output) {
   return {};
 }
 
+// The target whose source did not compile in `step`, by the object file that its first line names, with
+// its package. No target when the line names none.
+struct CompiledIn {
+  PackageFolder package = {};
+  const Target* target = nullptr;
+};
+CompiledIn compiled_in(const std::string& step, const Project& project, const fs::path& project_root) {
+  const std::string line = " " + step.substr(0, step.find('\n'));
+  for (const PackageFolder& one : package_folders(project, project_root)) {
+    const std::string inside = one.folder.lexically_relative(project_root).generic_string();
+    const std::string start = " " + (inside.empty() || inside == "." ? std::string() : inside + "/");
+    std::vector<const Target*> targets;
+    if (one.package->library) targets.push_back(&*one.package->library);
+    for (const auto* list : {&one.package->executables, &one.package->tests}) {
+      for (const Target& target : *list) targets.push_back(&target);
+    }
+    for (const Target* target : targets) {
+      for (const std::string& source : target->sources) {
+        if (line.find(start + source + ".o") != std::string::npos) return {one, target};
+      }
+    }
+  }
+  return {};
+}
+
+// For a header that a file of a native package includes and the project has: how it is written, or the
+// folder to name in mud.toml. The same for one that a template would make, and for one of another
+// member. Else empty.
+std::string own_header_help(const std::string& output, const Project& project,
+                            const fs::path& project_root) {
+  for (const std::string& step : failed_steps(output)) {
+    const CompiledIn from = compiled_in(step, project, project_root);
+    if (from.target == nullptr) continue;
+    for (const MissingFile& missing : missing_files(step)) {
+      if (missing.library) continue;
+      const std::string& name = missing.name;
+      for (const PackageFolder& other : package_folders(project, project_root)) {
+        if (other.package == from.package.package || !other.package->library) continue;
+        for (const std::string& folder : other.package->library->public_includes) {
+          if (std::error_code none; !fs::exists(other.folder / fs::path(folder) / fs::path(name), none)) continue;
+          return ticked(name) + " belongs to the member " + ticked(other.package->manifest.name) + ": " +
+                 std::string(names::tool) + " add " + other.package->manifest.name + " -p " +
+                 from.package.package->manifest.name;
+        }
+      }
+      std::string found; // the nearest to the top
+      for (const std::string& file : list_files(from.package.folder)) {
+        const bool is_it = file == name || file.ends_with("/" + name) || file == name + ".in" ||
+                           file.ends_with("/" + name + ".in");
+        if (is_it && (found.empty() || file.size() < found.size())) found = file;
+      }
+      if (found.empty()) continue;
+      if (found.ends_with(".in")) {
+        return ticked(found) + " is filled in when it is in `src/`, in an `include` folder or beside a "
+                               "source file: move it there";
+      }
+      const std::string folder = found == name ? "." : found.substr(0, found.size() - name.size() - 1);
+      // `#include "greet.hpp"` for include/hello/greet.hpp.
+      std::vector<std::string> looked_in = from.target->public_includes;
+      looked_in.insert(looked_in.end(), from.target->private_includes.begin(), from.target->private_includes.end());
+      if (from.package.package->library) {
+        const std::vector<std::string>& shared = from.package.package->library->public_includes;
+        looked_in.insert(looked_in.end(), shared.begin(), shared.end());
+      }
+      for (const std::string& start : looked_in) {
+        if (found.starts_with(start + "/")) {
+          return ticked(found) + " is included as `<" + found.substr(start.size() + 1) + ">`";
+        }
+      }
+      if (found.starts_with("src/")) return ticked(found) + " is included as `\"" + found.substr(4) + "\"`";
+      const std::string setting = "include = [\"" + folder + "\"]`";
+      return ticked(found) + " is in a folder where nothing looks for headers: in " +
+             std::string(names::manifest) + ", " +
+             (from.target->kind == TargetKind::library
+                  ? "`private-" + setting + " under [lib] names it for your library"
+                  : "`" + setting + " under " +
+                        (from.target->kind == TargetKind::test ? "the [[test]]" : "the [[bin]]") +
+                        " of `main = \"" + from.target->main + "\"` names it for that " +
+                        (from.target->kind == TargetKind::test ? "test" : "program"));
+    }
+  }
+  return {};
+}
+
 // The help for a build that failed: which library has a header or a library that a step in Ninja's
 // `output` did not find, when that is none of the dependencies of the package the step is of. One
 // that mud.toml has in other builds only; for a native package, one of the index too. Else empty.
@@ -1882,8 +1986,16 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
         return elsewhere(out->name, out->only);
       }
       if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
+        const auto lacks_it = [&](const std::string& one) {
+          return std::ranges::contains(missing_files(one), file.name, &MissingFile::name);
+        };
+        const auto by_a_test = [&](const std::string& one) {
+          const Target* target = compiled_in(one, project, project_root).target;
+          return !lacks_it(one) || (target != nullptr && target->kind == TargetKind::test);
+        };
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
                std::string(names::tool) + " add " + *package +
+               (std::ranges::all_of(failed_steps(output), by_a_test) ? " --dev" : "") +
                (!project.workspace     ? std::string()
                 : members.size() == 1 ? " -p " + members.front()
                                       : " -p <member>");
@@ -3629,7 +3741,8 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
 
 // For a program or a test of a native package that does not link because nothing in it has a `main`:
 // what a program needs, and where the test library that the project uses keeps one. Else empty.
-std::string missing_main_help(const std::string& output, const Project& project) {
+std::string missing_main_help(const std::string& output, const Project& project,
+                              const fs::path& project_root) {
   std::string target;
   for (const std::string& step : failed_steps(output)) {
     const bool lacks_main = step.find("undefined reference to `main'") != std::string::npos || // GNU
@@ -3647,13 +3760,56 @@ std::string missing_main_help(const std::string& output, const Project& project)
     return {};
   }
   const std::string help = ticked(target) + " has no main()";
+  std::string main;    // its file
+  std::string text;    // of that
+  std::string pattern; // in mud.toml, which the file is one of
+  for (const PackageFolder& one : package_folders(project, project_root)) {
+    for (const auto* list : {&one.package->executables, &one.package->tests}) {
+      const auto found = std::ranges::find_if(*list, [&](const Target& each) {
+        return each.name == target || each.cmake_name == target;
+      });
+      if (found == list->end() || !main.empty()) continue;
+      main = found->main;
+      text = read_file(one.folder / fs::path(main)).value_or("");
+      for (const ExeSpec& table : found->kind == TargetKind::test ? one.package->manifest.tests
+                                                                  : one.package->manifest.bins) {
+        if (is_pattern(table.main) && deps::glob_match(table.main, main)) pattern = table.main;
+      }
+    }
+  }
   const std::set<std::string> dependencies = linked_names(project, project.selected);
-  if (target.starts_with("test_") && dependencies.contains("doctest")) {
+  if (target.starts_with("test_") && dependencies.contains("doctest") &&
+      (pattern.empty() || text.find("doctest") != std::string::npos)) {
     return help + ": doctest writes one where DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN is defined before "
                   "its header is included";
   }
+  if (!pattern.empty()) {
+    return help + ": every file that " + ticked(pattern) + " matches is a program of its own; move " +
+           ticked(main) + " to a folder that it does not match, if several of them share it";
+  }
   return help + ": every file directly in src/bin/ and in tests/ is a program of its own; one that "
                 "several of them share belongs elsewhere under src/";
+}
+
+// Windows, whose compilers look in src/ for <x.h> too: for a name that is not declared, the headers of
+// the project that are there in the place of the system's. Else empty.
+std::string hidden_header_help(const std::string& output, const Project& project,
+                               const fs::path& project_root) {
+  const bool undeclared = output.find("error C2065") != std::string::npos ||
+                          output.find("error C3861") != std::string::npos ||
+                          output.find("undeclared identifier") != std::string::npos;
+  if (this_os() != Os::windows || !undeclared) return {};
+  std::string names;
+  for (const PackageFolder& one : package_folders(project, project_root)) {
+    const std::string inside = one.folder.lexically_relative(project_root).generic_string();
+    for (const std::string& file : named_as_the_systems(list_files(one.folder))) {
+      names += (names.empty() ? "" : ", ") +
+               ticked(inside.empty() || inside == "." ? file : inside + "/" + file);
+    }
+  }
+  return names.empty() ? std::string()
+                       : "this compiler may take " + names + " for the system's header of that name, also "
+                         "in `#include <...>`: give it another name";
 }
 
 // What `text`, a source, includes as `#include <x.h>`.
@@ -4915,16 +5071,24 @@ std::unexpected<Error> explain_failed_build(BuildJob& job, BuildRound& round) {
                                   target->second.file, target->second.host);
   }
   if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
-    help = missing_dependency_help(built->out + built->err, job.project, options.project_root,
-                                   options.profile);
+    if (!is_wrapped(package)) {
+      help = own_header_help(built->out + built->err, job.project, options.project_root);
+    }
+    if (help.empty()) {
+      help = missing_dependency_help(built->out + built->err, job.project, options.project_root,
+                                     options.profile);
+    }
     if (help.empty() && !job.project.workspace && !is_wrapped(package)) {
       help = left_out_source_help(built->out + built->err, options.project_root, package);
     }
     if (help.empty()) {
-      help = missing_main_help(built->out + built->err, job.project);
+      help = missing_main_help(built->out + built->err, job.project, options.project_root);
     }
     if (help.empty() && !is_wrapped(package)) {
       help = unlinked_library_help(built->out + built->err, job.project, options.project_root);
+    }
+    if (help.empty() && !is_wrapped(package)) {
+      help = hidden_header_help(built->out + built->err, job.project, options.project_root);
     }
   }
   job.failure.output = built->out + built->err;
@@ -5628,6 +5792,14 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     }
     listed_by_ctest = listed_by_ctest || member.script;
   }
+  // Of each test that is a script, what starts it, when that is a program of this machine by its name.
+  std::map<std::string, std::string> started_by;
+  for (const PackageFolder& one : package_folders(*project, options.project_root)) {
+    for (const ScriptTest& test : one.package->script_tests) {
+      const std::string& word = test.command.front();
+      if (word.find_first_of("/{") == std::string::npos) started_by.emplace(test.name, word);
+    }
+  }
   const std::string subject = project->workspace && project->selected.size() != 1
                                   ? project->name
                                   : "package " + ticked(project->name);
@@ -5700,7 +5872,8 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     Command ctest;
     // CTest is installed beside CMake.
     ctest.program = tools->cmake.parent_path() / "ctest";
-    ctest.args = {"--test-dir", path_of(folder).generic_string(), "--output-on-failure"};
+    ctest.args = {"--test-dir", path_of(folder).generic_string(),
+                  verbosity() == Verbosity::verbose ? "--verbose" : "--output-on-failure"};
     reach_machine_dlls(ctest, work_dir(options) / "build" / to_string(options.profile));
     // Its results once more, for what mud says of them on Windows.
     const fs::path results = path_of(folder) / "mud-tests.xml";
@@ -5735,6 +5908,15 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
       return std::unexpected(code.error());
     }
     passed = passed && *code == 0;
+    for (const std::string& test : *code != 0 ? folder.tests : std::vector<std::string>()) {
+      const auto by = started_by.find(test);
+      if (by == started_by.end() || find_program(by->second)) continue;
+      print_error(Error{"test " + ticked(test) + " starts with " + ticked(by->second) +
+                            ", and there is no such program on your PATH",
+                        "install it, or write a file of the project with its folder, as in `script = "
+                        "[\"./" + by->second + "\"]`",
+                        exit_failure});
+    }
     if (*code != 0 && this_os() == Os::windows) {
       for (const std::string& test : ended_tests(read_file(results).value_or(""))) {
         print_error(Error{test, {}, exit_failure});

@@ -8,7 +8,7 @@ The manifest lives at the project root. `mud` finds it by walking up from the cu
 
 - Unknown tables and unknown keys are errors. The message names the key and, when one is close, suggests the intended spelling.
 - A wrong type is an error that names the key, the expected type and the line. Types are named as in "must be a string, found an integer": a string, an integer, a boolean, a float, a date or time, an array of strings, an array of tables, a table.
-- When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``.
+- When an unknown key is within two edits of a known one, the help line is ``did you mean `<key>`?``. A key of another table (`gui` in `[package]`) and a word that other tools have for one (`exclude`, `arguments`) get a help of their own.
 - All paths are relative to the manifest's directory, use `/`, and must stay inside the project (no `..` that escapes, no absolute paths). A `\` in a path is an error on every platform. A dependency's `path` is the one exception to staying inside: it names a folder elsewhere ([Dependencies](#dependencies)).
 - `[[bin]]` and `[[test]]` are arrays of tables. Writing `bin = []` or `test = []` is an error.
 - The sequence `$<` is an error in any define, in any path written in the manifest (including `subdir`), in any dependency's `targets` or `aliases`, and in the path of any file that becomes part of a target, because CMake would read it as a generator expression. In a define, `$(NAME)`, a line break and a `\` at the end are errors too: they cannot be given to a compiler. Any other text arrives as it is written.
@@ -475,7 +475,7 @@ Hidden files and folders are skipped. Lists are sorted by path so that output is
   | A name of `[cmake] options` | Its value. It comes before the others |
 
 - **The commit** is looked up again by the build, when git's own files say that something has changed, and not by the configure. What includes the file is compiled again only when the commit is another. Git is asked nothing where its files can be read. A library that another project uses has `unknown`: it is built from a copy of its source, and its build key knows no commit.
-- **Errors**, each with the line of `build.cmake` that would do it: a name that nothing gives a value, for CMake would leave it out without a word; and `#cmakedefine` (or Meson's `#mesondefine`), which asks for a check of the platform. Those stay in `build.cmake`.
+- **Errors**, each with the line of `build.cmake` that would do it: a name that nothing gives a value, for CMake would leave it out without a word (the help offers the name above that is within two edits of it or ends with it, as `PROJECT_VERSION` for `@VERSION@`); and `#cmakedefine` (or Meson's `#mesondefine`), which asks for a check of the platform. Those stay in `build.cmake`.
 - **What stays as it is:** a file without any such name, as of `autoheader` or of a script; one whose result is in the project already (`src/version.h` beside it); one that `build.cmake` names by its file name, which then fills it in; one that an exclusion in `[lib] sources` matches; hidden ones; and all of them with `[cmake] root`, where the project's CMake files fill them in.
 
 ### What the folders make
@@ -567,7 +567,7 @@ script = ["python3", "tests/spec.py", "--program", "{bin.cmark}"]
 A test is an executable, or a command, registered with CTest under its plain name. It passes when it exits with 0. It runs with the project root as its current directory, so it can open its data files by relative path.
 
 - **`args`** are the words that the test is started with, each one argument. **`folder`** is where it runs instead; paths in `args` are then from there.
-- **`script`** is a command, word by word, that is the test. Nothing is compiled for it, so it goes with `name` and `folder` alone. A first word with a `/` is a file of the project, from the project's folder; any other is a program of the user's `PATH`, looked up when the tests run. No shell reads the words. It has no CMake target and is not in `MUD_TESTS`.
+- **`script`** is a command, word by word, that is the test. Nothing is compiled for it, so it goes with `name` and `folder` alone. A first word with a `/` is a file of the project, from the project's folder (`./check.sh` is one in that folder itself); any other is a program of the user's `PATH`, looked up when the tests run; when it is not there, the error says so after the results. On Windows `python3` and `python` are the chosen Python ([toolchain.md](toolchain.md), "Build environment"): the installer of Python makes no `python3.exe`, and the one in `WindowsApps` only opens the Store. No shell reads the words. It has no CMake target and is not in `MUD_TESTS`.
 - **`{bin.<name>}`**, in any word of `args` and `script`, is the path of a program of the project. It is built before the tests run. A name that the project does not have is an error. Other braces are text.
 - **A table with `script` does not switch off discovery** of the tests in `tests/`: it names no file of theirs.
 - Two tests of one name are an error.

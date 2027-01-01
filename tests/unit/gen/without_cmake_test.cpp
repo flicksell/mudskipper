@@ -42,6 +42,11 @@ TEST_CASE("gen: a file to fill in, a header and a source") {
   CHECK(contains(text, R"(
 # Files that mud fills in.
 block()
+  file(GLOB_RECURSE left RELATIVE "${CMAKE_CURRENT_BINARY_DIR}/filled" "${CMAKE_CURRENT_BINARY_DIR}/filled/*")
+  list(REMOVE_ITEM left "commit.d" "include/app/v.h" "src/v.cpp")
+  foreach(file IN LISTS left)
+    file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/filled/${file}")
+  endforeach()
   set(PROJECT_VERSION "1.2.3")
   configure_file("${MUD_PROJECT_DIR}/include/app/v.h.in" "${CMAKE_CURRENT_BINARY_DIR}/filled/include/app/v.h" @ONLY)
   configure_file("${MUD_PROJECT_DIR}/src/v.cpp.in" "${CMAKE_CURRENT_BINARY_DIR}/filled/src/v.cpp" @ONLY)

@@ -45,7 +45,7 @@ def play(me):
     me.write("game/src/main.cpp", GAME_CPP)
     me.write("game/src/version.h.in", '#define GAME_VERSION "@PROJECT_VERSION@"\n')
     me.write("game/maps/cave.txt", "a cave\n")
-    me.run("mud build", code=1, has=["engine/engine.hpp"])
+    me.run("mud build", code=1, has=["engine/engine.hpp", "mud add engine -p game"])
     me.run("mud add engine -p game", has=["Adding engine"])
     me.edit("game/mud.toml", '"0.1.0"', '"0.5.0"')
     add(me, "game", '\n[[bin]]\nname = "Cave"\nmain = "src/main.cpp"\ngui = true\nfiles = ["game/maps"]\n')

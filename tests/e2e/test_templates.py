@@ -1,5 +1,7 @@
 """Files that mud fills in: `src/version.h.in` (docs/contracts/manifest.md, "Files to fill in")."""
 
+import shutil
+
 from mudtest import MudTestCase
 
 PACKAGE = '[package]\nname = "{}"\nversion = "1.2.3-beta.1"\n'
@@ -31,6 +33,28 @@ class Templates(MudTestCase):
         (proj / "src/name.cpp.in").write_text(
             "const char* name() { return \"@PROJECT_NAME@!\"; }\n", encoding="utf-8")
         self.assertEqual(self.mud("run", cwd=proj).out, "2.0.0 2 2.0.0 app! nightly\n")
+
+    def test_a_template_that_is_gone_leaves_nothing(self):
+        """The build found what it had made before, and went wrong only on another machine."""
+        for commit in ("", " @GIT_COMMIT@"):
+            with self.subTest(commit):
+                proj = self.make_project("gone", {
+                    "mud.toml": PACKAGE.format("app"),
+                    "src/net/version.h.in": f"#define VERSION \"@PROJECT_VERSION@{commit}\"\n",
+                    "src/net/name.cpp.in": "const char* name() { return \"@PROJECT_NAME@\"; }\n",
+                    "src/net/net.cpp": '#include "version.h"\nconst char* version() { return VERSION; }\n',
+                    "src/main.cpp": SAY + "const char* name();\nint main() { std::puts(name()); }\n"})
+                self.assertEqual(self.mud("run", cwd=proj).out, "app\n")
+                (proj / "src/net/version.h.in").rename(proj / "src/net/about.h.in")
+                res = self.mud("build", cwd=proj)
+                self.assertExit(res, 1)
+                self.assertIn("version.h", res.out + res.err)
+                (proj / "src/net/net.cpp").write_text('#include "about.h"\nconst char* version() { return VERSION; }\n',
+                                                      encoding="utf-8")
+                self.assertEqual(self.mud("run", cwd=proj).out, "app\n")
+                self.assertNotIn("Building", self.mud("build", cwd=proj).err)
+                self.assertEqual(sorted(path.name for path in (proj / ".mud/build/dev/filled").rglob("*.h")), ["about.h"])
+                shutil.rmtree(proj)
 
     def test_what_cannot_be_filled_in_and_what_build_cmake_fills_in(self):
         proj = self.make_project("app", {

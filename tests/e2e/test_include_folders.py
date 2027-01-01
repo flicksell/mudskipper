@@ -170,6 +170,57 @@ lib = { path = "../lib" }
         self.assertFalse(list((self.tmp / "out").rglob("word.h")))
 
 
+class OwnHeaders(MudTestCase):
+    """A header that the project has, where no compiler looks: the help says what to write."""
+
+    def test_where_the_header_is(self):
+        manifest = PACKAGE.format("app")
+        table = '\n[[{}]]\nname = "{}"\nmain = "{}"\ninclude = ["extern"]\n'
+        cases = (
+            ("src/a.cpp", "<odd.h>", "extern/odd.h", "`extern/odd.h` is in a folder where nothing looks for headers: in "
+             'mud.toml, `private-include = ["extern"]` under [lib] names it for your library',
+             '\n[lib]\nprivate-include = ["extern"]\n'),
+            ("src/main.cpp", '"odd.h"', "extern/odd.h", '`include = ["extern"]` under the [[bin]] of `main = '
+             '"src/main.cpp"` names it for that program', table.format("bin", "app", "src/main.cpp")),
+            ("tests/t.cpp", '"odd.h"', "extern/odd.h", '`include = ["extern"]` under the [[test]] of `main = '
+             '"tests/t.cpp"` names it for that test', table.format("test", "t", "tests/t.cpp")),
+            ("src/main.cpp", '"odd.h"', "include/app/odd.h", "`include/app/odd.h` is included as `<app/odd.h>`", None),
+            ("src/main.cpp", '"odd.h"', "src/net/odd.h", '`src/net/odd.h` is included as `"net/odd.h"`', None),
+            ("src/main.cpp", '"odd.h"', "odd.h.in", "`odd.h.in` is filled in when it is in `src/`", None))
+        for number, (source, written, header, told, rest) in enumerate(cases):
+            with self.subTest(source=source, header=header):
+                files = {"mud.toml": manifest, "src/main.cpp": "int main() {}\n", header: "#define ODD \"@PROJECT_NAME@\"\n"}
+                files[source] = f"#include {written}\n" + ("int a;\n" if source == "src/a.cpp" else "int main() {}\n")
+                proj = self.make_project(f"app{number}", files)
+                res = self.mud("build", cwd=proj)
+                self.assertExit(res, 1)
+                self.assertIn(told, res.err)
+                if rest is not None:  # and it works
+                    (proj / "mud.toml").write_text(manifest + rest, encoding="utf-8")
+                    self.assertOk(self.mud("build", cwd=proj))
+
+    @unittest.skipUnless(WINDOWS, "elsewhere <x.h> does not look in src/")
+    def test_one_that_is_called_as_the_systems(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app"), "src/signal.h": "void stop();\n",
+            "src/main.cpp": '#include <signal.h>\nint main() { return SIGINT - 2; }\n'})
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("this compiler may take `src/signal.h` for the system's header of that name", res.err)
+
+    def test_one_of_another_member(self):
+        root = self.make_project("space", {
+            "mud.toml": '[workspace]\nmembers = ["libs/engine", "game"]\n',
+            "libs/engine/mud.toml": PACKAGE.format("engine"), "libs/engine/include/engine/go.hpp": "int go();\n",
+            "libs/engine/src/go.cpp": "int go() { return 0; }\n", "game/mud.toml": PACKAGE.format("game"),
+            "game/src/main.cpp": "#include <engine/go.hpp>\nint main() { return go(); }\n"})
+        res = self.mud("build", cwd=root)
+        self.assertExit(res, 1)
+        self.assertIn("`engine/go.hpp` belongs to the member `engine`: mud add engine -p game", res.err)
+        self.assertOk(self.mud("add", "engine", "-p", "game", cwd=root))
+        self.assertOk(self.mud("build", cwd=root))
+
+
 class Ports(MudTestCase):
     """The shape of real projects whose build.cmake had these lines
     (docs/notes/templates-tests-includes.md), now without one."""

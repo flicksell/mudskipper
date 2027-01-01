@@ -17,6 +17,7 @@
 #include "util/cmake_text.hpp"
 #include "util/filelock.hpp"
 #include "util/fs.hpp"
+#include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
@@ -215,6 +216,53 @@ std::vector<std::string> lines_of(const fs::path& file) {
     at = end + 1;
   }
   return lines;
+}
+
+// Of a file that was installed: what tells whether it is still the same one.
+std::string stamp_of(const fs::path& file) {
+  std::error_code error;
+  if (fs::is_symlink(file, error)) return "to " + fs::read_symlink(file, error).generic_string();
+  const auto size = fs::file_size(file, error);
+  if (error) return "-";
+  return std::to_string(size) + " " +
+         std::to_string(static_cast<long long>(fs::last_write_time(file, error).time_since_epoch().count()));
+}
+
+// Takes away what the last install of the same `parts` into `root` put there and this one, of `files`,
+// did not: a file that the project no longer has would be given to people for ever. What has changed
+// since is somebody's own and stays, and so does what other members of the workspace put there. What is
+// known of it is in `records`, one list for each place and parts: a line for a file and one for its
+// stamp.
+Result<void> remove_left_over(const fs::path& records, const fs::path& root, const std::string& parts,
+                              const std::vector<fs::path>& files) {
+  const std::string place = sha256_hex(root.generic_string()).substr(0, 16) + "-";
+  const fs::path record = records / (place + sha256_hex(parts).substr(0, 16) + ".txt");
+  std::set<std::string> kept;
+  for (const fs::path& file : files) kept.insert(file.generic_string());
+  std::error_code error;
+  for (const fs::directory_entry& other : fs::directory_iterator(records, error)) {
+    if (other.path() == record || !other.path().filename().string().starts_with(place)) continue;
+    const std::vector<std::string> lines = lines_of(other.path());
+    for (std::size_t i = 0; i < lines.size(); i += 2) kept.insert(lines[i]);
+  }
+  const std::vector<std::string> before = lines_of(record);
+  for (std::size_t i = 0; i + 1 < before.size(); i += 2) {
+    const fs::path file = before[i];
+    if (kept.contains(before[i]) || stamp_of(file) != before[i + 1]) continue;
+    // `Level.txt` and `level.txt` are one file on some disks.
+    const auto is_it = [&](const fs::path& one) { return fs::equivalent(file, one, error); };
+    if (!fs::is_symlink(file, error) && std::ranges::any_of(files, is_it)) continue;
+    if (!fs::remove(file, error)) continue;
+    detail("removed " + file.string() + ", which an earlier install put there");
+    // The folders that it leaves empty: remove() refuses the others.
+    for (fs::path folder = file.parent_path(); folder != root && fs::remove(folder, error);) {
+      folder = folder.parent_path();
+    }
+  }
+  std::string text;
+  for (const fs::path& file : files) text += file.generic_string() + '\n' + stamp_of(file) + '\n';
+  fs::create_directories(records, error);
+  return write_file(record, text);
 }
 
 // What a file is shown as: itself, or the folder it is counted in.
@@ -519,6 +567,16 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
                     ? "add install() commands to them, or turn on the option they are behind"
                     : "add src/main.cpp or a library, or install() commands in " +
                           std::string(names::default_script));
+  }
+  std::vector<fs::path> there; // the same, where they are on the disk
+  for (const std::string& file : lines_of(manifest)) {
+    there.push_back(destdir.empty() ? fs::path(file) : fs::path(destdir) / fs::path(file).relative_path());
+  }
+  const fs::path root = destdir.empty() ? prefix : fs::path(destdir) / prefix.relative_path();
+  std::string names_of_parts;
+  for (const Part& part : parts) names_of_parts += part.name + '|';
+  if (auto done = remove_left_over(build_dir / "mud-installed", root, names_of_parts, there); !done) {
+    return std::unexpected(done.error());
   }
   std::set<std::string> copies;
   for (const Part& part : parts) {

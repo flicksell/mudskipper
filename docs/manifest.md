@@ -172,6 +172,12 @@ files = ["art/game.icns"]
 | macOS | An application, `Game.app`. The `.icns` file in `files` is its icon |
 | Linux | A program like any other |
 
+For an icon on Windows, put the `.ico` file beside your source, with a file `src/icon.rc` that has this line:
+
+```text
+1 ICON "game.ico"
+```
+
 On Windows, what such a program prints isn't shown in a terminal. [`build.cmake`](build-cmake.md#change-the-mac-application) can change everything else about the Mac application.
 
 `mud` 0.1.1 and older refuse `files`, `gui` and a `name` with capitals.
@@ -198,9 +204,10 @@ A test has three keys more:
 |---|---|---|---|
 | `args` | array of strings | `[]` | What the test is started with |
 | `folder` | string | the project's folder | Where the test runs |
-| `script` | array of strings | | A command that is the test, one word each, in place of `main`. The first is a program on your `PATH`, or a file of the project if it has a `/` |
+| `script` | array of strings | | A command that is the test, one word each, in place of `main`. The first is a program on your `PATH`, or a file of the project if it has a `/`, such as `./check.sh` |
 
 - `{bin.calc-cli}` stands for the path of your program `calc-cli`, in `args` and in `script`.
+- `python3` is the Python you have installed, on Windows too, where it has another name.
 - A test with a `script` has only `name` and `folder` besides. `mud` still looks for other tests in `tests/`.
 
 `mud` 0.1.1 and older refuse these three keys, `include` here and `private-include`, and take no pattern in `main`.

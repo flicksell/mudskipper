@@ -29,6 +29,8 @@ int main(int, char** argv) {
   const auto folder = std::filesystem::path(argv[0]).parent_path();
   const Level level = read_level(folder / "assets" / "level1.txt");
   NOTE("the level is read");
+  // Opened first: on a Mac GLFW goes to the folder of the application's resources.
+  std::ofstream score("score.txt");
   const bool window = window_opens();
 #if __has_include(<spdlog/spdlog.h>)
   const char* build = "with a log";
@@ -36,7 +38,6 @@ int main(int, char** argv) {
   const char* build = "without a log";
 #endif
   // With windows, a program has no terminal on Windows: what it did is in a file.
-  std::ofstream score("score.txt");
   for (std::ostream* out : {static_cast<std::ostream*>(&score), &std::cout}) {
     *out << level.name << ": " << level.comets << " comets, " << build << '\n'
          << (window ? "a window" : "no screen") << '\n';

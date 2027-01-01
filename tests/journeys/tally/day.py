@@ -6,7 +6,7 @@ import shutil
 
 from person import WINDOWS, git
 
-PYTHON = "python" if WINDOWS else "python3"
+PYTHON = "python3"
 TEST = """
 [[test]]
 name = "short"
@@ -30,8 +30,8 @@ def manifest(me):
 
 
 def python_at(me):
-    """The Python of the machine, where the person has it."""
-    found = shutil.which(PYTHON)
+    """The Python of the machine, where its installer puts it: on Windows behind the Store's stand-in."""
+    found = shutil.which("python" if WINDOWS else PYTHON)
     if found:
         me.env["PATH"] += os.pathsep + os.path.dirname(found)
 
@@ -116,7 +116,7 @@ def play(me):
     me.take("tests/spec.py")
     for wrong, right, has in (("{bin.tally}", "{bin.tallly}", "tally"), ("{bin.tally}", "{tally}", "{tally}"),
                               ("tests/spec.py", "tests/specs.py", "tests/specs.py"),
-                              (f'"{PYTHON}", "tests/spec.py"', '"spec.py"', "spec.py"),
+                              (f'"{PYTHON}", "tests/spec.py"', '"spec.py"', "no such program on your PATH"),
                               (f'["{PYTHON}", "tests/spec.py", "{{bin.tally}}"]', f'"{PYTHON} tests/spec.py {{bin.tally}}"',
                                "array")):
         me.write("mud.toml", both + SPEC.replace(wrong, right))
@@ -128,6 +128,13 @@ def play(me):
     me.run("mud test spec", code=1, has=["3 word"])
     me.edit("src/main.cpp", " word\\n", " words\\n")
     me.run("mud test", has=["100% tests passed"])
+
+    if not WINDOWS:  # one at the top of the project
+        me.write("check.sh", "#!/bin/sh\ntest -f mud.toml\n")
+        me.run("chmod +x check.sh")
+        me.write("mud.toml", both + SPEC + '\n[[test]]\nname = "check"\nscript = ["./check.sh"]\n')
+        me.run("mud test check", has=["100% tests passed"])
+        me.write("mud.toml", both + SPEC)
 
     # An old file that no longer compiles, left out of the library.
     me.write("src/old/count_v1.cpp", "#error not for years\n")
@@ -144,7 +151,7 @@ def play(me):
     me.write("src/interrupt.cpp", '#include <signal.h>\n\n#include "signal.h"\n\n#include <cstdlib>\n\n'
              "static void stop(int) { std::_Exit(130); }\nvoid on_interrupt() { signal(SIGINT, stop); }\n")
     if WINDOWS:  # the page says to give it another name there
-        me.run("mud build", code=range(0, 2))
+        me.run("mud build", code=1, has=["`src/signal.h`", "another name"])
         me.rename("src/signal.h", "src/interrupt.h")
         me.edit("src/interrupt.cpp", '"signal.h"', '"interrupt.h"')
     me.run("mud build", has=["Finished dev"], lacks=["warning"])

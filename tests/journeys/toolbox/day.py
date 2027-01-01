@@ -58,7 +58,7 @@ def play(me):
     if (me.cwd / ".mud/build/dev/bin" / ("first.exe" if WINDOWS else "first")).exists():
         me.say("\n(the program `first` is still in the build folder)")
     me.write("tools/helper.cpp", "int help() { return 1; }\n")
-    me.run("mud build", code=1, has=["helper", "main"])
+    me.run("mud build", code=1, has=["helper", "main", "tools/*.cpp"])
     me.edit("mud.toml", 'main = "tools/*.cpp"', 'main = ["tools/*.cpp", "!tools/helper.cpp"]')
     me.run("mud build", code=2, has=["main"])
     me.edit("mud.toml", 'main = ["tools/*.cpp", "!tools/helper.cpp"]', 'main = "tools/*.cpp"')

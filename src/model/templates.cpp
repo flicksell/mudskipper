@@ -1,11 +1,13 @@
 #include "model/templates.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <set>
 
 #include "model/source_kind.hpp"
 #include "util/names.hpp"
+#include "util/suggest.hpp"
 
 namespace mud {
 namespace {
@@ -71,6 +73,17 @@ bool is_known(const std::string& name, const Manifest& manifest) {
          manifest.cmake_options.contains(name) || package_value(name, manifest);
 }
 
+// The name that one without a value was meant to be: a slip of the pen, or the end of it, as people
+// write `@VERSION@` and `@COMMIT@`. Else empty.
+std::string_view meant_name(std::string_view name) {
+  constexpr std::array<std::string_view, 7> given = {
+      "PROJECT_VERSION",       "PROJECT_NAME",          "GIT_COMMIT",         "PROJECT_VERSION_MAJOR",
+      "PROJECT_VERSION_MINOR", "PROJECT_VERSION_PATCH", "MUD_PACKAGE_VERSION"};
+  const auto ends = std::ranges::find_if(
+      given, [&](std::string_view one) { return one.ends_with("_" + std::string(name)); });
+  return ends != given.end() ? *ends : closest(name, given);
+}
+
 } // namespace
 
 bool Template::has_commit() const { return std::ranges::binary_search(names, commit_name); }
@@ -110,8 +123,9 @@ Result<void> check_template(const Template& one, const Manifest& manifest) {
   }
   for (const std::string& name : one.names) {
     if (is_known(name, manifest)) continue;
+    const std::string_view meant = meant_name(name);
     return fail("`" + one.file + "` has `@" + name + "@`, and nothing gives it a value",
-                "give it one in " + std::string(names::manifest) + ", as in `options = { " + name +
+                (meant.empty() ? "" : "did you mean `@" + std::string(meant) + "@`? If not, ") + "give it one in " + std::string(names::manifest) + ", as in `options = { " + name +
                     " = \"...\" }` under [cmake], or fill the file in with " + script + ": " + line,
                 exit_usage);
   }

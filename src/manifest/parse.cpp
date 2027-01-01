@@ -266,6 +266,36 @@ std::string_view describe(const toml::node& node) {
   }
 }
 
+// For a key that the table at `path` does not have: what it was meant to be, when the word is not a
+// slip of the pen but another table's key, or what other tools call it. Else empty.
+std::string meant_key_help(std::string_view key, std::string_view path) {
+  const auto any = [](std::string_view one, std::initializer_list<std::string_view> all) {
+    return std::ranges::find(all, one) != all.end();
+  };
+  const bool of_program = path == "bin" || path == "test";
+  if (any(key, {"gui", "files", "icon"}) && any(path, {"", "package", "build", "lib"})) {
+    return ticked(key == "icon" ? "files" : key) + " is a key of a program: write it under its [[bin]]";
+  }
+  if (key == "icon" && path == "bin") {
+    return "the icon of a Mac application is an `.icns` file in `files`, and that of a program for "
+           "Windows is in a resource file, such as `src/icon.rc`";
+  }
+  if (any(key, {"assets", "data", "resources"}) && path == "bin") return "did you mean `files`?";
+  if (any(key, {"exclude", "excludes", "ignore"}) && (of_program || path == "lib")) {
+    return "`!` in `sources` leaves files out, as in `sources = [\"src/**/*.cpp\", \"!src/old/**\"]`";
+  }
+  if (key == "private-include" && of_program) {
+    return "did you mean `include`? Nobody else gets the folders of a program or a test";
+  }
+  if (key == "include-private" && path == "lib") return "did you mean `private-include`?";
+  if (key == "arguments" && path == "test") return "did you mean `args`?";
+  if (any(key, {"dir", "directory", "cwd", "working-directory"}) && path == "test") {
+    return "did you mean `folder`?";
+  }
+  if (any(key, {"command", "cmd", "run"}) && path == "test") return "did you mean `script`?";
+  return {};
+}
+
 // Keeps the first problem found; the checks after it still run but report nothing.
 struct Context {
   std::string_view file;
@@ -322,13 +352,17 @@ struct Section {
       }
       std::string message = (is_table ? "unknown table " : "unknown key ") + shown(name);
       if (!path.empty()) message += " in " + header;
-      const std::string_view guess = closest(name, known);
-      // `[lib.win32]`, `[build.posix]`: a table in a table that one system has.
-      const bool system = guess.empty() && value.is_table() && contains(known, "unix");
+      // `[lib.win32]`, `[bin.mac]`: a table in a table that one system has.
+      const bool system = value.is_table() && contains(known, "unix");
+      const std::string meant = system ? std::string() : meant_key_help(name, path);
+      const std::string_view guess =
+          system ? closest(name, system_words)
+                 : closest(name, known);
       ctx.fail(key.source(), std::move(message),
-               system          ? "a table for one system is called `windows`, `macos`, `linux` or `unix`"
-               : guess.empty() ? std::string()
-                               : "did you mean " + ticked(guess) + "?");
+               !meant.empty()   ? meant
+               : !guess.empty() ? "did you mean " + ticked(guess) + "?"
+               : system ? "a table for one system is called `windows`, `macos`, `linux` or `unix`"
+                        : std::string());
       return;
     }
   }
@@ -816,7 +850,16 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
     return specs;
   }
   if (!node->is_array_of_tables()) {
-    top.wrong_type(key, *node, "an array of tables", "write it as " + header);
+    // `[bin.macos]` with no [[bin]] above it.
+    const toml::table* table = node->as_table();
+    const auto of_system = [](const auto& entry) {
+      return std::ranges::find(system_words, entry.first.str()) != std::ranges::end(system_words);
+    };
+    const bool alone = table != nullptr && !table->empty() && std::all_of(table->begin(), table->end(), of_system);
+    top.wrong_type(key, *node, "an array of tables",
+                   alone ? "[" + std::string(key) + "." + std::string(table->begin()->first.str()) +
+                               "] adds to the " + header + " above it: write that one first"
+                         : "write it as " + header);
     return specs;
   }
   for (const toml::node& element : *node->as_array()) {
@@ -1187,7 +1230,10 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
   if (!value.is_table()) {
     parent.wrong_type(dep.name, value, "a string or a table",
                       value.is_number() ? "write the version in quotes, as in " + dep.name + " = \"12.2.1\""
-                                        : "");
+                      : value.is_array() || value.is_boolean()
+                          ? "a key belongs to the table that it is written under: is " + ticked(dep.name) +
+                                " one of a table further up?"
+                          : "");
     return dep;
   }
   const auto found = parent.child(dep.name);

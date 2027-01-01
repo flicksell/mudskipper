@@ -217,6 +217,52 @@ class Programs(InstallCase):
         self.assertIn("include/greet/more.hpp", self.installed())
 
 
+class Again(InstallCase):
+    """What an install puts over the last one."""
+
+    def test_what_the_project_no_longer_has_goes(self):
+        project = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "1.0.0"\n\n[[bin]]\nname = "app"\nmain = "src/main.cpp"\n'
+                        'gui = true\nfiles = ["levels"]\n',
+            "src/main.cpp": "int main() {}\n", "src/part.cpp": "int part() { return 1; }\n",
+            "include/app/part.h": "int part();\n", "include/app/old/gone.h": "int gone();\n",
+            "levels/one.txt": "1", "levels/Two.txt": "2", "levels/three.txt": "3", "levels/four.txt": "4"})
+        self.install(project)
+        beside = self.out / ("app.app/Contents/Resources/levels" if sys.platform == "darwin" else "bin/levels")
+        (self.out / "notes.txt").write_text("mine")
+        (beside / "four.txt").write_text("changed by somebody")
+        for gone in ("levels/one.txt", "levels/four.txt", "include/app/old/gone.h"):
+            (project / gone).unlink()
+        (project / "levels/Two.txt").rename(project / "levels/two.txt")
+        self.install(project)
+        self.assertEqual(sorted(path.name for path in beside.iterdir()), ["four.txt", "three.txt", "two.txt"])
+        self.assertFalse((self.out / "include/app/old").exists())
+        self.assertTrue((self.out / "include/app/part.h").exists())
+        self.assertTrue((self.out / "notes.txt").exists())
+        # A plain program in the place of an application.
+        manifest = project / "mud.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace("gui = true\n", ""), encoding="utf-8")
+        self.install(project)
+        self.assertFalse((self.out / "app.app/Contents/MacOS").exists())
+        self.assertTrue((self.out / "bin/levels/three.txt").exists())
+
+    def test_another_member_keeps_what_it_has(self):
+        root = self.make_project("space", {
+            "mud.toml": '[workspace]\nmembers = ["one", "two"]\n', **{
+                f"{name}/{file}": text for name in ("one", "two") for file, text in {
+                    "mud.toml": f'[package]\nname = "{name}"\nversion = "1.0.0"\n\n[[bin]]\nname = "{name}"\n'
+                                'main = "src/main.cpp"\nfiles = ["words.txt"]\n',
+                    "src/main.cpp": "int main() {}\n", "words.txt": "x"}.items()}})
+        (root / "two/words.txt").unlink()
+        two = root / "two/mud.toml"
+        two.write_text(two.read_text(encoding="utf-8").replace('files = ["words.txt"]\n', ""), encoding="utf-8")
+        self.install(root, "-p", "one")
+        self.install(root, "-p", "two")
+        self.install(root, "-p", "two")
+        self.assertTrue((self.out / "bin/one" if os.name != "nt" else self.out / "bin/one.exe").exists())
+        self.assertTrue((self.out / "bin/words.txt").exists())
+
+
 class SharedOfTheStore(InstallCase):
     def test_a_program_with_a_shared_library(self):
         """raft loads otter, which the program does not know of."""

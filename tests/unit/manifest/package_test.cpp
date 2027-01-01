@@ -209,6 +209,30 @@ TEST_CASE("manifest: unknown keys are errors, with a suggestion when one is clos
   CHECK(error.message == "mud.toml:4: unknown key `metadata` in [package]");
 }
 
+TEST_CASE("manifest: a key of another table, or of another tool, is told what it is here") {
+  const auto help = [](const std::string& rest) { return parse_error(package + rest).help; };
+  const std::string bin = "[[bin]]\nname = \"a\"\nmain = \"a.cpp\"\n";
+  const std::string test = "[[test]]\nname = \"a\"\nmain = \"a.cpp\"\n";
+  CHECK(help("gui = true\n") == "`gui` is a key of a program: write it under its [[bin]]");
+  CHECK(help("[build]\nfiles = [\"a\"]\n") == "`files` is a key of a program: write it under its [[bin]]");
+  CHECK(help("icon = \"a.icns\"\n") == "`files` is a key of a program: write it under its [[bin]]");
+  CHECK(help(bin + "icon = \"a.icns\"\n").find("an `.icns` file in `files`") != std::string::npos);
+  CHECK(help(bin + "private-include = [\"x\"]\n").starts_with("did you mean `include`?"));
+  CHECK(help("[lib]\nexclude = [\"x\"]\n").find("`!` in `sources`") == 0);
+  CHECK(help("[lib]\ninclude-private = [\"x\"]\n") == "did you mean `private-include`?");
+  CHECK(help(test + "arguments = [\"x\"]\n") == "did you mean `args`?");
+  CHECK(help(test + "directory = \"x\"\n") == "did you mean `folder`?");
+  CHECK(help(test + "command = [\"x\"]\n") == "did you mean `script`?");
+  // A table for one system, and not a key that looks like it.
+  CHECK(help(bin + "[bin.mac]\nfiles = [\"a\"]\n") == "did you mean `macos`?");
+  CHECK(help("[build.win32]\ndefines = [\"A\"]\n").starts_with("a table for one system is called `windows`"));
+  CHECK(help("[bin.macos]\nfiles = [\"a\"]\n") ==
+        "[bin.macos] adds to the [[bin]] above it: write that one first");
+  CHECK(help("[bin]\nname = \"a\"\n") == "write it as [[bin]]");
+  CHECK(help("[dependencies]\nfiles = [\"a\"]\n") ==
+        "a key belongs to the table that it is written under: is `files` one of a table further up?");
+}
+
 TEST_CASE("manifest: unknown tables are errors, with a suggestion when one is close") {
   mud::Error error = parse_error(package + "[dependancies]\n");
   CHECK(error.message == "mud.toml:4: unknown table [dependancies]");

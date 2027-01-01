@@ -2,6 +2,7 @@
 (docs/contracts/manifest.md, "Tests")."""
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -87,6 +88,52 @@ int main(int count, char** words) {
                 self.assertExit(res, 2)
                 self.assertErrorFormat(res, require_help=True)
                 self.assertIn(message, res.err)
+
+    def test_a_script_at_the_top_and_a_program_that_is_not_there(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app") + '\n[[test]]\nname = "top"\nscript = ["./check.sh"]\n',
+            "src/main.cpp": "int main() {}\n", "check.sh": "#!/bin/sh\nexit 0\n"})
+        (proj / "check.sh").chmod(0o755)
+        if os.name != "nt":  # which starts no such file
+            self.assertOk(self.mud("test", cwd=proj))
+        manifest = (proj / "mud.toml").read_text(encoding="utf-8")
+        (proj / "mud.toml").write_text(manifest.replace("./check.sh", "chekc.sh") +
+                                       '\n[[test]]\nname = "app"\nscript = ["{bin.app}"]\n', encoding="utf-8")
+        res = self.mud("test", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertErrorFormat(res, require_help=True)
+        self.assertEqual(res.err.count("error: "), 1)
+        self.assertIn("test `top` starts with `chekc.sh`, and there is no such program on your PATH", res.err)
+        self.assertNotIn("PATH", self.mud("test", "app", cwd=proj).err)
+
+    def test_python3_is_the_machines_python(self):
+        """On Windows nothing is called so, but for a stand-in that opens the Microsoft Store."""
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app") + '\n[[test]]\nname = "spec"\nscript = ["python3", "tests/spec.py"]\n',
+            "src/main.cpp": "int main() {}\n", "tests/spec.py": "print('checked')\n"})
+        env = self.env()
+        if os.name == "nt":
+            apps = self.tmp / "WindowsApps"
+            apps.mkdir()
+            shutil.copy2(shutil.which("where"), apps / "python3.exe")  # a program that fails here
+            env["PATH"] = str(apps) + os.pathsep + env["PATH"]
+        self.assertOk(self.mud("test", cwd=proj, env=env))
+
+    def test_verbose_shows_what_a_test_prints(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app") + '\n[[test]]\nname = "says"\nscript = ["{bin.app}", "a word"]\n',
+            "src/main.cpp": "#include <cstdio>\nint main(int, char** words) { std::printf(\"said %s\\n\", words[1]); }\n"})
+        self.assertNotIn("said a word", self.mud("test", cwd=proj).out)
+        self.assertIn("said a word", self.mud("test", "-v", cwd=proj).out)
+
+    def test_a_file_of_a_pattern_without_a_main(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app") + '\n[[bin]]\nmain = "tools/*.cpp"\n',
+            "tools/one.cpp": "int main() {}\n", "tools/helper.cpp": "int help() { return 1; }\n"})
+        res = self.mud("build", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("`helper` has no main(): every file that `tools/*.cpp` matches is a program of its own; move "
+                      "`tools/helper.cpp` to a folder that it does not match, if several of them share it", res.err)
 
     def test_in_a_workspace(self):
         root = self.make_project("space", {

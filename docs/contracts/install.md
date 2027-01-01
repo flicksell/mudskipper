@@ -127,7 +127,8 @@ The generated rules run first, then the project's, in the order written: a file 
 
 - **`DESTDIR`** is CMake's: with it in the environment, everything is written below `$DESTDIR<prefix>`, and nothing that is installed names it.
 - **The tree can be moved.** No installed file names the build folder, the store or the prefix: the CMake package and the `.pc` file go by their own place, and run paths are relative. `tests/e2e/test_install.py` searches every installed file. What a compiler puts into its output is the exception: `__FILE__` in the project's own code, the debug information of a `dev` install, and with Visual C++ the path of each object file, which is in a static library and not in a program linked with it.
-- **No command to uninstall.** The list of what was written is `.mud/build/<profile>/install_manifest.txt`, one absolute path in each line, as CMake writes it. A prefix of its own is deleted as a folder; in a shared one, a package manager is what keeps such lists, and `DESTDIR` is what it needs. Files of an earlier install that this one does not have stay.
+- **No command to uninstall.** The list of what was written is `.mud/build/<profile>/install_manifest.txt`, one absolute path in each line, as CMake writes it. A prefix of its own is deleted as a folder; in a shared one, a package manager is what keeps such lists, and `DESTDIR` is what it needs.
+- **What an earlier install left** is taken away by the next one of the same project, or the same members, in the same profile into the same place: a file that it put there, that this one does not have, and that is as it was put there (its size and its time). One that somebody has changed stays, and so does one that other members of the workspace put there. The folders that this leaves empty go too. What was installed is written down in `.mud/build/<profile>/mud-installed/`, so after `mud clean` the next install knows of none. `-v` names each file.
 
 ## 7. Not now
 

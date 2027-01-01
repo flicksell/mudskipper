@@ -23,6 +23,17 @@ error: building `p1` failed
 
 Run the command in the last line.
 
+### A header of your own is not found
+
+```text
+src/count.cpp:3:10: fatal error: 'letters.h' file not found
+...
+error: building `tally` failed
+  help: `extern/letters.h` is in a folder where nothing looks for headers: in mud.toml, `private-include = ["extern"]` under [lib] names it for your library
+```
+
+Add that line to `mud.toml`, or move the header into `src/` or `include/`. [What `#include` finds](manifest.md#what-include-finds) lists the folders.
+
 ### `was ended by`
 
 ```text
@@ -99,7 +110,7 @@ The library is written on one line, and has a table of its own further down. Wri
 error: `sources` of library `p1` matches no source file: `lib/**/*.cpp`
 ```
 
-Check the path. In a pattern you can use [`*`, `?` and `**`](manifest.md#source-patterns), but not `!`, `{}` or `[]`.
+Check the path. In a pattern you can use [`*`, `?` and `**`](manifest.md#source-patterns), and `!` at the start to leave files out, but not `{}` or `[]`.
 
 ### `CMakeLists.txt` beside `mud.toml`
 

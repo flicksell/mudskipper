@@ -98,7 +98,7 @@ def play(me):
 
     # The slips on the way to a game with a window.
     me.write("mud.toml", created + libraries + 'files = ["assets"]\n')
-    me.run("mud build", code=2, has=["files"])
+    me.run("mud build", code=2, has=["files", "further up"])
     me.write("mud.toml", created.rstrip("\n") + "\ngui = true\n" + libraries)
     me.run("mud build", code=2, has=["gui", "[[bin]]"])
     for wrong, has in (('file = ["assets"]', "files"), ('files = ["asset"]', "asset"), ('files = ["assets/*"]', "folder"),

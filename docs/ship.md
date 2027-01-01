@@ -17,6 +17,8 @@ Copy `dist` to another machine with the same system, and `dist/bin/hello` starts
 
 If your project has a file such as `LICENSE` or `COPYING`, it goes along, into `share/licenses/`. Tests stay behind. If it has public headers in `include/`, it is a library as well, and [that](#a-library) goes along, too.
 
+When you run the command again, files that your project no longer has are deleted from `dist`, unless you changed them there. After `mud clean`, start with an empty folder, because `mud` no longer knows what it put there.
+
 Git doesn't know that `dist` is only a copy. Add `dist/` to your `.gitignore`.
 
 ## A program that needs other files

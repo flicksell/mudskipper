@@ -96,6 +96,19 @@ TEST_CASE("templates: CMake's names for the package, under its own name too") {
                                            {"MUD_PACKAGE_VERSION", "1.2.3-beta.4"}});
 }
 
+TEST_CASE("templates: a name without a value is told what it was meant to be") {
+  const auto help = [](const std::string& name) {
+    return resolved("", {"src/main.cpp"}, {{"src/v.h.in", "#define A \"@" + name + "@\""}}).error().help;
+  };
+  for (const auto& [name, meant] : {std::pair{"PROJECT_VERSON", "PROJECT_VERSION"},
+                                    std::pair{"VERSION", "PROJECT_VERSION"},
+                                    std::pair{"COMMIT", "GIT_COMMIT"},
+                                    std::pair{"VERSION_MAJOR", "PROJECT_VERSION_MAJOR"}}) {
+    CHECK(help(name).starts_with("did you mean `@" + std::string(meant) + "@`? If not, give it one in mud.toml"));
+  }
+  CHECK(help("CHANNEL").starts_with("give it one in mud.toml"));
+}
+
 TEST_CASE("templates: what cannot be filled in is an error that names build.cmake") {
   for (const auto& [text, message] :
        {std::pair{"#cmakedefine HAVE_POLL\n@PROJECT_VERSION@",
