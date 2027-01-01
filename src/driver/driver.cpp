@@ -3724,6 +3724,7 @@ struct BuildEnd {
 Result<void> read_last_build(BuildJob& job);
 Result<void> check_cmake_files(BuildJob& job);
 Result<void> find_compiler(BuildJob& job);
+Result<void> need_compiler(BuildJob& job);
 void read_targets(BuildJob& job);
 // What the rounds may find out, and do about it.
 Result<bool> follow_runtime(BuildJob& job);
@@ -3899,6 +3900,21 @@ Result<void> find_compiler(BuildJob& job) {
   return {};
 }
 
+// The compiler itself, for a step that needs it where find_compiler gave only its environment.
+Result<void> need_compiler(BuildJob& job) {
+  if (job.have_compiler) {
+    return {};
+  }
+  auto found = project_compiler_for(true, job.options, job.project.package.manifest, job.state,
+                                    job.tools, &job.host);
+  if (!found) {
+    return std::unexpected(found.error());
+  }
+  job.compiler = std::move(*found);
+  job.have_compiler = true;
+  return {};
+}
+
 void read_targets(BuildJob& job) {
   const Package& package = job.project.package;
   State& state = job.state;
@@ -3928,13 +3944,8 @@ Result<bool> follow_runtime(BuildJob& job) {
   if (job.compiler.stdlib != "msvc" || job.runtime_followed) {
     return false;
   }
-  if (!job.have_compiler) {
-    auto found = project_compiler_for(true, options, package.manifest, state, tools, &job.host);
-    if (!found) {
-      return std::unexpected(found.error());
-    }
-    job.compiler = std::move(*found);
-    job.have_compiler = true;
+  if (auto done = need_compiler(job); !done) {
+    return std::unexpected(done.error());
   }
   const auto text = read_file(job.build_dir / "compile_commands.json");
   if (!text) {
@@ -3991,14 +4002,8 @@ Result<bool> follow_macos_target(BuildJob& job) {
   if (wanted == job.macos_target) {
     return false;
   }
-  if (!job.have_compiler) {
-    auto found = project_compiler_for(true, job.options, package.manifest, state, job.tools,
-                                      &job.host);
-    if (!found) {
-      return std::unexpected(found.error());
-    }
-    job.compiler = std::move(*found);
-    job.have_compiler = true;
+  if (auto done = need_compiler(job); !done) {
+    return std::unexpected(done.error());
   }
   if (!follows_macos_target(job.compiler)) {
     return false; // the toolchain file says it
@@ -4182,17 +4187,10 @@ Result<bool> configure_project(BuildJob& job) {
 
 Result<void> prepare_libraries(BuildJob& job) {
   const BuildOptions& options = job.options;
-  const Package& package = job.project.package;
   State& state = job.state;
   const std::string& profile_name = job.profile_name;
-  if (!job.have_compiler) {
-    auto found =
-        project_compiler_for(true, options, package.manifest, state, job.tools, &job.host);
-    if (!found) {
-      return std::unexpected(found.error());
-    }
-    job.compiler = std::move(*found);
-    job.have_compiler = true;
+  if (auto done = need_compiler(job); !done) {
+    return std::unexpected(done.error());
   }
   if (!job.written_declarations) {
     job.written_declarations = written_declarations_of(options.project_root);
@@ -4570,20 +4568,14 @@ Result<void> run_build(BuildJob& job, BuildRound& round) {
 
 Result<bool> record_by_ninja(BuildJob& job, BuildRound& round) {
   const BuildOptions& options = job.options;
-  const Package& package = job.project.package;
   const Tools& tools = job.tools;
   State& state = job.state;
   const Captured* const built = &round.ran;
   if (round.by_ninja) {
     (void)write_file(configure_output_file(job.hook_dir), built->out + built->err);
     if (job.open) {
-      if (!job.have_compiler) {
-        auto found = project_compiler_for(true, options, package.manifest, state, tools, &job.host);
-        if (!found) {
-          return std::unexpected(found.error());
-        }
-        job.compiler = std::move(*found);
-        job.have_compiler = true;
+      if (auto done = need_compiler(job); !done) {
+        return std::unexpected(done.error());
       }
       const auto platform = hook_state(Graph{}, tools, job.compiler);
       if (!platform) {
