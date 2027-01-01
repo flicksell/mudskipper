@@ -21,6 +21,7 @@ These files are the seams between workstreams. Work on the modules happens in pa
 | [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Implemented (M1) |
 | [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Implemented (M1; the Windows parts in M2) |
 | [wrapped.md](wrapped.md) | Wrapped mode: driving a project's own `CMakeLists.txt`, with or without a manifest | Implemented (M2) |
+| [pure.md](pure.md) | From a CMake project to none: `mud init --pure`, `--pure`, `mud compare` | Implemented |
 | [lockfile.md](lockfile.md) | `mud.lock` | Implemented (M1) |
 | [interception.md](interception.md) | The CMake dependency hook, the discovery loop, leak checks, target discovery | Implemented (M1) |
 | [index.md](index.md) | The built-in library index and the name map | Implemented (M1) |

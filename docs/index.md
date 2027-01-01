@@ -26,6 +26,7 @@
 ## You have a CMake project
 
 - [Build a CMake project with `mud`](adopting.md): with no file changed, then one library at a time
+- [Drop your CMake files, if you ever want to](drop-cmake.md)
 - [FetchContent, vcpkg and other cases](cmake-projects.md)
 
 ## Something went wrong

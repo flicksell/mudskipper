@@ -126,6 +126,8 @@ std::filesystem::path query_file(const std::filesystem::path& build_dir);
 
 // Whether the build directory holds a codemodel reply for that query.
 bool has_reply(const std::filesystem::path& build_dir);
+// The file with that reply; empty when there is none. The file of each target is beside it.
+std::filesystem::path codemodel_file(const std::filesystem::path& build_dir);
 
 struct Executable {
   std::string name;            // the target name

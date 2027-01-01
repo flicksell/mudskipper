@@ -17,6 +17,11 @@ inline constexpr std::string_view last_target = "last-target"; // in it: the one
 inline constexpr std::string_view home_dir = ".mud";        // per-user folder under $HOME
 inline constexpr std::string_view home_dir_windows = "mud"; // per-user folder under %LOCALAPPDATA%
 inline constexpr std::string_view default_script = "build.cmake";
+// The same two of a CMake project that is being described without its CMake files, and the folder in
+// .mud that a build from them works in (pure.md).
+inline constexpr std::string_view pure_manifest = "mud.pure.toml";
+inline constexpr std::string_view pure_script = "build.pure.cmake";
+inline constexpr std::string_view pure_dir = "pure";
 
 // The profiles there are (toolchain.md, "User-facing profiles"): to_string of each ProfileName.
 inline constexpr std::string_view profiles[] = {"dev", "release"};

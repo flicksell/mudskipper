@@ -61,8 +61,9 @@ std::vector<Template> templates_in(const std::filesystem::path& folder, const Ma
     one = read_template(file, read_file(folder / file).value_or(""), manifest);
     if (!is_template(one)) continue;
     if (!script) {
-      script = read_file(folder / manifest.script.value_or(std::string(names::default_script)))
-                   .value_or("");
+      const std::string name = manifest.script.value_or(std::string(names::default_script));
+      const bool there = std::ranges::find(files, name) != files.end();
+      script = there ? read_file(folder / name).value_or("") : "";
     }
     if (script->find(std::filesystem::path(file).filename().string()) == std::string::npos) {
       out.push_back(std::move(one));
@@ -112,10 +113,19 @@ Result<void> check_folders(const Package& package, const std::filesystem::path& 
   return {};
 }
 
-// The package in `folder`, of the files there less those in `others`, folders below it.
-Result<Package> package_in(const std::filesystem::path& folder, const Manifest& manifest,
-                           const std::vector<std::string>& others = {}) {
+// The package in `folder`, of the files there less those in `others`, folders below it. `pure`: see
+// load_pure_package.
+Result<Package> package_in(const std::filesystem::path& folder, Manifest manifest,
+                           const std::vector<std::string>& others = {}, bool pure = false) {
   std::vector<std::string> files = list_files(folder, target_folders(manifest));
+  if (pure) {
+    std::erase_if(files, [](const std::string& file) {
+      return file == "CMakeLists.txt" || file == names::default_script;
+    });
+    if (!manifest.script && std::ranges::find(files, names::pure_script) != files.end()) {
+      manifest.script = names::pure_script;
+    }
+  }
   std::erase_if(files, [&](const std::string& file) {
     return std::ranges::any_of(
         others, [&](const std::string& other) { return file.starts_with(other + "/"); });
@@ -153,6 +163,25 @@ Result<Package> load_package(const std::filesystem::path& project_root) {
   auto manifest = load_manifest(project_root / names::manifest);
   if (!manifest) return std::unexpected(manifest.error());
   return package_in(project_root, *manifest);
+}
+
+Result<Package> load_pure_package(const std::filesystem::path& project_root) {
+  const std::filesystem::path file = project_root / names::pure_manifest;
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(file, error)) {
+    return fail("there is no " + std::string(names::pure_manifest) + " in `" + project_root.string() + "`",
+                "`mud init --pure` writes one from the project's CMake files", exit_usage);
+  }
+  auto manifest = load_manifest(file);
+  if (!manifest) return std::unexpected(manifest.error());
+  if (manifest->root || manifest->workspace) {
+    return fail(std::string(names::pure_manifest) + " has " +
+                    (manifest->root ? "`cmake.root`" : "[workspace]"),
+                manifest->root ? "take it out: this file is for building without CMake files"
+                               : "a workspace cannot be built with `--pure`",
+                exit_usage);
+  }
+  return package_in(project_root, *manifest, {}, true);
 }
 
 Result<Package> load_used_package(const std::filesystem::path& folder, const Manifest& manifest) {

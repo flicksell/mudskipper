@@ -9,6 +9,7 @@ Every command and flag of `mud`. In your terminal, `mud help <command>` prints t
 | [`mud build`](#mud-build) | Builds everything |
 | [`mud run`](#mud-run) | Builds, then runs your program |
 | [`mud test`](#mud-test) | Builds, then runs your tests |
+| [`mud compare`](#mud-compare) | Shows what would be different without your CMake files |
 | [`mud install`](#mud-install) | Builds, then puts the result into a folder for others |
 | [`mud clean`](#mud-clean) | Deletes what `mud` made |
 | [`mud add <name>...`](#mud-add) | Adds libraries |
@@ -52,6 +53,7 @@ Makes the folder `<name>` with a small program that builds.
 
 ```text
 mud init [--lib | --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]
+mud init --pure
 ```
 
 Does the same in the folder you are in. It doesn't touch files that exist.
@@ -63,6 +65,7 @@ In a folder with a `CMakeLists.txt`, it writes a `mud.toml` that lists the libra
 | `--lib` | A library with a test, not a program |
 | `--isolated` | For a CMake project: list nothing |
 | `-D <name>=<value>` | For a CMake project: an option for CMake, kept in `mud.toml` |
+| `--pure` | For a CMake project: write a first version of a [build without CMake files](drop-cmake.md), as `mud.pure.toml` |
 | `--name <name>` | The project's name. Default: the name in `project()`, or the folder's |
 | `--no-agents` | Leave out `AGENTS.md` |
 
@@ -75,6 +78,7 @@ In a folder with a `CMakeLists.txt`, it writes a `mud.toml` that lists the libra
 | `--release` | Make a [release build](new-project.md#dev-and-release) |
 | `-j <n>`, `--jobs <n>` | Compile this many files at once |
 | `--toolchain <file>` | Build [for another system](cross-compile.md) |
+| `--pure` | Build from `mud.pure.toml`, [without your CMake files](drop-cmake.md) |
 | `-p <member>`, `--package <member>` | In a [workspace](workspaces.md), the member to work on |
 
 ### `mud build`
@@ -121,6 +125,14 @@ Builds, then puts your program or library into a folder [that works without `mud
 | `--profile <name>` | `release` or `dev`. Default: `release` |
 
 It also takes `-j`, `--toolchain` and `-p`, as `mud build` does. If you set `DESTDIR`, everything is written below that folder. In a workspace, libraries of other members come along if they are needed.
+
+### `mud compare`
+
+```text
+mud compare [--release] [-j <n>]
+```
+
+For a CMake project with a `mud.pure.toml`. Shows [what would be different](drop-cmake.md#2-see-what-is-different) without your CMake files, one line for each difference, and compiles nothing of your project. The exit code is 1 if there is any.
 
 ### `mud clean`
 

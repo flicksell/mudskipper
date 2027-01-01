@@ -81,11 +81,16 @@ struct DepsRequest {
   // It is itself the build for this machine that a build for another system needs, which said
   // already which libraries it leaves out.
   bool on_host = false;
+  // Another lockfile than lockfile_path() of the project (pure.md); empty: that one.
+  std::filesystem::path lockfile = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml. A project without mud.toml has the mud.lock
 // it brings beside its CMakeLists.txt, else `.mud/mud.lock`, so that mud adds no file to it.
 std::filesystem::path lockfile_path(const std::filesystem::path& project_root);
+inline std::filesystem::path lockfile_path(const DepsRequest& request) {
+  return request.lockfile.empty() ? lockfile_path(request.project_root) : request.lockfile;
+}
 // What it holds, for the commands that read .mud without the project lock: a link to it in .mud
 // is not followed.
 Result<Lockfile> load_project_lockfile(const std::filesystem::path& project_root);
@@ -200,11 +205,11 @@ std::string unstarted_program_help(const std::string& output,
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools);
 
-// After a configure of the project that ran to the end: drops from the lockfile every entry
+// After a configure of the project that ran to the end: drops from the file `lockfile` every entry
 // pinned for a FetchContent declaration that is neither in `declared`, the packages that
 // answered the configure's declarations, nor pinned from one of `sources`, the URLs the
 // project's FetchContent_Declare calls name. Returns true when the lockfile changed.
-Result<bool> keep_declared(const std::filesystem::path& project_root,
+Result<bool> keep_declared(const std::filesystem::path& lockfile,
                            const std::set<std::string>& declared,
                            const std::set<std::string>& sources);
 
