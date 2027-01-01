@@ -3685,6 +3685,17 @@ struct BuildJob {
   bool toolchain_said = false;
 };
 
+// What the steps of one round of build_rounds() share: at most one configure, and one run of Ninja.
+struct BuildRound {
+  std::map<std::string, std::string> env;
+  std::vector<std::string> dlls;
+  std::string configured_first; // what the configure printed that Ninja was asked for before
+  std::vector<std::string> wanted;
+  Captured ran;
+  bool by_ninja = false;          // Ninja ran the configure again
+  std::vector<MissingFile> files; // that a failed build did not find
+};
+
 // What is found out after the build, for what is said of it.
 struct BuildEnd {
   std::string configure; // configure_id
@@ -3714,7 +3725,7 @@ Result<bool> leave_declared(BuildJob& job, const std::string& why, bool say = tr
 // The next two of build_package().
 void start_declared(BuildJob& job);
 Result<void> build_rounds(BuildJob& job);
-// The configure of a round. One that gives true, or no graph, has ended it: there is another one.
+// Those of a round. One that gives true, or no graph, has ended it: there is another one.
 Result<bool> configure_project(BuildJob& job);
 Result<void> prepare_libraries(BuildJob& job);
 Result<std::optional<Graph>> build_libraries(BuildJob& job);
@@ -3722,6 +3733,16 @@ Result<void> record_libraries(BuildJob& job, const Graph& graph);
 Result<bool> configure_with(BuildJob& job, const Graph& graph);
 Result<bool> follow_configure(BuildJob& job, const Graph& graph);
 void warn_of_libraries(BuildJob& job, const Graph& graph);
+Result<void> prepare_round(BuildJob& job, BuildRound& round);
+Result<bool> build_own_programs(BuildJob& job, BuildRound& round);
+Result<bool> choose_targets(BuildJob& job, BuildRound& round);
+Result<void> run_build(BuildJob& job, BuildRound& round);
+Result<bool> record_by_ninja(BuildJob& job, BuildRound& round);
+Result<bool> answer_for_libraries(BuildJob& job, BuildRound& round);
+Result<bool> answer_for_project(BuildJob& job, BuildRound& round);
+std::unexpected<Error> explain_failed_build(BuildJob& job, BuildRound& round);
+Result<bool> follow_built(BuildJob& job, BuildRound& round);
+Result<void> record_built(BuildJob& job, BuildRound& round);
 // The last ones of build_package().
 Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end);
 void say_taken(BuildJob& job, BuildEnd& end);
@@ -3740,11 +3761,18 @@ Result<void> finish_build(BuildJob& job, BuildEnd& end);
 //     are built for, as the last configure had them.
 //  5. start_declared: what is known of the libraries the project declares with FetchContent.
 //  6. build_rounds: configures when something has changed, and builds; again for as long as that
-//     shows something that the libraries or the configure have to be made anew for.
-//     Its configure is configure_project: prepare_libraries (what is said before, and mud.toml as
-//     it reads for the target), build_libraries, record_libraries, configure_with (regenerate(),
-//     and what it left unanswered), follow_configure (what the project turned out to be built for),
-//     warn_of_libraries.
+//     shows something that the libraries or the configure have to be made anew for. One round:
+//     - configure_project, when something has changed: prepare_libraries (what is said before, and
+//       mud.toml as it reads for the target), build_libraries, record_libraries, configure_with
+//       (regenerate(), and what it left unanswered), follow_configure (what the project turned out
+//       to be built for), warn_of_libraries.
+//     - prepare_round, build_own_programs (for a build for another system that runs them),
+//       choose_targets, run_build: Ninja.
+//     - record_by_ninja: what a configure that Ninja ran found.
+//     - when it failed: answer_for_libraries (one is gone, or the project needs it in another way),
+//       answer_for_project (it is built for something else, or has to be configured by mud, or
+//       without its copies), and if nothing is to be tried again, explain_failed_build.
+//     - follow_built, record_built (and the DLLs, beside the programs).
 //  7. keep_made_declarations: takes the declarations that are gone out of mud.lock.
 //  8. say_taken, say_unbuilt, say_from_machine: whether the project took the libraries mud.toml
 //     gives it, and what it took from this machine.
@@ -4063,15 +4091,8 @@ void start_declared(BuildJob& job) {
 }
 
 Result<void> build_rounds(BuildJob& job) {
-  const BuildOptions& options = job.options;
-  const Package& package = job.project.package;
-  const Tools& tools = job.tools;
-  State& state = job.state;
-  const std::string& profile_name = job.profile_name;
-  const fs::path& build_dir = job.build_dir;
-  const fs::path& hook_dir = job.hook_dir;
-  std::error_code ignored;
   for (;;) {
+    BuildRound round;
     if (!job.current) {
       if (auto again = configure_project(job); !again) {
         return std::unexpected(again.error());
@@ -4079,374 +4100,50 @@ Result<void> build_rounds(BuildJob& job) {
         continue;
       }
     }
-
-    // The root copy follows the profile that was built last.
-    if (auto copied = refresh_compile_commands(options, build_dir); !copied) {
-      return std::unexpected(copied.error());
+    if (auto done = prepare_round(job, round); !done) {
+      return std::unexpected(done.error());
     }
-
-    // Remove any stale error file before building: Ninja may re-run CMake during the build step.
-    if (is_wrapped(package) && !job.open) {
-      fs::remove(build_dir / wrapped_error_file, ignored);
-    }
-    auto env = cmake_environment(job.compiler, state.pkgconfig[profile_name],
-                                 state.prefixes[profile_name],
-                                 job.dir / "toolchain" / (profile_name + ".cmake"), tools,
-                                 package.manifest);
-    if (!env) {
-      return std::unexpected(env.error());
-    }
-    leave_out_toolchain(*env, options, package.manifest);
-    std::vector<std::string> dlls; // `state` is read again after a configure
-    if (const auto recorded = state.dlls.find(profile_name); recorded != state.dlls.end()) {
-      dlls = recorded->second;
-    }
-    add_dll_folders(*env, {dlls.begin(), dlls.end()});
-    // A build for another system: the programs of the project that it runs are built for this
-    // machine first, and its commands name those (toolchain.md, "Programs that run on this
-    // machine"). Where the target's own start here, they name those: CMake leaves them out for
-    // every file that names a system. Ninja would go on with CMake's own commands after a configure that it runs, so it
-    // is asked for that alone before.
-    if (auto free = check_build_files(build_dir); !free) {
-      return std::unexpected(free.error());
-    }
-    std::string configured_first; // what that one printed
-    if (const auto target = state.built_for.find(profile_name);
-        target != state.built_for.end() && (target->second.host || !target->second.foreign)) {
-      const BuiltFor& built_for = target->second;
-      if (job.current) {
-        Command configure;
-        configure.program = tools.ninja;
-        configure.cwd = build_dir;
-        configure.base_env = *env;
-        configure.args = {"build.ninja"};
-        detail(display(configure));
-        auto configured =
-            verbosity() == Verbosity::verbose ? capture_and_print(configure) : capture(configure);
-        project_files_changed();
-        if (!configured) {
-          return std::unexpected(configured.error());
-        }
-        if (configured->exit_code != 0) {
-          // mud's own says why and what to do about it, or gives it what it lacks.
-          job.configured_for_ninja = true;
-          state.configured[profile_name].clear();
-          job.current = false;
-          continue;
-        }
-        configured_first = configured->out + configured->err;
-      }
-      const std::string emulator =
-          built_for.emulator.empty() ? std::string() : built_for.emulator.front();
-      const std::string configure = configure_id(build_dir, hook_dir);
-      const bool given = state.own_programs_given[profile_name] == configure;
-      std::set<std::string> programs(state.own_programs[profile_name].begin(),
-                                     state.own_programs[profile_name].end());
-      if (!given) {
-        programs = own_programs_run(tools, build_dir, emulator);
-      }
-      if (!programs.empty()) {
-        auto made = built_for.host ? build_host_programs(options, programs, job.project.name,
-                                                         built_for.name, tools)
-                                   : own_program_files(build_dir);
-        if (!made) {
-          return std::unexpected(made.error());
-        }
-        if (!given) {
-          if (auto written = give_own_programs(build_dir, *made, emulator); !written) {
-            return std::unexpected(written.error());
-          }
-        }
-      }
-      bool pinned = false; // by it, what only this machine's build needs
-      if (!programs.empty() && state.hash == job.hash) {
-        job.hash = input_hash(options, job.project, tools);
-        pinned = std::exchange(state.hash, job.hash) != job.hash;
-      }
-      if (!given || pinned) {
-        state.own_programs[profile_name] = {programs.begin(), programs.end()};
-        state.own_programs_given[profile_name] = configure_id(build_dir, hook_dir);
-        if (auto written = write_state(job.dir / "state.json", state); !written) {
-          return std::unexpected(written.error());
-        }
-      }
-    }
-    std::vector<std::string> wanted(options.host_programs.begin(), options.host_programs.end());
-    bool missing_program = false;
-    if (!wanted.empty()) {
-      const auto programs = own_program_files(build_dir);
-      for (const std::string& program : wanted) {
-        if (!programs.contains(program) && job.current) {
-          missing_program = true; // its CMake files may have been edited since
-          break;
-        }
-        if (!programs.contains(program)) {
-          return fail(ticked(job.project.name) + " has no program " + ticked(program) +
-                          " in its build for this machine",
-                      "its CMake files add it only where they build for the other system: add it "
-                      "in every build");
-        }
-      }
-    }
-    if (missing_program) {
-      state.configured[profile_name].clear();
-      job.current = false;
+    if (auto again = build_own_programs(job, round); !again) {
+      return std::unexpected(again.error());
+    } else if (*again) {
       continue;
     }
-    if (options.configure_only) {
-      wanted = {"build.ninja"}; // again, when a CMake file was edited
+    if (auto again = choose_targets(job, round); !again) {
+      return std::unexpected(again.error());
+    } else if (*again) {
+      continue;
     }
-    for (const std::string& member : job.project.selected) {
-      // Everything in its folder of the build, and through Ninja what that needs.
-      wanted.push_back(member_part(member) + "/all");
+    if (auto done = run_build(job, round); !done) {
+      return std::unexpected(done.error());
     }
-    auto ran = run_ninja(tools, build_dir, std::move(*env), options, wanted,
-                         options.host_programs.empty()
-                             ? job.project.built + " (" + profile_name + ")"
-                             : listed(wanted) + " of " + job.project.built + " for this machine");
-    if (!ran) {
-      return std::unexpected(ran.error());
+    if (auto again = record_by_ninja(job, round); !again) {
+      return std::unexpected(again.error());
+    } else if (*again) {
+      continue;
     }
-    ran->out.insert(0, configured_first);
-    const Captured* const built = &*ran;
-    // A configure Ninja ran is recorded as mud's own is: what it printed, and what it found.
-    const bool by_ninja = ninja_configured(build_dir);
-    if (by_ninja) {
-      (void)write_file(configure_output_file(hook_dir), built->out + built->err);
-      if (job.open) {
-        if (!job.have_compiler) {
-          auto found = project_compiler_for(true, options, package.manifest, state, tools,
-                                            &job.host);
-          if (!found) {
-            return std::unexpected(found.error());
-          }
-          job.compiler = std::move(*found);
-          job.have_compiler = true;
-        }
-        const auto platform = hook_state(Graph{}, tools, job.compiler);
-        if (!platform) {
-          return std::unexpected(platform.error());
-        }
-        if (auto recorded =
-                record_open_finds(build_dir, options.project_root, *platform, job.compiler);
-            !recorded) {
-          return std::unexpected(recorded.error());
-        }
-        if (downloads_outdated(options.project_root, hook_dir)) {
-          state.configured[profile_name].clear();
-          state.hash.clear();
-          if (auto written = write_state(job.dir / "state.json", state); !written) {
-            return std::unexpected(written.error());
-          }
-          if (built->exit_code == 0 && !job.configured_for_ninja) {
-            job.configured_for_ninja = true;
-            job.current = false;
-            continue;
-          }
-        }
+    if (round.ran.exit_code != 0) {
+      if (auto again = answer_for_libraries(job, round); !again) {
+        return std::unexpected(again.error());
+      } else if (*again) {
+        continue;
       }
+      if (auto again = answer_for_project(job, round); !again) {
+        return std::unexpected(again.error());
+      } else if (*again) {
+        continue;
+      }
+      return explain_failed_build(job, round);
     }
-    if (built->exit_code != 0) {
-      // A file of a library is gone from the store: that library is built again.
-      if (!entries_whole(state, profile_name)) {
-        job.current = false;
-        continue;
-      }
-      if (is_wrapped(package) && !job.open) {
-        if (auto wrapped_error = read_wrapped_error(build_dir)) {
-          return std::unexpected(std::move(*wrapped_error));
-        }
-      }
-      // Ninja ran the configure again, and what it made may run a program that is for another
-      // system: mud's own configure sees to those.
-      if (by_ninja && job.compiler.target && !job.configured_for_ninja) {
-        job.configured_for_ninja = true;
-        state.configured[profile_name].clear();
-        job.current = false;
-        continue;
-      }
-      // Ninja ran the configure again, and it stopped at a new declaration.
-      if (auto pending = pending_declarations(hook_dir);
-          !pending.empty() && !state.plain_fetch.contains(profile_name)) {
-        if (auto taken = take_declarations(job, pending, {}); !taken) {
-          return std::unexpected(taken.error());
-        }
-        job.current = false;
-        continue;
-      }
-      // Ninja ran the configure again, and it changed a declared library's targets.
-      const auto changes = wrapped::imported_target_changes(built->out + built->err);
-      if (!job.source_dirs && std::ranges::any_of(changes,
-                                                  &wrapped::ImportedTargetChange::absent)) {
-        job.current = false; // which library makes the target, its source says
-        continue;
-      }
-      if (auto changed = changed_declared_targets(
-              changes, lockfile_of(options),
-              is_wrapped(package) ? source_folder(options.project_root, package) : job.dir / "gen",
-              hook_dir, job.source_dirs.value_or(std::map<std::string, fs::path>{}));
-          !changed.empty()) {
-        job.in_tree.insert(changed.begin(), changed.end());
-        job.current = false;
-        continue;
-      }
-      const std::vector<MissingFile> files = missing_files(built->out + built->err);
-      if (const auto moved = moved_header_packages(files, lockfile_of(options),
-                                                   state.prefixes[profile_name], job.source_dirs);
-          !moved.empty()) {
-        if (job.source_dirs) {
-          job.in_tree.insert(moved.begin(), moved.end());
-        }
-        job.current = false; // without the source folders: they are known then
-        continue;
-      }
-      // Ninja ran the configure again, and it chose another runtime or macOS target.
-      auto followed = follow_project(job);
-      if (!followed) {
-        return std::unexpected(followed.error());
-      }
-      if (*followed) {
-        job.current = false;
-        continue;
-      }
-      // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
-      // or gives it what it lacks.
-      if (!job.configured_for_ninja && (built->out + built->err)
-                                               .find("rebuilding 'build.ninja': subcommand failed") !=
-                                       std::string::npos) {
-        job.configured_for_ninja = true;
-        job.shown_for_ninja = without_colour(built->out + built->err);
-        state.configured[profile_name].clear();
-        job.current = false;
-        continue;
-      }
-      // A first build that fails with mud's copies in it is tried with the project's own. Not
-      // one after a build that went through: that one failed for what was edited since.
-      if (!state.built.contains(profile_name) && !declared_names(lockfile_of(options)).empty()) {
-        auto left = leave_declared(job, "the build failed with them");
-        if (!left) {
-          return std::unexpected(left.error());
-        }
-        if (*left) {
-          job.current = false;
-          continue;
-        }
-      }
-      (void)refresh_compile_commands(options, build_dir);
-      // Lookups the configure answered "not found" whose headers or libraries the failed
-      // commands could not find (wrapped.md, "Lookups answered not found").
-      std::set<std::string> known = dependency_names(package.manifest);
-      for (const Dependency& dep : package.manifest.left_out) {
-        known.insert(dep.name); // missing_dependency_help is about it
-      }
-      const std::vector<MissingLookup> explained =
-          explaining_lookups(missing_lookups(build_dir, known), files);
-      for (const MissingLookup& lookup : explained) {
-        status("Missing", missing_text(lookup));
-      }
-      std::string help = explained.empty() ? std::string() : missing_help(explained.front());
-      if (const std::string old_tool = old_tool_help(built->out + built->err, this_os());
-          !old_tool.empty()) {
-        help += (help.empty() ? "" : "; ") + old_tool;
-      }
-      if (const std::string lacking =
-              lacking_help(files, state.prefixes[profile_name], host_os_release());
-          !lacking.empty()) {
-        help += (help.empty() ? "" : "; ") + lacking;
-      }
-      if (help.empty() && job.open) {
-        std::set<std::string> added = dependency_names(package.manifest);
-        if (const auto last = state.built_with.find(profile_name); last != state.built_with.end()) {
-          for (const std::string& name : last->second) added.erase(name);
-        }
-        help = made_for_help(built->out + built->err, configured_requests(build_dir),
-                             store_libraries(options.project_root, build_dir), added,
-                             dependency_names(package.manifest), PackageNamer{});
-      }
-      if (help.empty()) {
-        help = in_use_help(built->out + built->err);
-      }
-      if (help.empty()) {
-        if (const auto home = home_dir()) {
-          help = damaged_library_help(built->out + built->err, *home / "store");
-        }
-      }
-      if (const auto target = state.built_for.find(profile_name);
-          help.empty() && target != state.built_for.end() && target->second.foreign) {
-        help = unstarted_program_help(built->out + built->err, build_dir, target->second.name,
-                                      target->second.file, target->second.host);
-      }
-      if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
-        help = missing_dependency_help(built->out + built->err, job.project, options.project_root,
-                                       options.profile);
-        if (help.empty() && !job.project.workspace && !is_wrapped(package)) {
-          help = left_out_source_help(built->out + built->err, options.project_root, package);
-        }
-        if (help.empty()) {
-          help = missing_main_help(built->out + built->err, job.project);
-        }
-      }
-      job.failure.output = built->out + built->err;
-      if (job.failure.packages.empty()) { // configured by an earlier run
-        for (const StoreLibrary& library : store_libraries(options.project_root, build_dir)) {
-          StorePackage used{library.meta.name, library.prefix, {}, library.meta.static_only};
-          for (const auto& [name, key] : library.meta.deps) {
-            used.deps.push_back(name);
-          }
-          job.failure.packages.push_back(std::move(used));
-        }
-      }
-      return fail("building " + ticked(job.project.name) + " failed", help);
+    if (auto again = follow_built(job, round); !again) {
+      return std::unexpected(again.error());
+    } else if (*again) {
+      continue;
     }
-    // A cache CMake rebuilt around the project's toolchain file can still build when the
-    // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
-    if (is_wrapped(package) && !job.open) {
-      if (auto wrapped_error = read_wrapped_error(build_dir)) {
-        return std::unexpected(std::move(*wrapped_error));
-      }
-    }
-    // Ninja ran the configure again, and it chose another macOS: libraries for a newer one link
-    // with no more than a warning.
-    if (by_ninja) {
-      auto followed = follow_macos_target(job);
-      if (!followed) {
-        return std::unexpected(followed.error());
-      }
-      if (*followed) {
-        job.current = false;
-        continue;
-      }
-    }
-    if (options.configure_only) {
+    if (job.options.configure_only) {
       return {};
     }
-    if (auto placed = place_dlls(package, build_dir, dlls); !placed) {
-      return std::unexpected(placed.error());
-    }
-    const std::set<std::string> dependencies = dependency_names(package.manifest);
-    std::vector<std::string> built_with(dependencies.begin(), dependencies.end());
-    const auto last = state.built_with.find(profile_name);
-    const bool other = is_wrapped(package) &&
-                       (last == state.built_with.end() || last->second != built_with);
-    if (other) {
-      state.built_with[profile_name] = std::move(built_with);
-    }
-    const bool configured_anew =
-        job.open && state.built[profile_name] != state.configured[profile_name];
-    if (configured_anew) {
-      state.built[profile_name] = state.configured[profile_name];
-    }
-    if (configured_anew || other) {
-      if (auto written = write_state(job.dir / "state.json", state); !written) {
-        return std::unexpected(written.error());
-      }
-    }
-    if (auto copied = refresh_compile_commands(options, build_dir); !copied) {
-      return std::unexpected(copied.error());
-    }
-    break;
+    return record_built(job, round);
   }
-  return {};
 }
 
 Result<bool> configure_project(BuildJob& job) {
@@ -4690,6 +4387,439 @@ void warn_of_libraries(BuildJob& job, const Graph& graph) {
             " not used: the " + std::string(names::lockfile) +
             " of the workspace, at its root, pins every member's dependencies");
   }
+}
+
+Result<void> prepare_round(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& build_dir = job.build_dir;
+  std::error_code ignored;
+  // The root copy follows the profile that was built last.
+  if (auto copied = refresh_compile_commands(options, build_dir); !copied) {
+    return std::unexpected(copied.error());
+  }
+
+  // Remove any stale error file before building: Ninja may re-run CMake during the build step.
+  if (is_wrapped(package) && !job.open) {
+    fs::remove(build_dir / wrapped_error_file, ignored);
+  }
+  auto env = cmake_environment(job.compiler, state.pkgconfig[profile_name],
+                               state.prefixes[profile_name],
+                               job.dir / "toolchain" / (profile_name + ".cmake"), job.tools,
+                               package.manifest);
+  if (!env) {
+    return std::unexpected(env.error());
+  }
+  round.env = std::move(*env);
+  leave_out_toolchain(round.env, options, package.manifest);
+  // Copied: `state` is read again after a configure.
+  if (const auto recorded = state.dlls.find(profile_name); recorded != state.dlls.end()) {
+    round.dlls = recorded->second;
+  }
+  add_dll_folders(round.env, {round.dlls.begin(), round.dlls.end()});
+  if (auto free = check_build_files(build_dir); !free) {
+    return std::unexpected(free.error());
+  }
+  return {};
+}
+
+Result<bool> build_own_programs(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  const Tools& tools = job.tools;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& build_dir = job.build_dir;
+  // A build for another system: the programs of the project that it runs are built for this
+  // machine first, and its commands name those (toolchain.md, "Programs that run on this
+  // machine"). Where the target's own start here, they name those: CMake leaves them out for
+  // every file that names a system. Ninja would go on with CMake's own commands after a configure that it runs, so it
+  // is asked for that alone before.
+  if (const auto target = state.built_for.find(profile_name);
+      target != state.built_for.end() && (target->second.host || !target->second.foreign)) {
+    const BuiltFor& built_for = target->second;
+    if (job.current) {
+      Command configure;
+      configure.program = tools.ninja;
+      configure.cwd = build_dir;
+      configure.base_env = round.env;
+      configure.args = {"build.ninja"};
+      detail(display(configure));
+      auto configured =
+          verbosity() == Verbosity::verbose ? capture_and_print(configure) : capture(configure);
+      project_files_changed();
+      if (!configured) {
+        return std::unexpected(configured.error());
+      }
+      if (configured->exit_code != 0) {
+        // mud's own says why and what to do about it, or gives it what it lacks.
+        job.configured_for_ninja = true;
+        state.configured[profile_name].clear();
+        job.current = false;
+        return true;
+      }
+      round.configured_first = configured->out + configured->err;
+    }
+    const std::string emulator =
+        built_for.emulator.empty() ? std::string() : built_for.emulator.front();
+    const std::string configure = configure_id(build_dir, job.hook_dir);
+    const bool given = state.own_programs_given[profile_name] == configure;
+    std::set<std::string> programs(state.own_programs[profile_name].begin(),
+                                   state.own_programs[profile_name].end());
+    if (!given) {
+      programs = own_programs_run(tools, build_dir, emulator);
+    }
+    if (!programs.empty()) {
+      auto made = built_for.host ? build_host_programs(options, programs, job.project.name,
+                                                       built_for.name, tools)
+                                 : own_program_files(build_dir);
+      if (!made) {
+        return std::unexpected(made.error());
+      }
+      if (!given) {
+        if (auto written = give_own_programs(build_dir, *made, emulator); !written) {
+          return std::unexpected(written.error());
+        }
+      }
+    }
+    bool pinned = false; // by it, what only this machine's build needs
+    if (!programs.empty() && state.hash == job.hash) {
+      job.hash = input_hash(options, job.project, tools);
+      pinned = std::exchange(state.hash, job.hash) != job.hash;
+    }
+    if (!given || pinned) {
+      state.own_programs[profile_name] = {programs.begin(), programs.end()};
+      state.own_programs_given[profile_name] = configure_id(build_dir, job.hook_dir);
+      if (auto written = write_state(job.dir / "state.json", state); !written) {
+        return std::unexpected(written.error());
+      }
+    }
+  }
+  return false;
+}
+
+Result<bool> choose_targets(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  round.wanted.assign(options.host_programs.begin(), options.host_programs.end());
+  bool missing_program = false;
+  if (!round.wanted.empty()) {
+    const auto programs = own_program_files(job.build_dir);
+    for (const std::string& program : round.wanted) {
+      if (!programs.contains(program) && job.current) {
+        missing_program = true; // its CMake files may have been edited since
+        break;
+      }
+      if (!programs.contains(program)) {
+        return fail(ticked(job.project.name) + " has no program " + ticked(program) +
+                        " in its build for this machine",
+                    "its CMake files add it only where they build for the other system: add it "
+                    "in every build");
+      }
+    }
+  }
+  if (missing_program) {
+    job.state.configured[job.profile_name].clear();
+    job.current = false;
+    return true;
+  }
+  if (options.configure_only) {
+    round.wanted = {"build.ninja"}; // again, when a CMake file was edited
+  }
+  for (const std::string& member : job.project.selected) {
+    // Everything in its folder of the build, and through Ninja what that needs.
+    round.wanted.push_back(member_part(member) + "/all");
+  }
+  return false;
+}
+
+Result<void> run_build(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  auto ran = run_ninja(job.tools, job.build_dir, std::move(round.env), options, round.wanted,
+                       options.host_programs.empty()
+                           ? job.project.built + " (" + job.profile_name + ")"
+                           : listed(round.wanted) + " of " + job.project.built +
+                                 " for this machine");
+  if (!ran) {
+    return std::unexpected(ran.error());
+  }
+  round.ran = std::move(*ran);
+  round.ran.out.insert(0, round.configured_first);
+  // A configure Ninja ran is recorded as mud's own is: what it printed, and what it found.
+  round.by_ninja = ninja_configured(job.build_dir);
+  return {};
+}
+
+Result<bool> record_by_ninja(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  const Tools& tools = job.tools;
+  State& state = job.state;
+  const Captured* const built = &round.ran;
+  if (round.by_ninja) {
+    (void)write_file(configure_output_file(job.hook_dir), built->out + built->err);
+    if (job.open) {
+      if (!job.have_compiler) {
+        auto found = project_compiler_for(true, options, package.manifest, state, tools, &job.host);
+        if (!found) {
+          return std::unexpected(found.error());
+        }
+        job.compiler = std::move(*found);
+        job.have_compiler = true;
+      }
+      const auto platform = hook_state(Graph{}, tools, job.compiler);
+      if (!platform) {
+        return std::unexpected(platform.error());
+      }
+      if (auto recorded =
+              record_open_finds(job.build_dir, options.project_root, *platform, job.compiler);
+          !recorded) {
+        return std::unexpected(recorded.error());
+      }
+      if (downloads_outdated(options.project_root, job.hook_dir)) {
+        state.configured[job.profile_name].clear();
+        state.hash.clear();
+        if (auto written = write_state(job.dir / "state.json", state); !written) {
+          return std::unexpected(written.error());
+        }
+        if (built->exit_code == 0 && !job.configured_for_ninja) {
+          job.configured_for_ninja = true;
+          job.current = false;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+Result<bool> answer_for_libraries(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const Captured* const built = &round.ran;
+  // A file of a library is gone from the store: that library is built again.
+  if (!entries_whole(state, profile_name)) {
+    job.current = false;
+    return true;
+  }
+  if (is_wrapped(package) && !job.open) {
+    if (auto wrapped_error = read_wrapped_error(job.build_dir)) {
+      return std::unexpected(std::move(*wrapped_error));
+    }
+  }
+  // Ninja ran the configure again, and what it made may run a program that is for another
+  // system: mud's own configure sees to those.
+  if (round.by_ninja && job.compiler.target && !job.configured_for_ninja) {
+    job.configured_for_ninja = true;
+    state.configured[profile_name].clear();
+    job.current = false;
+    return true;
+  }
+  // Ninja ran the configure again, and it stopped at a new declaration.
+  if (auto pending = pending_declarations(job.hook_dir);
+      !pending.empty() && !state.plain_fetch.contains(profile_name)) {
+    if (auto taken = take_declarations(job, pending, {}); !taken) {
+      return std::unexpected(taken.error());
+    }
+    job.current = false;
+    return true;
+  }
+  // Ninja ran the configure again, and it changed a declared library's targets.
+  const auto changes = wrapped::imported_target_changes(built->out + built->err);
+  if (!job.source_dirs && std::ranges::any_of(changes, &wrapped::ImportedTargetChange::absent)) {
+    job.current = false; // which library makes the target, its source says
+    return true;
+  }
+  if (auto changed = changed_declared_targets(
+          changes, lockfile_of(options),
+          is_wrapped(package) ? source_folder(options.project_root, package) : job.dir / "gen",
+          job.hook_dir, job.source_dirs.value_or(std::map<std::string, fs::path>{}));
+      !changed.empty()) {
+    job.in_tree.insert(changed.begin(), changed.end());
+    job.current = false;
+    return true;
+  }
+  round.files = missing_files(built->out + built->err);
+  if (const auto moved = moved_header_packages(round.files, lockfile_of(options),
+                                               state.prefixes[profile_name], job.source_dirs);
+      !moved.empty()) {
+    if (job.source_dirs) {
+      job.in_tree.insert(moved.begin(), moved.end());
+    }
+    job.current = false; // without the source folders: they are known then
+    return true;
+  }
+  return false;
+}
+
+Result<bool> answer_for_project(BuildJob& job, BuildRound& round) {
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const Captured* const built = &round.ran;
+  // Ninja ran the configure again, and it chose another runtime or macOS target.
+  auto followed = follow_project(job);
+  if (!followed) {
+    return std::unexpected(followed.error());
+  }
+  if (*followed) {
+    job.current = false;
+    return true;
+  }
+  // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
+  // or gives it what it lacks.
+  if (!job.configured_for_ninja && (built->out + built->err)
+                                           .find("rebuilding 'build.ninja': subcommand failed") !=
+                                   std::string::npos) {
+    job.configured_for_ninja = true;
+    job.shown_for_ninja = without_colour(built->out + built->err);
+    state.configured[profile_name].clear();
+    job.current = false;
+    return true;
+  }
+  // A first build that fails with mud's copies in it is tried with the project's own. Not
+  // one after a build that went through: that one failed for what was edited since.
+  if (!state.built.contains(profile_name) && !declared_names(lockfile_of(job.options)).empty()) {
+    auto left = leave_declared(job, "the build failed with them");
+    if (!left) {
+      return std::unexpected(left.error());
+    }
+    if (*left) {
+      job.current = false;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::unexpected<Error> explain_failed_build(BuildJob& job, BuildRound& round) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& build_dir = job.build_dir;
+  const Captured* const built = &round.ran;
+  (void)refresh_compile_commands(options, build_dir);
+  // Lookups the configure answered "not found" whose headers or libraries the failed
+  // commands could not find (wrapped.md, "Lookups answered not found").
+  std::set<std::string> known = dependency_names(package.manifest);
+  for (const Dependency& dep : package.manifest.left_out) {
+    known.insert(dep.name); // missing_dependency_help is about it
+  }
+  const std::vector<MissingLookup> explained =
+      explaining_lookups(missing_lookups(build_dir, known), round.files);
+  for (const MissingLookup& lookup : explained) {
+    status("Missing", missing_text(lookup));
+  }
+  std::string help = explained.empty() ? std::string() : missing_help(explained.front());
+  if (const std::string old_tool = old_tool_help(built->out + built->err, this_os());
+      !old_tool.empty()) {
+    help += (help.empty() ? "" : "; ") + old_tool;
+  }
+  if (const std::string lacking =
+          lacking_help(round.files, state.prefixes[profile_name], host_os_release());
+      !lacking.empty()) {
+    help += (help.empty() ? "" : "; ") + lacking;
+  }
+  if (help.empty() && job.open) {
+    std::set<std::string> added = dependency_names(package.manifest);
+    if (const auto last = state.built_with.find(profile_name); last != state.built_with.end()) {
+      for (const std::string& name : last->second) added.erase(name);
+    }
+    help = made_for_help(built->out + built->err, configured_requests(build_dir),
+                         store_libraries(options.project_root, build_dir), added,
+                         dependency_names(package.manifest), PackageNamer{});
+  }
+  if (help.empty()) {
+    help = in_use_help(built->out + built->err);
+  }
+  if (help.empty()) {
+    if (const auto home = home_dir()) {
+      help = damaged_library_help(built->out + built->err, *home / "store");
+    }
+  }
+  if (const auto target = state.built_for.find(profile_name);
+      help.empty() && target != state.built_for.end() && target->second.foreign) {
+    help = unstarted_program_help(built->out + built->err, build_dir, target->second.name,
+                                  target->second.file, target->second.host);
+  }
+  if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
+    help = missing_dependency_help(built->out + built->err, job.project, options.project_root,
+                                   options.profile);
+    if (help.empty() && !job.project.workspace && !is_wrapped(package)) {
+      help = left_out_source_help(built->out + built->err, options.project_root, package);
+    }
+    if (help.empty()) {
+      help = missing_main_help(built->out + built->err, job.project);
+    }
+  }
+  job.failure.output = built->out + built->err;
+  if (job.failure.packages.empty()) { // configured by an earlier run
+    for (const StoreLibrary& library : store_libraries(options.project_root, build_dir)) {
+      StorePackage used{library.meta.name, library.prefix, {}, library.meta.static_only};
+      for (const auto& [name, key] : library.meta.deps) {
+        used.deps.push_back(name);
+      }
+      job.failure.packages.push_back(std::move(used));
+    }
+  }
+  return fail("building " + ticked(job.project.name) + " failed", help);
+}
+
+Result<bool> follow_built(BuildJob& job, BuildRound& round) {
+  const Package& package = job.project.package;
+  // A cache CMake rebuilt around the project's toolchain file can still build when the
+  // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
+  if (is_wrapped(package) && !job.open) {
+    if (auto wrapped_error = read_wrapped_error(job.build_dir)) {
+      return std::unexpected(std::move(*wrapped_error));
+    }
+  }
+  // Ninja ran the configure again, and it chose another macOS: libraries for a newer one link
+  // with no more than a warning.
+  if (round.by_ninja) {
+    auto followed = follow_macos_target(job);
+    if (!followed) {
+      return std::unexpected(followed.error());
+    }
+    if (*followed) {
+      job.current = false;
+      return true;
+    }
+  }
+  return false;
+}
+
+Result<void> record_built(BuildJob& job, BuildRound& round) {
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  if (auto placed = place_dlls(package, job.build_dir, round.dlls); !placed) {
+    return std::unexpected(placed.error());
+  }
+  const std::set<std::string> dependencies = dependency_names(package.manifest);
+  std::vector<std::string> built_with(dependencies.begin(), dependencies.end());
+  const auto last = state.built_with.find(profile_name);
+  const bool other = is_wrapped(package) &&
+                     (last == state.built_with.end() || last->second != built_with);
+  if (other) {
+    state.built_with[profile_name] = std::move(built_with);
+  }
+  const bool configured_anew =
+      job.open && state.built[profile_name] != state.configured[profile_name];
+  if (configured_anew) {
+    state.built[profile_name] = state.configured[profile_name];
+  }
+  if (configured_anew || other) {
+    if (auto written = write_state(job.dir / "state.json", state); !written) {
+      return std::unexpected(written.error());
+    }
+  }
+  if (auto copied = refresh_compile_commands(job.options, job.build_dir); !copied) {
+    return std::unexpected(copied.error());
+  }
+  return {};
 }
 
 Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
