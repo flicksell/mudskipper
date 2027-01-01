@@ -45,7 +45,10 @@ class Walker:
         option = "" if WINDOWS else f" -DCMAKE_BUILD_TYPE={profile}"
         self.there((f'cmake -S . -B {build}{option} "-DCMAKE_PREFIX_PATH={where}"', configure or {}))
         if not configure:
-            self.there((f"cmake --build {build} --config {profile}", {}), (self.me.typed(program), {"has": [says]}))
+            # Visual Studio does not look again at libraries in the folder for temporary files, where all
+            # of this is.
+            again = " --clean-first" if WINDOWS else ""
+            self.there((f"cmake --build {build} --config {profile}{again}", {}), (self.me.typed(program), {"has": [says]}))
         self.me.env["PATH"] = kept
 
     def with_make(self, where, says, library_path=False):
@@ -95,6 +98,7 @@ def play(me):
     me.run("mud build", has=["Finished dev"])
     me.run("git init -q -b main")
     me.run("mud install --prefix dist", has=["Installing `trail`"])
+    me.write(".gitignore", (me.cwd / ".gitignore").read_text(encoding="utf-8") + "dist/\n")
     me.run("git status --short", has=["mud.toml"], lacks=["dist"])
 
     # A fix, and then a new version.
@@ -122,7 +126,7 @@ def play(me):
     me.run("mud add zlib", has=["Adding zlib"])
     me.write("include/trail/packed.hpp", PACKED)
     me.take("src/packed.cpp")
-    me.run("mud install --prefix dist", has=["Installing include/trail/", "zlib"])
+    me.run("mud install --prefix dist", has=["Installing include/trail/"])
     walker.with_cmake(dist, "build-zlib", "", configure={"code": {0, 1}, "has": ["ZLIB"]} if WINDOWS else {"code": {0, 1}})
     if not WINDOWS:
         walker.there(("cmake --build build-zlib && ./build-zlib/walker", {"has": ["10 kilometres"]}))

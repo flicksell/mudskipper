@@ -2,6 +2,7 @@
 
 from person import WINDOWS
 
+OPTION = ('profiles = ["dev"] }', 'profiles = ["dev"], options = { TRACY_ENABLE = true } }')
 UNGUARDED = '#include <tracy/Tracy.hpp>\n'
 WORKSHOP = """if(TARGET Tracy::TracyClient)
   target_compile_definitions(bin_rocks PRIVATE ROCKS_WORKSHOP)
@@ -19,7 +20,9 @@ def play(me):
 
     # The profiler and the overlay, as the page says.
     me.run("mud add tracy --profile dev", has=["Adding tracy ", "in the dev profile only"])
-    me.run("mud run", has=["Building tracy", "with the profiler", "without an overlay", "isolated"])
+    me.run("mud run", has=["Building tracy", "without a profiler", "without an overlay", "isolated"])
+    me.edit("mud.toml", *OPTION)  # Tracy is there, and records nothing until it is turned on
+    me.run("mud run", has=["Building tracy", "with the profiler"])
     me.run("mud add imgui --profile dev", has=["Adding imgui ", "in the dev profile only"])
     me.run("mud run", has=["with the profiler", "with the overlay"])
     me.run("mud test", has=["100% tests passed"])
@@ -61,14 +64,21 @@ def play(me):
 
     # A library that is there already, and is wanted in dev builds only from now on.
     me.run("mud add fmt", has=["Adding fmt"])
-    me.run("mud add fmt --profile dev", has=["fmt", "dev"])
+    me.run("mud add fmt --profile dev", code=2, has=["write `profiles"])
+    version = next(line.split('"')[1] for line in (me.cwd / "mud.toml").read_text(encoding="utf-8").splitlines()
+                   if line.startswith("fmt"))
+    me.edit("mud.toml", f'fmt = "{version}"', f'fmt = {{ version = "{version}", profiles = ["dev"] }}')
     me.run("mud build --release", has=["Skipping `fmt`"])
     # And the other way round: the profiler in every build.
-    me.run("mud add tracy", has=["tracy"])
-    me.run("mud run --release", code=range(0, 2), has=["without an overlay"])
+    me.run("mud add tracy", has=["Keeping tracy", "in the dev profile only", "remove `profiles`"])
+    me.edit("mud.toml", 'profiles = ["dev"], options = { TRACY', 'options = { TRACY')
+    me.run("mud run --release", has=["without an overlay", "with the profiler"])
     me.run("mud remove fmt tracy", has=["Removing fmt", "Removing tracy"])
     me.run("mud run", has=["with the overlay", "without a profiler"], lacks=["the workshop edition"])
     me.run("mud add tracy --profile dev", has=["Adding tracy"])
+    manifest = (me.cwd / "mud.toml").read_text(encoding="utf-8")
+    me.write("mud.toml", "\n".join(line.replace(*OPTION) if line.startswith("tracy") else line
+                                   for line in manifest.split("\n")))
     me.run("mud run", has=["with the profiler"])
 
     # The game is given away, and a colleague gets one with the tools.
@@ -86,7 +96,8 @@ def play(me):
     me.run("mud install --prefix out/players2", has=["Installing bin/rocks"], lacks=["imgui."])
 
     # A test of the overlay, which a release build cannot have.
-    me.run("mud add doctest --dev --profile dev", code=range(0, 3))
+    me.run("mud add doctest --dev --profile dev", has=["Adding doctest"])
+    me.run("mud test", has=["100% tests passed"])
     me.ends_the_day(["tracy", "imgui"])
     me.run("mud build --release", has=["Finished release"], lacks=["Fetching", "Resolving"])
 
@@ -105,6 +116,9 @@ def play(me):
              '#else\n  std::puts("plain");\n#endif\n}\n')
     me.run("mud add sim -p viewer", has=["Adding sim"])
     me.run("mud add tracy --profile dev -p sim", has=["Adding tracy", "in the dev profile only"])
+    (me.cwd / "sim" / "mud.toml").write_text((me.cwd / "sim" / "mud.toml").read_text(encoding="utf-8")
+                                             .replace(*OPTION), encoding="utf-8", newline="\n")
+    me.say("\n(turns TRACY_ENABLE on in sim/mud.toml)")
     me.run("mud run -p viewer", has=["5", "profiled"])
     me.run("mud run -p viewer --release", has=["5", "plain", "Skipping `tracy`"])
     me.run("mud test", has=["100% tests passed"])
@@ -112,5 +126,12 @@ def play(me):
     me.run("mud status", has=["tracy"])
     # The tool is for the developers: it has the profiler in every build, and so has all of it.
     me.run("mud add tracy -p viewer", has=["Adding tracy"])
+    me.run("mud build", code=range(0, 3))  # the two ask for it in different ways
+    (me.cwd / "viewer" / "mud.toml").write_text(
+        (me.cwd / "viewer" / "mud.toml").read_text(encoding="utf-8").replace(
+            'tracy = "', 'tracy = { options = { TRACY_ENABLE = true }, version = "'), encoding="utf-8", newline="\n")
+    text = (me.cwd / "viewer" / "mud.toml").read_text(encoding="utf-8")
+    me.write("viewer/mud.toml", "\n".join(line + " }" if line.startswith("tracy") else line
+                                          for line in text.split("\n")))
     me.run("mud run -p viewer --release", has=["5", "profiled"], lacks=["Skipping `tracy`"])
     me.run("mud test --release", has=["100% tests passed"])

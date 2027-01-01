@@ -66,7 +66,7 @@ def play(me):
     me.write("tests/place.cpp", '#include "place.hpp"\n\nint main() { return program_folder().empty() ? 1 : 0; }\n')
     me.run("mud test", has=["100% tests passed"])
     me.run('mud install --prefix "for visitors"', has=["Installing bin/gallery", "Installing bin/count-pictures"],
-           lacks=["test_place", "libgallery"])
+           lacks=["test_place", "lib/cmake"])
     given_away(me, "for visitors", ("gallery", SHOWS), ("count-pictures", ["3 pictures"]))
 
     # Back to one file, into the same folder.

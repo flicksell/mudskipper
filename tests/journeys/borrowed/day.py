@@ -30,7 +30,7 @@ def more(me, text):
 
 def play(me):
     squeeze(me)
-    seal(me)
+    menu(me)
     digest(me)
     host(me)
     answer(me)
@@ -42,6 +42,8 @@ def squeeze(me):
     started(me, "squeeze")
     me.run("mud add zlib", has=["Adding zlib"])
     me.run("mud run", has=["Building zlib", "1000 bytes become", "isolated"], lacks=["isolated but"])
+    me.run("mud add zlib --from-machine", code=2, has=["run `mud remove zlib` first"])
+    me.run("mud remove zlib", has=["Removing zlib"])
     me.run("mud add zlib --from-machine", has=["Adding zlib from this machine", "`mud add zlib` has mud build"])
     if WINDOWS:
         me.run("mud run", code=1, has=["zlib", "this machine", "mud add zlib"])
@@ -61,36 +63,38 @@ def squeeze(me):
     me.run("mud status", has=["zlib", "mud store", "isolated"], lacks=["this machine"])
     me.run("mud tree", has=["zlib"])
     me.run("mud remove zlib", has=["Removing zlib"])
-    me.run("mud build", code=1, has=["zlib.h", "mud add zlib"])
-    me.run("mud add zlib@1.3.1 --from-machine", code=range(0, 3))
+    me.run("mud build", code=1)  # Linux and macOS have its header: only the link fails there
+    me.run("mud add zlib@1.3.1 --from-machine", code=2, has=["leave out `@1.3.1`"])
     me.cd("..")
 
 
-def seal(me):
-    """libsodium: nobody has it until it is installed."""
-    started(me, "seal")
-    install = {"linux": "sudo apt-get install -y -qq libsodium-dev", "macos": "brew install libsodium"}.get(SYSTEM)
-    remove = {"linux": "sudo apt-get remove -y -qq libsodium-dev", "macos": "brew uninstall libsodium"}.get(SYSTEM)
-    me.run("mud add libsodium --from-machine", has=["Adding libsodium from this machine"])
-    me.run("mud build", code=1, has=["libsodium", "this machine", "mud add libsodium"])
+def menu(me):
+    """tinyxml2: nobody has it until it is installed."""
+    started(me, "menu")
+    install = {"linux": "sudo apt-get install -y -qq libtinyxml2-dev", "macos": "brew install tinyxml2"}.get(SYSTEM)
+    remove = {"linux": "sudo apt-get remove -y -qq libtinyxml2-dev", "macos": "brew uninstall tinyxml2"}.get(SYSTEM)
+    me.run("mud add tinyxml2 --from-machine", has=["Adding tinyxml2 from this machine"])
+    me.run("mud build", code=1, has=["tinyxml2", "this machine", "mud add tinyxml2"])
     if install:
+        me.env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
         me.run(install)
-        me.run("mud run", has=["sealed: 324d", "isolated but for 1"])
-        me.run("mud status", has=["libsodium", "this machine:"])
+        me.run("mud run", has=["today: soup", "isolated but for 1"])
+        me.run("mud status", has=["tinyxml2", "this machine:"])
         # Named by its pkg-config module instead.
-        me.edit("mud.toml", "libsodium = { from-machine = true }", 'sodium = { from-machine = true, pkg-config = ["libsodium"] }')
-        me.run("mud run", has=["sealed: 324d", "isolated but for 1"])
-        me.run("mud status", has=["sodium", "this machine:"])
+        me.edit("mud.toml", "tinyxml2 = { from-machine = true }",
+                'xml = { from-machine = true, pkg-config = ["tinyxml2"] }')
+        me.run("mud run", has=["today: soup", "isolated but for 1"])
+        me.run("mud status", has=["xml", "this machine:"])
         # A colleague's machine, which has not got it.
         me.run(remove)
-        me.run("mud run", code=1, has=["sodium", "this machine"])
+        me.run("mud run", code=1, has=["xml", "this machine"])
         me.run("mud clean")
-        me.run("mud run", code=1, has=["sodium", "this machine"])
-        me.run("mud remove sodium", has=["Removing sodium"])
-    me.run("mud add libsodium", has=["Adding libsodium"])
-    me.run("mud run", has=["sealed: 324d", "isolated"], lacks=["isolated but"])
-    me.run("mud test", code=range(0, 3))
-    me.ends_the_day(["libsodium"], tests=False)
+        me.run("mud run", code=1, has=["xml", "this machine"])
+        me.run("mud remove xml", has=["Removing xml"])
+    me.run("mud add tinyxml2", has=["Adding tinyxml2"])
+    me.run("mud run", has=["today: soup", "isolated"], lacks=["isolated but"])
+    me.run("mud test", has=["no tests"])
+    me.ends_the_day(["tinyxml2"], tests=False)
     me.cd("..")
 
 
@@ -113,9 +117,10 @@ def digest(me):
     if WINDOWS:
         me.run("mud run", has=["curl Schannel"])
     else:
-        me.run("mud run", code=1, has=["curl", "openssl", "from this machine"])
+        me.run("mud run", code=2, has=["`curl` needs `openssl`", "from this machine"])
         if SYSTEM == "linux":
             me.run("sudo apt-get install -y -qq libcurl4-openssl-dev")
+        me.run("mud remove curl", has=["Removing curl"])
         me.run("mud add curl --from-machine", has=["Adding curl from this machine"])
         me.run("mud run", has=["curl ", "isolated but for 2"])
     me.run("mud remove curl", has=["Removing curl"])
@@ -175,7 +180,7 @@ def answer(me):
     me.run("mud run", has=["python says 42", "isolated but for 1"])
     me.run("mud status", has=["python", "this machine:"])
     me.edit("mud.toml", 'components = ["Development"]', 'components = ["Development"], targets = ["Python3::Pyhton"]')
-    me.run("mud build", code=1, has=["Python3::Pyhton", "Python3::Python"])
+    me.run("mud build", code=1, has=["has no target `Python3::Pyhton`", "Python3::Python"])
     me.edit("mud.toml", "Pyhton", "Python")
     me.run("mud run", has=["python says 42"])
     me.edit("mud.toml", '"Python3"', '"Pithon3"')
@@ -184,18 +189,25 @@ def answer(me):
 
 
 def stamp(me):
-    """A `build.cmake` that looks for a program."""
+    """A `build.cmake` that looks for a program: an ordinary tool, then with the machine opened to it."""
     started(me, "stamp")
     me.write("build.cmake", (me.files / "stamp/build.cmake").read_text(encoding="utf-8"))
-    me.run("mud build", code=1, has=["STAMP_GIT_PROGRAM", "variables-from-machine"])
+    me.run("mud run", has=["built with git version", "isolated"])
     more(me, '\n[cmake]\nvariables-from-machine = ["STAMP_GIT_PROGRAM"]\n')
     me.run("mud run", has=["built with git version"])
     me.edit("mud.toml", 'variables-from-machine = ["STAMP_GIT_PROGRAM"]', 'from-machine = ["*"]')
-    me.run("mud run", has=["built with git version", "not isolated"])
+    me.run("mud run", has=["built with git version", "no library from this machine"])
     me.run("mud add fmt", has=["Adding fmt"])
-    me.run("mud run", has=["Building fmt", "built with git version", "not isolated"])
+    me.run("mud run", has=["Building fmt", "built with git version"])
     me.run("mud status", has=["fmt", "mud store"])
     me.run("mud run --release", has=["built with git version"])
-    me.edit("mud.toml", '\n[cmake]\nfrom-machine = ["*"]\n', "")
-    me.run("mud run", code=1, has=["STAMP_GIT_PROGRAM"])
+    if SYSTEM != "windows":  # and a library that it finds there
+        me.write("build.cmake", (me.cwd / "build.cmake").read_text(encoding="utf-8")
+                 + "find_package(ZLIB REQUIRED)\ntarget_link_libraries(bin_stamp PRIVATE ZLIB::ZLIB)\n")
+        me.run("mud run", has=["built with git version", "not isolated"])
+        me.run("mud status", has=["zlib", "this machine"])
+        me.edit("mud.toml", 'from-machine = ["*"]', 'from-machine = []')
+        me.run("mud run", code=1, has=["ZLIB", "mud add zlib"])
+        me.run("mud add zlib", has=["Adding zlib"])
+        me.run("mud run", has=["built with git version", "isolated"], lacks=["not isolated"])
     me.cd("..")

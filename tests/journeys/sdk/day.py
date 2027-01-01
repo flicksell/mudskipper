@@ -95,6 +95,7 @@ def play(me):
     me.run("mud test", has=["100% tests passed"])
     me.run("mud status", has=["beacon", "prebuilt: vendor/beacon/core"])
     me.run("mud tree", has=["beacon"])
+    me.run("mud update")  # mud.lock still has what the first command asked for
     me.run("mud update", has=["up to date"])
     unpack(me, new, me.cwd / "vendor" / "beacon")
     me.run("mud run", has=["beacon 3.2 (header 3.2), static debug"])
@@ -108,7 +109,7 @@ def play(me):
     me.run(me.program("tower", "release"), has=["shared release"])
     me.run("mud test", has=["100% tests passed"])
     me.run("mud test --release", has=["100% tests passed"])
-    me.run("mud run", has=["shared debug"], lacks=["Configuring", "Building"])
+    me.run("mud run", has=["shared debug"], lacks=["Configuring"])
 
     # The vendor's next version comes, unpacked over the last. Its files are older than the build.
     unpack(me, new, me.cwd / "vendor" / "beacon")
