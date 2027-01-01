@@ -75,7 +75,8 @@ std::string link_pc_words(const std::vector<std::string>& links) {
     if (link == "Threads" || link == "OpenMP") {
       out += link == "Threads" ? " -pthread" : " -fopenmp";
     } else if (link.starts_with(framework_flag)) {
-      out += ' ' + link;
+      // One word: a project that links what pkg-config says gives CMake a list (wrapped.md).
+      out += " -Wl,-framework," + link.substr(framework_flag.size());
     } else {
       out += " -l" + (link == "OpenGL" ? std::string("GL") : link);
     }

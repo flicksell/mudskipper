@@ -440,7 +440,7 @@ links = ["-framework CoreFoundation"]
         if WINDOWS:
             self.assertIn("-lws2_32", libs)
         elif sys.platform == "darwin":
-            self.assertIn("-framework CoreFoundation", libs)
+            self.assertIn("-Wl,-framework,CoreFoundation", libs)
         self.away(project, self.home)
         built = self.cmake("app", self.consumer(), f"-DCMAKE_PREFIX_PATH={self.out.as_posix()}")
         self.assertEqual(self.start(built / ("app" + EXE)), "good day 42\n")

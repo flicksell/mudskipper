@@ -395,6 +395,7 @@ function(_mud_install_library)
   # A library without a shared form is linked with all it needs; one that is shared has that
   # inside, and its headers may need the others'.
   list(JOIN modules ", " modules)
+  list(TRANSFORM libs REPLACE "^-framework " "-Wl,-framework,") # one word (wrapped.md)
   list(JOIN libs " " libs)
   set(own "")
   if(NOT _mud_header_only)

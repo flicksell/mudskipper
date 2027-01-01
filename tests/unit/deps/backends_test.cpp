@@ -199,7 +199,7 @@ TEST_CASE("backends: links of a sources recipe name frameworks and packages of t
   CHECK(text.find("target_link_libraries(viewer PUBLIC z OpenGL::GL \"-framework Cocoa\" "
                   "Threads::Threads)\n") != std::string::npos);
   CHECK(text.find("find_dependency(OpenGL)\\nfind_dependency(Threads)\\n") != std::string::npos);
-  CHECK(text.find("Libs.private: -lz -lGL -framework Cocoa -pthread\\n") != std::string::npos);
+  CHECK(text.find("Libs.private: -lz -lGL -Wl,-framework,Cocoa -pthread\\n") != std::string::npos);
 }
 
 TEST_CASE("backends: a sources recipe with deps looks them up and links their targets") {
