@@ -585,8 +585,13 @@ private:
           for (const BuildItem& item : group.defines) {
             const std::string name = item.text.substr(0, item.text.find('='));
             const BuildItem* first = origin(items, item.text);
-            // What comes with a library from outside comes with it again.
-            if (first->inherited() || name.ends_with("_EXPORTS") || name == "_CRT_SECURE_NO_WARNINGS") continue;
+            // What comes with a library from outside comes with it again. What a library of the
+            // project gives to its users alone shows with those only.
+            if (first->inherited()) {
+              give_to_users(item.text);
+              continue;
+            }
+            if ( name.ends_with("_EXPORTS") || name == "_CRT_SECURE_NO_WARNINGS") continue;
             // CMake's own for every build, which the new one has as well.
             if (first->from.empty() && (name == "WIN32" || name == "_WINDOWS" || name == "NDEBUG")) continue;
             add_once(all, item.text);
@@ -634,6 +639,19 @@ private:
           }
         }
       }
+    }
+  }
+
+  // Puts the definition into [lib] when a command gives it to the users of the project's library.
+  void give_to_users(const std::string& define) {
+    for (const ScriptCommand& command : in_.commands) {
+      if (command.name != "target_compile_definitions" || command.args.empty() || library() == nullptr ||
+          part_of(command.args[0]) != library() || !is_public(&command, define) ||
+          std::ranges::find(command.args, define) == command.args.end() || !define_problem(define).empty()) {
+        continue;
+      }
+      for (const std::string& table : tables_for(command.systems)) add_once(library()->tables[table].defines, define);
+      return;
     }
   }
 
@@ -745,7 +763,8 @@ private:
     for (const ScriptCommand& command : in_.commands) {
       if (command.name != "set" || command.args.size() != 2 || is_vendored(command.file)) continue;
       const std::string& value = command.args[1];
-      if (command.args[0] == "CMAKE_MSVC_RUNTIME_LIBRARY") {
+      if (command.args[0] == "CMAKE_MSVC_RUNTIME_LIBRARY" &&
+          command.systems.holds("windows") != Systems::Holds::no) {
         static_runtime_ = static_runtime_ || (value.starts_with("MultiThreaded") && !value.ends_with("DLL"));
       }
       if (!names.contains(command.args[0]) || value.find('$') != std::string::npos ||
@@ -1075,6 +1094,12 @@ private:
       std::string properties;
       for (const auto& [property, value] : test.properties) {
         if (value == "<build>" && property == "WORKING_DIRECTORY") continue;
+        if (property.starts_with("ENVIRONMENT") && value.find("PATH=") != std::string::npos) {
+          add(tests, "# " + name + " changes the PATH of its program" +
+                         (test.from.file.empty() ? "" : ", near " + test.from.file + ":" + std::to_string(test.from.line)) +
+                         ". mud puts the DLLs of libraries beside programs.\n");
+          continue;
+        }
         properties += " " + property + " " + list_value(value);
       }
       if (!properties.empty()) {
@@ -1300,6 +1325,10 @@ private:
   void write_rest() {
     for (const ScriptCommand& command : in_.commands) {
       if (is_vendored(command.file) || done_.contains(&command)) continue;
+      // Behind an option that is off: it runs on no system.
+      if (std::ranges::all_of(command.systems.on, [](Systems::Holds holds) { return holds == Systems::Holds::no; })) {
+        continue;
+      }
       const std::string& name = command.name;
       const std::string kind = command.args.empty() ? std::string() : command.args[0];
       const std::string note =
@@ -1325,7 +1354,7 @@ private:
                           !compiled_.contains(named_file(argument, command.file, in_.files));
                  })) {
         add(others, commented(note + command.text));
-      } else if ((name == "add_subdirectory" || name == "include") &&
+      } else if ((name == "add_subdirectory" || (name == "include" && kind.find_first_of("./") != std::string::npos)) &&
                  command.systems.holds(in_.system) == Systems::Holds::no && !command.systems.tables().empty()) {
         add(others, commented(note + command.text));
       } else if (name == "configure_file") {

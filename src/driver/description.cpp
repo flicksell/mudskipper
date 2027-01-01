@@ -292,6 +292,10 @@ private:
         if (!is_idle_flag(word)) group.flags.push_back({plain(word), from});
       }
     }
+    if (group.standard == "latest") { // of Visual C++; the project said which it wants
+      const auto asked = given.find("languageStandard");
+      if (asked != given.end()) group.standard = text_at(*asked, "standard");
+    }
     if (group.standard.empty()) {
       const auto known = default_standard_.find(group.language);
       if (known != default_standard_.end()) group.standard = known->second;
@@ -387,6 +391,11 @@ private:
           // Where to search says nothing of what is found there.
           if (word.starts_with("-L") || word.starts_with("-F") || word.starts_with("-I") ||
               word.starts_with("-isystem") || word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
+            continue;
+          }
+          // Visual C++'s linker is given the compiler's flags as well, and passes over them.
+          if (word.starts_with("/D") || word.starts_with("-D") || word.starts_with("/MD") ||
+              word.starts_with("-MD") || word.starts_with("/MT") || word.starts_with("-MT")) {
             continue;
           }
           if (role == "libraries" && !(word.starts_with("-") && !word.starts_with("-l") &&

@@ -260,6 +260,23 @@ class Pure(MudTestCase):
         self.same(project)
         self.assertOk(self.mud("run", "--pure", cwd=project))
 
+    def test_an_archive_that_only_the_tests_use(self):
+        url, sha256 = self.lib_archive("basic-leaf")
+        project = self.make_project("archive", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(archive CXX)\nenable_testing()\n"
+                              "find_package(basic-leaf)\nif(NOT basic-leaf_FOUND)\n  include(FetchContent)\n"
+                              f"  FetchContent_Declare(basic-leaf URL {url} URL_HASH SHA256={sha256})\n"
+                              "  FetchContent_MakeAvailable(basic-leaf)\nendif()\n"
+                              "add_executable(archive main.cpp)\nadd_executable(check check.cpp)\n"
+                              "target_link_libraries(check PRIVATE basic-leaf::basic-leaf)\nadd_test(NAME check COMMAND check)\n",
+            "main.cpp": "int main() {}\n",
+            "check.cpp": '#include "basic_leaf.hpp"\nint main() { return basic_leaf_value() - 42; }\n'})
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        manifest = (project / "mud.pure.toml").read_text(encoding="utf-8")
+        self.assertIn(f'[dev-dependencies]\nbasic-leaf = {{ url = "{url}", sha256 = "{sha256}" }}\n', manifest)
+        self.same(project)
+        self.assertOk(self.mud("test", "--pure", cwd=project))
+
     # --- What is refused ----------------------------------------------------------------------
 
     def fails(self, project, text, *args):

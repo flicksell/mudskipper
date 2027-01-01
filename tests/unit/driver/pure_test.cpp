@@ -148,6 +148,7 @@ TEST_CASE("pure: flags, standards and versions") {
   CHECK(mud::standard_of("-std:c++20", extensions) == "20");
   CHECK_FALSE(extensions);
   CHECK(mud::standard_of("-std=c11", extensions) == "11");
+  CHECK(mud::standard_of("-std:clatest", extensions) == "latest");
   CHECK(mud::standard_of("-fno-rtti", extensions).empty());
   for (const char* flag : {"-Wall", "-Werror=foo", "-O3", "-g", "/W4", "/Od", "-fPIC", "-arch arm64", "/utf-8",
                            "-Wl,-rpath,/x", "-mmacosx-version-min=12"}) {
@@ -513,6 +514,20 @@ TEST_CASE("pure: settings of all targets, of one and of one file") {
   CHECK(has(files.script, "  set_property(SOURCE \"${MUD_PROJECT_DIR}/b_fast.cpp\"\n    APPEND PROPERTY COMPILE_OPTIONS \"-mavx2\")"));
   CHECK(has(files.script, "set_target_properties(bin_b PROPERTIES CXX_STANDARD 14)"));
   CHECK(has(files.script, "# src/time.h would take the place of the system's <time.h>"));
+}
+
+TEST_CASE("pure: a library of headers alone") {
+  Draft draft("target_compile_definitions(tiny INTERFACE TINY_HEADER_ONLY)\n", {"include/tiny.h", "one.cpp"});
+  mud::BuildTarget tiny = target("tiny", Kind::interface, {}, {});
+  tiny.groups.clear();
+  tiny.interface_includes = {"include"};
+  draft.build.targets = {tiny, target("one", Kind::program, {"one.cpp"}, group("CXX", "17"))};
+  draft.build.targets[1].uses = {"tiny-id"};
+  draft.build.targets[1].groups[0].defines = {item("TINY_HEADER_ONLY", 9, "target_link_libraries")};
+  draft.build.targets[1].groups[0].includes = {item("include", 9, "target_link_libraries")};
+  const mud::PureFiles files = draft.write();
+  CHECK(has(files.manifest, "[lib]\nsources = []\ninclude = [\"include\"]\ndefines = [\"TINY_HEADER_ONLY\"]\n\n[[bin]]"));
+  CHECK(files.script.empty());
 }
 
 TEST_CASE("pure: names that mud.toml does not take, and programs of the same name") {

@@ -119,6 +119,12 @@ public:
         add_declared(request);
       }
     }
+    // A find_package() that mud answers with a declared library stands in for the declaration.
+    if (const auto lockfile = load_project_lockfile(build_.root)) {
+      for (const LockedPackage& locked : lockfile->packages) {
+        if (locked.declared) add_locked(locked);
+      }
+    }
     const std::vector<StoreLibrary> store = store_libraries(build_.root, build_.build_dir);
     std::error_code error;
     for (const UsedPackage& used :
@@ -214,6 +220,20 @@ private:
     }
     if (!request.subdir.empty()) entry += ", subdir = " + toml_text(request.subdir);
     out.push_back({name, entry + " }", only_tests(name, request.name)});
+  }
+
+  void add_locked(const LockedPackage& locked) {
+    if (locked.source.kind == Pin::Kind::path || !take(locked.name)) return;
+    const bool git = locked.source.kind == Pin::Kind::git;
+    std::string entry = "{ " + std::string(git ? "git" : "url") + " = " + toml_text(locked.source.url);
+    if (git) {
+      const bool named = !locked.source.ref_kind.empty();
+      entry += ", " + (named ? locked.source.ref_kind : std::string("rev")) + " = " +
+               toml_text(named ? locked.source.ref : locked.source.commit);
+    } else {
+      entry += ", sha256 = " + toml_text(locked.source.sha256);
+    }
+    out.push_back({locked.name, entry + " }", only_tests(locked.name, locked.name)});
   }
 
   void add_used(const UsedPackage& used) {
