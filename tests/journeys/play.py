@@ -8,7 +8,8 @@ the person writes. The journeys share one per-user folder, empty at the start, a
 Each command is held to what the documents promise; a command that ends or answers otherwise is a
 problem, and with one the run fails. The transcripts are for reading: they show what no check asks.
 
-On Linux two of the journeys install packages with `sudo apt-get`, as the documents say. Python 3.9
+On Linux some of the journeys install packages with `sudo apt-get`, as the documents say, and on macOS
+one does with Homebrew. Python 3.9
 or newer, standard library only."""
 
 import argparse
@@ -27,7 +28,7 @@ sys.path.insert(0, str(HERE))
 from person import SYSTEM, Person  # noqa: E402
 
 ALL = ["tool", "server", "client", "game", "panel", "library", "database", "numbers", "text", "pair", "plugin",
-       "existing"]
+       "existing", "overlay", "borrowed", "sdk", "publish", "deliver"]
 
 
 def day(journey):

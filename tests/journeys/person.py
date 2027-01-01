@@ -184,6 +184,24 @@ class Person:
         """A program that was built, as it is typed."""
         return f".\\.mud\\build\\{profile}\\bin\\{name}.exe" if WINDOWS else f".mud/build/{profile}/bin/{name}"
 
+    def typed(self, path):
+        """A program at `path`, given with `/` and without `.exe`, as it is typed."""
+        return ".\\" + path.replace("/", "\\") + ".exe" if WINDOWS else path
+
+    def holds(self, name, has=(), lacks=()):
+        """Looks into a program for texts that have to be in it, or must not."""
+        path = self.cwd / name
+        if not path.is_file():
+            return self.problem(name, "is not there")
+        content = path.read_bytes()
+        self.say(f"\n(looks for {[*has, *lacks]} in {name})")
+        for part in has:
+            if part.encode() not in content:
+                self.problem(name, f"does not hold `{part}`")
+        for part in lacks:
+            if part.encode() in content:
+                self.problem(name, f"holds `{part}`")
+
     def breaks(self, name, old, new, has):
         """A slip in the code, the error that is read, and the repair."""
         self.edit(name, old, new)
@@ -191,7 +209,7 @@ class Person:
         self.edit(name, new, old)
         self.run("mud build", has=["Finished dev"])
 
-    def ends_the_day(self, packages, brought=()):
+    def ends_the_day(self, packages, brought=(), tests=True):
         """What is done before a commit: a look at the libraries, `brought` being those that others
         bring, and a build from nothing."""
         self.run("mud update", has=["Updating nothing: mud.lock is up to date"])
@@ -199,7 +217,8 @@ class Person:
         self.run("mud tree", has=[*packages, *brought])
         self.run("mud clean")
         self.run("mud build", has=["Finished dev"], lacks=["Fetching", "Resolving"])
-        self.run("mud test", has=["100% tests passed"], lacks=["Configuring", "Building"])
+        if tests:
+            self.run("mud test", has=["100% tests passed"], lacks=["Configuring", "Building"])
 
     # ------------------------------------------------------------ what is written down
 
