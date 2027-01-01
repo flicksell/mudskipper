@@ -399,6 +399,8 @@ private:
               word.starts_with("-isystem") || word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
             continue;
           }
+          // Of CMAKE_C_FLAGS, which CMake passes to the linker too. It says nothing there.
+          if (word.starts_with("-fvisibility")) continue;
           // Visual C++'s linker is given the compiler's flags as well, and passes over them.
           if (word.starts_with("/D") || word.starts_with("-D") || word.starts_with("/MD") ||
               word.starts_with("-MD") || word.starts_with("/MT") || word.starts_with("-MT")) {
@@ -534,7 +536,10 @@ private:
     for (auto& [name, value] : test.properties) value = plain(value);
     if (test.discovered) return;
     if (test.args.empty()) return;
-    const std::string program = fs::path(test.args.front()).lexically_normal().generic_string();
+    // `./x` is looked for in the build folder of the add_test(); a bare `x` on the PATH.
+    fs::path given(test.args.front());
+    if (given.is_relative() && given.has_parent_path()) given = fs::path(test.folder) / given;
+    const std::string program = given.lexically_normal().generic_string();
     for (std::string& argument : test.args) argument = plain(argument);
     const auto built = build_.relative(program);
     if (!built) return;
@@ -578,6 +583,7 @@ void read_tests_of(const fs::path& file, int depth, std::vector<BuildTest>& test
     } else if (command->name == "add_test") {
       BuildTest test;
       test.name = args[0];
+      test.folder = file.parent_path().generic_string();
       test.args.assign(args.begin() + 1, args.end());
       constexpr std::string_view later = "_NOT_BUILT";
       if (test.name.ends_with(later)) {

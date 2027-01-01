@@ -239,6 +239,26 @@ class Pure(MudTestCase):
         self.assertOk(self.mud("test", "--pure", cwd=project))
         self.same(project)  # with what the build made there
 
+    def test_a_test_that_is_called_by_its_path_in_the_build_folder(self):
+        """`COMMAND ./sums` is the program that add_executable(sums) makes there."""
+        project = self.make_project("sums", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(sums LANGUAGES CXX)\nenable_testing()\n"
+                              + ("" if WINDOWS else "set(CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS} -fvisibility=hidden\")\n")
+                              + "add_library(add STATIC add.cpp)\nadd_subdirectory(tests)\n",
+            "add.cpp": "int add(int a, int b) { return a + b; }\n",
+            "tests/CMakeLists.txt": "add_executable(sums sums.cpp)\ntarget_link_libraries(sums PRIVATE add)\n"
+                                    "add_test(NAME sums COMMAND ./sums)\n",
+            "tests/sums.cpp": "int add(int, int);\nint main() { return add(1, 2) - 3; }\n"})
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        manifest = (project / "mud.pure.toml").read_text(encoding="utf-8")
+        self.assertIn('[[test]]\nname = "sums"\nmain = "tests/sums.cpp"\n', manifest)
+        self.assertNotIn("[[bin]]", manifest)
+        # A flag of the compiler that CMake also gives the linker, where it says nothing.
+        self.assertFalse((project / "build.pure.cmake").exists() and
+                         "target_link_options" in (project / "build.pure.cmake").read_text(encoding="utf-8"))
+        self.same(project)
+        self.assertOk(self.mud("test", "--pure", cwd=project))
+
     def test_a_header_made_at_the_top_of_the_build_folder_is_one(self):
         """Ninja's file names it twice, the second time with the path of the folder."""
         project = self.make_project("planets", {

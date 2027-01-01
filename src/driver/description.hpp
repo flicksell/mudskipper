@@ -82,6 +82,7 @@ struct BuildTest {
   std::vector<std::string> args; // with another program, that one first
   std::map<std::string, std::string> properties; // those a project sets
   bool discovered = false;       // found in the program once it is built (gtest_discover_tests)
+  std::string folder;            // where CTest looks for a program that is named as `./x`
   CMakePlace from = {};
 };
 
