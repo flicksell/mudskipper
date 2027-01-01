@@ -1844,26 +1844,22 @@ std::string other_system_help(std::string_view output) {
   return {};
 }
 
-// The target whose source did not compile in `step`, by the object file that its first line names, with
-// its package. No target when the line names none.
+// The target that `step`, one of Ninja's, compiles a source of, by the folder of its objects, with its
+// package. No target when its first line names none.
 struct CompiledIn {
   PackageFolder package = {};
   const Target* target = nullptr;
 };
 CompiledIn compiled_in(const std::string& step, const Project& project, const fs::path& project_root) {
-  const std::string line = " " + step.substr(0, step.find('\n'));
+  const std::string line = step.substr(0, step.find('\n'));
   for (const PackageFolder& one : package_folders(project, project_root)) {
-    const std::string inside = one.folder.lexically_relative(project_root).generic_string();
-    const std::string start = " " + (inside.empty() || inside == "." ? std::string() : inside + "/");
-    std::vector<const Target*> targets;
-    if (one.package->library) targets.push_back(&*one.package->library);
+    const auto is_it = [&](const Target& target) {
+      return line.find("CMakeFiles/" + target.cmake_name + ".dir/") != std::string::npos;
+    };
+    if (one.package->library && is_it(*one.package->library)) return {one, &*one.package->library};
     for (const auto* list : {&one.package->executables, &one.package->tests}) {
-      for (const Target& target : *list) targets.push_back(&target);
-    }
-    for (const Target* target : targets) {
-      for (const std::string& source : target->sources) {
-        if (line.find(start + source + ".o") != std::string::npos) return {one, target};
-      }
+      const auto found = std::ranges::find_if(*list, is_it);
+      if (found != list->end()) return {one, &*found};
     }
   }
   return {};
