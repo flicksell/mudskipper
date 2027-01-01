@@ -3714,6 +3714,14 @@ Result<bool> leave_declared(BuildJob& job, const std::string& why, bool say = tr
 // The next two of build_package().
 void start_declared(BuildJob& job);
 Result<void> build_rounds(BuildJob& job);
+// The configure of a round. One that gives true, or no graph, has ended it: there is another one.
+Result<bool> configure_project(BuildJob& job);
+Result<void> prepare_libraries(BuildJob& job);
+Result<std::optional<Graph>> build_libraries(BuildJob& job);
+Result<void> record_libraries(BuildJob& job, const Graph& graph);
+Result<bool> configure_with(BuildJob& job, const Graph& graph);
+Result<bool> follow_configure(BuildJob& job, const Graph& graph);
+void warn_of_libraries(BuildJob& job, const Graph& graph);
 // The last ones of build_package().
 Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end);
 void say_taken(BuildJob& job, BuildEnd& end);
@@ -3733,6 +3741,10 @@ Result<void> finish_build(BuildJob& job, BuildEnd& end);
 //  5. start_declared: what is known of the libraries the project declares with FetchContent.
 //  6. build_rounds: configures when something has changed, and builds; again for as long as that
 //     shows something that the libraries or the configure have to be made anew for.
+//     Its configure is configure_project: prepare_libraries (what is said before, and mud.toml as
+//     it reads for the target), build_libraries, record_libraries, configure_with (regenerate(),
+//     and what it left unanswered), follow_configure (what the project turned out to be built for),
+//     warn_of_libraries.
 //  7. keep_made_declarations: takes the declarations that are gone out of mud.lock.
 //  8. say_taken, say_unbuilt, say_from_machine: whether the project took the libraries mud.toml
 //     gives it, and what it took from this machine.
@@ -4061,185 +4073,10 @@ Result<void> build_rounds(BuildJob& job) {
   std::error_code ignored;
   for (;;) {
     if (!job.current) {
-      if (!job.have_compiler) {
-        auto found =
-            project_compiler_for(true, options, package.manifest, state, tools, &job.host);
-        if (!found) {
-          return std::unexpected(found.error());
-        }
-        job.compiler = std::move(*found);
-        job.have_compiler = true;
-      }
-      if (!job.written_declarations) {
-        job.written_declarations = written_declarations_of(options.project_root);
-        // And those of the profile's last configure, which no file may spell out (CPM.cmake's):
-        // without them it would be told of none, stop at each, and run a second time.
-        if (has_requests(hook_dir)) {
-          if (auto requests = read_requests(hook_dir)) {
-            std::erase_if(*requests, [](const Request& request) {
-              return request.kind != Request::Kind::fetch_content || request.url.empty();
-            });
-            for (Declaration& made : declarations_of(options.project_root, *requests)) {
-              job.written_declarations->push_back(std::move(made));
-            }
-          }
-        }
-      }
-      // Why libraries that nobody touched are built again.
-      const int built_with = state.store_abi.try_emplace(profile_name, 13).first->second;
-      if (built_with != mud_abi && !state.prefixes[profile_name].empty()) {
-        status("Using", std::string(names::tool) + " " MUD_VERSION
-                        ", which builds libraries in another way than the version before: "
-                        "each is built once more, unless it has been already");
-      }
-      state.store_abi[profile_name] = mud_abi;
-      if (const std::string name = toolchain_text(job.compiler);
-          !job.toolchain_said && !state.toolchain_name.empty() && state.toolchain_name != name) {
-        status("Using", name + " in place of " + state.toolchain_name);
-        job.toolchain_said = true;
-      }
-      if (job.compiler.target && system_of(*job.compiler.target) != target_system()) {
-        // mud.toml's settings by system are the target's.
-        set_target_system(system_of(*job.compiler.target));
-        auto again = load(options);
-        if (!again) {
-          return std::unexpected(again.error());
-        }
-        job.project = std::move(*again);
-      }
-      const bool plain_fetch = state.plain_fetch.contains(profile_name);
-      const auto runs = state.host_programs.find(profile_name);
-      auto graph = ensure_dependencies(
-          package.manifest,
-          DepsRequest{options.project_root, options.profile, options.jobs, job.declared,
-                      plain_fetch ? std::vector<Declaration>{} : *job.written_declarations, job.runtime,
-                      follows_macos_target(job.compiler) ? job.macos_target : MacosTarget{},
-                      package.manifest.debug_dependencies, job.in_tree, job.open,
-                      job.host ? &*job.host : nullptr, &job.host_manifest,
-                      runs == state.host_programs.end()
-                          ? std::set<std::string>()
-                          : std::set<std::string>(runs->second.begin(), runs->second.end()),
-                      !options.host_programs.empty(), lockfile_of(options)},
-          job.compiler, tools);
-      if (!graph) {
-        // The project may be edited to ask for another target, because of this very failure, and
-        // only a configure tells: the next build starts from the default, not from this one.
-        if (state.macos_target.erase(profile_name) > 0) {
-          state.configured.erase(profile_name);
-          state.hash.clear();
-          if (auto written = write_state(job.dir / "state.json", state); !written) {
-            return std::unexpected(written.error());
-          }
-        }
-        if (!job.declared.empty()) {
-          auto left = leave_declared(job, graph.error().message);
-          if (!left) {
-            return std::unexpected(left.error());
-          }
-          if (*left) {
-            continue;
-          }
-        }
-        return std::unexpected(graph.error());
-      }
-      job.failure.packages = store_packages(*graph);
-      if (auto checked = check_member_names(job.project, *graph); !checked) {
-        return std::unexpected(checked.error());
-      }
-      job.source_dirs = source_folders(*graph);
-      job.hash = input_hash(options, job.project, tools);
-      state.paths = path_sources(*graph);
-      state.machine = graph->machine;
-      state.toolchain = toolchain_files(job.compiler);
-      if (job.host) {
-        state.toolchain.merge(toolchain_files(*job.host)); // of the programs that run here
-      }
-      state.toolchain_name = toolchain_text(job.compiler);
-      record_toolchain(state, options, package.manifest, job.compiler, job.host.has_value(),
-                       home_dir().value_or(fs::path()));
-      state.msvc_environment.erase(profile_name);
-      if (!job.compiler.environment_id.empty()) {
-        state.msvc_environment[profile_name] = job.compiler.environment_id;
-      }
-      std::vector<Request> pending;
-      Unanswered unanswered;
-      // What the last configure printed, which stays there when this one does not come to run.
-      const fs::path printed = configure_output_file(hook_dir);
-      const auto before = fs::last_write_time(printed, ignored);
-      auto done = regenerate(options, job.project, tools, job.compiler, *graph, job.hash, state,
-                             unanswered,
-                             job.shown_for_ninja);
-      if (!done) {
-        if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
-          job.failure.output = read_file(printed).value_or("");
-        }
-        if (!job.suspected.empty()) { // it fails without them too: they are tried again next time
-          state = read_state(job.dir / "state.json");
-          state.plain_fetch.erase(profile_name);
-          if (auto written = write_state(job.dir / "state.json", state); !written) {
-            return std::unexpected(written.error());
-          }
-        }
-        return std::unexpected(done.error());
-      }
-      state = read_state(job.dir / "state.json");
-      if (!unanswered.plain_fetch.empty()) {
-        auto left = leave_declared(job, unanswered.plain_fetch, false);
-        if (!left) {
-          return std::unexpected(left.error());
-        }
-        job.suspected = *left ? unanswered.plain_fetch : std::string();
+      if (auto again = configure_project(job); !again) {
+        return std::unexpected(again.error());
+      } else if (*again) {
         continue;
-      }
-      if (!job.suspected.empty() && !unanswered.any()) {
-        say_left(std::exchange(job.suspected, {}));
-      }
-      if (unanswered.any()) {
-        if (auto taken = take_declarations(job, unanswered.pending, unanswered.populate); !taken) {
-          auto left = leave_declared(job, "the configure did not take one");
-          if (left && *left) {
-            continue;
-          }
-          return std::unexpected(taken.error());
-        }
-        job.in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
-        continue;
-      }
-      auto followed = follow_project(job);
-      if (!followed) {
-        return std::unexpected(followed.error());
-      }
-      if (*followed) {
-        continue;
-      }
-      if (job.open && package.manifest.toolchain && !job.compiler.target &&
-          !state.asks_target.contains(profile_name) && is_cross_build(build_dir) &&
-          !own_programs_run(tools, build_dir, {}).empty()) {
-        State asking = state;
-        asking.asks_target.insert(profile_name);
-        // One that mud cannot read stays CMake's alone, as before.
-        if (auto found = project_compiler_for(true, options, package.manifest, asking, tools,
-                                              &job.host);
-            found && found->target) {
-          job.compiler = std::move(*found);
-          state = std::move(asking);
-          if (auto written = write_state(job.dir / "state.json", state); !written) {
-            return std::unexpected(written.error());
-          }
-          continue;
-        }
-      }
-      if (job.host && take_host_programs(state, profile_name, *graph, tools, build_dir)) {
-        continue;
-      }
-      for (const std::string& message : graph->warnings) {
-        warning(message);
-      }
-      if (job.project.workspace && !job.project.workspace->ignored_lockfiles.empty()) {
-        warning(listed(job.project.workspace->ignored_lockfiles) +
-                (job.project.workspace->ignored_lockfiles.size() == 1 ? " is" : " are") +
-                " not used: the " + std::string(names::lockfile) +
-                " of the workspace, at its root, pins every member's dependencies");
       }
     }
 
@@ -4610,6 +4447,249 @@ Result<void> build_rounds(BuildJob& job) {
     break;
   }
   return {};
+}
+
+Result<bool> configure_project(BuildJob& job) {
+  if (auto done = prepare_libraries(job); !done) {
+    return std::unexpected(done.error());
+  }
+  auto graph = build_libraries(job);
+  if (!graph) {
+    return std::unexpected(graph.error());
+  } else if (!*graph) {
+    return true;
+  }
+  if (auto done = record_libraries(job, **graph); !done) {
+    return std::unexpected(done.error());
+  }
+  if (auto again = configure_with(job, **graph); !again || *again) {
+    return again;
+  }
+  if (auto again = follow_configure(job, **graph); !again || *again) {
+    return again;
+  }
+  warn_of_libraries(job, **graph);
+  return false;
+}
+
+Result<void> prepare_libraries(BuildJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  if (!job.have_compiler) {
+    auto found =
+        project_compiler_for(true, options, package.manifest, state, job.tools, &job.host);
+    if (!found) {
+      return std::unexpected(found.error());
+    }
+    job.compiler = std::move(*found);
+    job.have_compiler = true;
+  }
+  if (!job.written_declarations) {
+    job.written_declarations = written_declarations_of(options.project_root);
+    // And those of the profile's last configure, which no file may spell out (CPM.cmake's):
+    // without them it would be told of none, stop at each, and run a second time.
+    if (has_requests(job.hook_dir)) {
+      if (auto requests = read_requests(job.hook_dir)) {
+        std::erase_if(*requests, [](const Request& request) {
+          return request.kind != Request::Kind::fetch_content || request.url.empty();
+        });
+        for (Declaration& made : declarations_of(options.project_root, *requests)) {
+          job.written_declarations->push_back(std::move(made));
+        }
+      }
+    }
+  }
+  // Why libraries that nobody touched are built again.
+  const int built_with = state.store_abi.try_emplace(profile_name, 13).first->second;
+  if (built_with != mud_abi && !state.prefixes[profile_name].empty()) {
+    status("Using", std::string(names::tool) + " " MUD_VERSION
+                    ", which builds libraries in another way than the version before: "
+                    "each is built once more, unless it has been already");
+  }
+  state.store_abi[profile_name] = mud_abi;
+  if (const std::string name = toolchain_text(job.compiler);
+      !job.toolchain_said && !state.toolchain_name.empty() && state.toolchain_name != name) {
+    status("Using", name + " in place of " + state.toolchain_name);
+    job.toolchain_said = true;
+  }
+  if (job.compiler.target && system_of(*job.compiler.target) != target_system()) {
+    // mud.toml's settings by system are the target's.
+    set_target_system(system_of(*job.compiler.target));
+    auto again = load(options);
+    if (!again) {
+      return std::unexpected(again.error());
+    }
+    job.project = std::move(*again);
+  }
+  return {};
+}
+
+Result<std::optional<Graph>> build_libraries(BuildJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const bool plain_fetch = state.plain_fetch.contains(profile_name);
+  const auto runs = state.host_programs.find(profile_name);
+  auto graph = ensure_dependencies(
+      package.manifest,
+      DepsRequest{options.project_root, options.profile, options.jobs, job.declared,
+                  plain_fetch ? std::vector<Declaration>{} : *job.written_declarations, job.runtime,
+                  follows_macos_target(job.compiler) ? job.macos_target : MacosTarget{},
+                  package.manifest.debug_dependencies, job.in_tree, job.open,
+                  job.host ? &*job.host : nullptr, &job.host_manifest,
+                  runs == state.host_programs.end()
+                      ? std::set<std::string>()
+                      : std::set<std::string>(runs->second.begin(), runs->second.end()),
+                  !options.host_programs.empty(), lockfile_of(options)},
+      job.compiler, job.tools);
+  if (!graph) {
+    // The project may be edited to ask for another target, because of this very failure, and
+    // only a configure tells: the next build starts from the default, not from this one.
+    if (state.macos_target.erase(profile_name) > 0) {
+      state.configured.erase(profile_name);
+      state.hash.clear();
+      if (auto written = write_state(job.dir / "state.json", state); !written) {
+        return std::unexpected(written.error());
+      }
+    }
+    if (!job.declared.empty()) {
+      auto left = leave_declared(job, graph.error().message);
+      if (!left) {
+        return std::unexpected(left.error());
+      }
+      if (*left) {
+        return std::nullopt;
+      }
+    }
+    return std::unexpected(graph.error());
+  }
+  return std::move(*graph);
+}
+
+Result<void> record_libraries(BuildJob& job, const Graph& graph) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  job.failure.packages = store_packages(graph);
+  if (auto checked = check_member_names(job.project, graph); !checked) {
+    return std::unexpected(checked.error());
+  }
+  job.source_dirs = source_folders(graph);
+  job.hash = input_hash(options, job.project, job.tools);
+  state.paths = path_sources(graph);
+  state.machine = graph.machine;
+  state.toolchain = toolchain_files(job.compiler);
+  if (job.host) {
+    state.toolchain.merge(toolchain_files(*job.host)); // of the programs that run here
+  }
+  state.toolchain_name = toolchain_text(job.compiler);
+  record_toolchain(state, options, package.manifest, job.compiler, job.host.has_value(),
+                   home_dir().value_or(fs::path()));
+  state.msvc_environment.erase(profile_name);
+  if (!job.compiler.environment_id.empty()) {
+    state.msvc_environment[profile_name] = job.compiler.environment_id;
+  }
+  return {};
+}
+
+Result<bool> configure_with(BuildJob& job, const Graph& graph) {
+  State& state = job.state;
+  std::error_code ignored;
+  Unanswered unanswered;
+  // What the last configure printed, which stays there when this one does not come to run.
+  const fs::path printed = configure_output_file(job.hook_dir);
+  const auto before = fs::last_write_time(printed, ignored);
+  auto done = regenerate(job.options, job.project, job.tools, job.compiler, graph, job.hash, state,
+                         unanswered, job.shown_for_ninja);
+  if (!done) {
+    if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
+      job.failure.output = read_file(printed).value_or("");
+    }
+    if (!job.suspected.empty()) { // it fails without them too: they are tried again next time
+      state = read_state(job.dir / "state.json");
+      state.plain_fetch.erase(job.profile_name);
+      if (auto written = write_state(job.dir / "state.json", state); !written) {
+        return std::unexpected(written.error());
+      }
+    }
+    return std::unexpected(done.error());
+  }
+  state = read_state(job.dir / "state.json");
+  if (!unanswered.plain_fetch.empty()) {
+    auto left = leave_declared(job, unanswered.plain_fetch, false);
+    if (!left) {
+      return std::unexpected(left.error());
+    }
+    job.suspected = *left ? unanswered.plain_fetch : std::string();
+    return true;
+  }
+  if (!job.suspected.empty() && !unanswered.any()) {
+    say_left(std::exchange(job.suspected, {}));
+  }
+  if (unanswered.any()) {
+    if (auto taken = take_declarations(job, unanswered.pending, unanswered.populate); !taken) {
+      auto left = leave_declared(job, "the configure did not take one");
+      if (left && *left) {
+        return true;
+      }
+      return std::unexpected(taken.error());
+    }
+    job.in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
+    return true;
+  }
+  return false;
+}
+
+Result<bool> follow_configure(BuildJob& job, const Graph& graph) {
+  const Package& package = job.project.package;
+  const Tools& tools = job.tools;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& build_dir = job.build_dir;
+  auto followed = follow_project(job);
+  if (!followed) {
+    return std::unexpected(followed.error());
+  }
+  if (*followed) {
+    return true;
+  }
+  if (job.open && package.manifest.toolchain && !job.compiler.target &&
+      !state.asks_target.contains(profile_name) && is_cross_build(build_dir) &&
+      !own_programs_run(tools, build_dir, {}).empty()) {
+    State asking = state;
+    asking.asks_target.insert(profile_name);
+    // One that mud cannot read stays CMake's alone, as before.
+    if (auto found = project_compiler_for(true, job.options, package.manifest, asking, tools,
+                                          &job.host);
+        found && found->target) {
+      job.compiler = std::move(*found);
+      state = std::move(asking);
+      if (auto written = write_state(job.dir / "state.json", state); !written) {
+        return std::unexpected(written.error());
+      }
+      return true;
+    }
+  }
+  if (job.host && take_host_programs(state, profile_name, graph, tools, build_dir)) {
+    return true;
+  }
+  return false;
+}
+
+void warn_of_libraries(BuildJob& job, const Graph& graph) {
+  for (const std::string& message : graph.warnings) {
+    warning(message);
+  }
+  if (job.project.workspace && !job.project.workspace->ignored_lockfiles.empty()) {
+    warning(listed(job.project.workspace->ignored_lockfiles) +
+            (job.project.workspace->ignored_lockfiles.size() == 1 ? " is" : " are") +
+            " not used: the " + std::string(names::lockfile) +
+            " of the workspace, at its root, pins every member's dependencies");
+  }
 }
 
 Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
