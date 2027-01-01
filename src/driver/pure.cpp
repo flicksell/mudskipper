@@ -458,6 +458,7 @@ Result<PureFiles> draft_pure(const fs::path& root, const std::string& name) {
   input.vendored = libraries.vendored;
   input.is_dependency = [&](const std::string& linked) { return libraries.is_dependency(linked); };
   input.read = [&](const std::string& file) { return read_file(root / file).value_or(""); };
+  input.read_built = [&](const std::string& file) { return read_file(build->build_dir / file).value_or(""); };
   PureFiles files = write_pure(input);
   if (!files.script.empty()) {
     if (auto written = write_file(root / names::pure_script, files.script); !written) {

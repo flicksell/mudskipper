@@ -502,8 +502,10 @@ private:
     std::set<std::string> folders;
     for (const BuildTarget& target : out_.targets) {
       for (const CompileGroup& group : target.groups) {
-        for (const BuildItem& include : group.includes) {
-          if (include.text.starts_with("<build>")) folders.insert(include.text);
+        for (const auto* includes : {&group.includes, &group.quoted}) {
+          for (const BuildItem& include : *includes) {
+            if (include.text.starts_with("<build>")) folders.insert(include.text);
+          }
         }
       }
       for (const std::string& include : target.interface_includes) {

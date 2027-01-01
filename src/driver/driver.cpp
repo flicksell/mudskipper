@@ -190,6 +190,9 @@ Result<Project> load_as_written(const BuildOptions& options) {
       return std::unexpected(started.error());
     }
     choose_build(package->manifest, to_string(options.profile));
+    // The same libraries as the other build, and not each once more in another standard.
+    const auto own = load_manifest(options.project_root / names::manifest);
+    package->manifest.libraries_cpp = own ? own->cpp : Manifest{}.cpp;
     Project project;
     project.package = std::move(*package);
     project.name = project.package.manifest.name;

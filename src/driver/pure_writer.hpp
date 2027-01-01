@@ -35,6 +35,7 @@ struct PureInput {
   // Whether what the project links by this name is one of its dependencies.
   std::function<bool(const std::string&)> is_dependency = {};
   std::function<std::string(const std::string& file)> read = {}; // of a file of the project
+  std::function<std::string(const std::string& file)> read_built = {}; // of one of the build folder
 };
 
 struct PureFiles {
@@ -52,9 +53,11 @@ PureFiles write_pure(const PureInput& input);
 std::string toml_text(std::string_view text);
 
 // Patterns of mud.toml that match every one of `wanted` and, beside them, only files of `elsewhere`:
-// of `files` the source files. Both sorted; the files themselves where no pattern fits.
+// of `files` the source files. All sorted; the files themselves where no pattern fits. With
+// `leave_out`, a pattern may also match a few other files, at most one for every four that are
+// wanted: an entry that starts with `!`, after the patterns, leaves each out.
 std::vector<std::string> source_patterns(const std::set<std::string>& wanted,
                                          const std::set<std::string>& elsewhere,
-                                         const std::vector<std::string>& files);
+                                         const std::vector<std::string>& files, bool leave_out = false);
 
 } // namespace mud

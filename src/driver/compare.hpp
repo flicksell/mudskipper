@@ -37,6 +37,9 @@ std::string program_key(const BuildTarget& target);
 std::string key_name(std::string_view name);
 // Whether the C library, POSIX or Windows has a header of this name, which a project's own would hide.
 bool is_system_header(std::string_view name);
+// `word` of a command that starts in `folder` of the project (empty for the top): each path of the
+// project in it, `<project>/a/b`, as it is from there.
+std::string seen_from(std::string word, const std::string& folder);
 // Where a C or C++ standard, such as "17", stands among them from the oldest; -1 for none.
 int standard_rank(const std::string& standard);
 // The name of a linked library as the linker takes it: `z` of libz.so.1, -lz and z.lib. "-framework X"

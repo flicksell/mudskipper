@@ -305,6 +305,23 @@ TEST_CASE("pure: libraries by name or by package") {
   CHECK(pair.differences(help).empty());
 }
 
+TEST_CASE("pure: a test that is not called as the program it starts") {
+  Pair pair;
+  // The program `viewer` and the test `viewer`, which starts viewer-test.
+  pair.cmake.targets.push_back(target("viewer-test", Kind::program, {"tests/a.cpp"}, group("CXX", "17")));
+  pair.pure.targets.push_back(target("test_viewer", Kind::program, {"tests/a.cpp"}, group("CXX", "17")));
+  pair.pure.targets[2].from = pair.pure.targets[1].from;
+  mud::BuildTest test;
+  test.name = "viewer";
+  test.target = "viewer-test";
+  pair.cmake.tests = {test};
+  test.target = "test_viewer";
+  pair.pure.tests = {test};
+  CHECK(pair.differences().empty());
+  pair.cmake.targets[2].groups[0].defines = {item("ONLY_HERE")};
+  CHECK(pair.differences() == Words{"`viewer-test`: the CMake build defines `ONLY_HERE`, the mud.pure.toml build does not"});
+}
+
 TEST_CASE("pure: generated headers, by name and by what they say") {
   Pair pair;
   pair.cmake.headers["version.h"] = {"version.h", "/* made */\n#define V  \"1.2\"  // note\n"};
@@ -337,7 +354,15 @@ TEST_CASE("pure: tests by name, command and folder") {
   CHECK(pair.differences() == Words{"the test `Check` starts in `data/` in the CMake build, in the project's folder in the mud.pure.toml build"});
   pair.pure.tests[0].name = "check";
   pair.pure.tests[0].args = {"--check"};
-  CHECK(pair.differences() == Words{"the test `Check` runs `viewer --check <project>/a.png` in the CMake build, `viewer --check` in the mud.pure.toml build"});
+  CHECK(pair.differences() == Words{"the test `Check` runs `viewer --check a.png` in the CMake build, `viewer --check` in the mud.pure.toml build"});
+  // A file by its whole path or from where the test starts is one and the same.
+  check.args = {"--in=<project>/data/a.png", "<project>"};
+  pair.cmake.tests = {check};
+  same.args = {"--in=a.png", ".."};
+  same.properties["WORKING_DIRECTORY"] = "<project>/data";
+  pair.pure.tests = {same};
+  CHECK(pair.differences().empty());
+  CHECK(mud::seen_from("<project>/a/b.txt <project-2>/c", "") == "a/b.txt <project-2>/c");
   // The cases of a test program are one test of it, whatever they are called.
   mud::BuildTest one;
   one.name = "Suite.One";
@@ -367,6 +392,12 @@ TEST_CASE("pure: sources as patterns where they fit") {
         Words{"src/**/*.cpp"});
   CHECK(patterns({"src/a.cpp", "src/deep/c.cpp", "src/deep/d/e.cpp"}) == Words{"src/a.cpp", "src/deep/**/*.cpp"});
   CHECK(patterns({"tests/a_test.cc", "tests/b_test.cc", "tests/c_test.cc"}) == Words{"tests/*_test.cc"});
+  // A few others can be left out, but no more than one for every four.
+  const Words many = {"src/a.cc", "src/a.in.cc", "src/b.cc", "src/c.cc", "src/d.cc", "src/deep/x.cc", "src/e.cc"};
+  const std::set<std::string> wanted = {"src/a.cc", "src/b.cc", "src/c.cc", "src/d.cc"};
+  CHECK(mud::source_patterns(wanted, {"src/e.cc"}, many, true) == Words{"src/*.cc", "!src/a.in.cc"});
+  CHECK(mud::source_patterns(wanted, {"src/e.cc"}, many).size() == 4);
+  CHECK(mud::source_patterns(wanted, {}, many, true).size() == 4);
 }
 
 namespace {
@@ -455,8 +486,12 @@ main = "app/viewer.cpp"
 defines = ["TITLE=\"a b\""]
 
 [[test]]
-name = "image_test"
+name = "imagetest"
 main = "check/a.cpp"
+
+[[test]]
+name = "smoke"
+script = ["{bin.viewer}", "--check", "app/viewer.cpp"]
 
 [dependencies]
 fmt = "12" # mine
@@ -466,12 +501,12 @@ zlib = "1.4"
 doctest = "2.5"
 )");
   CHECK(has(files.script, "target_compile_definitions(viewer PRIVATE \"INSIDE\")  # CMakeLists.txt:2\n"));
-  CHECK(has(files.script, "add_test(NAME smoke COMMAND bin_viewer \"--check\" \"${MUD_PROJECT_DIR}/app/viewer.cpp\")"));
+  CHECK_FALSE(has(files.script, "smoke"));
   CHECK(has(files.script, "# CMakeLists.txt:10, for windows:\n# target_compile_definitions(image PUBLIC ASIO_WIN)\n"));
   CHECK_FALSE(has(files.script, "image_test"));
   CHECK(files.library);
   CHECK(files.programs == 1);
-  CHECK(files.tests == 1);
+  CHECK(files.tests == 2);
   for (const char* system : {"linux", "windows", "macos"}) {
     CAPTURE(system);
     CHECK(mud::parse_manifest(files.manifest, "mud.pure.toml").has_value());
@@ -529,6 +564,80 @@ TEST_CASE("pure: generated files") {
   CHECK(has(script, "# CMakeLists.txt:3:\n# add_custom_command(OUTPUT parser.cpp\n#   COMMAND gen)\n"));
   CHECK(has(script, "# configure_file(tool.pc.in tool.pc)"));
   CHECK_FALSE(has(script, "NOT_THIS"));
+}
+
+TEST_CASE("pure: a template that mud fills in by itself") {
+  const auto drafted = [](const std::string& version, const std::string& text, const std::string& made,
+                          const std::string& include = "\"version.h\"") {
+    Draft draft("configure_file(src/version.h.in version.h)\n", {"CMakeLists.txt", "app/main.cpp", "src/version.h.in"});
+    draft.input.version = version;
+    draft.input.read = [&](const std::string& file) {
+      return file == "src/version.h.in" ? text : "#include " + include + "\nint main() {}\n";
+    };
+    draft.input.read_built = [&](const std::string& file) { return file == "version.h" ? made : std::string(); };
+    draft.build.targets.push_back(target("viewer", Kind::program, {"app/main.cpp"}, group("CXX", "17")));
+    draft.build.targets[0].groups[0].includes = {item("<build>")};
+    draft.build.headers["version.h"] = {"version.h", made};
+    return draft.write().script;
+  };
+  CHECK(drafted("1.2.0", "V \"@PROJECT_VERSION@\"\n", "V \"1.2.0\"\n").empty());
+  CHECK(drafted("1.2.0", "@PROJECT_VERSION_MAJOR@ @GIT_COMMIT@ @CMAKE_CXX_COMPILER_ID@.\n", "1 0123abcd GNU.\n").empty());
+  // Another value, a name of the project's own, a check, or an #include that would not find it.
+  CHECK(has(drafted("1.2.0", "V \"@PROJECT_VERSION@\"\n", "V \"1.2\"\n"), "configure_file("));
+  CHECK(has(drafted("1.2.0", "@PROJECT_VERSION@ @MINE@\n", "1.2.0 x\n"), "configure_file("));
+  CHECK(has(drafted("1.2.0", "#cmakedefine A\n@PROJECT_VERSION@\n", "1.2.0\n"), "configure_file("));
+  CHECK(has(drafted("1.2.0", "@GIT_COMMIT@\n", "dirty\n"), "configure_file("));
+  CHECK(has(drafted("1.2.0", "@PROJECT_VERSION@\n", "1.2.0\n", "<version.h>"), "configure_file("));
+}
+
+TEST_CASE("pure: how tests are run") {
+  Draft draft("", {"CMakeLists.txt", "app/tool.cpp", "data/a.txt", "spec.py", "tests/one.cpp", "tests/three.cpp",
+                   "tests/two.cpp", "tests/words.cpp", "tools/check.sh"});
+  auto& targets = draft.build.targets;
+  for (const char* name : {"one", "three", "two", "words"}) {
+    targets.push_back(target(name, Kind::program, {"tests/" + std::string(name) + ".cpp"}, group("CXX", "17")));
+  }
+  targets.push_back(target("tool", Kind::program, {"app/tool.cpp"}, group("CXX", "17")));
+  const auto test = [&](const std::string& name, const std::string& program, const Words& args, const std::string& folder = "") {
+    mud::BuildTest one;
+    one.name = name;
+    one.target = program;
+    one.args = args;
+    if (!folder.empty()) one.properties["WORKING_DIRECTORY"] = folder;
+    draft.build.tests.push_back(one);
+  };
+  for (const char* name : {"one", "two", "three"}) test(name, name, {}, "<build>");
+  test("words", "words", {"<project>/data/a.txt"}, "<project>/data");
+  test("Spec", "", {"/usr/bin/python3.12", "<project>/spec.py", "--in=<project>/data/a.txt", "<build>/x/tool --fast"});
+  test("shell", "", {"<project>/tools/check.sh", "<project>"}, "<project>/tools");
+  test("built", "", {"<build>/gen/other"});
+  test("here", "tool", {"out/file.txt"}); // from the build folder, which mud does not start it in
+  draft.build.tests.back().properties["TIMEOUT"] = "5";
+  draft.build.tests[4].properties["ENVIRONMENT"] = "A=1";
+  const mud::PureFiles files = draft.write();
+  CHECK(files.manifest.substr(files.manifest.find("[[test]]")) == R"([[test]]
+main = "tests/*.cpp"
+
+[[test]]
+name = "words"
+main = "tests/words.cpp"
+args = ["a.txt"]
+folder = "data"
+
+[[test]]
+name = "spec"
+script = ["python3", "spec.py", "--in=data/a.txt", "{bin.tool} --fast"]
+
+[[test]]
+name = "shell"
+script = ["tools/check.sh", ".."]
+folder = "tools"
+)");
+  CHECK(has(files.script, "add_test(NAME built COMMAND"));
+  CHECK(has(files.script, "add_test(NAME here COMMAND bin_tool \"out/file.txt\")"));
+  CHECK(has(files.script, "set_tests_properties(here PROPERTIES TIMEOUT \"5\")"));
+  CHECK(has(files.script, "set_tests_properties(spec PROPERTIES ENVIRONMENT \"A=1\")"));
+  CHECK_FALSE(has(files.script, "WORKING_DIRECTORY"));
 }
 
 TEST_CASE("pure: settings of all targets, of one and of one file") {
