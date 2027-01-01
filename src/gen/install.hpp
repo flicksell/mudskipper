@@ -32,6 +32,12 @@ struct InstallFile {
   bool filled = false; // mud fills it in (gen/fill.hpp)
 };
 
+// A file that goes beside a program, which `folder` says: "bin", "bin/assets/sounds".
+struct InstallBeside {
+  InstallFile file;
+  std::string program; // its CMake target
+};
+
 struct InstallData {
   std::vector<InstallFile> headers;
   std::vector<InstallFile> licences;
@@ -42,6 +48,9 @@ struct InstallData {
   std::vector<std::filesystem::path> shared;
   // Whether a shared library of the project, or of a member it uses, goes into `lib`.
   bool own_shared = false;
+  // And their CMake targets, which a bundle has inside.
+  std::vector<std::string> own_shared_targets = {};
+  std::vector<InstallBeside> beside = {};
 };
 
 // The name of the file in .mud/gen/<profile>; of a member in a workspace when `member` is not empty.

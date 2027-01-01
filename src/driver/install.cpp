@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "deps/unbuilt.hpp"
+#include "driver/beside.hpp"
 #include "gen/gen.hpp"
 #include "inspect/inspect.hpp"
 #include "toolchain/toolchain.hpp"
@@ -214,7 +215,9 @@ std::vector<std::string> lines_of(const fs::path& file) {
 
 // What a file is shown as: itself, or the folder it is counted in.
 std::string shown_as(const std::string& file) {
-  for (const std::string_view many : {"include/", "lib/cmake/", "share/"}) {
+  const std::size_t bundle = file.find(".app/");
+  if (bundle != std::string::npos) return file.substr(0, bundle + 4);
+  for (const std::string_view many : {"include/", "lib/cmake/", "share/", "bin/"}) {
     if (!file.starts_with(many)) continue;
     const std::size_t slash = file.find('/', many.size());
     return slash == std::string::npos ? file : file.substr(0, slash + 1);
@@ -348,6 +351,18 @@ std::vector<std::string> files_of(const Package& package, const fs::path& folder
   }
   return list_files(folder, linked);
 }
+
+// What `files` puts beside each program.
+std::vector<InstallBeside> installed_beside(const Package& package, const fs::path& folder) {
+  std::vector<InstallBeside> out;
+  for (const Target& program : package.executables) {
+    for (const BesideFile& one : files_beside(program, folder)) {
+      const std::string inside = fs::path(one.place).parent_path().generic_string();
+      out.push_back({{one.source, inside.empty() ? "bin" : "bin/" + inside}, program.cmake_name});
+    }
+  }
+  return out;
+}
 } // namespace
 
 InstallData install_data(const Package& package, const fs::path& folder, const Graph& graph,
@@ -357,7 +372,9 @@ InstallData install_data(const Package& package, const fs::path& folder, const G
   const std::vector<std::string> files = files_of(package, folder);
   data.headers = installed_headers(package, files);
   data.licences = installed_licences(package, files);
+  data.beside = installed_beside(package, folder);
   data.own_shared = is_shared(package);
+  if (data.own_shared) data.own_shared_targets.push_back(package.library->cmake_name);
   std::vector<std::string> roots;
   for (const Dependency& dep : package.manifest.dependencies) roots.push_back(dep.name);
   std::vector<std::string> loaded; // what the members it uses need of the store
@@ -368,7 +385,10 @@ InstallData install_data(const Package& package, const fs::path& folder, const G
     for (std::size_t i = 0; i < members.size(); ++i) {
       const std::string& name = workspace->members[i].manifest.name;
       if (!used.contains(name)) continue;
-      data.own_shared = data.own_shared || is_shared(members[i]);
+      if (is_shared(members[i])) {
+        data.own_shared = true;
+        data.own_shared_targets.push_back(members[i].library->cmake_name);
+      }
       for (const Dependency& dep : workspace->members[i].manifest.dependencies) {
         loaded.push_back(dep.name);
       }
@@ -416,6 +436,9 @@ std::string install_inputs(const Package& package, const fs::path& folder) {
   const std::vector<std::string> files = files_of(package, folder);
   for (const auto& list : {installed_headers(package, files), installed_licences(package, files)}) {
     for (const InstallFile& one : list) out += one.file + '\n';
+  }
+  for (const InstallBeside& one : installed_beside(package, folder)) {
+    out += one.program + ' ' + one.file.file + '\n';
   }
   return out;
 }
@@ -479,7 +502,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
   }
   std::vector<std::string> files;
   for (const std::string& file : lines_of(manifest)) {
-    const std::string inside = fs::path(file).lexically_relative(prefix).generic_string();
+    const std::string inside = fs::path(file).lexically_normal().lexically_relative(prefix).generic_string();
     files.push_back(inside.empty() || inside.starts_with("..") ? file : inside);
   }
   if (files.empty()) {

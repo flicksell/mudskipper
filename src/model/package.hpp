@@ -40,6 +40,13 @@ struct Target {
   std::string folder = {};
   // Whether all of a static library goes into the program, or what the linker sees a use of.
   bool links_whole = true;
+
+  // Of an executable: files and folders of the package that are put beside it, each by its own name.
+  std::vector<std::string> files = {};
+  // A program with windows, and where it starts on Windows: in the function of the C runtime that
+  // calls the main() it has. Empty: it has a WinMain, which the linker finds by itself.
+  bool gui = false;
+  std::string windows_entry = {};
 };
 
 // `#include <x.h>` in a file of the package, or a like line, for a header in its own src/ or tests/.

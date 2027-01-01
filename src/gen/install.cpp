@@ -218,6 +218,12 @@ std::string install_text(const Package& package, const InstallData& data) {
     copies.push_back(file.generic_string());
   }
   out += set_list("_mud_copies", copies);
+  out += set_list("_mud_own_libraries", data.own_shared_targets);
+  std::vector<std::string> gui;
+  for (const Target& program : package.executables) {
+    if (program.gui) gui.push_back(program.cmake_name);
+  }
+  out += set_list("_mud_gui", gui);
   out += set_list("_mud_other_targets", data.other_targets);
   out += "set(_mud_public_folders";
   if (library) {
@@ -247,7 +253,12 @@ std::string install_text(const Package& package, const InstallData& data) {
   }
   out += "set(_mud_dependencies" + all + ")\n\n";
   out += embedded_file("src/gen/mud-install.cmake").value_or("");
-  return out + '\n' + file_lines("_mud_install_header", data.headers) +
+  out += '\n';
+  for (const InstallBeside& one : data.beside) {
+    out += "_mud_install_beside(" + one.program + " \"${MUD_PROJECT_DIR}/" +
+           cmake_escaped(one.file.file) + "\" " + cmake_quoted(one.file.folder) + ")\n";
+  }
+  return out + file_lines("_mud_install_header", data.headers) +
          file_lines("_mud_install_licence", data.licences);
 }
 

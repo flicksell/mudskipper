@@ -366,6 +366,11 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
     target.links = spec.links;
     target.args = spec.args;
     target.folder = spec.folder;
+    target.files = spec.files;
+    std::ranges::sort(target.files);
+    target.files.erase(std::ranges::unique(target.files).begin(), target.files.end());
+    target.gui = spec.gui;
+    if (spec.gui) target.windows_entry = "mainCRTStartup";
     auto sources = sources_of(described(target), spec.sources, files.all);
     if (!sources) return std::unexpected(sources.error());
     auto here = sources_on(system, described(target), spec.system_sources, files.all);
@@ -590,6 +595,39 @@ std::string in_member(const Member& member, const std::string& file) {
   return member.dir == "." ? file : member.dir + "/" + file;
 }
 
+// The programs of a build share a folder, and so does what `files` puts beside them: two things of one
+// name there would be one. Without regard to case, as for the programs. `places`: the folder of the
+// package of each target, with a `/` behind it, or empty.
+Result<void> check_beside(const std::vector<const Target*>& targets,
+                          const std::vector<std::string>& places) {
+  std::map<std::string, std::string> programs; // what the build writes there, and whose it is
+  for (const Target* target : targets) {
+    if (target->kind == TargetKind::library) continue;
+    const std::string file =
+        lowered(target->kind == TargetKind::test ? target->cmake_name : target->name);
+    for (const char* end : {"", ".exe", ".app"}) programs.emplace(file + end, described(*target));
+  }
+  std::map<std::string, std::string> seen;
+  for (std::size_t i = 0; i < targets.size(); ++i) {
+    for (const std::string& file : targets[i]->files) {
+      const std::string name = lowered(std::string(file_name(file)));
+      const std::string path = places[i] + file;
+      if (const auto program = programs.find(name); program != programs.end()) {
+        return fail("`files` of " + described(*targets[i]) + " names `" + path + "`, which would go where " +
+                        program->second + " is built",
+                    "rename one of them: `files` go beside the program, and so need another name",
+                    exit_usage);
+      }
+      const auto [first, added] = seen.emplace(name, path);
+      if (added || first->second == path) continue;
+      return fail("`files` names both `" + first->second + "` and `" + path +
+                      "`, which would be one thing beside the programs",
+                  "rename one of them: all programs of a build are in one folder", exit_usage);
+    }
+  }
+  return {};
+}
+
 // Every target of a package has a name of its own, and the library none of CMake's or of a
 // dependency's.
 Result<void> check_names(const Package& package) {
@@ -613,7 +651,7 @@ Result<void> check_names(const Package& package) {
   }
   const std::vector<const Target*> targets = all_targets(package);
   const auto same = targets_of_one_name(targets);
-  if (!same) return {};
+  if (!same) return check_beside(targets, std::vector<std::string>(targets.size()));
   const Target& a = *targets[same->first];
   const Target& b = *targets[same->second];
   if (a.kind == TargetKind::library) {
@@ -687,6 +725,9 @@ std::string read_from_files(const Package& package) {
   if (!package.angled.empty()) out += "<src>\n";
   for (const Target& test : package.tests) {
     if (!test.links_whole) out += test.cmake_name + '\n';
+  }
+  for (const Target& program : package.executables) {
+    if (program.gui) out += program.cmake_name + ' ' + program.windows_entry + '\n';
   }
   return out;
 }
@@ -839,6 +880,9 @@ Result<void> check_members(const Workspace& workspace, const std::vector<Package
                 "its letters: rename one of them",
                 exit_usage);
   }
+  std::vector<std::string> places;
+  for (const Member* owner : owners) places.push_back(in_member(*owner, ""));
+  if (auto checked = check_beside(targets, places); !checked) return checked;
   for (const Member& member : workspace.members) {
     for (const std::vector<std::string>* uses : {&member.uses, &member.dev_uses}) {
       for (const std::string& name : *uses) {

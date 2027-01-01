@@ -2,6 +2,7 @@
 #include "gen/gen.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <initializer_list>
 #include <iterator>
@@ -393,6 +394,85 @@ std::string test_text(const std::string& name, const std::string& program,
          (folder.empty() ? "" : "/" + cmake_escaped(folder)) + "\")\n";
 }
 
+// The Info.plist of a bundle, which CMake fills in from the properties of its target. CMake's own says
+// nothing of screens with more pixels, where the windows of such a program are blurred.
+constexpr std::string_view plist_file = "mud-Info.plist.in";
+constexpr std::string_view plist_text = R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleExecutable</key>
+  <string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+  <key>CFBundleGetInfoString</key>
+  <string>${MACOSX_BUNDLE_INFO_STRING}</string>
+  <key>CFBundleIconFile</key>
+  <string>${MACOSX_BUNDLE_ICON_FILE}</string>
+  <key>CFBundleIdentifier</key>
+  <string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleLongVersionString</key>
+  <string>${MACOSX_BUNDLE_LONG_VERSION_STRING}</string>
+  <key>CFBundleName</key>
+  <string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+  <key>CFBundleVersion</key>
+  <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>${MACOSX_BUNDLE_COPYRIGHT}</string>
+</dict>
+</plist>
+)";
+
+void add_plist_file(Generated& generated, const Package& package) {
+  if (std::ranges::any_of(package.executables, &Target::gui)) {
+    generated.files[std::string(plist_file)] = plist_text;
+  }
+}
+
+// The version as numbers alone, without what comes after them.
+std::string numbers_of(const std::string& version) {
+  return version.substr(0, version.find_first_of("-+"));
+}
+
+// What makes an executable a program with windows: a bundle on macOS, no console on Windows, where
+// its main() is called all the same. Each property means nothing on the other systems.
+std::string gui_text(const Package& package, const Target& program, const std::string& gen_dir) {
+  const std::string& name = package.manifest.name;
+  // Letters, digits, `-` and `.`, as Apple has it. Nobody's domain: whoever has one sets it.
+  const bool same = std::ranges::equal(program.name, name, {}, [](unsigned char c) { return std::tolower(c); });
+  std::string identifier = "local." + name + (same ? "" : "." + program.name);
+  std::ranges::replace(identifier, '_', '-');
+  const auto icon = std::ranges::find_if(
+      program.files, [](const std::string& file) { return file.ends_with(".icns"); });
+  const auto line = [](const std::string& property, const std::string& value) {
+    return "\n  MACOSX_BUNDLE_" + property + " " + cmake_quoted(value);
+  };
+  const std::string version = numbers_of(package.manifest.version);
+  std::string out = "set_target_properties(" + program.cmake_name +
+                    " PROPERTIES\n  WIN32_EXECUTABLE ON\n  MACOSX_BUNDLE ON\n"
+                    "  MACOSX_BUNDLE_INFO_PLIST \"" + gen_dir + "/" + std::string(plist_file) + "\"";
+  out += line("BUNDLE_NAME", program.name) + line("GUI_IDENTIFIER", identifier) +
+         line("BUNDLE_VERSION", version) + line("SHORT_VERSION_STRING", version);
+  if (icon != program.files.end()) {
+    out += line("ICON_FILE", icon->substr(icon->rfind('/') + 1)); // from the start without a `/`
+  }
+  out += ")\n";
+  if (!program.windows_entry.empty()) {
+    out += "if(MSVC OR \"${CMAKE_CXX_SIMULATE_ID}${CMAKE_C_SIMULATE_ID}\" MATCHES \"MSVC\")\n"
+           "  target_link_options(" + program.cmake_name + " PRIVATE \"LINKER:/ENTRY:" +
+           program.windows_entry + "\")\nendif()\n";
+  }
+  return out;
+}
+
 // How the package is built: on its own, as an installed dependency, or as a member of a workspace.
 enum class Form { project, installable, member };
 
@@ -490,6 +570,7 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
       out += "set_target_properties(" + target.cmake_name + " PROPERTIES OUTPUT_NAME " +
              cmake_quoted(target.name) + ")\n";
     }
+    if (target.gui) out += gui_text(package, target, gen_dir);
     if (!target.private_includes.empty()) {
       out += "target_include_directories(" + target.cmake_name + " PRIVATE" +
              joined(target.private_includes, project_path) +
@@ -1277,6 +1358,7 @@ Generated generate(const Package& package, const DependencyLinks& links,
     add_sources_file(generated);
   }
   add_commit_file(generated, package);
+  add_plist_file(generated, package);
   if (is_wrapped(package)) {
     generated.files[std::string(wrapped_file)] = wrapped_text(package, shape, work_dir);
     return generated;
@@ -1318,6 +1400,7 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
             member.package.script;
     if (script) add_sources_file(generated);
     add_commit_file(generated, member.package);
+    add_plist_file(generated, member.package);
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
                (member.dir == "." ? "" : "/" + cmake_escaped(member.dir)) + "\")\n";
