@@ -471,6 +471,27 @@ int main() { std::puts("without"); }
         (moved / "lib" / self.libraries["leaf"].name).unlink()
         self.fails(proj, "this machine has no `basic-leaf`")
 
+    def test_another_version_of_prebuilt_files_with_the_times_of_its_maker(self):
+        """Unpacked over the last one, its files may be older than what was built from those."""
+        proj = self.app("", files={"src/main.cpp": """\
+#include <cstdio>
+#include <vendor.hpp>
+int main() { std::printf("%d %d\\n", vendor_value(), VENDOR_VERSION); }
+"""})
+        vendor = proj / "third_party/vendor"
+        libs, _ = self.sdk(vendor)
+        header = vendor / "inc/vendor.hpp"
+        text = header.read_text("utf-8")
+        (proj / "mud.toml").write_text(
+            manifest(f'[dependencies.vendor]\npath = "third_party/vendor"\n{libs}'), "utf-8")
+        for version, day in ((1, 100), (2, 200), (1, 100)):
+            header.write_text(f"{text}#define VENDOR_VERSION {version}\n", "utf-8")
+            for file in vendor.rglob("*.*"):
+                os.utime(file, (day * 86400, day * 86400))
+            self.runs(proj, 19, version)
+        again = self.runs(proj, 19, 1)
+        self.assertNotIn("Configuring", again.err)
+
     def test_a_header_of_prebuilt_files_that_this_profile_has_not(self):
         proj = self.app("", "vendor.hpp")
         libs, _ = self.sdk(proj / "third_party/vendor")

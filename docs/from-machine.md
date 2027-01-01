@@ -62,6 +62,8 @@ libs = ["lib/x86_64/libfmod.so"]
 
 `$env{FMOD_SDK}` is an environment variable. A dev build uses `debug-libs` if there are any. On Windows, `mud` copies the `.dll` beside your programs.
 
+When you get a new version of the SDK, put it in the place of the old one. The next build compiles your code again.
+
 ## Everything
 
 ```toml
