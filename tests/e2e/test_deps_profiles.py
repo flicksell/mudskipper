@@ -115,7 +115,8 @@ class Profiles(MudTestCase):
         proj = self.make_project("app", {
             "mud.toml": f'{PACKAGE}\n[dependencies]\nix-multi-pkg = {{ version = "1", profiles = ["dev"] }}\n',
             "src/main.cpp": "int main() {}\n",
-            "build.cmake": "target_link_libraries(bin_app PRIVATE IxMultiExtra)\n"})
+            "build.cmake": 'if(CMAKE_BUILD_TYPE STREQUAL "Release")\n'
+                           "  target_link_libraries(bin_app PRIVATE IxMultiExtra)\nendif()\n"})
         self.assertOk(self.mud("build", cwd=proj))
         res = self.mud("build", "--release", cwd=proj)
         self.assertExit(res, 1)
