@@ -426,6 +426,13 @@ int main() { std::puts("without"); }
         self.assertExit(refused, 2)
         self.assertIn("`basic-leaf` comes from this machine", refused.err)
         self.assertOk(self.mud("update", cwd=proj))
+        # One that mud built until now, whose entry was rewritten by hand.
+        self.assertOk(self.mud("add", "basic-leaf", cwd=proj))
+        (proj / "mud.toml").write_text(manifest("basic-leaf = { from-machine = true }"), "utf-8")
+        updated = self.mud("update", cwd=proj)
+        self.assertOk(updated)
+        self.assertIn("Removing basic-leaf from mud.lock: mud.toml has it as one that mud does not build\n",
+                      updated.err)
         removed = self.mud("remove", "basic-leaf", cwd=proj)
         self.assertOk(removed)
         self.assertIn("Removing basic-leaf from dependencies\n", removed.err)

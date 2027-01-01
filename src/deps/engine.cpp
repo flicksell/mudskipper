@@ -5678,6 +5678,10 @@ Result<UpdateResult> update_dependencies(const std::filesystem::path& project_ro
     return std::unexpected(saved.error());
   }
   result.changed = deps::describe_lock_updates(before, *lockfile);
+  for (Updated& entry : result.changed) {
+    entry.unbuilt = entry.after.empty() && std::ranges::find(files->unbuilt, entry.name, &Unbuilt::name) !=
+                                               files->unbuilt.end();
+  }
   return result;
 }
 

@@ -1453,7 +1453,9 @@ Result<int> execute(const Args& args) {
     }
     for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
-        status("Removing", entry.name + " from " + lockfile_name + ": no library of the project needs it any more");
+        status("Removing", entry.name + " from " + lockfile_name +
+                               (entry.unbuilt ? ": " + manifest_name + " has it as one that " + tool + " does not build"
+                                              : ": no library of the project needs it any more"));
       } else if (entry.before.empty()) {
         const std::string_view now = label_detail(entry.name, entry.after);
         status("Updating", now.empty() ? entry.name : entry.name + " " + std::string(now));
