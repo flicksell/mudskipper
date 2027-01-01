@@ -34,15 +34,25 @@ You don't need this for the version or the commit: `mud` [fills them in by itsel
 ```cmake
 include(CheckSymbolExists)
 check_symbol_exists(poll poll.h HAVE_POLL)
-configure_file("${MUD_PROJECT_DIR}/src/config.h.in" "${CMAKE_BINARY_DIR}/checked/config.h")
-target_include_directories(bin_tool PRIVATE "${CMAKE_BINARY_DIR}/checked")
+configure_file("${MUD_PROJECT_DIR}/src/config.h.in" "${CMAKE_CURRENT_BINARY_DIR}/checked/config.h")
+target_include_directories(bin_tool PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/checked")
 ```
 
 In `src/config.h.in`, `#cmakedefine HAVE_POLL` becomes `#define HAVE_POLL` where the system has `poll()`. `mud` leaves every `.in` file alone that `build.cmake` names.
 
-To run a script or a program during the build, use CMake's `add_custom_command`. The [generated-source](../examples/generated-source/) example does.
+Write such files into `CMAKE_CURRENT_BINARY_DIR`, as here. In a [workspace](workspaces.md), each member has its own, while `CMAKE_BINARY_DIR` is the same for all.
+
+To run a script or a program during the build, use CMake's `add_custom_command`. The [generated-source](../examples/generated-source/) example does. In a workspace, it can be [another member's program](workspaces.md#run-one-members-program-while-you-build-another).
 
 Some libraries come with a program that generates code, such as a shader compiler. `mud` builds it with the library, and you can run it from `add_custom_command` by its target name. The library's page in the [index](../index/libraries/) has the lines to copy.
+
+## Precompile headers
+
+For the library of the project `render`:
+
+```cmake
+target_precompile_headers(render PRIVATE <string> <vector>)
+```
 
 ## Use a C++20 module
 

@@ -309,6 +309,51 @@ class Builds(WorkspaceTestCase):
         self.assertIn("belongs to `basic-leaf`: mud add basic-leaf -p tool\n", failed.err)
 
 
+    def test_a_header_of_another_member(self):
+        root = self.workspace()
+        main = root / "apps" / "tool" / "src" / "main.cpp"
+        (root / "greet" / "include" / "greet" / "made.h.in").write_text("#define MADE 1\n", encoding="utf-8")
+        for header in ("greet/greet.hpp", "greet/made.h"):
+            main.write_text(f"#include <{header}>\nint main() {{ return 0; }}\n", encoding="utf-8")
+            failed = self.mud("build", cwd=root)
+            self.assertExit(failed, 1)
+            self.assertIn(f"help: `{header}` belongs to `greet`, a member of this workspace: mud add greet -p tool\n",
+                          failed.err)
+        self.assertOk(self.mud("add", "greet", "-p", "tool", cwd=root))
+        self.assertOk(self.mud("build", cwd=root))
+
+    def test_what_cmake_does_for_one_member(self):
+        """Files compiled as one in `render` only: those of `core` cannot be. Flags reach every member."""
+        def library(name):
+            return {
+                f"{name}/mud.toml": f'[package]\nname = "{name}"\nversion = "0.1.0"\n',
+                f"{name}/src/one.cpp": "static int count = 1;\nint one_" + name + "() { return count; }\n",
+                f"{name}/src/two.cpp": "static int count = 2;\nint two_" + name + "() { return count; }\n",
+            }
+
+        root = self.make_project("switches", {
+            "mud.toml": '[workspace]\nmembers = ["core", "render"]\n', **library("core"), **library("render"),
+            "render/src/two.cpp": "static int number = 2;\nint two_render() { return number; }\n",
+        })
+        manifest = root / "render" / "mud.toml"
+        plain = manifest.read_text(encoding="utf-8")
+        manifest.write_text(plain + "\n[cmake]\noptions = { CMAKE_UNITY_BUILD = true }\n", encoding="utf-8")
+        built = self.mud("build", cwd=root)
+        self.assertOk(built)
+        self.assertEqual(warnings(built), [])
+        self.assertFalse([path for path in (root / ".mud" / "build" / "dev" / "member-core").rglob("unity_*")])
+        self.assertTrue([path for path in (root / ".mud" / "build" / "dev" / "member-render").rglob("unity_*")])
+
+        flags = "/EHsc -DSEEN" if sys.platform == "win32" else "-DSEEN"
+        manifest.write_text(plain + f'\n[cmake]\noptions = {{ CMAKE_CXX_FLAGS = "{flags}" }}\n', encoding="utf-8")
+        built = self.mud("build", cwd=root)
+        self.assertOk(built)
+        self.assertEqual(len(warnings(built)), 1, msg=repr(built))
+        self.assertIn("`render` sets CMAKE_CXX_FLAGS in its [cmake] options, and every member is compiled with it",
+                      warnings(built)[0])
+        self.assertEqual(warnings(self.mud("build", cwd=root)), [])
+
+
 class Dependencies(WorkspaceTestCase):
     def test_add_and_remove(self):
         root = self.workspace()
@@ -342,6 +387,17 @@ class Dependencies(WorkspaceTestCase):
         self.assertOk(self.mud("remove", "basic-leaf", cwd=root / "apps" / "app"))
         self.assertOk(self.mud("remove", "basic-leaf", cwd=root / "greet"))
         self.assertFalse((root / "mud.lock").exists())
+
+    def test_a_member_without_a_library_is_not_added(self):
+        root = self.workspace()
+        manifest = root / "greet" / "mud.toml"
+        before = manifest.read_bytes()
+        added = self.mud("add", "tool", "-p", "greet", cwd=root)
+        self.assertExit(added, 2)
+        message, help_line = self.assertErrorFormat(added, require_help=True)
+        self.assertIn("`greet` depends on `tool`, a member without a library", message)
+        self.assertIn("name `bin_tool` in the build.cmake of `greet`", help_line)
+        self.assertEqual(manifest.read_bytes(), before)
 
     def test_an_entry_that_would_disagree_is_not_added(self):
         root = self.workspace()
@@ -386,6 +442,12 @@ class Dependencies(WorkspaceTestCase):
         message, help_line = self.assertErrorFormat(failed, require_help=True)
         self.assertIn("`app` and `greet` ask for `basic-leaf` in different ways", message)
         self.assertIn("[overrides]", help_line)
+        # One of the two can be taken out, and the other's pin stays.
+        before = app.read_text(encoding="utf-8")
+        self.assertOk(self.mud("remove", "basic-leaf", "-p", "app", cwd=root))
+        self.assertNotIn("basic-leaf", app.read_text(encoding="utf-8"))
+        self.assertOk(self.mud("update", cwd=root))
+        app.write_text(before, encoding="utf-8")
         with (root / "mud.toml").open("a", encoding="utf-8") as file:
             file.write('\n[overrides]\nbasic-leaf = { path = "../fork" }\n')
         settled = self.mud("build", cwd=root / "apps" / "app")
@@ -563,6 +625,19 @@ class Errors(WorkspaceTestCase):
         # A name that is near one is guessed, as a command or a flag is.
         self.assertIn("did you mean `one`? If not, ", self.mud("run", "-p", "onr", cwd=root).err)
         self.assertIn("did you mean `--package`?", self.mud("run", "--pakage", "one", cwd=root).err)
+
+    def test_a_member_that_was_renamed_leaves_nothing_in_the_lockfile(self):
+        root = self.workspace()
+        lock = (root / "mud.lock").read_bytes() if (root / "mud.lock").exists() else None
+        (root / "greet").rename(root / "hello")
+        for path in (root / "hello" / "mud.toml", root / "mud.toml"):
+            path.write_text(path.read_text(encoding="utf-8").replace('"greet"', '"hello"'), encoding="utf-8")
+        failed = self.mud("build", cwd=root)
+        self.assertExit(failed, 2)
+        message, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("apps/app/mud.toml: `greet` is to be in greet, a folder that does not exist", message)
+        self.assertIn('hello = { path = "../../hello" }', help_line)
+        self.assertEqual((root / "mud.lock").read_bytes() if (root / "mud.lock").exists() else None, lock)
 
     def test_a_member_without_a_folder(self):
         root = self.project("workspace-stray")

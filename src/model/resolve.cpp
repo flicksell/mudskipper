@@ -857,6 +857,17 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
   return package;
 }
 
+Result<void> check_has_library(const std::string& user, const std::string& name, const Package& used) {
+  if (used.library) return {};
+  std::string help = "only a library can be a dependency; give it one (`include/`, sources under "
+                     "`src/`, or a [lib] table)";
+  if (!used.executables.empty()) {
+    help += ". To run its program during the build, name `" + used.executables.front().cmake_name +
+            "` in the build.cmake of `" + user + "`: that needs no entry";
+  }
+  return fail("`" + user + "` depends on `" + name + "`, a member without a library", help, exit_usage);
+}
+
 Result<void> check_members(const Workspace& workspace, const std::vector<Package>& packages) {
   std::vector<const Target*> targets;
   std::vector<const Member*> owners; // of each
@@ -887,12 +898,9 @@ Result<void> check_members(const Workspace& workspace, const std::vector<Package
     for (const std::vector<std::string>* uses : {&member.uses, &member.dev_uses}) {
       for (const std::string& name : *uses) {
         const auto index = static_cast<std::size_t>(workspace.find(name) - workspace.members.data());
-        if (packages[index].library) continue;
-        return fail("`" + member.manifest.name + "` depends on `" + name +
-                        "`, a member without a library",
-                    "only a library can be a dependency; give it one (`include/`, sources under "
-                    "`src/`, or a [lib] table)",
-                    exit_usage);
+        if (auto checked = check_has_library(member.manifest.name, name, packages[index]); !checked) {
+          return checked;
+        }
       }
     }
   }

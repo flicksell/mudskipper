@@ -375,7 +375,7 @@ class NewInitDetailsTest(MudTestCase):
                 "src",
                 "src/lib.cpp",
                 "tests",
-                "tests/add.cpp",
+                "tests/lib.cpp",
             },
         )
         # The starter code is clean under the strictest settings mud offers.

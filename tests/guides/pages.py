@@ -258,6 +258,10 @@ def build_cmake(guide):
             guide.write("src/main.cpp", '#include <config.h>\n#if defined(HAVE_POLL) == defined(_WIN32)\n#error not checked\n#endif\nint main() {}\n')
             guide.write("build.cmake")
             guide.expect("mud run")
+        elif heading == "Precompile headers":
+            guide.new("mud new render --lib")
+            guide.write("build.cmake")
+            guide.expect("mud build")
         elif heading == "Use a C++20 module":
             if not WINDOWS:
                 guide.leave("needs Visual C++ or GCC 14: tests/e2e/test_systems.py builds it on Windows")
@@ -735,6 +739,24 @@ def workspaces(guide):
                     text += "\n[dependencies]\n"
                 guide.write(f"{member}/mud.toml", text.replace("[dependencies]\n", f"[dependencies]\nzlib = {options}\n"))
             guide.shows(guide.expect("mud build", code=True))
+        elif heading == "Run one member's program while you build another":
+            guide.new(line=None, where="levels")
+            guide.write("mud.toml", '[workspace]\nmembers = ["packer", "game"]\n')
+            guide.write("packer/mud.toml", '[package]\nname = "packer"\nversion = "0.1.0"\n')
+            guide.write("packer/src/main.cpp", "#include <fstream>\nint main(int, char** a) { std::ofstream(a[2]) << "
+                         "\"extern const int level; const int level = \" << std::ifstream(a[1]).rdbuf() << ';'; }\n")
+            guide.write("game/mud.toml", '[package]\nname = "game"\nversion = "0.1.0"\n')
+            guide.write("game/level.txt", "7")
+            guide.write("game/src/main.cpp", "#include <cstdio>\nextern const int level;\n"
+                         "int main() { std::printf(\"level %d\\n\", level); }\n")
+            guide.write("game/build.cmake")
+            guide.expect("mud run -p game", has="level 7")
+        elif heading == "A member for one system":
+            guide.new("mud new only --lib")
+            guide.append("mud.toml")
+            guide.write("src/only.cpp", "#ifndef _WIN32\n#error for Windows\n#endif\n")
+            guide.write("tests/only.cpp", "int main() {}\n")
+            guide.expect("mud build")
 
 
 # ---------------------------------------------------------------- troubleshooting

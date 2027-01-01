@@ -119,6 +119,10 @@ Result<Package> load_pure_package(const std::filesystem::path& project_root);
 // from the files its own project builds it from, those of other members below it left out.
 Result<Package> load_used_package(const std::filesystem::path& folder, const Manifest& manifest);
 
+// The error of `user` for having `name`, a member whose package is `used`, among its dependencies when
+// that one has no library.
+Result<void> check_has_library(const std::string& user, const std::string& name, const Package& used);
+
 // The packages of the members of `workspace`, in the order of its `members`: each resolved from
 // the files in its folder, less those in the folders of other members below it. Then checked
 // together with check_members.

@@ -445,6 +445,8 @@ CMake has switches for things that `mud.toml` has no key for. You can set them i
 | `CMAKE_CXX_FLAGS = "-fno-rtti"`, `CMAKE_C_FLAGS` | Flags for your C++ files only, or your C files only. On Windows, write `/EHsc` in front of the C++ ones |
 | `CMAKE_CXX_VISIBILITY_PRESET = "hidden"` | A shared library exports only what you mark |
 
+In a [workspace](workspaces.md#good-to-know), the options of one member are for all of them, but for `CMAKE_UNITY_BUILD` and the `VISIBILITY` ones.
+
 You can't let variables such as `PATH`, `CC`, `CFLAGS` or names that end in `_ROOT` through with `environment`, because they change which compiler and libraries are found.
 
 ## `[workspace]`

@@ -15,6 +15,7 @@
 
 #include "gen/fill.hpp"
 #include "gen/install.hpp"
+#include "manifest/workspace.hpp"
 #include "model/source_kind.hpp"
 #include "util/cmake_text.hpp"
 #include "util/embedded.hpp"
@@ -1024,6 +1025,11 @@ std::string member_text(const GeneratedMember& member, bool each_profile) {
   std::string out = header_line();
   out += "set(MUD_PROJECT_DIR \"${MUD_MEMBER_DIR_" + manifest.name + "}\")\n\n";
   out += package_settings(manifest, false) + output_folders;
+  for (const auto& [name, value] : manifest.cmake_options) {
+    if (is_member_option(name)) { // the others are given to the one configure
+      out += "set(" + name + " " + cmake_quoted(option_text(value)) + ")\n";
+    }
+  }
   if (shape.has_deps) {
     out += each_profile ? "\ninclude(\"${CMAKE_SOURCE_DIR}/${MUD_PROFILE}/" +
                               member_part(manifest.name) + ".cmake\")\n"

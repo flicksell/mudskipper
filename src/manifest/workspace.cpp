@@ -37,9 +37,10 @@ std::vector<std::string> parts_of(std::string_view path) {
   return parts;
 }
 
-// The folders below `root` that `pattern` names and that hold a mud.toml. A pattern passes over
+// The folders below `root` that `pattern` names and that hold `file`. A pattern passes over
 // hidden folders and links, as the search for sources does.
-std::vector<std::string> folders_of(const fs::path& root, const std::string& pattern) {
+std::vector<std::string> folders_of(const fs::path& root, const std::string& pattern,
+                                    std::string_view file = names::manifest) {
   std::error_code error;
   std::vector<std::string> found = {""};
   for (const std::string& part : parts_of(pattern)) {
@@ -63,7 +64,7 @@ std::vector<std::string> folders_of(const fs::path& root, const std::string& pat
     found = std::move(next);
   }
   std::erase_if(found, [&](const std::string& folder) {
-    return !fs::is_regular_file(root / fs::path(folder) / names::manifest, error);
+    return !fs::is_regular_file(root / fs::path(folder) / file, error);
   });
   // As they are on disk: one build must not know a folder by two names.
   for (std::string& folder : found) {
@@ -103,6 +104,18 @@ Folders member_folders(const fs::path& root, const WorkspaceSpec& spec) {
   }
   out.members.assign(members.begin(), members.end());
   return out;
+}
+
+// What to do about a pattern that names no folder with a mud.toml.
+std::string no_member_help(const fs::path& root, const std::string& pattern) {
+  if (const auto cmake = folders_of(root, pattern, "CMakeLists.txt"); !cmake.empty()) {
+    const std::string& folder = cmake.front();
+    return ticked(folder) + " has a CMakeLists.txt, and a CMake project cannot be a member: take it out of "
+                            "`members`, and add it to the member that uses it: " +
+           std::string(names::tool) + " add " + parts_of(folder).back() + " --path " + folder + " -p <member>";
+  }
+  return "each member is a folder below this one with its own mud.toml, which `" + std::string(names::tool) +
+         " new <name>` makes; one that has moved needs its new folder here";
 }
 
 // A folder by its real path, to know it by whichever way a `path` names it.
@@ -247,7 +260,7 @@ public:
                                                                : manifest.dependencies;
       std::vector<Dependency> kept;
       for (Dependency& dep : deps) {
-        auto used = member_meant(member, dep);
+        auto used = member_meant(member, dep, table == Table::left_out);
         if (!used) {
           return std::unexpected(used.error());
         }
@@ -305,7 +318,7 @@ private:
   };
 
   // The member that `dep` of `member` is, or null when it is a package from elsewhere.
-  Result<const Member*> member_meant(const Member& member, const Dependency& dep) {
+  Result<const Member*> member_meant(const Member& member, const Dependency& dep, bool left_out) {
     const Dependency* override_entry = nullptr;
     for (const Dependency& candidate : workspace_.manifest.overrides) {
       if (candidate.name == dep.name) {
@@ -316,8 +329,13 @@ private:
     const Dependency& entry = override_entry != nullptr ? *override_entry : dep;
     const Member* named = workspace_.find(dep.name);
     const Member* found = nullptr;
+    std::string missing; // a folder of the workspace that is not there
     if (entry.source) {
       if (const auto* source = std::get_if<PathSource>(&*entry.source)) {
+        std::error_code error;
+        if (is_inside(source->path, ".") && !fs::exists(workspace_.root / fs::path(source->path), error)) {
+          missing = source->path;
+        }
         const auto it = folders_.find(real_folder(workspace_.root / fs::path(source->path)));
         found = it == folders_.end() ? nullptr : it->second;
       }
@@ -337,6 +355,14 @@ private:
       return refuse(where + ticked(dep.name) + " is the name of a member of this workspace, but the "
                                                "entry means another package",
                     "to use the member, write " + line(*named));
+    }
+    if (found == nullptr && !missing.empty() && !left_out) {
+      std::string members;
+      for (const Member& one : workspace_.members) {
+        if (&one != &member) members += (members.empty() ? "" : ", ") + line(one);
+      }
+      return refuse(where + ticked(dep.name) + " is to be in " + missing + ", a folder that does not exist",
+                    "a member that was moved or renamed needs its new entry: " + members);
     }
     if (found == nullptr) {
       return nullptr;
@@ -454,6 +480,21 @@ Result<const Member*> Workspace::member(std::string_view name) const {
     known.push_back(member.manifest.name);
     names += (names.empty() ? "" : ", ") + member.manifest.name;
   }
+  // A package beside the members, or at the root, that `members` does not list.
+  std::set<std::string> beside = {std::string(name)};
+  for (const Member& member : members) {
+    beside.insert((fs::path(member.dir).parent_path() / name).generic_string());
+  }
+  for (const std::string& folder : beside) {
+    const std::string file = file_of(root, folder);
+    const auto text = read_file(root / fs::path(folder) / names::manifest);
+    const auto own = text ? parse_manifest(*text, file) : Result<Manifest>(fail("no manifest"));
+    if (own && own->name == name && workspace_without(root / fs::path(folder))) {
+      return refuse("the workspace has no member named " + ticked(name),
+                    file + " is a package of that name: add \"" + folder + "\" to `members` in " +
+                        file_of(root, ".") + ". Its members: " + names);
+    }
+  }
   return refuse("the workspace has no member named " + ticked(name),
                 did_you_mean(name, known) + "its members: " + names);
 }
@@ -471,6 +512,11 @@ std::vector<std::size_t> Workspace::dependencies_first() const {
   };
   for (std::size_t i = 0; i < members.size(); ++i) visit(visit, i);
   return order;
+}
+
+bool is_member_option(std::string_view option) {
+  return option.starts_with("CMAKE_UNITY_BUILD") ||
+         (option.starts_with("CMAKE_") && option.find("VISIBILITY") != std::string_view::npos);
 }
 
 fs::path member_folder(const fs::path& root, std::string_view member) {
@@ -524,6 +570,26 @@ Result<std::optional<fs::path>> workspace_root(const fs::path& project_root) {
   return *own ? std::optional<fs::path>(project_root) : std::nullopt;
 }
 
+std::optional<fs::path> workspace_without(const fs::path& folder) {
+  std::optional<WorkspaceSpec> spec;
+  const auto above = find_project_root(folder, nullptr, [&](const fs::path& at) {
+    const auto text = at == folder ? Result<std::string>(fail("itself")) : read_file(at / names::manifest);
+    auto read = text ? parse_workspace(*text, names::manifest)
+                     : Result<std::optional<WorkspaceSpec>>(std::nullopt);
+    if (read) spec = std::move(*read);
+    return spec.has_value();
+  });
+  if (!above || !spec) {
+    return std::nullopt;
+  }
+  const std::string relative = generic_relative(case_on_disk(folder), case_on_disk(*above));
+  const auto named = [&](const std::string& pattern) { return covers(pattern, relative); };
+  const Folders folders = member_folders(*above, *spec);
+  const bool known = std::ranges::find(folders.members, relative) != folders.members.end() ||
+                     std::ranges::any_of(spec->exclude, named);
+  return known ? std::nullopt : std::optional<fs::path>(*above);
+}
+
 std::vector<std::string> members_below(const fs::path& folder) {
   const auto root = workspace_root(folder);
   if (!root || !*root) {
@@ -546,8 +612,8 @@ std::vector<std::string> members_below(const fs::path& folder) {
   return below;
 }
 
-Result<Workspace> load_workspace(const fs::path& root, const std::optional<EditedManifest>& edited,
-                                 std::string_view profile) {
+Result<Workspace> read_members(const fs::path& root, const std::optional<EditedManifest>& edited,
+                               std::string_view profile) {
   const auto text_of = [&](const std::string& dir) -> Result<std::string> {
     if (edited && edited->dir == dir) {
       return edited->text;
@@ -574,7 +640,7 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
     return refuse(file + ": `workspace.members` names " + ticked(pattern) +
                       (is_pattern(pattern) ? ", which matches no folder with a mud.toml"
                                            : ", which is not a folder with a mud.toml"),
-                  "each member is a folder below this one with its own mud.toml");
+                  no_member_help(root, pattern));
   }
 
   Manifest& combined = workspace.manifest;
@@ -619,7 +685,17 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
   std::ranges::sort(workspace.members, {}, [](const Member& member) -> const std::string& {
     return member.manifest.name;
   });
+  return workspace;
+}
 
+Result<Workspace> load_workspace(const fs::path& root, const std::optional<EditedManifest>& edited,
+                                 std::string_view profile) {
+  auto read = read_members(root, edited, profile);
+  if (!read) {
+    return read;
+  }
+  Workspace workspace = std::move(*read);
+  Manifest& combined = workspace.manifest;
   const Member& first = workspace.members.front();
   combined.msvc_static_runtime = first.manifest.msvc_static_runtime;
   combined.cpp = 0;
@@ -642,6 +718,9 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
     // One set of libraries for all members: with it, as soon as one member asks.
     combined.debug_dependencies = combined.debug_dependencies || manifest.debug_dependencies;
     for (const auto& [name, value] : manifest.cmake_options) {
+      if (is_member_option(name)) {
+        continue; // its own CMakeLists.txt sets it
+      }
       const auto [it, added] = combined.cmake_options.emplace(name, value);
       if (added) {
         option_from[name] = manifest.name;
@@ -666,6 +745,14 @@ Result<Workspace> load_workspace(const fs::path& root, const std::optional<Edite
   }
   if (auto finished = combiner.finish(); !finished) {
     return std::unexpected(finished.error());
+  }
+  for (const auto& [name, from] : option_from) {
+    const auto gives = [&](const Member& member) { return member.manifest.cmake_options.contains(name); };
+    if ((name.starts_with("CMAKE_CXX_FLAGS") || name.starts_with("CMAKE_C_FLAGS")) &&
+        !std::ranges::all_of(workspace.members, gives) &&
+        !(workspace.at(".") != nullptr && gives(*workspace.at(".")))) {
+      workspace.spreading_flags[name] = from;
+    }
   }
   for (const Member& member : workspace.members) {
     if (const auto cycle = cycle_through(workspace, member.manifest.name); !cycle.empty()) {

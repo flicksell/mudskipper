@@ -1675,9 +1675,9 @@ std::string declined_declaration_help(const Declaration& declaration) {
 }
 
 // The packages of the store that a project of one package names, or that `selected`, members of a
-// workspace, name and those of the members they use.
-std::set<std::string> linked_names(const Project& project,
-                                   const std::vector<std::string>& selected) {
+// workspace, name and those of the members they use. With `members`, those members too.
+std::set<std::string> linked_names(const Project& project, const std::vector<std::string>& selected,
+                                   std::set<std::string>* members = nullptr) {
   std::set<std::string> names;
   const auto add = [&](const std::vector<Dependency>& deps) {
     for (const Dependency& dep : deps) {
@@ -1706,7 +1706,27 @@ std::set<std::string> linked_names(const Project& project,
       todo.insert(todo.end(), member.dev_uses.begin(), member.dev_uses.end());
     }
   }
+  if (members != nullptr) {
+    *members = std::move(seen);
+  }
   return names;
+}
+
+// The member whose public folders have `header`, or a file to fill in for it, and which is none of
+// `used`. Null when there is none.
+const Package* member_with_header(const Project& project, const fs::path& project_root,
+                                  const std::string& header, const std::set<std::string>& used) {
+  for (std::size_t i = 0; project.workspace && i < project.members.size(); ++i) {
+    const Package& member = project.members[i];
+    if (!member.library || used.contains(member.manifest.name)) continue;
+    const fs::path folder = member_folder(project_root, project.workspace->members[i].dir);
+    for (const std::string& include : member.library->public_includes) {
+      std::error_code error;
+      const fs::path file = folder / fs::path(include) / fs::path(header);
+      if (fs::is_regular_file(file, error) || fs::is_regular_file(file.string() + ".in", error)) return &member;
+    }
+  }
+  return nullptr;
 }
 
 // The one of `left_out`, dependencies the build does not have, that a header or library is of: by
@@ -1853,8 +1873,16 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
         }
       }
     }
-    const std::set<std::string> dependencies = linked_names(project, members);
+    std::set<std::string> used;
+    const std::set<std::string> dependencies = linked_names(project, members, &used);
+    const std::string option = members.size() == 1 ? " -p " + members.front() : " -p <member>";
     for (const MissingFile& file : missing_files(step)) {
+      if (const Package* owner =
+              file.library ? nullptr : member_with_header(project, project_root, file.name, used)) {
+        return ticked(file.name) + " belongs to " + ticked(owner->manifest.name) +
+               ", a member of this workspace: " + std::string(names::tool) + " add " + owner->manifest.name +
+               option;
+      }
       const auto package = namer.package_for(file.name, file.library
                                                             ? MissingLookup::Kind::library
                                                             : MissingLookup::Kind::include_file);
@@ -1883,10 +1911,7 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
       }
       if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
-               std::string(names::tool) + " add " + *package +
-               (!project.workspace     ? std::string()
-                : members.size() == 1 ? " -p " + members.front()
-                                      : " -p <member>");
+               std::string(names::tool) + " add " + *package + (project.workspace ? option : "");
       }
     }
   }
@@ -4552,6 +4577,12 @@ void warn_of_libraries(BuildJob& job, const Graph& graph) {
             (job.project.workspace->ignored_lockfiles.size() == 1 ? " is" : " are") +
             " not used: the " + std::string(names::lockfile) +
             " of the workspace, at its root, pins every member's dependencies");
+  }
+  if (job.project.workspace) {
+    for (const auto& [name, from] : job.project.workspace->spreading_flags) {
+      warning(ticked(from) + " sets " + name + " in its [cmake] options, and every member is compiled with it: "
+              "for " + ticked(from) + " alone, use `flags` in its [build]; for all, give every member the same");
+    }
   }
 }
 

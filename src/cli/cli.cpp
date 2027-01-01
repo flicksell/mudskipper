@@ -914,7 +914,8 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib, bo
                                                "namespace " + ns + " {\n\n"
                                                "int add(int a, int b) { return a + b; }\n\n"
                                                "} // namespace " + ns + "\n");
-    files.emplace_back("tests/add.cpp", "#include \"" + header + "\"\n\n"
+    // Named after the package: the members of a workspace may not have two tests of one name.
+    files.emplace_back("tests/" + name + ".cpp", "#include \"" + header + "\"\n\n"
                                         "int main() { return " + ns +
                                             "::add(2, 3) == 5 ? 0 : 1; }\n");
   } else {
@@ -941,6 +942,11 @@ Result<int> create(const fs::path& folder, const std::string& name, bool lib, bo
     if (auto written = write_file(folder / path, content); !written) {
       return std::unexpected(written.error());
     }
+  }
+  if (const auto workspace = workspace_without(folder)) {
+    const std::string member = folder.lexically_relative(*workspace).generic_string();
+    status("Note", ticked(name) + " is no member of the workspace above it yet: add \"" + member + "\" to `members` in " +
+                       as_named(*workspace / manifest_name).string());
   }
   return 0;
 }
@@ -1003,7 +1009,7 @@ struct Scope {
 
 // Finds the workspace of the project in `root`, which then becomes the workspace's root
 // (docs/contracts/workspace.md, "Commands").
-Result<Scope> find_scope(fs::path& root, const Args& args) {
+Result<Scope> find_scope(fs::path& root, const std::string& command, const Args& args) {
   Scope scope;
   auto found = workspace_root(root);
   if (!found) {
@@ -1018,7 +1024,8 @@ Result<Scope> find_scope(fs::path& root, const Args& args) {
     }
     return scope;
   }
-  auto workspace = load_workspace(**found);
+  // An entry that does not go with another member's has to be one that can be removed.
+  auto workspace = command == "remove" ? read_members(**found) : load_workspace(**found);
   if (!workspace) {
     return std::unexpected(workspace.error());
   }
@@ -1174,7 +1181,13 @@ Result<int> execute(const Args& args) {
     }
     const std::string& name = args.positional.front();
     if (!valid_package_name(name)) {
-      return usage_error("invalid package name " + ticked(name), name_rule);
+      const fs::path path(name);
+      const std::string last = path.filename().string();
+      return usage_error("invalid package name " + ticked(name),
+                         path.has_parent_path() && valid_package_name(last)
+                             ? "a package is made in the folder you are in: run " +
+                                   ticked(tool + " new " + last) + " in " + ticked(path.parent_path().string())
+                             : name_rule);
     }
     if (args.lib) {
       if (auto checked = check_library_name(name, false); !checked) {
@@ -1379,7 +1392,7 @@ Result<int> execute(const Args& args) {
   }
   Scope scope;
   if (!wrapped_no_manifest && command != "clean") {
-    auto found = find_scope(*root, args);
+    auto found = find_scope(*root, command, args);
     if (!found) {
       return std::unexpected(found.error());
     }
@@ -1456,6 +1469,11 @@ Result<int> execute(const Args& args) {
         // The name of a member means that member, as in Cargo.
         if (const Member* named = workspace->find(name); named != nullptr && named != member) {
           entry.path = member_folder(*root, named->dir);
+          if (const auto used = load_used_package(entry.path, named->manifest)) {
+            if (auto checked = check_has_library(member->manifest.name, name, *used); !checked) {
+              return std::unexpected(checked.error());
+            }
+          }
         }
       }
       request.entries.push_back(std::move(entry));

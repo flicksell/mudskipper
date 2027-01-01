@@ -72,7 +72,7 @@ They write:
 
 - `mud.toml` with `name`, `version = "0.1.0"` and `cpp = 20`.
 - `src/main.cpp` that prints `Hello from <name>!` and a newline.
-- With `--lib` instead: `include/<name>/<name>.hpp` and `src/<name>.cpp` defining `int <ns>::add(int, int)`, and `tests/add.cpp` that checks it. `<ns>` is the name with every `-` replaced by `_`.
+- With `--lib` instead: `include/<name>/<name>.hpp` and `src/<name>.cpp` defining `int <ns>::add(int, int)`, and `tests/<name>.cpp` that checks it, so that the tests of a workspace's members have different names. `<ns>` is the name with every `-` replaced by `_`.
 - `.gitignore` containing `.mud/` and `compile_commands.json`.
 - `AGENTS.md`: a short page for whoever changes the project, a person or a coding assistant, saying how it is built and changed: build, run and test with `mud build`, `mud run` and `mud test`; never run `cmake` directly and never edit anything under `.mud/`; add a library with `mud add <name>` and look for one with `mud search <text>`; settings go in `mud.toml`; `mud.lock` is changed by `mud` only; `mud help <topic>` is the reference; where sources and tests go. A wrapped project's says instead that its own CMake files hold its targets, that `mud` answers their `find_package` and `FetchContent` calls for the libraries it adds, and points at `mud help existing-cmake`. It names the package and no particular assistant. Not written with `--no-agents`, or when the environment variable `MUD_NO_AGENTS` is set (not empty); like every file `init` writes, never over an existing one. Its wording is not part of this contract.
 

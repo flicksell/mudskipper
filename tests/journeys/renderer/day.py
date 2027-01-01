@@ -31,6 +31,15 @@ def reports(me, line, *has):
     (me.cwd / "report.txt").unlink(missing_ok=True)
 
 
+def compiles_again(me, shader, lacks=()):
+    """Builds, and looks whether the shader's words were written anew."""
+    words = me.cwd / ".mud/build/dev/member-render/shaders" / f"{shader}.h"
+    before = words.stat().st_mtime_ns if words.exists() else 0
+    me.run("mud build", has=["Finished dev"], lacks=["Configuring", *lacks])
+    if not words.exists() or words.stat().st_mtime_ns == before:
+        me.problem("mud build", f"did not compile {shader} again")
+
+
 def manifest(me, member):
     return (me.cwd / member / "mud.toml").read_text(encoding="utf-8")
 
@@ -85,15 +94,15 @@ def play(me):
     # Shaders are worked on.
     me.edit("engine/render/shaders/camera.glsl", "mat4 view;", "mat4 view; vec4 eye;")
     me.edit("engine/render/shaders/ball.vert", "vec4(position, 1.0)", "vec4(position, 1.0) + camera.eye")
-    me.run("mud build", has=["ball.vert", "Finished dev"], lacks=["Configuring"])
+    compiles_again(me, "ball.vert")
     me.edit("engine/render/shaders/camera.glsl", "vec4 eye;", "vec4 eye; float zoom;")
-    me.run("mud build", has=["ball.vert"], lacks=["Configuring"])  # the file that it includes
+    compiles_again(me, "ball.vert")  # for the file that it includes
     me.edit("engine/render/shaders/ball.vert", "camera.eye", "camera.eyes")
     me.run("mud build", code=1, has=["ball.vert", "eyes"])
     me.edit("engine/render/shaders/ball.vert", "camera.eyes", "camera.eye")
     me.write("engine/render/shaders/ball.frag", "#version 450\nlayout(location = 0) out vec4 colour;\n"
              "void main() { colour = vec4(1.0); }\n")
-    me.run("mud build", has=["ball.frag", "Finished dev"])
+    compiles_again(me, "ball.frag", lacks=["GLOB"])
 
     # A profiler in two members, for its developers only.
     me.run("mud add tracy --profile dev -p core", has=["Adding tracy", "in the dev profile only"])

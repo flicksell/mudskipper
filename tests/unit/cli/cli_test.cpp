@@ -447,9 +447,24 @@ TEST_CASE("cli: new --lib creates a library with a test") {
                  "namespace my_lib {\n\nint add(int a, int b);\n"));
   CHECK(contains(test::get(project / "src/my-lib.cpp"), "#include \"my-lib/my-lib.hpp\"\n"));
   CHECK(contains(test::get(project / "src/my-lib.cpp"), "namespace my_lib {"));
-  CHECK(contains(test::get(project / "tests/add.cpp"), "my_lib::add("));
+  CHECK(contains(test::get(project / "tests/my-lib.cpp"), "my_lib::add("));
   CHECK(test::get(project / "mud.toml") ==
         "[package]\nname = \"my-lib\"\nversion = \"0.1.0\"\ncpp = 20\n");
+}
+
+TEST_CASE("cli: new in a workspace says when the package is no member of it yet") {
+  test::TempDir temp;
+  test::put(temp.path / "mud.toml", "[workspace]\nmembers = [\"libs/*\"]\nexclude = [\"old\"]\n");
+  fs::create_directories(temp.path / "libs");
+  CHECK(mud_in(temp.path / "libs", {"new", "core", "--lib"}).err == "    Creating library `core`\n");
+  CHECK(mud_in(temp.path, {"new", "old"}).err == "    Creating application `old`\n");
+  const Outcome outside = mud_in(temp.path, {"new", "editor"});
+  CHECK(outside.code == 0);
+  CHECK(contains(outside.err, "Note `editor` is no member of the workspace above it yet: add \"editor\" to "
+                              "`members` in "));
+  const Outcome path = mud_in(temp.path, {"new", "libs/render", "--lib"});
+  CHECK(path.code == 2);
+  CHECK(contains(path.err, "run `mud new render` in `libs`"));
 }
 
 TEST_CASE("cli: new takes a valid package name, not a path") {
@@ -498,7 +513,7 @@ TEST_CASE("cli: init creates the project in the current folder") {
       CHECK(contains(test::get(folder / "mud.toml"), "name = \"other\"\n"));
       CHECK(fs::is_regular_file(folder / "include/other/other.hpp"));
       CHECK(fs::is_regular_file(folder / "src/other.cpp"));
-      CHECK(fs::is_regular_file(folder / "tests/add.cpp"));
+      CHECK(fs::is_regular_file(folder / "tests/other.cpp"));
       CHECK(fs::is_regular_file(folder / ".gitignore"));
     }
   }
@@ -530,7 +545,7 @@ TEST_CASE("cli: init creates the project in the current folder") {
     CHECK(mud_in(folder, {"init", "--lib"}).code == 0);
     CHECK(test::get(folder / "src/main.cpp") == "// mine\n");
     CHECK(fs::is_regular_file(folder / "include/thing/thing.hpp"));
-    CHECK(fs::is_regular_file(folder / "tests/add.cpp"));
+    CHECK(fs::is_regular_file(folder / "tests/thing.cpp"));
   }
 }
 

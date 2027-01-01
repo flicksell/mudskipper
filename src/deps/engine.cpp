@@ -5804,14 +5804,13 @@ Result<std::vector<Removed>> remove_dependencies(const std::filesystem::path& pr
   }
   // What another member of a workspace still depends on stays pinned.
   std::vector<ManifestDep> kept;
+  bool known = true; // members that still disagree do not say what is needed: the next update does
   if (!member.empty()) {
-    auto workspace = load_workspace(project_root, EditedManifest{member, text});
-    if (!workspace) {
-      return std::unexpected(workspace.error());
-    }
-    kept = manifest_deps(workspace->manifest);
+    const auto workspace = load_workspace(project_root, EditedManifest{member, text});
+    known = workspace.has_value();
+    if (workspace) kept = manifest_deps(workspace->manifest);
   }
-  for (const Removed& entry : *removed) {
+  for (const Removed& entry : known ? *removed : std::vector<Removed>()) {
     const ManifestDep* still = deps::manifest_entry(kept, entry.name);
     if (still == nullptr || still->is_override) {
       lockfile->erase(entry.name);

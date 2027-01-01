@@ -3,6 +3,7 @@
 #include "manifest/workspace.hpp"
 
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -320,4 +321,50 @@ TEST_CASE("workspace: each member has a dependency in its own profiles") {
   CHECK(all.manifest.dependencies[0].only.empty());
   CHECK(all.manifest.dependencies[1].only.profiles == Strings{"dev"});
   CHECK(all.find("a")->use_limits.at("b").profiles == Strings{"dev"});
+}
+
+TEST_CASE("workspace: options of one member, and flags that reach every member") {
+  Tree tree(both);
+  tree.member("a", "[cmake]\noptions = { CMAKE_UNITY_BUILD = true, CMAKE_CXX_VISIBILITY_PRESET = \"hidden\", "
+                   "CMAKE_CXX_FLAGS = \"-g0\", SHADOWS = true }\n");
+  tree.member("b", "[cmake]\noptions = { CMAKE_UNITY_BUILD = false }\n"); // no quarrel: each its own
+  const mud::Workspace one = tree.load();
+  CHECK(one.manifest.cmake_options.size() == 2);
+  CHECK(one.manifest.cmake_options.contains("SHADOWS"));
+  CHECK(one.manifest.cmake_options.contains("CMAKE_CXX_FLAGS"));
+  CHECK(one.find("a")->manifest.cmake_options.size() == 4);
+  CHECK(one.spreading_flags == std::map<std::string, std::string>{{"CMAKE_CXX_FLAGS", "a"}});
+  // Meant for all: every member says so, or the root does.
+  tree.member("b", "[cmake]\noptions = { CMAKE_CXX_FLAGS = \"-g0\" }\n");
+  CHECK(tree.load().spreading_flags.empty());
+  tree.member("b").write("mud.toml", pkg("top", "[cmake]\noptions = { CMAKE_CXX_FLAGS = \"-g0\" }\n") + both);
+  CHECK(tree.load().spreading_flags.empty());
+}
+
+TEST_CASE("workspace: what to do about a folder that is no member, or is gone") {
+  Tree tree("[workspace]\nmembers = [\"libs/*\", \"third/*\"]\n");
+  tree.member("libs/core").write("third/noise/CMakeLists.txt", "project(noise C)\n");
+  CHECK(has(tree.error().help, "`third/noise` has a CMakeLists.txt, and a CMake project cannot be a member"));
+  CHECK(has(tree.error().help, "mud add noise --path third/noise -p <member>"));
+  tree.write("mud.toml", "[workspace]\nmembers = [\"libs/*\", \"tools\"]\n");
+  CHECK(has(tree.error().help, "`mud new <name>` makes"));
+
+  // A package that `members` does not list, and one that it leaves out.
+  tree.write("mud.toml", "[workspace]\nmembers = [\"libs/*\"]\nexclude = [\"old\"]\n").member("editor").member("old");
+  const auto editor = tree.load().member("editor");
+  REQUIRE_FALSE(editor.has_value());
+  CHECK(has(editor.error().help, "add \"editor\" to `members`"));
+  CHECK(has(editor.error().help, "ts members: core"));
+  const auto old = tree.load().member("old");
+  REQUIRE_FALSE(old.has_value());
+  CHECK_FALSE(has(old.error().help, "add \"old\""));
+
+  // `core` was called `base`, and its folder too.
+  tree.write("libs/app/mud.toml", pkg("app", "[dependencies]\nbase = { path = \"../base\" }\n"));
+  CHECK(has(tree.error().message, "`base` is to be in libs/base, a folder that does not exist"));
+  CHECK(has(tree.error().help, "core = { path = \"../core\" }"));
+  // Not in the way of a build that leaves it out.
+  tree.write("libs/app/mud.toml",
+             pkg("app", "[dependencies]\nbase = { path = \"../base\", profiles = [\"release\"] }\n"));
+  CHECK(mud::load_workspace(tree.root, {}, "dev").has_value());
 }

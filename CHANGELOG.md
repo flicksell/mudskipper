@@ -6,6 +6,16 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- **Workspaces:**
+  - `CMAKE_UNITY_BUILD` and the `VISIBILITY` options in `[cmake] options` of one member are for that member alone. They were for all, without a word.
+  - `CMAKE_CXX_FLAGS` and `CMAKE_C_FLAGS` of one member still reach every member, and now `mud` says so.
+  - When a header belongs to another member that `mud.toml` does not name, the error gives the `mud add` line.
+  - `mud new` says when a package is not in `members` yet, and so does `-p` with its name. `mud new engine/core` says where to run it.
+  - `mud new --lib` names its test after the library. Two libraries of `mud new` in one workspace did not build, since each had a test called `add`.
+  - `mud remove` works while two members ask for a library in different ways, which it can end. It stopped with the same error as the build.
+  - `mud add` refuses a member that has no library, and says how `build.cmake` runs its program. It wrote the entry, and the next build failed.
+  - After a member was moved or renamed, the error lists the new entries, and no entry for the old name stays in `mud.lock`.
+  - A pattern in `members` that matches only CMake projects gets an error that says how to add one as a library.
 - `mud init --pure` writes a library of this machine into `libs` by the name of its file. It wrote `ternkit-1` for `libTernKit-1.2.a`, which names no file.
 - `mud compare` names a library whole (`lua5.4`, it said `lua5`), and takes one library under two spellings for the same.
 - Errors that had no help in some wordings of CMake, `curl`, Clang, Visual C++ and Windows now have it, such as a missing library or target, missing certificates and a folder that may not be written.

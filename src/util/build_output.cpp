@@ -286,6 +286,7 @@ void BuildOutput::line(std::string_view text) {
     start();
     const std::string name = short_step(plain, options_.root);
     regenerates_ = name.find("] Re-running CMake") != std::string::npos;
+    globs_ = name.find("] Re-checking globbed directories") != std::string::npos;
     if (options_.terminal) {
       printer_.finish();
       step_ = name;
@@ -316,6 +317,10 @@ void BuildOutput::line(std::string_view text) {
   if (regenerates_ && (plain.starts_with("-- Configuring done") || plain.starts_with("-- Generating done") ||
                        plain.starts_with("-- Build files have been written to: "))) {
     return; // that it went well, which the build going on says; what the project says is shown
+  }
+  if (globs_ && (plain.starts_with("-- GLOB mismatch!") || plain.starts_with("The following files were ") ||
+                 plain.starts_with("  +") || plain.starts_with("  -"))) {
+    return; // which files the project's file(GLOB ... CONFIGURE_DEPENDS) finds now
   }
   show(text);
 }

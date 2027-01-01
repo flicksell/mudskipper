@@ -58,6 +58,7 @@ private:
   bool command_next_ = false;
   bool configure_ = false; // the failed step at hand is CMake's own run
   bool regenerates_ = false; // the step shown last is CMake's run because a file it read has changed
+  bool globs_ = false; // it is CMake's look for files that came or went
   bool after_step_ = false; // Ninja has not ended the line of its last step
   bool open_line_ = false;  // the last thing written has not ended its line
 };
