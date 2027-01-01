@@ -93,6 +93,9 @@ jobs:
         shell: bash
         env:
           CHOOSE: ${{ inputs.only && format('--only {0}', inputs.only) || matrix.part == 'Large' && format('--only {0}', env.LARGE) || matrix.part == 'Small' && format('--except {0}', env.LARGE) || '' }}
+          # GitHub's Intel Macs are virtual, and Apple's Metal driver for those ends a program that asks
+          # it for an argument encoder, as MoltenVK does by default. A Mac with a graphics card has them.
+          MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS: 0
         run: python3 tests/examples/run.py --mud build/mud --out results ${CHOOSE}
 
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
