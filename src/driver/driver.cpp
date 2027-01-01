@@ -1774,6 +1774,29 @@ std::string left_out_configure_help(const std::string& output, const std::vector
   return {};
 }
 
+// For a source of another system: its first header that is missing is that system's. Else empty.
+std::string other_system_help(std::string_view output) {
+  constexpr std::array<std::string_view, 4> windows = {"windows.h", "winsock2.h", "ws2tcpip.h", "windowsx.h"};
+  constexpr std::array<std::string_view, 6> unix = {"unistd.h", "sys/socket.h", "sys/utsname.h",
+                                                    "pthread.h", "dlfcn.h",      "sys/mman.h"};
+  const bool here = this_os() == Os::windows;
+  for (const MissingFile& file : missing_files(output)) {
+    const bool found = !file.library && (here ? std::ranges::find(unix, file.name) != unix.end()
+                                              : std::ranges::any_of(windows, [&](std::string_view name) {
+                                                  return std::ranges::equal(name, file.name, {}, {}, [](unsigned char c) {
+                                                    return static_cast<char>(std::tolower(c));
+                                                  });
+                                                }));
+    if (found) {
+      return ticked(file.name) + " is a header of " + (here ? "other systems than Windows" : "Windows") +
+             ": name a source file that is for " + (here ? "those" : "Windows") +
+             " only in " + std::string(names::manifest) + ", as in `sources = [\"src/*_" +
+             (here ? "posix" : "win32") + ".cpp\"]` under [lib." + (here ? "unix" : "windows") + "]";
+    }
+  }
+  return {};
+}
+
 // The help for a build that failed: which library has a header or a library that a step in Ninja's
 // `output` did not find, when that is none of the dependencies of the package the step is of. One
 // that mud.toml has in other builds only; for a native package, one of the index too. Else empty.
@@ -1840,7 +1863,7 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
       }
     }
   }
-  return {};
+  return is_wrapped(project.package) ? std::string() : other_system_help(output);
 }
 
 // Windows: an error when another program holds a file that Ninja or CMake has to replace. CMake says
@@ -3232,29 +3255,6 @@ void warn_sources_twice(const Project& project, const fs::path& build_dir) {
   }
 }
 
-// For a source of another system: its first header that is missing is that system's. Else empty.
-std::string other_system_help(std::string_view output) {
-  constexpr std::array<std::string_view, 4> windows = {"windows.h", "winsock2.h", "ws2tcpip.h", "windowsx.h"};
-  constexpr std::array<std::string_view, 6> unix = {"unistd.h", "sys/socket.h", "sys/utsname.h",
-                                                    "pthread.h", "dlfcn.h",      "sys/mman.h"};
-  const bool here = this_os() == Os::windows;
-  for (const MissingFile& file : missing_files(output)) {
-    const bool found = !file.library && (here ? std::ranges::find(unix, file.name) != unix.end()
-                                              : std::ranges::any_of(windows, [&](std::string_view name) {
-                                                  return std::ranges::equal(name, file.name, {}, {}, [](unsigned char c) {
-                                                    return static_cast<char>(std::tolower(c));
-                                                  });
-                                                }));
-    if (found) {
-      return ticked(file.name) + " is a header of " + (here ? "other systems than Windows" : "Windows") +
-             ": name a source file that is for " + (here ? "those" : "Windows") +
-             " only in " + std::string(names::manifest) + ", as in `sources = [\"src/*_" +
-             (here ? "posix" : "win32") + ".cpp\"]` under [lib." + (here ? "unix" : "windows") + "]";
-    }
-  }
-  return {};
-}
-
 // For a link of a project with Objective-C that fails: a framework that is not linked, or a file
 // under src/ that no target has and the script does not name. Else empty.
 std::string left_out_source_help(std::string_view output, const fs::path& project_root,
@@ -4143,9 +4143,6 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
         help = missing_dependency_help(built->out + built->err, project, options.project_root,
                                        options.profile);
-        if (help.empty() && !is_wrapped(package)) {
-          help = other_system_help(built->out + built->err);
-        }
         if (help.empty() && !project.workspace && !is_wrapped(package)) {
           help = left_out_source_help(built->out + built->err, options.project_root, package);
         }
