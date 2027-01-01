@@ -3721,7 +3721,6 @@ struct BuildEnd {
   std::string configure; // configure_id
   bool unseen = false;   // that one was not looked at to its end yet
   bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
-  char seconds[32] = {};
   std::string kind;
   std::size_t from_machine = 0;
   std::size_t downloaded = 0;
@@ -4905,8 +4904,6 @@ Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
 void say_taken(BuildJob& job, BuildEnd& end) {
   const BuildOptions& options = job.options;
   const Package& package = job.project.package;
-  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - job.started;
-  std::snprintf(end.seconds, sizeof end.seconds, "%.2fs", elapsed.count());
   // Which kind of build it was, after one line, never more, while a project's own CMake may take
   // anything from the machine (wrapped.md, "What is said").
   end.kind = ", isolated";
@@ -5030,9 +5027,12 @@ Result<void> finish_build(BuildJob& job, BuildEnd& end) {
     }
   }
   say_held_warnings();
+  char seconds[32] = {};
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - job.started;
+  std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
   status("Finished", profile_name +
                          (job.compiler.target ? " for " + job.compiler.target->name : "") +
-                         " in " + end.seconds + end.kind);
+                         " in " + seconds + end.kind);
   return {};
 }
 
