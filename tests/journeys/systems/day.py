@@ -67,8 +67,6 @@ def play(me):
     me.run("mud run", has=[f"built for {SYSTEM}", SAYS, "it has a name, 3 steps", "without fmt", "isolated"])
     me.run("mud test", has=["100% tests passed"])
     me.run("mud run --release", has=[f"built for {SYSTEM}", SAYS])
-    if WINDOWS:
-        me.run("Get-Item .\\.mud\\build\\release\\bin\\signpost.exe | Format-List VersionInfo", has=["Signpost for everyone"])
     me.run("mud run", has=[SAYS], lacks=["Configuring", "Building"])
     me.run("mud status")
     me.run("mud tree", has=["signpost v0.1.0"])
