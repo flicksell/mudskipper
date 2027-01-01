@@ -1,0 +1,38 @@
+[package]
+name = "cmark"
+version = "0.31.2"
+cpp = 17
+c = 23
+
+[lib]
+sources = ["src/*.c"]
+include = ["src"]
+defines = ["CMARK_STATIC_DEFINE"]
+
+[[bin]]
+name = "cmark"
+main = "src/main.c"
+
+[[test]]
+name = "api_test"
+main = "api_test/main.c"
+sources = ["api_test/cplusplus.cpp", "api_test/harness.c"]
+
+[[test]]
+name = "html_normalization"
+script = ["python3", "-m", "doctest", "test/normalize.py"]
+
+[[test]]
+name = "spectest_executable"
+script = ["python3", "test/spec_tests.py", "--no-normalize", "--spec", "test/spec.txt", "--program", "{bin.cmark}"]
+
+[[test]]
+name = "smartpuncttest_executable"
+script = ["python3", "test/spec_tests.py", "--no-normalize", "--spec", "test/smart_punct.txt", "--program", "{bin.cmark} --smart"]
+
+[[test]]
+name = "regressiontest_executable"
+script = ["python3", "test/spec_tests.py", "--no-normalize", "--spec", "test/regression.txt", "--program", "{bin.cmark}"]
+
+[cmake]
+options = { CMAKE_C_VISIBILITY_PRESET = "hidden", CMAKE_VISIBILITY_INLINES_HIDDEN = true }

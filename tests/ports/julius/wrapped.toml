@@ -1,0 +1,10 @@
+[package]
+name = "julius"
+version = "1.8.0"
+
+[cmake]
+root = "CMakeLists.txt"
+
+[dependencies]
+sdl2 = "2"
+sdl2_mixer = "2"

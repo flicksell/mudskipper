@@ -1,0 +1,40 @@
+[package]
+name = "btop"
+version = "1.4.7"
+cpp = 23
+
+[build]
+defines = ["FMT_HEADER_ONLY", "_FILE_OFFSET_BITS=64"]
+flags = ["-fstack-protector"]
+links = ["Threads"]
+
+[build.linux]
+flags = ["-fstack-clash-protection", "-fcf-protection"]
+
+[lib]
+sources = ["src/*.cpp"]
+include = ["include"]
+
+[lib.linux]
+sources = ["src/linux/**/*.cpp", "src/linux/**/*.c"]
+defines = ["GPU_SUPPORT"]
+links = ["dl"]
+
+[lib.macos]
+sources = ["src/osx/*.cpp"]
+links = ["-framework CoreFoundation", "-framework IOKit"]
+
+[[bin]]
+name = "btop"
+main = "src/main.cpp"
+
+[[test]]
+name = "btop_test"
+main = "tests/tools.cpp"
+sources = ["tests/cpu_names.cpp"]
+
+[dev-dependencies]
+googletest = "1"
+
+[cmake]
+options = { CMAKE_INTERPROCEDURAL_OPTIMIZATION = true, CONFIGURE_COMMAND = "mud build" }

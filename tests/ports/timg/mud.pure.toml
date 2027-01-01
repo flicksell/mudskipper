@@ -1,0 +1,35 @@
+[package]
+name = "timg"
+version = "1.6.3"
+cpp = 17
+
+[build]
+defines = [
+  "WITH_TIMG_SIXEL",
+  "WITH_TIMG_GRPAPHICSMAGICK",
+  "WITH_TIMG_RSVG",
+  "WITH_TIMG_POPPLER",
+  "WITH_TIMG_JPEG",
+  "HAVE_JCONFIG_H",
+  "WITH_TIMG_VIDEO",
+  "HAVE_AVDEVICE",
+  "WITH_TIMG_STB",
+  "WITH_TIMG_SWS_RESIZE",
+  "WITH_TIMG_QOI",
+]
+links = ["Threads"]
+
+[[bin]]
+name = "timg"
+main = "src/timg.cc"
+sources = ["src/*.cc", "!src/openslide-source.cc"]
+include = ["third_party", "third_party/qoi"]
+
+[dependencies]
+libdeflate = { from-machine = true, pkg-config = ["libdeflate"] }
+sixel = { from-machine = true, pkg-config = ["libsixel"] }
+turbojpeg = { from-machine = true, pkg-config = ["libturbojpeg", "libexif"] }
+graphicsmagick = { from-machine = true, pkg-config = ["GraphicsMagick++"] }
+rsvg = { from-machine = true, pkg-config = ["librsvg-2.0", "cairo"] }
+poppler = { from-machine = true, pkg-config = ["poppler-glib"] }
+libav = { from-machine = true, pkg-config = ["libavcodec", "libavutil", "libavformat", "libswscale", "libswresample", "libavdevice"] }

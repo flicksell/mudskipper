@@ -1,0 +1,6 @@
+include(GenerateExportHeader)
+generate_export_header(cmark EXPORT_FILE_NAME "${CMAKE_BINARY_DIR}/export/cmark_export.h")
+target_include_directories(cmark PUBLIC "${CMAKE_BINARY_DIR}/export")
+foreach(target IN LISTS MUD_TARGETS)
+  target_compile_definitions(${target} PRIVATE $<$<CONFIG:Debug>:CMARK_DEBUG_NODES>)
+endforeach()

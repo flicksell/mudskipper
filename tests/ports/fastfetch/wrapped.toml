@@ -1,0 +1,11 @@
+[package]
+name = "fastfetch"
+version = "2.74.0"
+
+[cmake]
+root = "CMakeLists.txt"
+options = { BUILD_TESTS = true, ENABLE_VULKAN = false, ENABLE_LTO = true }
+
+[dependencies]
+sqlite3 = "3"
+zlib = "1"

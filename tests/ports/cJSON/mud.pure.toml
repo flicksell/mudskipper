@@ -1,0 +1,33 @@
+[package]
+name = "cjson"
+version = "1.7.19"
+
+[build]
+defines = ["CJSON_API_VISIBILITY", "CJSON_EXPORT_SYMBOLS", "ENABLE_LOCALES"]
+
+[build.unix]
+flags = ["-fvisibility=hidden", "-fstack-protector-strong"]
+
+[lib]
+sources = ["cJSON.c", "cJSON_Utils.c"]
+include = ["."]
+
+[lib.unix]
+links = ["m"]
+
+[[bin]]
+name = "fuzz_main"
+main = "fuzzing/fuzz_main.c"
+sources = ["fuzzing/cjson_read_fuzzer.c"]
+
+[[test]]
+name = "cJSON_test"
+main = "test.c"
+
+[[test]]
+main = "tests/*.c"
+sources = ["tests/unity/src/unity.c", "!tests/unity_setup.c"]
+folder = "tests"
+
+[test.windows]
+sources = ["tests/unity_setup.c"]

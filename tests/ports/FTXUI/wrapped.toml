@@ -1,0 +1,11 @@
+[package]
+name = "ftxui"
+version = "7.1.0"
+
+[cmake]
+root = "CMakeLists.txt"
+options = { FTXUI_BUILD_TESTS = true }
+
+[dependencies]
+benchmark = "1"
+googletest = "1"

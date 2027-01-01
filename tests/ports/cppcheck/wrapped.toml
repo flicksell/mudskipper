@@ -1,0 +1,7 @@
+[package]
+name = "cppcheck"
+version = "2.23.99"
+
+[cmake]
+root = "CMakeLists.txt"
+options = { BUILD_TESTS = true, DISABLE_DMAKE = true }

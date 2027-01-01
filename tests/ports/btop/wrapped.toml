@@ -1,0 +1,11 @@
+[package]
+name = "btop"
+version = "1.4.7"
+cpp = 23
+
+[cmake]
+root = "CMakeLists.txt"
+options = { BUILD_TESTING = true }
+
+[dependencies]
+googletest = "1"
