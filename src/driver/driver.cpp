@@ -1,6 +1,7 @@
 // Runs the pipeline: load -> generate -> configure -> build, then run or test.
 // Rules: docs/contracts/generated-cmake.md ("Files in the project", "Regeneration"),
 // toolchain.md ("Configure command") and cli.md.
+#include "driver/beside.hpp"
 #include "driver/blame.hpp"
 #include "driver/driver.hpp"
 
@@ -1010,6 +1011,16 @@ Result<void> place_dlls(const Package& package, const fs::path& build_dir,
     }
   }
   return {};
+}
+
+// The packages of the build: the project, or every member of the workspace.
+std::vector<PackageFolder> package_folders(const Project& project, const fs::path& root) {
+  if (!project.workspace) return {{&project.package, root}};
+  std::vector<PackageFolder> out;
+  for (std::size_t i = 0; i < project.members.size(); ++i) {
+    out.push_back({&project.members[i], member_folder(root, project.workspace->members[i].dir)});
+  }
+  return out;
 }
 
 // The whole environment of a CMake process for the project (toolchain.md, "Build
@@ -2807,8 +2818,7 @@ void judge_build_dir(ConfigureJob& job) {
   job.needs_configure = job.reset_build || job.stale_cache || !job.removed_options.empty() ||
                         !fs::is_regular_file(build_dir / "build.ninja", error) ||
                         configured == state.configured.end() ||
-                        configured->second != job.stamp ||
-                        (job.wrapped && !wrapped::has_reply(build_dir));
+                        configured->second != job.stamp || !wrapped::has_reply(build_dir);
 }
 
 Result<void> forget_replaced(ConfigureJob& job) {
@@ -2944,10 +2954,9 @@ Result<void> start_configure(ConfigureJob& job) {
   if (job.wrapped) {
     fs::remove(error_file, error);
   }
-  if (job.wrapped || job.options.pure) {
-    if (auto written = write_file_if_changed(wrapped::query_file(build_dir), ""); !written) {
-      return std::unexpected(written.error());
-    }
+  // Where the programs are is for CMake to say.
+  if (auto written = write_file_if_changed(wrapped::query_file(build_dir), ""); !written) {
+    return std::unexpected(written.error());
   }
   return {};
 }
@@ -3998,11 +4007,10 @@ Result<void> read_last_build(BuildJob& job) {
                       toolchain_unchanged(state.toolchain) &&
                       machine_unchanged(state, home_dir().value_or(fs::path())) &&
                       found_unchanged(state, profile_name) &&
-                      (!options.pure || wrapped::has_reply(build_dir)) &&
-                      (!is_wrapped(package) ||
-                       (wrapped::has_reply(build_dir) &&
-                        (job.open || !foreign_toolchain(build_dir,
-                                           job.dir / "toolchain" / (profile_name + ".cmake")))));
+                      wrapped::has_reply(build_dir) &&
+                      (!is_wrapped(package) || job.open ||
+                       !foreign_toolchain(build_dir,
+                                          job.dir / "toolchain" / (profile_name + ".cmake")));
   return {};
 }
 
@@ -4955,6 +4963,10 @@ Result<void> record_built(BuildJob& job, BuildRound& round) {
   if (auto placed = place_dlls(package, job.build_dir, round.dlls); !placed) {
     return std::unexpected(placed.error());
   }
+  if (auto placed = place_files(package_folders(job.project, job.options.project_root), job.build_dir);
+      !placed) {
+    return std::unexpected(placed.error());
+  }
   const std::set<std::string> dependencies = dependency_names(package.manifest);
   std::vector<std::string> built_with(dependencies.begin(), dependencies.end());
   const auto last = state.built_with.find(profile_name);
@@ -5549,7 +5561,17 @@ Result<int> run(const BuildOptions& options, const std::string& bin,
   lock->release();
 
   Command program;
-  program.program = built->build_dir / "bin" / name;
+  // build.cmake may have given it another name or folder, and one with windows is in a bundle on macOS.
+  auto all = wrapped::executables(built->build_dir);
+  if (!all) {
+    return std::unexpected(all.error());
+  }
+  const auto known = std::ranges::find(*all, "bin_" + name, &wrapped::Executable::name);
+  program.program = known != all->end() ? known->file : built->build_dir / "bin" / name;
+  // It is started, and shown, by its name alone.
+  if (program.program.extension() == ".exe" && !program.program.stem().has_extension()) {
+    program.program.replace_extension();
+  }
   program.args = args;
   program.cwd = cwd;
   return run_built(std::move(program), options);

@@ -147,6 +147,21 @@ def new_project(guide):
             guide.play()
             guide.told("mud build")
             guide.told("mud test")
+            calc = guide.cwd
+        elif block.heading == "Files your program opens" and block.lang == "toml":
+            guide.new("mud new game", "opens-files")
+            guide.append("mud.toml")
+            guide.write("assets/level1.txt", "a level\n")
+        elif block.heading == "Files your program opens":
+            guide.write("src/main.cpp", block.text.replace('"level1.txt");\n', '"level1.txt");\n  return level ? 0 : 1;\n'))
+            guide.played()
+            guide.expect("mud run")
+            guide.cwd = calc
+        elif block.heading == "A program with windows":
+            guide.new("mud new game", "windows")
+            guide.append("mud.toml")
+            guide.expect("mud run", has="Game.app/Contents/MacOS/Game" if MACOS else "bin/Game")
+            guide.cwd = calc
         elif block.heading == "Tests" and "args" in block.text:
             guide.write("tests/parse.cpp", '#include <cstdio>\nint main(int count, char** words) { return count != 2 || !std::fopen(words[1], "r"); }\n')
             guide.write("tests/data/small.txt", "x\n")
@@ -252,6 +267,18 @@ def build_cmake(guide):
             guide.write("src/main.cpp", "import shapes;\nint main() { return sides() - 3; }\n")
             guide.write("build.cmake")
             guide.expect("mud run")
+        elif heading == "Change the Mac application":
+            if "Info.plist" not in block.text:
+                guide.new("mud new game")
+                guide.append("mud.toml", '[[bin]]\nname = "Game"\nmain = "src/main.cpp"\ngui = true\n')
+            guide.write("build.cmake")
+            guide.write("art/Info.plist", "<plist><!-- mine --></plist>\n")
+            guide.expect("mud run")
+            if MACOS:
+                made = guide.cwd / ".mud/build/dev/bin/Game.app/Contents/Info.plist"
+                wanted = "mine" if "Info.plist" in block.text else "My Great Game"
+                if wanted not in made.read_text(encoding="utf-8"):
+                    guide.problem(wanted, made.read_text(encoding="utf-8"))
         elif heading == "Files that `mud` compiles already":
             if not MACOS:
                 guide.leave("for macOS: tests/e2e/test_systems.py has a file of each system")
@@ -292,13 +319,16 @@ def build_cmake(guide):
 def ship(guide):
     elsewhere = "a project that mud does not build: tests/e2e/test_install.py builds it"
     for block in guide:
-        if block.lang == "mud":
+        if block.heading == "A program with windows":
+            if not MACOS:
+                guide.leave("for macOS: tests/e2e/test_files_and_gui.py installs one on each system")
+                continue
+            guide.new("mud new game")
+            guide.append("mud.toml", '[[bin]]\nname = "Game"\nmain = "src/main.cpp"\ngui = true\n')
+            guide.play()
+        elif block.lang == "mud":
             guide.new("mud new calc --lib" if block.heading == "A library" else "mud new hello")
             guide.play()
-        elif "assets" in block.text:
-            guide.write("assets/logo.txt", "logo\n")
-            guide.write("build.cmake")
-            guide.expect("mud install --prefix dist", has="Installing share/hello/ (1 file)")
         elif "find_package" in block.text:
             guide.leave(elsewhere)
         elif "links" in block.text:

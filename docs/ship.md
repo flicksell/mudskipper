@@ -24,11 +24,22 @@ Git doesn't know that `dist` is only a copy. Add `dist/` to your `.gitignore`.
 - **Shared libraries** that `mud` built, or whose [compiled files](from-machine.md#compiled-files-from-a-vendor) you have, are copied too, and your program finds them.
 - **Libraries of your machine** are not copied. `mud` names each one, because the other machine needs it as well.
 - **On Windows,** the other machine needs Microsoft's C++ runtime, unless you [put it into your program](cross-platform.md#programs-that-need-no-visual-c-redistributable).
-- **Your own files,** such as images, are copied when you say so in [`build.cmake`](build-cmake.md):
+- **Your own files,** such as images, go along when your program [names them in `files`](new-project.md#files-your-program-opens). They are beside it again, in `bin/`.
 
-```cmake
-install(DIRECTORY "${MUD_PROJECT_DIR}/assets" DESTINATION share/hello)
+## A program with windows
+
+On macOS, a program with [`gui = true`](manifest.md#a-program-with-windows) is an application, with its files and shared libraries inside:
+
+```mud
+$ mud install --prefix dist
+...
+  Installing `game` in /Users/me/game/dist
+  Installing Game.app
 ```
+
+You can move `Game.app` anywhere. `mud` doesn't sign it. A Mac warns people who download an application that isn't signed and notarized by Apple.
+
+On Windows and Linux it is installed like any other program.
 
 ## A library
 

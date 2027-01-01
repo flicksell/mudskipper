@@ -719,10 +719,10 @@ TEST_CASE("pure: names that mud.toml does not take, and programs of the same nam
   draft.build.targets[0].groups[0].named_standard = false;
   draft.build.targets[1].groups[0].named_standard = false;
   const mud::PureFiles files = draft.write();
-  CHECK(has(files.manifest, "name = \"simplenes\""));
+  CHECK(has(files.manifest, "name = \"SimpleNES\""));
   CHECK(has(files.manifest, "name = \"simplenes-2\""));
   CHECK_FALSE(has(files.manifest, "cpp ="));
-  CHECK(has(files.script, "# The program `SimpleNES` is `simplenes` here"));
+  CHECK(has(files.script, "# The program `simplenes` is `simplenes-2` here"));
 }
 
 TEST_CASE("pure: the tables of dependencies of a mud.toml") {
@@ -751,4 +751,18 @@ TEST_CASE("pure: what an older CMake does not report is read from the CMake file
   CHECK(build.targets[1].links[1].text == "m");
   REQUIRE(build.imported.size() == 1);
   CHECK(build.targets[0].interface_includes == Words{"lib/include", "lib", "<build>/lib/gen"});
+}
+
+TEST_CASE("pure: a program with windows, and its name") {
+  Draft draft("add_executable(SimpleNES WIN32 MACOSX_BUNDLE main.cpp)\n"
+              "add_executable(tool WIN32 tool.cpp)\n",
+              {"main.cpp", "tool.cpp"});
+  draft.build.targets = {target("SimpleNES", Kind::program, {"main.cpp"}, group("CXX", "17")),
+                         target("tool", Kind::program, {"tool.cpp"}, group("CXX", "17"))};
+  const mud::PureFiles files = draft.write();
+  CAPTURE(files.manifest);
+  CAPTURE(files.script);
+  CHECK(has(files.manifest, "name = \"SimpleNES\"\nmain = \"main.cpp\"\ngui = true\n"));
+  CHECK(has(files.script, "set_target_properties(bin_tool PROPERTIES WIN32_EXECUTABLE ON)"));
+  CHECK_FALSE(has(files.script, "bin_SimpleNES"));
 }

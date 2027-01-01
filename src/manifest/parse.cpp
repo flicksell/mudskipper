@@ -181,6 +181,12 @@ bool valid_name(std::string_view name) {
          all_of(name, [](char c) { return is_lower(c) || is_digit(c) || c == '_' || c == '-'; });
 }
 
+// ^[A-Za-z][A-Za-z0-9_-]{0,63}$: a program is called what its project calls it.
+bool valid_program_name(std::string_view name) {
+  return !name.empty() && name.size() <= 64 && is_alpha(name[0]) &&
+         all_of(name, [](char c) { return is_alnum(c) || c == '_' || c == '-'; });
+}
+
 // ^[A-Za-z_][A-Za-z0-9_.-]*$
 bool valid_option_name(std::string_view name) {
   const auto allowed = [](char c) { return is_alnum(c) || c == '_' || c == '.' || c == '-'; };
@@ -376,6 +382,17 @@ struct Section {
     return found;
   }
 
+  std::optional<std::string> program_name(std::string_view key) const {
+    auto found = string(key);
+    if (found && !valid_program_name(*found)) {
+      ctx.fail(at(key), name_of(key) + " is not a valid name: " + ticked(*found),
+               "a name starts with a letter and continues with letters, digits, `_` or `-`, up to 64 "
+               "characters");
+      return std::nullopt;
+    }
+    return found;
+  }
+
   // A language standard: an integer out of a fixed list.
   std::optional<int> standard(std::string_view key, std::span<const int> allowed) const {
     const auto found = value<std::int64_t>(key, "an integer");
@@ -489,6 +506,21 @@ struct Section {
       check_path(key, where, item);
       if (leaves_out) item.insert(0, 1, '!');
     });
+  }
+  // What is put beside a program: files and folders by their own names.
+  std::vector<std::string> beside(std::string_view key) const {
+    auto found = strings(key, [&](const Region& where, std::string& item) {
+      if (is_pattern(item)) {
+        ctx.fail(where, name_of(key) + " takes no pattern: " + ticked(item),
+                 "name the folder, and all of it goes beside the program");
+        return;
+      }
+      check_path(key, where, item);
+      if (item == ".") {
+        ctx.fail(where, name_of(key) + " names the whole project", "name the folders and files in it");
+      }
+    });
+    return found.value_or(std::vector<std::string>{});
   }
   // The words of a command, which CMake writes into a test's.
   std::vector<std::string> words(std::string_view key) const {
@@ -673,12 +705,14 @@ void read_package(const Section& package, Manifest& manifest) {
 }
 
 // The lists that a table of the project's own code has and its tables for one system add to: [build]
-// has `flags`, the others `sources`.
+// has `flags`, the others `sources`, and [[bin]] `files`.
 struct CodeLists {
   std::vector<std::string>* defines;
   std::vector<std::string>* links;
   std::vector<std::string>* flags = nullptr;
   std::vector<SystemSources>* system_sources = nullptr;
+  std::vector<std::string>* files = nullptr;
+  std::vector<std::string>* other_files = nullptr; // what the tables for other systems say of them
 };
 
 // `defines`, `links` and `flags` of `table`, and with them what [<table>.windows], .macos, .linux and
@@ -691,6 +725,11 @@ void read_code(const Section& table, const CodeLists& lists) {
     add(lists.defines, from.defines("defines"));
     add(lists.links, from.links("links"));
     if (lists.flags != nullptr) add(lists.flags, from.flags("flags"));
+    if (lists.files != nullptr) {
+      const std::vector<std::string> files = from.beside("files");
+      std::vector<std::string>* to = here ? lists.files : lists.other_files;
+      to->insert(to->end(), files.begin(), files.end());
+    }
   };
   read(table, true);
   // `unix` first, so that a flag of the system itself has the last word.
@@ -699,6 +738,8 @@ void read_code(const Section& table, const CodeLists& lists) {
     if (!own) continue;
     if (lists.flags != nullptr) {
       own->check_keys({"defines", "links", "flags"});
+    } else if (lists.files != nullptr) {
+      own->check_keys({"sources", "defines", "links", "files"});
     } else {
       own->check_keys({"sources", "defines", "links"});
     }
@@ -786,8 +827,9 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
                       "linux", "unix", "args", "folder", "script"});
       read_test(exe, spec);
     } else {
-      exe.check_keys({"name", "main", "sources", "include", "defines", "links", "windows", "macos",
-                      "linux", "unix"});
+      exe.check_keys({"name", "main", "sources", "include", "defines", "links", "files", "gui",
+                      "windows", "macos", "linux", "unix"});
+      if (auto gui = exe.boolean("gui")) spec.gui = *gui;
     }
     if (auto main = exe.file_path("main")) spec.main = *main;
     if (!is_pattern(spec.main)) {
@@ -797,10 +839,15 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
       exe.ctx.fail(exe.at("name"), exe.name_of("name") + " does not go with a pattern in `main`",
                    "remove it: each file that " + ticked(spec.main) + " matches is named after itself");
     }
-    if (auto name = exe.name("name")) spec.name = *name;
+    if (auto name = exe.program_name("name")) spec.name = *name;
     if (auto sources = exe.patterns("sources")) spec.sources = *sources;
     if (auto include = exe.paths("include")) spec.include = *include;
-    read_code(exe, {&spec.defines, &spec.links, nullptr, &spec.system_sources});
+    CodeLists lists{&spec.defines, &spec.links, nullptr, &spec.system_sources};
+    if (key == "bin") {
+      lists.files = &spec.files;
+      lists.other_files = &spec.other_files;
+    }
+    read_code(exe, lists);
     specs.push_back(std::move(spec));
   }
   return specs;

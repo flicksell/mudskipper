@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "model/entry_point.hpp"
 #include "model/included_sources.hpp"
 #include "model/own_includes.hpp"
 #include "util/fs.hpp"
@@ -101,6 +102,19 @@ Result<void> check_folders(const Package& package, const std::filesystem::path& 
       return found;
     }
   }
+  for (const ExeSpec& program : package.manifest.bins) {
+    for (const auto* files : {&program.files, &program.other_files}) {
+      for (const std::string& file : *files) {
+        std::error_code error;
+        if (std::filesystem::exists(folder / file, error)) continue;
+        return fail("`files` of executable `" + (program.name.empty() ? program.main : program.name) +
+                        "` names what does not exist: `" + file + "`",
+                    "write the path of a file or a folder, from the folder of " +
+                        std::string(names::manifest),
+                    exit_usage);
+      }
+    }
+  }
   for (const Target& test : package.tests) {
     const std::string owner = "test `" + test.name + "`";
     if (auto found = check("include", owner, "[[test]]", test.private_includes); !found) return found;
@@ -142,6 +156,7 @@ Result<Package> package_in(const std::filesystem::path& folder, Manifest manifes
   const auto read = [&](const std::string& file) { return read_file(folder / file).value_or(""); };
   find_included_sources(*package, files, read);
   find_own_includes(*package, files, read);
+  find_entry_points(*package, read);
   return package;
 }
 
