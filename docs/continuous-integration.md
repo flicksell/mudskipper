@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 env:
-  MUD_VERSION: v0.1.1
-  MUD_DOWNLOAD_URL: https://github.com/flicksell/mudskipper/releases/download/v0.1.1
+  MUD_VERSION: v0.1.2
+  MUD_DOWNLOAD_URL: https://github.com/flicksell/mudskipper/releases/download/v0.1.2
   MUD_HOME: ${{ github.workspace }}/mud-home
 
 jobs:
