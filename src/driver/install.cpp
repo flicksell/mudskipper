@@ -191,7 +191,11 @@ void say_left(const fs::path& build_dir, const std::set<std::string>& linked) {
   for (const FoundUnbuilt& found : read_found_unbuilt(build_dir / names::project_hook_dir)) {
     const bool inside = !found.files.empty() &&
                         std::ranges::all_of(found.files, [](const std::string& file) { return file.ends_with(".a"); });
-    if (found.origin == FoundUnbuilt::Origin::machine && linked.contains(found.name) && !inside) {
+    // What Apple's SDK has a stub of, such as its zlib, is on every Mac.
+    const bool everywhere = !found.files.empty() && std::ranges::all_of(found.files, [](const std::string& file) {
+      return file.ends_with(".tbd") && file.find(".sdk/") != std::string::npos;
+    });
+    if (found.origin == FoundUnbuilt::Origin::machine && linked.contains(found.name) && !inside && !everywhere) {
       status("Leaving", found.name + " out: it is this machine's" +
                             (found.folder.empty() ? "" : " (" + found.folder + ")") +
                             ", and has to be installed wherever this is used");

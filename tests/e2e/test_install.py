@@ -401,6 +401,17 @@ class NotBuiltByMud(InstallCase):
         self.away(project, self.home)
         self.assertEqual(self.start(self.out / "bin" / ("app" + EXE)), "42\n")
 
+    @unittest.skipUnless(sys.platform == "darwin", "Apple's SDK is there only")
+    def test_a_library_that_every_mac_has_is_not_named(self):
+        project = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        'zlib = { from-machine = true, find = ["ZLIB"] }\n',
+            "src/main.cpp": '#include <zlib.h>\nint main() { return zlibVersion()[0] == \'1\' ? 0 : 1; }\n'})
+        ran = self.install(project)
+        self.assertIn("isolated but for 1", ran.err)
+        self.assertNotIn("Leaving", ran.err)
+        self.start(self.out / "bin/app")
+
     @unittest.skipIf(WINDOWS, "a static library and one for a DLL have the same name there")
     def test_what_a_program_needs_of_this_machine(self):
         theirs = self.tmp / "theirs"

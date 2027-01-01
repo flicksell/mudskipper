@@ -1,8 +1,10 @@
 """A game with a profiler and an overlay for its developers, which the one that is given away has not."""
 
-from person import WINDOWS
+from person import SYSTEM, WINDOWS
 
 OPTION = ('profiles = ["dev"] }', 'profiles = ["dev"], options = { TRACY_ENABLE = true } }')
+if SYSTEM == "macos":  # what it says itself on a virtual Mac, whose processor has no steady clock
+    OPTION = (OPTION[0], OPTION[1].replace("= true", "= true, TRACY_TIMER_FALLBACK = true"))
 UNGUARDED = '#include <tracy/Tracy.hpp>\n'
 WORKSHOP = """if(TARGET Tracy::TracyClient)
   target_compile_definitions(bin_rocks PRIVATE ROCKS_WORKSHOP)
@@ -125,13 +127,10 @@ def play(me):
     me.run("mud tree", has=["tracy"])
     me.run("mud status", has=["tracy"])
     # The tool is for the developers: it has the profiler in every build, and so has all of it.
-    me.run("mud add tracy -p viewer", has=["Adding tracy"])
-    me.run("mud build", code=range(0, 3))  # the two ask for it in different ways
-    (me.cwd / "viewer" / "mud.toml").write_text(
-        (me.cwd / "viewer" / "mud.toml").read_text(encoding="utf-8").replace(
-            'tracy = "', 'tracy = { options = { TRACY_ENABLE = true }, version = "'), encoding="utf-8", newline="\n")
-    text = (me.cwd / "viewer" / "mud.toml").read_text(encoding="utf-8")
-    me.write("viewer/mud.toml", "\n".join(line + " }" if line.startswith("tracy") else line
-                                          for line in text.split("\n")))
+    me.run("mud add tracy -p viewer", code=2, has=["in different ways", "write the same entry in both"])
+    entry = next(line for line in (me.cwd / "sim" / "mud.toml").read_text(encoding="utf-8").split("\n")
+                 if line.startswith("tracy")).replace('profiles = ["dev"], ', "")
+    me.write("viewer/mud.toml", (me.cwd / "viewer" / "mud.toml").read_text(encoding="utf-8").replace(
+        "[dependencies]\n", f"[dependencies]\n{entry}\n"))
     me.run("mud run -p viewer --release", has=["5", "profiled"], lacks=["Skipping `tracy`"])
     me.run("mud test --release", has=["100% tests passed"])

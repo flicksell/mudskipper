@@ -56,7 +56,8 @@ def squeeze(me):
         me.run("mud tree", has=["zlib"])
         me.run("mud update", has=["up to date"])
         me.run("mud run --release", has=["1000 bytes become"])
-        me.run("mud install --prefix out", has=["Installing bin/squeeze", "zlib"])
+        me.run("mud install --prefix out", has=["Installing bin/squeeze", *(["Leaving zlib out"] if SYSTEM == "linux" else [])],
+               lacks=["Leaving"] if SYSTEM == "macos" else [])
         me.run(me.typed("out/bin/squeeze"), has=["1000 bytes become"])
     me.run("mud add zlib", has=["Adding zlib"])
     me.run("mud run", has=["1000 bytes become", "isolated"], lacks=["isolated but", "from this machine"])
@@ -196,7 +197,7 @@ def stamp(me):
     more(me, '\n[cmake]\nvariables-from-machine = ["STAMP_GIT_PROGRAM"]\n')
     me.run("mud run", has=["built with git version"])
     me.edit("mud.toml", 'variables-from-machine = ["STAMP_GIT_PROGRAM"]', 'from-machine = ["*"]')
-    me.run("mud run", has=["built with git version", "no library from this machine"])
+    me.run("mud run", has=["built with git version", "not isolated" if SYSTEM == "macos" else "no library from this machine"])
     me.run("mud add fmt", has=["Adding fmt"])
     me.run("mud run", has=["Building fmt", "built with git version"])
     me.run("mud status", has=["fmt", "mud store"])

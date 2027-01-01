@@ -93,7 +93,7 @@ A static library is inside the program. A shared one (`options = { BUILD_SHARED_
 - **Not for a static library without programs**: its users bring their own.
 - A library that finds files by its own place (Qt's plug-ins) is copied without them.
 
-**Libraries of the machine are not copied** (`from-machine = true`, [manifest.md](manifest.md), "Libraries that `mud` does not build"): they are the system's to provide. A line names each that is not the platform's, unless only static archives of it were linked, which are inside:
+**Libraries of the machine are not copied** (`from-machine = true`, [manifest.md](manifest.md), "Libraries that `mud` does not build"): they are the system's to provide. A line names each that is not the platform's, unless only static archives of it were linked, which are inside, or it is a library that Apple's SDK has a stub of, which every Mac has:
 
 ```
      Leaving openssl out: it is this machine's (/opt/homebrew/lib), and has to be installed wherever this is used
