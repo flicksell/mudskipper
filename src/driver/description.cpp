@@ -573,6 +573,10 @@ const BuildTarget* BuildDescription::find(std::string_view id) const {
   return found == targets.end() ? nullptr : &*found;
 }
 
+Result<BuildDescription> describe_build(const fs::path& root, const fs::path& build_dir) {
+  return Reader(root, build_dir).read();
+}
+
 std::vector<BuildTest> read_tests(const fs::path& build_dir) {
   std::vector<BuildTest> tests;
   read_tests_of(build_dir / "CTestTestfile.cmake", 0, tests);

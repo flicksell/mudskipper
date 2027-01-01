@@ -121,7 +121,7 @@ public:
     std::set<std::string> counted;
     for (const BuildTarget& target : cmake_.targets) {
       for (const BuildSource& source : target.sources) counted.insert(source_key(source));
-      if (missing_.contains(target.id) || help_.replaced.contains(target.name)) continue;
+      if (missing_.contains(target.id)) continue;
       compare_sources(target);
     }
     out_.sources = counted.size();

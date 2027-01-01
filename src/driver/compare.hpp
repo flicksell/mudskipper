@@ -13,8 +13,6 @@ namespace mud {
 
 // What the comparison has to be told about libraries, which the two descriptions only name.
 struct CompareHelp {
-  // Libraries of the CMake build that mud.pure.toml takes from [dependencies], by their targets.
-  std::set<std::string> replaced = {};
   // The package that a library file of a link belongs to, or empty.
   std::function<std::string(const std::string& linked)> package = {};
 };
