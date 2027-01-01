@@ -251,49 +251,107 @@ Result<void> check_no_links(const std::filesystem::path& root,
   return {};
 }
 
-std::optional<std::filesystem::path> path_inside(const std::filesystem::path& path,
-                                                 const std::filesystem::path& folder) {
+namespace {
+
+using PathText = std::basic_string_view<std::filesystem::path::value_type>;
+
+bool is_separator(std::filesystem::path::value_type c) {
+#ifdef _WIN32
+  return c == L'/' || c == L'\\';
+#else
+  return c == '/';
+#endif
+}
+
+// Whether `text` is normal: no part of it is empty, `.` or `..`. Most paths are, and is_inside() is
+// asked for each file of a build: seeing it costs little, lexically_normal() twenty times as much.
+bool is_normal(PathText text) {
+  for (std::size_t start = 0;;) {
+    std::size_t end = start;
+    while (end < text.size() && !is_separator(text[end])) {
+      ++end;
+    }
+    const PathText part = text.substr(start, end - start);
+    if (part.empty() ? start != 0 && end != text.size()
+                     : part[0] == '.' && (part.size() == 1 || (part.size() == 2 && part[1] == '.'))) {
+      return false;
+    }
+    if (end == text.size()) {
+      return true;
+    }
+    start = end + 1;
+  }
+}
+
+// What `path` has after `folder`, without a separator around it; nothing when it is not inside.
+// `normal` holds the text when `path` itself does not have it.
+std::optional<PathText> rest_inside(const std::filesystem::path& path,
+                                    const std::filesystem::path& folder,
+                                    std::filesystem::path& normal) {
   if (path.empty() || folder.empty()) {
     return std::nullopt;
   }
-  const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
-#ifdef _WIN32
-    const auto small = [](wchar_t c) { return c >= L'A' && c <= L'Z' ? c - L'A' + L'a' : c; };
-    return std::ranges::equal(a.native(), b.native(), {}, small, small);
-#else
-    return a == b;
-#endif
+  PathText whole = path.native();
+  if (!is_normal(whole)) {
+    normal = path.lexically_normal();
+    whole = normal.native();
+  }
+  std::filesystem::path normal_folder;
+  PathText root = folder.native();
+  if (!is_normal(root)) {
+    normal_folder = folder.lexically_normal();
+    root = normal_folder.native();
+  }
+  const auto trim = [](PathText& text) {
+    while (!text.empty() && is_separator(text.back())) {
+      text.remove_suffix(1);
+    }
   };
-  const std::filesystem::path whole = path.lexically_normal();
-  const std::filesystem::path root = folder.lexically_normal();
-  auto part = whole.begin();
-  if (root != ".") {
-    for (const std::filesystem::path& wanted : root) {
-      if (wanted.empty()) { // after the last separator
-        break;
-      }
-      if (part == whole.end() || !same(*part, wanted)) {
-        return std::nullopt;
-      }
-      ++part;
+  trim(root); // of `/` nothing is left: what starts with a separator is inside
+  if (root.size() == 1 && root[0] == '.') {
+    if (path.has_root_path()) {
+      return std::nullopt;
     }
-  } else if (whole.has_root_path()) {
+  } else {
+    const auto same = [](auto a, auto b) {
+#ifdef _WIN32
+      const auto small = [](wchar_t c) {
+        return c == L'/' ? L'\\' : c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c;
+      };
+      return small(a) == small(b);
+#else
+      return a == b;
+#endif
+    };
+    if (whole.size() < root.size() || !std::equal(root.begin(), root.end(), whole.begin(), same) ||
+        (whole.size() > root.size() && !is_separator(whole[root.size()]))) {
+      return std::nullopt;
+    }
+    whole.remove_prefix(std::min(root.size() + 1, whole.size()));
+  }
+  trim(whole);
+  if (whole.size() >= 2 && whole[0] == '.' && whole[1] == '.' &&
+      (whole.size() == 2 || is_separator(whole[2]))) {
     return std::nullopt;
   }
-  if (part != whole.end() && *part == "..") {
+  return whole;
+}
+
+} // namespace
+
+std::optional<std::filesystem::path> path_inside(const std::filesystem::path& path,
+                                                 const std::filesystem::path& folder) {
+  std::filesystem::path normal;
+  const auto rest = rest_inside(path, folder, normal);
+  if (!rest) {
     return std::nullopt;
   }
-  std::filesystem::path inside;
-  for (; part != whole.end(); ++part) {
-    if (!part->empty()) {
-      inside /= *part;
-    }
-  }
-  return inside.empty() ? std::filesystem::path(".") : inside;
+  return rest->empty() ? std::filesystem::path(".") : std::filesystem::path(*rest).make_preferred();
 }
 
 bool is_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {
-  return path_inside(path, folder).has_value();
+  std::filesystem::path normal;
+  return rest_inside(path, folder, normal).has_value();
 }
 
 bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {

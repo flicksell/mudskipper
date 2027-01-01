@@ -2,6 +2,14 @@
 
 What changed for people who use `mud`, by version. The versions are [releases](https://github.com/flicksell/mudskipper/releases); until 1.0, a new second number may change what a project or a command means, and says so here.
 
+## Unreleased
+
+Fixed:
+
+- `mud init --pure` writes a library of this machine into `libs` by the name of its file. It wrote `ternkit-1` for `libTernKit-1.2.a`, which names no file.
+- `mud compare` names a library whole (`lua5.4`, it said `lua5`), and takes one library under two spellings for the same.
+- Errors that had no help in some wordings of CMake, `curl`, Clang, Visual C++ and Windows now have it, such as a missing target, missing certificates and a folder that may not be written.
+
 ## 0.1.2
 
 - **From a CMake project to one without CMake files**, if you ever want to. `mud init --pure` writes a first `mud.pure.toml` from what CMake builds, `mud build --pure` builds from it, and `mud compare` lists what is different. Your CMake files go on working until you delete them ([how](docs/drop-cmake.md)).

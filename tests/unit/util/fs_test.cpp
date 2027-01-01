@@ -720,11 +720,20 @@ TEST_CASE("whether a path is inside a folder, by what the two say") {
   CHECK(inside("/a", ".") == "no");
   CHECK(inside("a", "/p") == "no");
   CHECK(inside("../../b", "..") == "no");
+  CHECK(inside("/p//a/./b", "/p") == "a/b");
+  CHECK(inside("/p/.mud/..x/...", "/p") == ".mud/..x/...");
+  CHECK(inside("a/b", ".") == "a/b");
+  CHECK(inside(".mud/a", ".") == ".mud/a");
+  CHECK(inside("../a/b", "../a") == "b");
+  CHECK(inside("/", "/") == ".");
   CHECK(inside("", "/p") == "no");
   CHECK(inside("/p", "") == "no");
 #ifdef _WIN32
   CHECK(inside("C:\\P\\Sub\\a.h", "c:/p") == "Sub/a.h");
   CHECK(inside("D:/p/a", "C:/p") == "no");
+  CHECK(inside("C:/p", "C:\\") == "p");
+  CHECK(inside("\\\\server\\share\\a", "//server/share") == "a");
+  CHECK(mud::path_inside("C:/p/a/b", "C:/p")->string() == "a\\b");
 #else
   CHECK(inside("/P/a", "/p") == "no");
 #endif

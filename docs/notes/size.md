@@ -233,7 +233,7 @@ By value. None was done here. Items 1, 2 and 7 touch what every branch touches: 
 
 ### The three rules and the signs
 
-**Items 2 and 3 are done.** They did not make the program smaller: `src/` has 60,448 lines of C++ without comments and blank lines before, and 60,444 after. About 550 lines went and 590 came, a third of them comments, blank lines and the tables of signs. What is gone is the second answer to one question.
+**Items 2 and 3 are done.** They did not make the program smaller: `src/` has 60,448 lines of C++ without comments and blank lines before, and 60,493 after. About 550 lines went and 650 came, a third of them comments, blank lines and the tables of signs. What is gone is the second answer to one question.
 
 | Rule | Now | Input | Answers before | Now |
 |---|---|---|---|---|
@@ -250,9 +250,10 @@ By value. None was done here. Items 1, 2 and 7 touch what every branch touches: 
 
 - **Not everything that looked like a copy was one.** What a linker has to be told to take one file (`link_name`: `z.1` for `libz.1.dylib`) is another question than which library a file is. Both are in `util/library_names`, side by side.
 - **A `.dylib` does not say where its version starts:** `liblua5.4.dylib` is Lua 5.4, `libpng16.16.dylib` is version 16 of png16. Names from one are compared without the numbers at the end.
+- **`path_inside` is asked for each file of a build,** so it compares text and normalises only a path that needs it. With 5,000 targets that link 50,000 libraries, `used_packages` takes 470 ms; with the copies it took 685, and with a first version that normalised every path 1,230.
 - **The signs** are in `util/signs.hpp`: tables of what the system, curl and git, compilers and linkers, and CMake and Ninja print, each for one meaning. Where two places knew one thing by different words, both know all of them now: certificates that are missing (`curl: (77)`), a file that may not be written, a header that Clang wants in quotes, a symbol that no library has, a target that is not there.
 - **Left where they are:** texts that are taken apart and not only recognised (pkg-config's lists, CMake's log, `: not found` of a shell), and words that one place alone reads.
-- **Left in CMake:** the hook's and `mud-deps.cmake`'s own versions of the first two rules, which cannot call C++. The one in `mud-deps.cmake` still says `z.dll` for `libz.dll.a`.
+- **Left in CMake:** the hook's and `mud-deps.cmake`'s own versions of the first two rules, which cannot call C++. A test compares the one in `mud-deps.cmake` with `library_name`; it leaves out every number at the end, also of a `.a`.
 
 ## How it was measured
 

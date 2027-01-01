@@ -1723,7 +1723,7 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
     return std::ranges::any_of(others, [&](const StoreLibrary& library) {
       std::error_code error;
       return library.meta.name == dep.name &&
-             (file.library ? library.stems.contains(file.name)
+             (file.library ? library.stems.contains(library_stem(file.name + ".lib").value_or(""))
                            : fs::is_regular_file(library.prefix / "include" / file.name, error));
     });
   };

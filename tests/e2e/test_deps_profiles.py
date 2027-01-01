@@ -109,6 +109,19 @@ class Profiles(MudTestCase):
         self.assertExit(res, 1)
         self.assertIn("use its targets inside `if(TARGET <name>)`", res.err, msg=repr(res))
 
+    def test_a_library_whose_file_has_capitals_is_explained(self):
+        """Its name says nothing of the package, which the dev build's store does."""
+        self.registry({"ix-multi-pkg": self.entry("ix-multi-pkg", targets=["IxMultiCore::IxMultiCore"])})
+        proj = self.make_project("app", {
+            "mud.toml": f'{PACKAGE}\n[dependencies]\nix-multi-pkg = {{ version = "1", profiles = ["dev"] }}\n',
+            "src/main.cpp": "int main() {}\n",
+            "build.cmake": "target_link_libraries(bin_app PRIVATE IxMultiExtra)\n"})
+        self.assertOk(self.mud("build", cwd=proj))
+        res = self.mud("build", "--release", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("`IxMultiExtra` belongs to `ix-multi-pkg`, which mud.toml has in the dev profile only",
+                      res.err, msg=repr(res))
+
     def test_a_release_build_needs_no_source_and_no_network_for_it(self):
         url, _ = self.lib_repo("basic-leaf")
         self.registry({})
