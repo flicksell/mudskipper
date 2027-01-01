@@ -18,7 +18,7 @@ P = {
     "cmark": ("commonmark/cmark", "c9de3637419413349f4e8b71cc247cd52e3d7317", ALL),
     "cppcheck": ("danmar/cppcheck", "b6c3165e4763feaedd3df09a9b45c764d341dba6", ALL),
     "julius": ("bvschaik/julius", "9e8d38a0bc25ed4c14ae82782fa11b430a104052", ALL),
-    "timg": ("hzeller/timg", "a40148448f2bb95c97cf8515bff4d857a8e481b6", UNIX),
+    "timg": ("hzeller/timg", "a40148448f2bb95c97cf8515bff4d857a8e481b6", LINUX),
     "fastfetch": ("fastfetch-cli/fastfetch", "765cc1d7c1c50339947f55e80493536cc04de196", UNIX),
 }
 # btop's template has three names of its own; two become CMake's, as a person would write them.
@@ -122,6 +122,11 @@ def project(name):
         if code == 0:
             code, text = run(name, bare, "port-test", "test", "--release")
             r["port: tests"] = f"exit {code}, {told(tests(text))}"
+            for program in sorted((bare / ".mud/build/release/bin").glob("test_*")) if name in ("FTXUI", "btop", "cppcheck") else []:
+                if program.suffix in ("", ".exe"):  # how many cases it holds
+                    done = subprocess.run([str(program)], cwd=bare, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    lines = done.stdout.decode("utf-8", "replace").splitlines()
+                    r["port: cases of " + program.stem] = [x for x in lines if re.search(r"^\[=+\] .* ran|PASSED|FAILED|^Number of tests|^Tests failed", x)]
             code, text = run(name, bare, "port-install", "install", "--prefix", "dist")
             r["port: install"] = code
             if code: tail(text)

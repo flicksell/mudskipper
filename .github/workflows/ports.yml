@@ -1,7 +1,7 @@
 name: Ports
 
 # Eight real projects from their CMake files to mud.toml (docs/notes/no-cmake-2.md). Temporary: it goes
-# with its last run. This is the second.
+# with its last run. This is the third.
 on:
   push:
     branches: [study-2]
@@ -18,22 +18,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15-intel]
-        projects: [cJSON FTXUI btop cmark julius, cppcheck timg fastfetch]
+        include:
+          - { os: ubuntu-24.04, projects: julius FTXUI btop fastfetch }
+          - { os: windows-2022, projects: julius FTXUI }
+          - { os: macos-15-intel, projects: julius btop }
+          - { os: macos-15-intel, projects: fastfetch cppcheck }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - uses: ./.github/actions/build-mud
       - name: Libraries of the system that the projects need
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux'
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            sudo apt-get update -q > /dev/null
-            sudo apt-get install -y -q libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev libdeflate-dev libsixel-dev libturbojpeg0-dev libexif-dev libgraphicsmagick++1-dev librsvg2-dev libcairo2-dev libpoppler-glib-dev libavcodec-dev libavformat-dev libavdevice-dev libswscale-dev libswresample-dev > /dev/null
-          elif [[ "${{ matrix.projects }}" == *timg* ]]; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install -q graphicsmagick libdeflate libsixel ffmpeg jpeg-turbo libexif librsvg cairo poppler > brew.log 2>&1 || tail -20 brew.log
-          fi
+          sudo apt-get update -q > /dev/null
+          sudo apt-get install -y -q libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev wayland-protocols libegl-dev libgl-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev libdeflate-dev libsixel-dev libturbojpeg0-dev libexif-dev libgraphicsmagick++1-dev librsvg2-dev libcairo2-dev libpoppler-glib-dev libavcodec-dev libavformat-dev libavdevice-dev libswscale-dev libswresample-dev > /dev/null
       - name: Port and compare
         shell: bash
         env:
