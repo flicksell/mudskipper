@@ -233,7 +233,7 @@ By value. None was done here. Items 1, 2 and 7 touch what every branch touches: 
 
 ### The three rules and the signs
 
-**Items 2 and 3 are done.** They did not make the program smaller: `src/` has 60,448 lines of C++ without comments and blank lines before, and 60,444 after. About 550 lines went and 590 came, nearly half of them comments, blank lines and the tables of signs. What is gone is the second answer to one question.
+**Items 2 and 3 are done.** They did not make the program smaller: `src/` has 60,448 lines of C++ without comments and blank lines before, and 60,444 after. About 550 lines went and 590 came, a third of them comments, blank lines and the tables of signs. What is gone is the second answer to one question.
 
 | Rule | Now | Input | Answers before | Now |
 |---|---|---|---|---|
