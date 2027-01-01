@@ -71,7 +71,7 @@ New:
 
 Changed:
 
-- **`#include <x.h>` no longer looks in `src/`**, but with Visual C++ and `clang-cl`, which cannot tell it from `#include "x.h"`. So a `src/signal.h` does not take the place of the system's any more. A build that needs the old way gets an error that says what to write ([What `#include` finds](docs/manifest.md#what-include-finds)).
+- **`#include <x.h>` no longer looks in `src/`**, except with Visual C++ and `clang-cl`. So a `src/signal.h` does not take the place of the system's any more. A build that needs the old way gets an error that says what to write ([What `#include` finds](docs/manifest.md#what-include-finds)).
 - A test may include one of the library's source files, to reach its `static` functions. Each symbol was there twice.
 - **Windows: your own code is compiled with `/utf-8` and `/Zc:__cplusplus`, and without warnings about `fopen` and `strcpy`.** Libraries are not. The [reference](docs/manifest.md#build) says how to undo each.
 - **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/new-project.md#dev-and-release)). The first debug build takes longer: twice as long for these two.

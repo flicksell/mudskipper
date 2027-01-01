@@ -409,6 +409,9 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest, const Fi
   // whether or not those are executables.
   std::vector<std::string> found;
   Chosen chosen;
+  if (spec.sources && !conventions && only_leave_out(*spec.sources)) {
+    return std::unexpected(sources_of(described(library), *spec.sources, files.all).error());
+  }
   if (spec.sources) {
     auto sources = choose("sources", described(library), *spec.sources, files.all);
     if (!sources) return std::unexpected(sources.error());

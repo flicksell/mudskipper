@@ -138,13 +138,9 @@ Result<Package> package_in(const std::filesystem::path& folder, Manifest manifes
   if (auto checked = check_folders(*package, folder); !checked) {
     return std::unexpected(checked.error());
   }
-  if (package->library && package->library->lib_type == LibType::static_lib) {
-    for (Target& test : package->tests) {
-      test.links_whole = !includes_source_of(*package->library, test, files, [&](const std::string& file) {
-        return read_file(folder / file).value_or("");
-      });
-    }
-  }
+  find_included_sources(*package, files, [&](const std::string& file) {
+    return read_file(folder / file).value_or("");
+  });
   return package;
 }
 

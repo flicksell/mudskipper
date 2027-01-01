@@ -156,6 +156,9 @@ TEST_CASE("sources: an exclusion that matches nothing, or stands alone for a pro
         "`sources` of executable `x` only leaves files out: `!src/a.cpp`");
   CHECK(error_of("[lib.linux]\nsources = [\"!src/a.cpp\"]\n", {"src/a.cpp"}) ==
         "`sources` of [lib.linux] only leaves files out: `!src/a.cpp`");
+  CHECK(error_of("[lib]\nsources = [\"!src/a.cpp\"]\n[cmake]\nroot = \"CMakeLists.txt\"\n",
+                 {"CMakeLists.txt", "src/a.cpp"}) ==
+        "`sources` of library `game` only leaves files out: `!src/a.cpp`");
 }
 
 TEST_CASE("sources: a table for one system may add what the others leave out") {
@@ -219,11 +222,15 @@ TEST_CASE("tests: the program in a word of a command") {
 
 TEST_CASE("tests: one that includes a source of the library, itself or through a header beside it") {
   const Strings files = {"src/a.c", "src/b.c", "tests/common.h", "tests/one.c", "tests/two.c"};
-  const mud::Package p = ok("", files);
+  mud::Package p = ok("", files);
   std::map<std::string, std::string> texts = {{"tests/one.c", "#include <a.c>\n#include \"b.h\"\n"}};
   const auto includes = [&](std::size_t test) {
-    return mud::includes_source_of(*p.library, p.tests[test], files,
-                                   [&](const std::string& file) { return texts[file]; });
+    std::map<std::string, int> asked;
+    mud::find_included_sources(p, files, [&](const std::string& file) {
+      CHECK(++asked[file] == 1);
+      return texts[file];
+    });
+    return !p.tests[test].links_whole;
   };
   CHECK_FALSE(includes(0));
   texts["tests/one.c"] = "  #  include \"../src/a.c\" // for its static functions\n";

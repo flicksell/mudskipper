@@ -174,7 +174,7 @@ A test has three keys more:
 
 So a `src/signal.h` of yours never takes the place of the system's `<signal.h>`. If you do write `<...>` for headers in `src/`, name the folder: `include = ["src"]` for a program or a test, `private-include = ["src"]` for the library.
 
-Visual C++ and `clang-cl` can't tell the two apart and look in `src/` for both. Don't name a header in `src/` like one of the system. `mud` 0.1.1 and older look in `src/` for both everywhere.
+With Visual C++ and `clang-cl`, both look in `src/`. Don't name a header in `src/` like one of the system. `mud` 0.1.1 and older look in `src/` for both everywhere.
 
 ## Files to fill in
 

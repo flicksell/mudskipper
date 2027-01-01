@@ -9,10 +9,10 @@
 
 namespace mud {
 
-// Whether one of the test's sources, or a header in the folder of one of them, includes a source of
-// `library`. `files`: those of the package, sorted. `read` gives a file's text.
-bool includes_source_of(const Target& library, const Target& test,
-                        const std::vector<std::string>& files,
-                        const std::function<std::string(const std::string&)>& read);
+// Sets `links_whole` of each test: not where one of its sources, or a header in the folder of one of
+// them, includes a source of the static library. `files`: those of the package, sorted. `read` gives a
+// file's text, and is asked once for each.
+void find_included_sources(Package& package, const std::vector<std::string>& files,
+                           const std::function<std::string(const std::string&)>& read);
 
 } // namespace mud
