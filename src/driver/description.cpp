@@ -465,6 +465,8 @@ private:
           if (c == '$' && i + 1 < line.size()) {
             word += line[++i];
           } else if (c == ' ' || c == ':' || c == '|') {
+            // CMake names some twice, as itself and with the whole path, `${cmake_ninja_workdir}<name>`.
+            if (word.starts_with("{cmake_ninja_workdir}")) word.erase(0, word.find('}') + 1);
             // On Windows Ninja's files have a backslash in paths.
             if (!word.empty()) outputs_->insert(fs::path(word).generic_string());
             word.clear();

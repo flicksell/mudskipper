@@ -108,6 +108,20 @@ int main() {
         self.assertErrorFormat(res, require_help=True)
         self.assertIn(f"`sources` of [lib.{OTHER}] matches no source file: `src/other.cpp`", res.err)
 
+    def test_a_file_or_a_table_of_another_system_is_explained(self):
+        header, table = ("windows.h", "lib.windows") if HOST != "windows" else ("unistd.h", "lib.unix")
+        proj = self.make_project("app", {"mud.toml": PACKAGE, "src/main.cpp": "int main() {}\n",
+                                         "src/other.cpp": f"#include <{header}>\n"})
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        said = self.assertErrorFormat(failed, require_help=True)[1]
+        self.assertIn(f"`{header}` is a header of ", said)
+        self.assertIn(f"under [{table}]", said)
+        (proj / "mud.toml").write_text(PACKAGE + '\n[lib.posix]\nsources = ["src/other.cpp"]\n', encoding="utf-8")
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 2)
+        self.assertIn("is called `windows`, `macos`, `linux` or `unix`", failed.err)
+
     def test_links_need_no_library_and_reach_the_users_of_one(self):
         """A program alone, with no [lib] and no [[bin]]; and a library used from another project."""
         framework = '[build.macos]\nlinks = ["-framework CoreFoundation"]\n'
