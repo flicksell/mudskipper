@@ -234,7 +234,10 @@ Result<Args> parse(int argc, char** argv) {
           flag->commands.end()) {
         return usage_error(ticked(name) + " cannot be used with " +
                                ticked(tool + " " + args.command),
-                           "run " + ticked(tool + " help " + args.command) +
+                           (args.command == "install" && name == "--release"
+                                ? "it installs the release build unless you say `--profile dev`; "
+                                : std::string()) +
+                               "run " + ticked(tool + " help " + args.command) +
                                " to see what it accepts");
       }
     }

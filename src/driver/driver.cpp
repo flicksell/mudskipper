@@ -1171,13 +1171,23 @@ std::string file_stamp(const fs::path& path) {
   return stamp;
 }
 
+// The same for every file below `folder`.
+std::string folder_stamp(const fs::path& folder) {
+  std::string stamps;
+  for (const std::string& file : list_files(folder)) {
+    stamps += file + " " + file_stamp(folder / fs::path(file)) + "\n";
+  }
+  return sha256_hex(stamps);
+}
+
 // Whether each library that mud does not build, and that the last configure of `profile` found, is
-// still what it was.
+// still what it was. A name that ends in `/` is a folder of headers.
 bool found_unchanged(const State& state, const std::string& profile) {
   const auto found = state.found_unbuilt.find(profile);
   return found == state.found_unbuilt.end() ||
          std::ranges::all_of(found->second, [](const auto& file) {
-           return file_stamp(file.first) == file.second;
+           return (file.first.ends_with('/') ? folder_stamp(file.first) : file_stamp(file.first)) ==
+                  file.second;
          });
 }
 
@@ -1650,6 +1660,24 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
   return nullptr;
 }
 
+// The prebuilt library the profile does not have whose folder holds the header `file`; else null.
+const Unbuilt* prebuilt_left_out_with(const Manifest& manifest, const fs::path& project_root,
+                                      const MissingFile& file) {
+  for (const Unbuilt& library : manifest.unbuilt) {
+    if (!library.left_out || library.path.empty() || file.library) {
+      continue;
+    }
+    const fs::path folder = project_root / fs::path(expand_env_path(library.path).text);
+    for (const std::string& include : library.include.value_or(std::vector<std::string>{"include"})) {
+      std::error_code error;
+      if (fs::is_regular_file(folder / fs::path(include) / file.name, error)) {
+        return &library;
+      }
+    }
+  }
+  return nullptr;
+}
+
 // The help for a configure that failed with `output` where a dependency the profile does not have
 // is missed: `output` names a target of it, or the package an optional lookup did not find. Else
 // empty.
@@ -1730,14 +1758,20 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
           }
         }
       }
-      if (const Dependency* out = left_out_with(left_out, file, package, others)) {
-        return ticked(file.name) + " belongs to " + ticked(out->name) + ", which " +
-               std::string(names::manifest) + " has in the " + profiles_text(out->profiles) +
+      const auto elsewhere = [&](const std::string& name, const std::vector<std::string>& profiles) {
+        return ticked(file.name) + " belongs to " + ticked(name) + ", which " +
+               std::string(names::manifest) + " has in the " + profiles_text(profiles) +
                " profile only: " +
                (file.library ? "link it only when its target is there"
                              : "put the code that needs it inside `#if __has_include(<" + file.name +
                                    ">)`") +
                ", or remove `profiles` from its entry";
+      };
+      if (const Dependency* out = left_out_with(left_out, file, package, others)) {
+        return elsewhere(out->name, out->profiles);
+      }
+      if (const Unbuilt* out = prebuilt_left_out_with(project.package.manifest, project_root, file)) {
+        return elsewhere(out->name, out->profiles);
       }
       if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
@@ -2434,7 +2468,11 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   // A cache that names another toolchain file is no longer one mud made.
   const bool replaced_toolchain =
       !open && build_exists && foreign_toolchain(build_dir, toolchain_path).has_value();
-  const bool reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
+  // Another version of a library that mud does not build, in the place of the last: its files have the
+  // times their maker gave them, which may be before the last build. Ninja would compile nothing.
+  const bool replaced_library = build_exists && !found_unchanged(state, profile_name);
+  const bool reset_build =
+      new_toolchain || moved || reset_for_options || replaced_toolchain || replaced_library;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
   // may still name old entries and would be used again; so may what pkg-config said, when the
@@ -2457,7 +2495,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
        old_prefixes->second != graph_prefixes || state.modules[profile_name] != modules_stamp ||
        (old_host == state.host_prefixes.end() ? !host_prefixes.empty()
                                               : old_host->second != host_prefixes) ||
-       machine_entry_gone || !found_unchanged(state, profile_name));
+       machine_entry_gone);
   const bool needs_configure = reset_build || stale_cache || !removed_options.empty() ||
                                !fs::is_regular_file(build_dir / "build.ninja", error) ||
                                configured == state.configured.end() ||
@@ -2819,6 +2857,16 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   for (const FoundUnbuilt& found : read_found_unbuilt(hook_dir)) {
     for (const std::string& file : found.files) {
       state.found_unbuilt[profile_name][file] = file_stamp(file);
+    }
+  }
+  for (const UnbuiltLink& library : graph.unbuilt) {
+    // Not where the project itself is in that folder (`path = "."`): its headers are edited here.
+    if (library.folder.empty() || resolves_inside(options.project_root, library.folder)) {
+      continue;
+    }
+    for (const std::string& include : library.include) {
+      const std::string folder = (library.folder / fs::path(include)).generic_string() + "/";
+      state.found_unbuilt[profile_name][folder] = folder_stamp(folder);
     }
   }
   state.modules[profile_name] = modules_stamp;

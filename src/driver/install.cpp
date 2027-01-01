@@ -247,7 +247,7 @@ void say_installed(const std::vector<std::string>& files, const std::set<std::st
     if (name.ends_with('/')) {
       text += " (" + std::to_string(count) + (count == 1 ? " file)" : " files)");
     } else if (copies.contains(name)) {
-      text += ": built by " + std::string(names::tool) + ", and loaded from there";
+      text += ": a shared library, loaded from there";
     }
     status("Installing", text);
   }
@@ -471,7 +471,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
     print_tool_output(*ran);
     const std::string said = ran->out + ran->err;
     const bool refused = said.find("ermission denied") != std::string::npos ||
-                         said.find("administrative privileges") != std::string::npos;
+                         said.find("administrative") != std::string::npos; // CMake breaks the line after it
     return fail("installing to " + ticked(place) + " failed",
                 refused ? "choose a folder you can write to, or set DESTDIR to one: the files then go "
                           "below it, for you to copy as an administrator"
@@ -497,7 +497,11 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
       copies.insert(std::move(file));
     }
   }
-  status("Installing", ticked(name) + " in " + place);
+  std::string chosen;
+  for (const std::string& member : options.members) {
+    chosen += (chosen.empty() ? "" : ", ") + ticked(member);
+  }
+  status("Installing", (chosen.empty() ? ticked(name) : chosen) + " in " + place);
   say_installed(files, copies);
   say_left(build_dir, unbuilt);
   for (const Part& part : parts) {

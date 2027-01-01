@@ -179,6 +179,7 @@ fmod    = { path = "vendor/fmod", libs = ["lib/libfmod.so"] }             # preb
 - Every other key of a dependency says how `mud` builds a library, and is an error here.
 - `path` is as for any dependency, and may also start with `$env{NAME}`, followed by nothing or `/` and a path. Such a value is an error for a dependency that `mud` builds.
 - A folder or file that is not there is an error (exit 1), found before anything is configured. So is `$env{NAME}` when `NAME` is not set.
+- **A library that changed is noticed** by where its files are, their sizes and their times; of a prebuilt one every header too, unless the project is in its folder. The project's build folder is then made anew: the files of another version have the times their maker gave them, which may be before the last build, and Ninja would leave alone what was built from the last version.
 - The names of the entry (its own and `find`) are claimed as those of a dependency are: no other entry may have them.
 
 **One name, one source.** A library of the machine never takes the place of one that `mud` builds, nor the reverse:
