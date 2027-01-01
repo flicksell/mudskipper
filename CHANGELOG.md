@@ -8,6 +8,7 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 Fixed:
 
+- **Windows:** a dev build stopped with errors in `mud-no-window.cpp`, a file of `mud`'s own, when the project had a header called `io.h` or `signal.h`.
 - `find_library` and its kin with `REQUIRED`, whose variable `variables-from-machine` lists, stopped the configure before the machine was searched.
 - **A library could be built with a header of the machine** after the folder of `mud` (`~/.mud`, or `MUD_HOME`) was moved: its `.pc` files named the old place. The folder can now be moved ([how](docs/how-it-works.md#move-the-folder)).
 - **On a network that puts its own certificates in place of the servers'**, the error and `mud doctor` say what to set, for `curl` and for `git`, or what to install on Windows. `mud doctor` said that github.com does not answer, or that all was well when only `curl` could reach it.
