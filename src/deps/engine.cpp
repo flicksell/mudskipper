@@ -1140,6 +1140,13 @@ private:
   Result<void> read_own_settings(Job& job);
   Result<void> fetch_vendored(Job& job);
   Result<void> open_source(Job& job);
+  Result<const ResolvedPackage*> give_source(Job& job);
+  Result<void> prepare_backend(Job& job);
+  Result<void> choose_profile(Job& job);
+  Result<void> choose_options(Job& job);
+  Result<void> start_key(Job& job);
+  // The build key with the dependencies, and what the configures found, as they are now.
+  std::string key_for(Job& job);
 
   // What run() does before it pins and builds: chooses the versions, by `lockfile`, and makes the
   // names of the graph known.
@@ -1609,219 +1616,21 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
   if (auto done = open_source(job); !done) {
     return std::unexpected(done.error());
   }
-  Build& build = job.build;
-  const Settings& settings = build.spec.settings;
-  const std::string& backend = settings.build;
-  std::error_code error;
-  // One given to FetchContent by its source, without a store entry (wrapped.md, "Built with the
-  // project"): what a configure populates, and a declared library when the store's copy cannot
-  // stand in for it, or when it has no CMake build of its own, which FetchContent only populates
-  // for the project to compile its files. So too one the index builds from a recipe.
-  const ManifestDep* own_entry = entry(name);
-  const bool populated = own_entry != nullptr && !own_entry->populate.empty();
-  const auto pinned = declared_.find(name);
-  if (populated ||
-      (is_declared(name) &&
-       (pinned->second.in_tree ||
-        (!job.project && (backend == "sources" || backend == "commands" ||
-                          !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)))))) {
-    if (!populated) {
-      pinned->second.in_tree = true;
-    }
-    // FetchContent clones a repository with its submodules, recursively, or with those
-    // GIT_SUBMODULES lists, and so is what mud hands it (devilutionX compiles libzt's).
-    if (build.pin.kind == Pin::Kind::git &&
-        fs::is_regular_file(build.source_dir / ".gitmodules", error)) {
-      const auto listed = declared_submodules_.find(name);
-      build.pin.submodules = listed == declared_submodules_.end()
-                                 ? Submodules{true, {}, true}
-                                 : Submodules{false, listed->second, true};
-      if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
-        status("Fetching", build.label + " with its submodules");
-      }
-      auto whole = ensure_source(layout_, name, build.pin, [&] {
-        status("Waiting", "for " + build.label + ", which another mud process is fetching");
-      });
-      if (!whole) {
-        return std::unexpected(about(name, whole.error()));
-      }
-      build.source_dir = whole->dir;
-    }
-    ResolvedPackage package;
-    package.name = name;
-    package.label = build.label;
-    package.pin = build.pin;
-    package.settings = settings;
-    package.key = source_identity(build.pin);
-    package.source_dir = build.source_dir;
-    package.urls = urls_of(name);
-    package.declared = is_declared(name);
-    if (package.declared && build.pin.kind != Pin::Kind::path) {
-      auto given = project_source(name, build.source_dir);
-      if (!given) {
-        return std::unexpected(given.error());
-      }
-      package.source_dir = std::move(*given);
-    }
-    if (pinned != declared_.end()) {
-      package.url_hash = pinned->second.url_hash;
-    }
-    package.in_tree = true;
-    if (populated) {
-      package.populate = own_entry->populate;
-    }
-    return &built_.insert_or_assign(name, std::move(package)).first->second;
+  if (auto done = give_source(job); !done || *done != nullptr) {
+    return done;
   }
-  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
-  // stopped by a read-only source, so it never builds in the shared one.
-  build.private_source =
-      backend != "sources" && (!read_only_binds() || fs::exists(writes_marker(build), error));
-  if (backend == "sources") {
-    auto layout = deps::expand_sources(name, build.version, *settings.sources, system_built_for(compiler_),
-                                       build.work_dir, list_files(build.work_dir));
-    if (!layout) {
-      return std::unexpected(about(name, layout.error()));
-    }
-    job.sources_layout = std::move(*layout);
-    job.sources_layout->shared = asks_for_shared(settings);
-    for (deps::SourcesLayout& library : job.sources_layout->libraries) {
-      library.shared = job.sources_layout->shared;
-    }
-  } else if (job.project && job.project->package) {
-    // Written once its dependencies are built: it links what they export.
-  } else if (backend == "commands") {
-    // The library's own file may have the recipe, and its source has the script.
-    if (auto refused = unreached_by_target(name, settings, compiler_, build.work_dir)) {
-      return std::unexpected(std::move(*refused));
-    }
-    if (!request_.macos_target.architectures.empty()) {
-      std::string list;
-      for (const std::string& architecture : request_.macos_target.architectures) {
-        list += (list.empty() ? "" : " and ") + architecture;
-      }
-      return fail(ticked(name) + " is built by its own script, for this machine's processor alone, "
-                                 "and the project is built for " + list,
-                  "take CMAKE_OSX_ARCHITECTURES out of the project's settings");
-    }
-    auto tools =
-        find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir,
-                   [&](const std::string& tool, const std::string& needed, const std::string& old) {
-                     return tool_from_index(name, tool, needed, old);
-                   });
-    if (!tools) {
-      return std::unexpected(tools.error());
-    }
-    build.tools = std::move(*tools);
-  } else if (!fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)) {
-    return fail(ticked(name) + " has no CMakeLists.txt" +
-                    (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
-                "set `subdir` to the folder that holds it; a library without a CMake build "
-                "needs a `build` recipe, in mud.toml or in the library's own " +
-                    std::string(names::package_file) +
-                    (build.pin.kind == Pin::Kind::path
-                         ? "; of one that is built already, name the files with `libs` and `include`"
-                         : ""));
+  if (auto done = prepare_backend(job); !done) {
+    return std::unexpected(done.error());
   }
-
-  // Everything in the build key but the dependencies.
-  // A mud project is built with its own standard unless the entry names another.
-  const int own_cpp = job.project && (job.project->package || job.project->manifest.cpp_set)
-                          ? job.project->manifest.cpp
-                          : project_cpp_;
-  const Profile profile =
-      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
-                   request_.msvc_runtime, request_.debug_dependencies, request_.macos_target);
-  if (auto refused = shared_refused(name, settings, build.work_dir,
-                                    job.project && job.project->package, profile)) {
-    if (asks_for_shared(settings)) {
-      return std::unexpected(std::move(*refused));
-    }
-    build.static_only = true;
+  if (auto done = choose_profile(job); !done) {
+    return std::unexpected(done.error());
   }
-  job.input.profile = profile_key(profile);
-  build.build_type = profile.build_type;
-  build.profile = profile;
-  if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
-    return std::unexpected(written.error());
+  if (auto done = choose_options(job); !done) {
+    return std::unexpected(done.error());
   }
-  // A mud project's [cmake].options, under mud's defaults and the entry's options.
-  if (job.project) {
-    for (const auto& [key, value] : job.project->manifest.cmake_options) {
-      job.options[key] = option_text(value);
-    }
+  if (auto done = start_key(job); !done) {
+    return std::unexpected(done.error());
   }
-  for (auto& [key, value] : dependency_default_options(tools_.python)) {
-    job.options[key] = std::move(value);
-  }
-  for (const auto& [key, value] : settings.options) {
-    if (job.project && job.project->package) {
-      if (const std::string help = generated_variable_help(job.project->manifest, key);
-          !help.empty()) {
-        return fail("the option " + ticked(key) + " of " + ticked(name) +
-                        " would have no effect: it is a mud project, whose generated build sets "
-                        "this variable itself",
-                    key == "CMAKE_CXX_STANDARD" ? "set `cpp` in the entry of " + ticked(name)
-                                                : "remove the option");
-      }
-    }
-    job.options[key] = value;
-  }
-  job.input.name = name;
-  job.input.source = source_identity(build.pin);
-  job.input.settings = settings;
-  if (backend != "commands") { // which configures nothing with them
-    job.input.options = job.options;
-    // The interpreter is given to every library and used by few: `machine` has it for those.
-    for (const std::string_view variable : python_variables) {
-      if (!settings.options.contains(std::string(variable))) {
-        job.input.options.erase(std::string(variable));
-      }
-    }
-  } else {
-    if (asks_for_shared(settings)) { // the one option that means something to a recipe
-      job.input.options[std::string(shared_option)] = "ON";
-    }
-    if (const deps::BuildSystem system = deps::build_system(*settings.commands);
-        compiler_.target && system != deps::BuildSystem::other) {
-      const auto standard = standard_flag(profile);
-      if (!standard) {
-        return std::unexpected(standard.error());
-      }
-      const deps::CompilerFlags flags =
-          deps::profile_flags(profile, *standard, asks_for_shared(settings));
-      job.input.generated["target"] =
-          sha256_hex(deps::aim(system, profile, flags, flags.ldflags, {}, {}).identity);
-    }
-  }
-  for (const auto& [tool, path] : build.tools) {
-    job.input.tools[tool] = tool_identity(path);
-  }
-  // Trimming (interception.md): a `sources` build and a mud project's generated build have none
-  // of the library's options, and a `commands` build no configure.
-  job.trim = backend != "sources" && backend != "commands" &&
-             !(job.project && job.project->package) && settings.trim.value_or(true);
-  if (job.trim) {
-    job.input.trimmed.emplace();
-  }
-  const auto key_for = [&](const std::set<std::string>& deps) {
-    if (job.trim) {
-      job.input.trimmed = job.trimmed;
-    }
-    job.input.deps.clear();
-    for (const std::string& dep : deps) {
-      job.input.deps[dep] = built_.at(dep).key;
-    }
-    job.input.given.clear();
-    for (const ResolvedPackage* package : closure_of(deps)) {
-      job.input.given[package->name] = deps::given_json(*package);
-    }
-    job.input.machine.clear();
-    for (const std::string& what : build.machine) {
-      job.input.machine[what] = machine_identity(what);
-    }
-    job.input.host_programs = build.host_programs;
-    return build_key(job.input);
-  };
 
   stack_.push_back(name);
   struct Pop {
@@ -1829,6 +1638,9 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
 
+  Build& build = job.build;
+  const Settings& settings = build.spec.settings;
+  const std::string& backend = settings.build;
   // The packages a build is written to link: in its dependency set from the start, built
   // first, and their closure linked. A `sources` recipe's `deps`, and a mud project's
   // [dependencies].
@@ -1929,7 +1741,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
       }
       build.deps.insert(dep);
     }
-    build.key = key_for(build.deps);
+    build.key = key_for(job);
     auto lock = lock_entry(layout_, name, build.key, [&] {
       status("Waiting", "for " + build.label + ", which another mud process is building");
     });
@@ -2030,7 +1842,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     }
     job.trimmed = record.trimmed;
     build.machine.insert(record.machine.begin(), record.machine.end());
-    build.key = key_for(build.deps);
+    build.key = key_for(job);
     auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
     if (!existing) {
       return std::unexpected(existing.error());
@@ -2050,7 +1862,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     job.guessed = !job.trimmed.empty();
   }
   while (true) {
-    build.key = key_for(build.deps);
+    build.key = key_for(job);
     const fs::path build_dir = layout_.build_dir(name, build.key);
     const fs::path hook_dir = layout_.hook_dir(name, build.key);
     const fs::path log = layout_.log_file(name, build.key);
@@ -2452,7 +2264,7 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     // The dependency set is final, and what this pass took from the machine is known only now:
     // built in a pass whose key says so.
     const std::string configured_for = build.key;
-    if (key_for(build.deps) != configured_for) {
+    if (key_for(job) != configured_for) {
       job.seen.resize(job.seen.size() - decision->record.size());
       remove_scratch(build);
       lock->release();
@@ -2725,6 +2537,254 @@ Result<void> Engine::open_source(Job& job) {
     }
   }
   return {};
+}
+
+Result<const ResolvedPackage*> Engine::give_source(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  const Settings& settings = build.spec.settings;
+  const std::string& backend = settings.build;
+  std::error_code error;
+  // One given to FetchContent by its source, without a store entry (wrapped.md, "Built with the
+  // project"): what a configure populates, and a declared library when the store's copy cannot
+  // stand in for it, or when it has no CMake build of its own, which FetchContent only populates
+  // for the project to compile its files. So too one the index builds from a recipe.
+  const ManifestDep* own_entry = entry(name);
+  const bool populated = own_entry != nullptr && !own_entry->populate.empty();
+  const auto pinned = declared_.find(name);
+  if (populated ||
+      (is_declared(name) &&
+       (pinned->second.in_tree ||
+        (!job.project && (backend == "sources" || backend == "commands" ||
+                          !fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)))))) {
+    if (!populated) {
+      pinned->second.in_tree = true;
+    }
+    // FetchContent clones a repository with its submodules, recursively, or with those
+    // GIT_SUBMODULES lists, and so is what mud hands it (devilutionX compiles libzt's).
+    if (build.pin.kind == Pin::Kind::git &&
+        fs::is_regular_file(build.source_dir / ".gitmodules", error)) {
+      const auto listed = declared_submodules_.find(name);
+      build.pin.submodules = listed == declared_submodules_.end()
+                                 ? Submodules{true, {}, true}
+                                 : Submodules{false, listed->second, true};
+      if (!fs::exists(layout_.source_dir(name, build.pin), error)) {
+        status("Fetching", build.label + " with its submodules");
+      }
+      auto whole = ensure_source(layout_, name, build.pin, [&] {
+        status("Waiting", "for " + build.label + ", which another mud process is fetching");
+      });
+      if (!whole) {
+        return std::unexpected(about(name, whole.error()));
+      }
+      build.source_dir = whole->dir;
+    }
+    ResolvedPackage package;
+    package.name = name;
+    package.label = build.label;
+    package.pin = build.pin;
+    package.settings = settings;
+    package.key = source_identity(build.pin);
+    package.source_dir = build.source_dir;
+    package.urls = urls_of(name);
+    package.declared = is_declared(name);
+    if (package.declared && build.pin.kind != Pin::Kind::path) {
+      auto given = project_source(name, build.source_dir);
+      if (!given) {
+        return std::unexpected(given.error());
+      }
+      package.source_dir = std::move(*given);
+    }
+    if (pinned != declared_.end()) {
+      package.url_hash = pinned->second.url_hash;
+    }
+    package.in_tree = true;
+    if (populated) {
+      package.populate = own_entry->populate;
+    }
+    return &built_.insert_or_assign(name, std::move(package)).first->second;
+  }
+  return nullptr; // built in the store
+}
+
+Result<void> Engine::prepare_backend(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  const Settings& settings = build.spec.settings;
+  const std::string& backend = settings.build;
+  std::error_code error;
+  // A `sources` build only reads its source: mud writes its CMakeLists.txt elsewhere. Root is not
+  // stopped by a read-only source, so it never builds in the shared one.
+  build.private_source =
+      backend != "sources" && (!read_only_binds() || fs::exists(writes_marker(build), error));
+  if (backend == "sources") {
+    auto layout = deps::expand_sources(name, build.version, *settings.sources, system_built_for(compiler_),
+                                       build.work_dir, list_files(build.work_dir));
+    if (!layout) {
+      return std::unexpected(about(name, layout.error()));
+    }
+    job.sources_layout = std::move(*layout);
+    job.sources_layout->shared = asks_for_shared(settings);
+    for (deps::SourcesLayout& library : job.sources_layout->libraries) {
+      library.shared = job.sources_layout->shared;
+    }
+  } else if (job.project && job.project->package) {
+    // Written once its dependencies are built: it links what they export.
+  } else if (backend == "commands") {
+    // The library's own file may have the recipe, and its source has the script.
+    if (auto refused = unreached_by_target(name, settings, compiler_, build.work_dir)) {
+      return std::unexpected(std::move(*refused));
+    }
+    if (!request_.macos_target.architectures.empty()) {
+      std::string list;
+      for (const std::string& architecture : request_.macos_target.architectures) {
+        list += (list.empty() ? "" : " and ") + architecture;
+      }
+      return fail(ticked(name) + " is built by its own script, for this machine's processor alone, "
+                                 "and the project is built for " + list,
+                  "take CMAKE_OSX_ARCHITECTURES out of the project's settings");
+    }
+    auto tools =
+        find_tools(name, settings.commands->tools, compiler_, tools_, build.work_dir,
+                   [&](const std::string& tool, const std::string& needed, const std::string& old) {
+                     return tool_from_index(name, tool, needed, old);
+                   });
+    if (!tools) {
+      return std::unexpected(tools.error());
+    }
+    build.tools = std::move(*tools);
+  } else if (!fs::is_regular_file(build.work_dir / "CMakeLists.txt", error)) {
+    return fail(ticked(name) + " has no CMakeLists.txt" +
+                    (settings.subdir.empty() ? std::string() : " in " + settings.subdir),
+                "set `subdir` to the folder that holds it; a library without a CMake build "
+                "needs a `build` recipe, in mud.toml or in the library's own " +
+                    std::string(names::package_file) +
+                    (build.pin.kind == Pin::Kind::path
+                         ? "; of one that is built already, name the files with `libs` and `include`"
+                         : ""));
+  }
+  return {};
+}
+
+Result<void> Engine::choose_profile(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  const Settings& settings = build.spec.settings;
+  // A mud project is built with its own standard unless the entry names another.
+  const int own_cpp = job.project && (job.project->package || job.project->manifest.cpp_set)
+                          ? job.project->manifest.cpp
+                          : project_cpp_;
+  const Profile profile =
+      make_profile(compiler_, tools_, request_.profile, settings.cpp.value_or(own_cpp), true,
+                   request_.msvc_runtime, request_.debug_dependencies, request_.macos_target);
+  if (auto refused = shared_refused(name, settings, build.work_dir,
+                                    job.project && job.project->package, profile)) {
+    if (asks_for_shared(settings)) {
+      return std::unexpected(std::move(*refused));
+    }
+    build.static_only = true;
+  }
+  job.input.profile = profile_key(profile);
+  build.build_type = profile.build_type;
+  build.profile = profile;
+  if (auto written = write_toolchain(build, toolchain_file(profile)); !written) {
+    return std::unexpected(written.error());
+  }
+  return {};
+}
+
+Result<void> Engine::choose_options(Job& job) {
+  const Settings& settings = job.build.spec.settings;
+  const std::string& name = job.build.name;
+  // A mud project's [cmake].options, under mud's defaults and the entry's options.
+  if (job.project) {
+    for (const auto& [key, value] : job.project->manifest.cmake_options) {
+      job.options[key] = option_text(value);
+    }
+  }
+  for (auto& [key, value] : dependency_default_options(tools_.python)) {
+    job.options[key] = std::move(value);
+  }
+  for (const auto& [key, value] : settings.options) {
+    if (job.project && job.project->package) {
+      if (const std::string help = generated_variable_help(job.project->manifest, key);
+          !help.empty()) {
+        return fail("the option " + ticked(key) + " of " + ticked(name) +
+                        " would have no effect: it is a mud project, whose generated build sets "
+                        "this variable itself",
+                    key == "CMAKE_CXX_STANDARD" ? "set `cpp` in the entry of " + ticked(name)
+                                                : "remove the option");
+      }
+    }
+    job.options[key] = value;
+  }
+  return {};
+}
+
+Result<void> Engine::start_key(Job& job) {
+  const Build& build = job.build;
+  const Settings& settings = build.spec.settings;
+  const std::string& backend = settings.build;
+  const Profile& profile = build.profile;
+  job.input.name = build.name;
+  job.input.source = source_identity(build.pin);
+  job.input.settings = settings;
+  if (backend != "commands") { // which configures nothing with them
+    job.input.options = job.options;
+    // The interpreter is given to every library and used by few: `machine` has it for those.
+    for (const std::string_view variable : python_variables) {
+      if (!settings.options.contains(std::string(variable))) {
+        job.input.options.erase(std::string(variable));
+      }
+    }
+  } else {
+    if (asks_for_shared(settings)) { // the one option that means something to a recipe
+      job.input.options[std::string(shared_option)] = "ON";
+    }
+    if (const deps::BuildSystem system = deps::build_system(*settings.commands);
+        compiler_.target && system != deps::BuildSystem::other) {
+      const auto standard = standard_flag(profile);
+      if (!standard) {
+        return std::unexpected(standard.error());
+      }
+      const deps::CompilerFlags flags =
+          deps::profile_flags(profile, *standard, asks_for_shared(settings));
+      job.input.generated["target"] =
+          sha256_hex(deps::aim(system, profile, flags, flags.ldflags, {}, {}).identity);
+    }
+  }
+  for (const auto& [tool, path] : build.tools) {
+    job.input.tools[tool] = tool_identity(path);
+  }
+  // Trimming (interception.md): a `sources` build and a mud project's generated build have none
+  // of the library's options, and a `commands` build no configure.
+  job.trim = backend != "sources" && backend != "commands" &&
+             !(job.project && job.project->package) && settings.trim.value_or(true);
+  if (job.trim) {
+    job.input.trimmed.emplace();
+  }
+  return {};
+}
+
+std::string Engine::key_for(Job& job) {
+  const Build& build = job.build;
+  if (job.trim) {
+    job.input.trimmed = job.trimmed;
+  }
+  job.input.deps.clear();
+  for (const std::string& dep : build.deps) {
+    job.input.deps[dep] = built_.at(dep).key;
+  }
+  job.input.given.clear();
+  for (const ResolvedPackage* package : closure_of(build.deps)) {
+    job.input.given[package->name] = deps::given_json(*package);
+  }
+  job.input.machine.clear();
+  for (const std::string& what : build.machine) {
+    job.input.machine[what] = machine_identity(what);
+  }
+  job.input.host_programs = build.host_programs;
+  return build_key(job.input);
 }
 
 Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
