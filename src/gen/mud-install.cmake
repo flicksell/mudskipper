@@ -25,12 +25,37 @@ function(_mud_install_licence file folder)
   _mud_install_file("${file}" "${folder}" mud-programs)
 endfunction()
 
-if(MUD_BINS)
-  # Optional for a program that build.cmake makes of the same file, so that mud does not build its
-  # own (mud-sources.cmake). The others were built just before.
-  install(TARGETS ${MUD_BINS}
+# The programs with windows are bundles on macOS, each whole in itself, and beside `bin`.
+set(_mud_bundles "")
+set(_mud_plain ${MUD_BINS})
+if(APPLE AND _mud_gui)
+  set(_mud_bundles ${_mud_gui})
+  list(REMOVE_ITEM _mud_plain ${_mud_gui})
+endif()
+
+# A file beside a program. In a bundle it is already, and is installed with that, unless build.cmake
+# has made a plain program of it, which the end of the configure knows.
+function(_mud_install_beside program file folder)
+  if(program IN_LIST _mud_bundles)
+    set_property(GLOBAL APPEND_STRING PROPERTY _MUD_BESIDE_${program}
+      "_mud_install_file([==[${file}]==] [==[${folder}]==] mud-programs)\n")
+  else()
+    _mud_install_file("${file}" "${folder}" mud-programs)
+  endif()
+endfunction()
+
+# Optional for a program that build.cmake makes of the same file, so that mud does not build its
+# own (mud-sources.cmake). The others were built just before.
+if(_mud_plain)
+  install(TARGETS ${_mud_plain}
     RUNTIME DESTINATION bin COMPONENT mud-programs OPTIONAL
     BUNDLE DESTINATION bin COMPONENT mud-programs OPTIONAL
+  )
+endif()
+if(_mud_bundles)
+  install(TARGETS ${_mud_bundles}
+    RUNTIME DESTINATION bin COMPONENT mud-programs OPTIONAL
+    BUNDLE DESTINATION . COMPONENT mud-programs OPTIONAL
   )
 endif()
 
@@ -68,38 +93,9 @@ if(MUD_LIB AND NOT _mud_private)
   install(FILES "${_mud_work}/${_mud_module}.pc" DESTINATION lib/pkgconfig COMPONENT mud-library)
 endif()
 
-# Shared libraries of the store, in a folder of the package's own, or beside the programs where
-# there are no run paths. A library that nothing here loads is for its users to have.
-if(_mud_copies AND NOT MUD_BINS AND NOT _mud_shared)
-  set(_mud_copies "")
-endif()
-if(_mud_copies)
-  set(_mud_copies_folder "lib/${_mud_name}")
-  if(WIN32)
-    set(_mud_copies_folder bin)
-  endif()
-  set(_mud_copies_component mud-programs)
-  if(_mud_shared)
-    set(_mud_copies_component mud-library)
-  endif()
-  install(PROGRAMS ${_mud_copies} DESTINATION "${_mud_copies_folder}"
-    COMPONENT ${_mud_copies_component})
-  set(_mud_names "")
-  set(_mud_files "")
-  foreach(_mud_file IN LISTS _mud_copies)
-    get_filename_component(_mud_file_name "${_mud_file}" NAME)
-    list(APPEND _mud_names "${_mud_file_name}")
-    if(NOT IS_SYMLINK "${_mud_file}")
-      list(APPEND _mud_files "${_mud_copies_folder}/${_mud_file_name}")
-    endif()
-  endforeach()
-  list(JOIN _mud_files "\n" _mud_text)
-  file(WRITE "${_mud_work}/copies.txt" "${_mud_text}\n")
-endif()
-
 # The copies name each other, and on macOS what loads them may name them, by their place in the
 # store.
-if(_mud_copies AND NOT WIN32)
+if(NOT WIN32)
   file(WRITE "${_mud_work}/relocate.cmake" [==[
 cmake_minimum_required(VERSION 3.28)
 set(root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
@@ -164,24 +160,83 @@ foreach(file IN LISTS files loaders)
   endif()
 endforeach()
 ]==])
-  set(_mud_loaders "")
-  foreach(_mud_target IN LISTS MUD_BINS)
-    list(APPEND _mud_loaders "bin/$<TARGET_FILE_NAME:${_mud_target}>")
+endif()
+
+# Shared libraries, into a folder of the prefix, and there and in what loads them the places where
+# these find each other: `loaders`, by their places in the prefix.
+function(_mud_install_copies folder component libraries loaders)
+  install(PROGRAMS ${libraries} DESTINATION "${folder}" COMPONENT ${component})
+  set(names "")
+  set(files "")
+  foreach(file IN LISTS libraries)
+    if(file MATCHES "^[$]<TARGET_FILE:(.*)>$")
+      set(name "$<TARGET_FILE_NAME:${CMAKE_MATCH_1}>")
+    elseif(file MATCHES "^[$]<")
+      continue()
+    else()
+      get_filename_component(name "${file}" NAME)
+    endif()
+    list(APPEND names "${name}")
+    if(NOT IS_SYMLINK "${file}")
+      list(APPEND files "${folder}/${name}")
+    endif()
   endforeach()
-  if(_mud_shared)
-    list(APPEND _mud_loaders "lib/$<TARGET_FILE_NAME:${MUD_LIB}>")
+  set(installed "${files}" PARENT_SCOPE)
+  if(WIN32)
+    return()
   endif()
   # For each part that may be installed alone; the second time there is nothing left to change.
-  foreach(_mud_component mud-programs mud-library)
+  foreach(part mud-programs mud-library)
     install(CODE "
 set(apple \"${APPLE}\")
 set(install_name_tool \"${CMAKE_INSTALL_NAME_TOOL}\")
-set(names \"${_mud_names}\")
-set(files \"${_mud_files}\")
-set(loaders \"${_mud_loaders}\")
-include(\"${_mud_work}/relocate.cmake\")" COMPONENT ${_mud_component})
+set(names \"${names}\")
+set(files \"${files}\")
+set(loaders \"${loaders}\")
+include(\"${_mud_work}/relocate.cmake\")" COMPONENT ${part})
   endforeach()
+endfunction()
+
+# Those of the store, in a folder of the package's own, or beside the programs where there are no run
+# paths. A library that nothing here loads is for its users to have, and a bundle has its own.
+set(_mud_copies_folder "lib/${_mud_name}")
+if(WIN32)
+  set(_mud_copies_folder bin)
 endif()
+if(_mud_copies AND (_mud_plain OR _mud_shared))
+  set(_mud_loaders "")
+  foreach(_mud_target IN LISTS _mud_plain)
+    list(APPEND _mud_loaders "bin/$<TARGET_FILE_NAME:${_mud_target}>")
+  endforeach()
+  set(_mud_copies_component mud-programs)
+  if(_mud_shared)
+    set(_mud_copies_component mud-library)
+    list(APPEND _mud_loaders "lib/$<TARGET_FILE_NAME:${MUD_LIB}>")
+  endif()
+  _mud_install_copies("${_mud_copies_folder}" ${_mud_copies_component} "${_mud_copies}" "${_mud_loaders}")
+  list(JOIN installed "\n" _mud_text)
+  file(WRITE "${_mud_work}/copies.txt" "${_mud_text}\n")
+elseif(NOT _mud_bundles)
+  set(_mud_copies "")
+endif()
+
+# A bundle has inside all that it loads, the project's own libraries too, and so can be taken anywhere.
+# Before the rules of build.cmake, which may sign it. Should build.cmake make a plain program of it,
+# the same goes where such a program looks.
+foreach(_mud_target IN LISTS _mud_bundles)
+  set(_mud_libraries ${_mud_copies})
+  foreach(_mud_library IN LISTS _mud_own_libraries)
+    list(APPEND _mud_libraries "$<TARGET_FILE:${_mud_library}>" "$<TARGET_SONAME_FILE:${_mud_library}>")
+  endforeach()
+  if(_mud_libraries)
+    set(_mud_contents "$<TARGET_FILE_BASE_NAME:${_mud_target}>.app/Contents")
+    set(_mud_is_bundle "$<BOOL:$<TARGET_PROPERTY:${_mud_target},MACOSX_BUNDLE>>")
+    _mud_install_copies(
+      "$<IF:${_mud_is_bundle},${_mud_contents}/Frameworks,${_mud_copies_folder}>" mud-programs
+      "${_mud_libraries}"
+      "$<IF:${_mud_is_bundle},${_mud_contents}/MacOS,bin>/$<TARGET_FILE_NAME:${_mud_target}>")
+  endif()
+endforeach()
 
 # One word of a .pc file.
 function(_mud_pc_word out text)
@@ -442,8 +497,19 @@ function(_mud_install_finish)
         set_property(TARGET ${MUD_LIB} APPEND PROPERTY INSTALL_RPATH "${here}")
       endif()
     endif()
-    if(paths AND MUD_BINS)
-      set_property(TARGET ${MUD_BINS} APPEND PROPERTY INSTALL_RPATH ${paths})
+    foreach(program IN LISTS _mud_bundles)
+      get_target_property(is_bundle ${program} MACOSX_BUNDLE)
+      if(is_bundle)
+        set_property(TARGET ${program} APPEND PROPERTY INSTALL_RPATH "@loader_path/../Frameworks")
+      else() # as build.cmake has it
+        list(APPEND _mud_plain ${program})
+        install(TARGETS ${program} RUNTIME DESTINATION bin COMPONENT mud-programs OPTIONAL)
+        get_property(beside GLOBAL PROPERTY _MUD_BESIDE_${program})
+        cmake_language(EVAL CODE "${beside}")
+      endif()
+    endforeach()
+    if(paths AND _mud_plain)
+      set_property(TARGET ${_mud_plain} APPEND PROPERTY INSTALL_RPATH ${paths})
     endif()
   endif()
   if(MUD_LIB AND NOT _mud_private)

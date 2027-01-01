@@ -96,6 +96,11 @@ fs::path script(const fs::path& file, const std::string& body) {
 }
 #endif
 
+// What CMake says of a project in its File API: that it has no programs.
+constexpr const char* reply_index =
+    R"({"reply":{"client-mud":{"codemodel-v2":{"jsonFile":"codemodel.json"}}}})";
+constexpr const char* reply_model = R"({"configurations":[{"targets":[]}]})";
+
 #ifdef _WIN32
 
 // The stand-ins of the Fixture below, as on POSIX. Each is given the log and the test's folder
@@ -134,6 +139,10 @@ TEST_CHILD(fake_cmake) {
   fs::create_directories(build);
   test::put(build / "build.ninja", "");
   test::put(build / "compile_commands.json", "[\"" + build.generic_string() + "\"]\n");
+  const fs::path reply = build / ".cmake" / "api" / "v1" / "reply";
+  fs::create_directories(reply);
+  test::put(reply / "index-1.json", reply_index);
+  test::put(reply / "codemodel.json", reply_model);
   return 0;
 }
 
@@ -178,7 +187,7 @@ TEST_CHILD(fake_program) {
 
 // A project in a temporary folder, and tools that do nothing but leave a trace:
 //   - every call is appended to `log`, one argument a line, closed by a line "--";
-//   - configure creates build.ninja and compile_commands.json, as CMake would;
+//   - configure creates build.ninja, compile_commands.json and a File API reply, as CMake would;
 //   - Ninja, whose calls begin with `ninja` and its folder, copies `program` to bin/app;
 //   - a file named fail-configure, fail-build or fail-ctest makes that step exit with 1.
 struct Fixture {
@@ -213,7 +222,10 @@ struct Fixture {
                        "echo CONFIGURE-OUT; echo CONFIGURE-ERR >&2\n"
                        "if [ -f '" + dir + "/fail-configure' ]; then exit 1; fi\n"
                        "mkdir -p \"$4\" && : > \"$4/build.ninja\" &&\n"
-                       "  echo \"[\\\"$4\\\"]\" > \"$4/compile_commands.json\"\n");
+                       "  echo \"[\\\"$4\\\"]\" > \"$4/compile_commands.json\" &&\n"
+                       "  mkdir -p \"$4/.cmake/api/v1/reply\" && cd \"$4/.cmake/api/v1/reply\" &&\n"
+                       "  echo '" + std::string(reply_index) + "' > index-1.json &&\n"
+                       "  echo '" + std::string(reply_model) + "' > codemodel.json\n");
     script(tools / "ctest", "echo ctest >> '" + log.string() + "'\n" + record +
                                 "echo CTEST-OUT; echo CTEST-ERR >&2\n"
                                 "if [ -f '" + dir + "/fail-ctest' ]; then exit 1; fi\n");
@@ -640,6 +652,30 @@ TEST_CASE("a failed configure is an error and is not remembered as done") {
     CHECK(f.calls() == std::vector<Call>{f.configure_call("dev", "Debug"), f.build_call()});
     CHECK(test::get(f.root / ".mud/gen/CMakeLists.txt") == good);
   }
+}
+
+TEST_CASE("comparing with what the state file lacks adds nothing to it") {
+  Fixture f;
+  REQUIRE(mud::build(f.options()).has_value());
+  const fs::path file = f.root / ".mud/state.json";
+  const std::string recorded = ",\n  \"modules\": {\n    \"dev\": \"\"\n  }";
+  std::string state = test::get(file);
+  REQUIRE(contains(state, recorded));
+  // As a mud wrote it that did not record them. The cache is what they are compared for.
+  test::put(file, state.erase(state.find(recorded), recorded.size()));
+  test::put(f.build_dir() / "CMakeCache.txt", "");
+
+  test::put(f.root / "src/extra.cpp", "int extra() { return 1; }\n");
+  test::put(f.temp.path / "fail-configure", "");
+  REQUIRE_FALSE(mud::build(f.options()).has_value());
+  CHECK_FALSE(contains(test::get(file), "\"modules\""));
+  // None is the same as an empty one: the cache was not dropped for it.
+  CHECK(fs::exists(f.build_dir() / "CMakeCache.txt"));
+
+  // And it is read as before.
+  fs::remove(f.temp.path / "fail-configure");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(contains(test::get(file), recorded));
 }
 
 TEST_CASE("build tools write to stderr, never to stdout") {

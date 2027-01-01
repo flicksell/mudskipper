@@ -1,6 +1,7 @@
 #include "driver/compare.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <utility>
@@ -99,23 +100,33 @@ std::map<std::string, std::string> definitions(const BuildDescription& build, co
   return out;
 }
 
+// Whether it is the program of a [[test]], which mud calls test_<name>: a [[bin]] is bin_<name>, whatever
+// its file is called.
+bool is_test_program(const BuildTarget& target) {
+  return !target.from.empty() && target.from.front().file.starts_with(names::project_dir) &&
+         target.name.starts_with("test_");
+}
+
 class Comparing {
 public:
   Comparing(const BuildDescription& cmake, const BuildDescription& pure, const CompareHelp& help)
-      : cmake_(cmake), pure_(pure), help_(help) {}
+      : cmake_(cmake), pure_(pure), help_(help) {
+    pair_tests();
+  }
 
   Comparison run() {
     for (const BuildTarget& target : cmake_.targets) {
       if (target.is_library()) continue;
-      const BuildTarget* other = program(pure_, program_key(target));
+      const BuildTarget* other = program(pure_, paired_key(target));
       if (other == nullptr) {
         say(ticked(target.output) + ": " + cmake_build + " makes this program, " + pure_build + " does not");
         missing_.insert(target.id);
       }
-      ++out_.programs;
+      // What is a test in mud.pure.toml is counted with the tests.
+      out_.programs += other == nullptr || !is_test_program(*other) ? 1 : 0;
     }
     for (const BuildTarget& target : pure_.targets) {
-      if (!target.is_library() && program(cmake_, program_key(target)) == nullptr) {
+      if (!target.is_library() && program(cmake_, paired_key(target)) == nullptr) {
         say(ticked(shown(target)) + ": " + pure_build + " makes this program, " + cmake_build + " does not");
       }
     }
@@ -137,6 +148,31 @@ public:
   }
 
 private:
+  // A [[test]] is called as the test, which the project may have given another name than the program
+  // that it starts: `sky`, which starts sky-test. It is that program.
+  void pair_tests() {
+    for (const BuildTest& test : pure_.tests) {
+      const BuildTarget* made = program_of(pure_, test);
+      if (made == nullptr || !is_test_program(*made)) continue;
+      const auto named = std::ranges::find_if(cmake_.tests, [&](const BuildTest& other) {
+        return key_name(other.name) == key_name(test.name) && !other.target.empty();
+      });
+      if (named == cmake_.tests.end()) continue;
+      const BuildTarget* meant = program_of(cmake_, *named);
+      if (meant == nullptr) continue;
+      const bool program_too = std::ranges::any_of(pure_.targets, [&](const BuildTarget& other) {
+        return !other.is_library() && !is_test_program(other) && program_key(other) == program_key(*meant);
+      });
+      if (!program_too) paired_[made] = program_key(*meant);
+    }
+  }
+
+  // The name that the programs of both builds are compared by.
+  std::string paired_key(const BuildTarget& target) const {
+    const auto paired = paired_.find(&target);
+    return paired == paired_.end() ? program_key(target) : paired->second;
+  }
+
   // Of a whole target: the same of another goes into one line with it.
   void say_of(const std::string& name, const std::string& what) {
     const auto at = std::ranges::find(together_, what, &Together::what);
@@ -159,9 +195,9 @@ private:
     }
   }
 
-  static const BuildTarget* program(const BuildDescription& build, const std::string& key) {
+  const BuildTarget* program(const BuildDescription& build, const std::string& wanted) const {
     for (const BuildTarget& target : build.targets) {
-      if (!target.is_library() && program_key(target) == key) return &target;
+      if (!target.is_library() && paired_key(target) == wanted) return &target;
     }
     return nullptr;
   }
@@ -185,7 +221,7 @@ private:
   // a library's, in every program that links it.
   std::optional<Compiled> counterpart(const BuildTarget& target, const std::string& key) const {
     if (!target.is_library()) {
-      if (const BuildTarget* same = program(pure_, program_key(target))) {
+      if (const BuildTarget* same = program(pure_, paired_key(target))) {
         if (auto found = in(*same, key)) return found;
       }
     }
@@ -197,7 +233,7 @@ private:
     std::optional<Compiled> found;
     for (const BuildTarget& user : cmake_.targets) {
       if (user.is_library() || std::ranges::find(user.uses, target.id) == user.uses.end()) continue;
-      const BuildTarget* same = program(pure_, program_key(user));
+      const BuildTarget* same = program(pure_, paired_key(user));
       if (same == nullptr) continue;
       found = in(*same, key);
       if (!found) return std::nullopt;
@@ -343,7 +379,7 @@ private:
 
   void only_pure_sources() {
     for (const BuildTarget& target : pure_.targets) {
-      const BuildTarget* same = target.is_library() ? nullptr : program(cmake_, program_key(target));
+      const BuildTarget* same = target.is_library() ? nullptr : program(cmake_, paired_key(target));
       if (!target.is_library() && same == nullptr) continue;
       std::vector<std::string> extra;
       for (const BuildSource& source : target.sources) {
@@ -365,7 +401,7 @@ private:
   }
 
   void compare_link(const BuildTarget& target) {
-    const BuildTarget* other = program(pure_, program_key(target));
+    const BuildTarget* other = program(pure_, paired_key(target));
     std::set<std::string> there;
     for (const BuildItem& item : other->linked) {
       there.insert(without_version(linked_name(item.text)));
@@ -469,11 +505,12 @@ private:
   }
 
   // What a test runs: the program's key, or the name of another program's file, and its arguments,
-  // in which the programs of the project are named alike.
-  static std::vector<std::string> command(const BuildDescription& build, const BuildTest& test) {
+  // in which the programs of the project are named alike, and its files as they are from `folder`.
+  std::vector<std::string> command(const BuildDescription& build, const BuildTest& test,
+                                          const std::string& folder) {
     std::vector<std::string> out;
     if (const BuildTarget* target = program_of(build, test)) {
-      out.push_back("program " + program_key(*target));
+      out.push_back("program " + paired_key(*target));
     }
     for (const std::string& argument : test.args) {
       std::string text = argument;
@@ -489,9 +526,9 @@ private:
         end = end == std::string::npos ? text.size() : end;
         std::string file = file_name(text.substr(at, end - at));
         if (file.ends_with(".exe")) file.resize(file.size() - 4);
-        if (file == target.output) text.replace(at, end - at, "<program " + program_key(target) + ">");
+        if (file == target.output) text.replace(at, end - at, "<program " + paired_key(target) + ">");
       }
-      out.push_back(std::move(text));
+      out.push_back(seen_from(std::move(text), folder));
     }
     return out;
   }
@@ -505,34 +542,35 @@ private:
 
   void compare_tests() {
     std::set<std::string> counted;
-    std::set<std::string> tests; // the programs that are tests, as `mud init --pure` takes them
     for (const BuildTest& test : cmake_.tests) {
       const bool whole = test.discovered || is_one_case(test);
       const BuildTarget* target = program_of(cmake_, test);
-      if (target != nullptr && (whole || test.args.empty())) tests.insert(target->id);
       if (target != nullptr && missing_.contains(target->id)) continue;
       if (whole && !test.target.empty()) {
         if (!counted.insert("program " + test.target).second) continue;
       } else {
         counted.insert("test " + test.name);
       }
-      std::vector<std::string> wanted = command(cmake_, test);
-      if (whole) wanted.resize(std::min<std::size_t>(wanted.size(), 1));
+      const auto wanted_from = [&](const std::string& folder) {
+        std::vector<std::string> wanted = command(cmake_, test, folder);
+        if (whole) wanted.resize(std::min<std::size_t>(wanted.size(), 1));
+        return wanted;
+      };
       const BuildTest* other = nullptr;
       const BuildTest* named = nullptr;
       for (const BuildTest& there : pure_.tests) {
         if (key_name(there.name) == key_name(test.name)) named = &there;
-        std::vector<std::string> has = command(pure_, there);
+        std::vector<std::string> has = command(pure_, there, start_folder(there));
         if (is_one_case(there)) has.resize(1);
-        if (has == wanted && (other == nullptr || named == &there)) other = &there;
+        if (has == wanted_from(start_folder(there)) && (other == nullptr || named == &there)) other = &there;
       }
       if (other == nullptr && named == nullptr) {
         say("the test " + ticked(test.name) + " is only in " + cmake_build);
         continue;
       }
       if (other == nullptr) {
-        say("the test " + ticked(test.name) + " runs " + ticked(joined(wanted)) + " in " + cmake_build +
-            ", " + ticked(joined(command(pure_, *named))) + " in " + pure_build);
+        say("the test " + ticked(test.name) + " runs " + ticked(joined(wanted_from(start_folder(*named)))) + " in " + cmake_build +
+            ", " + ticked(joined(command(pure_, *named, start_folder(*named)))) + " in " + pure_build);
         continue;
       }
       const std::string folder = start_folder(test);
@@ -542,7 +580,6 @@ private:
       }
     }
     out_.tests = counted.size();
-    out_.programs -= tests.size();
   }
 
   // The folder of the project that a test asks to start in, when it is not the top one.
@@ -564,6 +601,7 @@ private:
   const BuildDescription& cmake_;
   const BuildDescription& pure_;
   const CompareHelp& help_;
+  std::map<const BuildTarget*, std::string> paired_;
   struct Together {
     std::size_t line; // in `differences`
     std::string what;
@@ -603,6 +641,28 @@ bool is_system_header(std::string_view name) {
   return names.contains(name);
 }
 
+std::string seen_from(std::string word, const std::string& folder) {
+  constexpr std::string_view own = "<project>";
+  const std::filesystem::path from(folder.empty() ? "." : folder);
+  for (std::size_t at = word.find(own); at != std::string::npos; at = word.find(own, at)) {
+    const std::size_t end = std::min(word.find_first_of(" \"';:,", at), word.size());
+    std::string path = word.substr(at + own.size(), end - at - own.size());
+    if (!path.empty() && path.front() != '/') { // another folder, whose name begins as the project's
+      at = end;
+      continue;
+    }
+    path.erase(0, 1);
+    std::string seen = std::filesystem::path(path).lexically_relative(from).generic_string();
+    if (path.empty()) { // the project's folder itself: one `..` for each part
+      seen = folder.empty() ? "." : "..";
+      for (const char c : folder) seen += c == '/' ? "/.." : "";
+    }
+    word.replace(at, end - at, seen);
+    at += seen.size();
+  }
+  return word;
+}
+
 int standard_rank(const std::string& standard) {
   static const std::vector<std::string> order = {"90", "98", "99", "03", "11", "14", "17", "20", "23", "26"};
   const auto at = std::ranges::find(order, standard);
@@ -610,9 +670,8 @@ int standard_rank(const std::string& standard) {
 }
 
 std::string program_key(const BuildTarget& target) {
-  // mud's own targets are bin_<name>, whose file is <name>, and test_<name>, whose file is that.
-  const bool ours = !target.from.empty() && target.from.front().file.starts_with(names::project_dir);
-  return key_name(ours && target.output.starts_with("test_") ? target.output.substr(5) : target.output);
+  // The file of bin_<name> is <name>, and that of test_<name> is test_<name>.
+  return key_name(is_test_program(target) ? target.name.substr(5) : target.output);
 }
 
 std::string linked_name(const std::string& linked) {

@@ -8,18 +8,22 @@ The example is the [`viewer`](adopting.md), with zlib already [moved to `mud`](a
 
 ```cmake
 cmake_minimum_required(VERSION 3.20)
-project(viewer VERSION 1.0 LANGUAGES CXX)
+project(viewer VERSION 1.0.0 LANGUAGES CXX)
 
 find_package(ZLIB REQUIRED)
 configure_file(version.h.in version.h)
 
 add_library(image STATIC src/image.cpp src/scale.cpp)
 target_include_directories(image PUBLIC include)
+target_compile_definitions(image PRIVATE $<$<CONFIG:Debug>:IMAGE_CHECKS>)
 
 add_executable(viewer main.cpp)
 target_compile_definitions(viewer PRIVATE USE_SSL)
 target_include_directories(viewer PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(viewer PRIVATE image ZLIB::ZLIB)
+
+enable_testing()
+add_test(NAME shows-version COMMAND viewer --version)
 ```
 
 ## 1. Let `mud` write a first version
@@ -28,7 +32,7 @@ In the folder of your `CMakeLists.txt`:
 
 ```mud
 $ mud init --pure
-    Creating mud.pure.toml: a library, 1 program
+    Creating mud.pure.toml: a library, 1 program, 1 test
     Creating build.pure.cmake: what mud.pure.toml has no key for
         Note your CMake files still build as before; `mud compare` says what is different
 ```
@@ -50,24 +54,28 @@ name = "viewer"
 main = "main.cpp"
 defines = ["USE_SSL"]
 
+[[test]]
+name = "shows-version"
+script = ["{bin.viewer}", "--version"]
+
 [dependencies]
 zlib = "1.4"
 ```
 
-What `mud.toml` has no key for goes into `build.pure.cmake`. Some of it is CMake code that works, such as the version header here. The rest are comments with your original lines.
+Your `version.h.in` needs no line: `mud` [fills it in](new-project.md#the-version-in-your-code) by itself.
+
+What `mud.toml` has no key for goes into `build.pure.cmake`. Some of it is CMake code that works, such as the definition for debug builds here. The rest are comments with your original lines.
 
 `mud build` still builds from your CMake files. `mud build --pure` builds from the new ones, and `mud run` and `mud test` take `--pure` too. If you add a library later, add it to both files.
 
 ## 2. See what is different
 
-A project can compile and pass its tests although a definition or a file is missing. `mud compare` shows it. It compiles nothing of your project, only libraries that aren't there yet:
+A project can compile and pass its tests although a definition or a file is missing. `mud compare` shows it. It compiles nothing of your project:
 
 ```mud
 $ mud compare
-   Resolving zlib 1.4
-    Building zlib 1.4
  Configuring viewer v1.0.0 (dev) from mud.pure.toml
-No difference in the dev build on macos: 1 program, 3 source files
+No difference in the dev build on macos: 1 program, 3 source files, 1 test
 ```
 
 If you delete the line `defines = ["USE_SSL"]` from `mud.pure.toml`, it says:

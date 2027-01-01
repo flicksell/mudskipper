@@ -55,6 +55,25 @@ target_sources(bin_tool PRIVATE FILE_SET CXX_MODULES BASE_DIRS "${MUD_PROJECT_DI
 
 You need Visual Studio 2022, or GCC 14 on Linux. It doesn't work with Apple's compiler.
 
+## Change the Mac application
+
+With [`gui = true`](manifest.md#a-program-with-windows), a program `Game` is an application on macOS. CMake's `MACOSX_BUNDLE_` properties change what it says about itself:
+
+```cmake
+set_target_properties(bin_Game PROPERTIES
+  MACOSX_BUNDLE_BUNDLE_NAME "My Great Game"
+  MACOSX_BUNDLE_GUI_IDENTIFIER "com.example.great-game"
+  MACOSX_BUNDLE_COPYRIGHT "© 2027 Example")
+```
+
+For anything else, such as the kinds of file it opens, write an `Info.plist` of your own:
+
+```cmake
+set_target_properties(bin_Game PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${MUD_PROJECT_DIR}/art/Info.plist")
+```
+
+Other systems ignore these lines.
+
 ## Files that `mud` compiles already
 
 You don't have to add a file from `src/`, not even an Objective-C or a resource file: `mud` [compiles it by itself](manifest.md#source-files). If you do, it is compiled once, and `mud` tells you which line you can remove:

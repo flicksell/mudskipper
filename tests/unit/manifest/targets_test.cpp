@@ -217,8 +217,8 @@ TEST_CASE("manifest: [[bin]] and [[test]] need a name and a main") {
         "mud.toml:7: missing required key `bin.main`");
 }
 
-TEST_CASE("manifest: [[bin]] and [[test]] names follow the package name pattern") {
-  for (const char* name : {"", "Tool", "2nd", "my tool", "a.b"}) {
+TEST_CASE("manifest: [[bin]] and [[test]] names may have capitals, and are else as a package's") {
+  for (const char* name : {"", "_tool", "2nd", "my tool", "a.b"}) {
     CAPTURE(name);
     const std::string body = std::string("name = \"") + name + "\"\nmain = \"main.cpp\"\n";
     CHECK(has(message(package + "[[bin]]\n" + body), "mud.toml:5: `bin.name` is not a valid name"));
@@ -227,6 +227,38 @@ TEST_CASE("manifest: [[bin]] and [[test]] names follow the package name pattern"
   }
   CHECK(parse_ok(package + "[[bin]]\nname = \"my-tool_2\"\nmain = \"m.cpp\"\n").bins[0].name ==
         "my-tool_2");
+  CHECK(parse_ok(package + "[[bin]]\nname = \"SimpleNES\"\nmain = \"m.cpp\"\n").bins[0].name ==
+        "SimpleNES");
+  CHECK(has(message("[package]\nname = \"Game\"\nversion = \"0.1.0\"\n"), "is not a valid name"));
+}
+
+TEST_CASE("manifest: [[bin]] files and gui") {
+  const std::string bin = package + "[[bin]]\nname = \"a\"\nmain = \"a.cpp\"\n";
+  const auto one = [&](const std::string& rest, std::string_view system) {
+    auto read = mud::parse_manifest(bin + rest, "mud.toml", system);
+    REQUIRE(read.has_value());
+    return read->bins[0];
+  };
+  using Lines = std::vector<std::string>;
+  const std::string all = "files = [\"./assets/\", \"data/keys.conf\"]\ngui = true\n"
+                          "[bin.macos]\nfiles = [\"a.icns\"]\n[bin.unix]\nfiles = [\"u\"]\n";
+  CHECK(one(all, "linux").files == Lines{"assets", "data/keys.conf", "u"});
+  CHECK(one(all, "linux").other_files == Lines{"a.icns"});
+  CHECK(one(all, "macos").files == Lines{"assets", "data/keys.conf", "u", "a.icns"});
+  CHECK(one(all, "windows").files == Lines{"assets", "data/keys.conf"});
+  CHECK(one(all, "windows").gui);
+  CHECK_FALSE(one("", "windows").gui);
+
+  CHECK(message(bin + "files = [\"a/*.png\"]\n") == "mud.toml:7: `bin.files` takes no pattern: `a/*.png`");
+  CHECK(message(bin + "files = [\".\"]\n") == "mud.toml:7: `bin.files` names the whole project");
+  CHECK(has(message(bin + "files = [\"../x\"]\n"), "must stay inside the project"));
+  CHECK(has(message(bin + "gui = \"yes\"\n"), "`bin.gui` must be a boolean"));
+  // A program has them, and the same on every system but for `files`.
+  const std::string test = package + "[[test]]\nname = \"a\"\nmain = \"a.cpp\"\n";
+  CHECK(message(test + "files = [\"x\"]\n") == "mud.toml:7: unknown key `files` in [[test]]");
+  CHECK(message(test + "[test.windows]\nfiles = [\"x\"]\n") ==
+        "mud.toml:8: unknown key `files` in [test.windows]");
+  CHECK(message(bin + "[bin.windows]\ngui = true\n") == "mud.toml:8: unknown key `gui` in [bin.windows]");
 }
 
 TEST_CASE("manifest: [[bin]] and [[test]] type errors") {

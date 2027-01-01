@@ -9,6 +9,7 @@
 
 #include "driver/compare.hpp"
 #include "model/source_kind.hpp"
+#include "model/templates.hpp"
 #include "spec/spec.hpp"
 #include "util/cmake_text.hpp"
 #include "util/glob.hpp"
@@ -34,12 +35,12 @@ std::string ending(std::string_view file) {
   return dot == std::string_view::npos ? std::string() : std::string(file.substr(dot));
 }
 
-// `key = [...]`, on one line when it is short.
-std::string toml_list(const std::string& key, const std::vector<std::string>& items) {
+// `key = [...]`, on one line when it has no more than `width` characters.
+std::string toml_list(const std::string& key, const std::vector<std::string>& items, std::size_t width = 100) {
   std::string line = key + " = [";
   for (std::size_t i = 0; i < items.size(); ++i) line += (i == 0 ? "" : ", ") + toml_text(items[i]);
   line += "]\n";
-  if (line.size() <= 100) return line;
+  if (line.size() <= width) return line;
   line = key + " = [\n";
   for (const std::string& item : items) line += "  " + toml_text(item) + ",\n";
   return line + "]\n";
@@ -90,7 +91,18 @@ struct Part {
   std::vector<const BuildTarget*> of; // of the CMake build: one, or for the library all
   std::set<std::string> sources = {};  // of the project, the main file too
   std::string main = {};
+  bool gui = false; // a bundle on macOS, and without a console on Windows
   std::map<std::string, Table> tables = {}; // by system; "" for every one
+  // Of a test: how it is run.
+  std::vector<std::string> args = {};
+  std::string folder = {};
+};
+
+// A test that is a command: `script` of a [[test]].
+struct Script {
+  std::string name;
+  std::vector<std::string> words;
+  std::string folder;
 };
 
 constexpr std::string_view sections[] = {
@@ -108,6 +120,7 @@ public:
 
   PureFiles write() {
     make_parts();
+    read_templates();
     place_sources();
     place_definitions();
     place_includes();
@@ -127,6 +140,7 @@ public:
       out.programs += part.is == Part::Is::program ? 1 : 0;
       out.tests += part.is == Part::Is::test ? 1 : 0;
     }
+    out.tests += scripts_.size();
     out.dependencies = in_.libraries.size();
     return out;
   }
@@ -171,6 +185,17 @@ private:
     return free;
   }
 
+  // The same for a program, which may have capitals.
+  std::string free_program_name(const std::string& wanted, std::set<std::string>& taken) const {
+    const auto is_letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const bool as_it_is = !wanted.empty() && wanted.size() <= 64 && is_letter(wanted[0]) &&
+                          std::ranges::all_of(wanted, [&](char c) {
+                            return is_letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-';
+                          });
+    if (as_it_is && taken.insert(lowered(wanted)).second) return wanted;
+    return free_name(wanted, taken);
+  }
+
   // Whether CTest runs the whole program without more words, or finds its cases in it.
   static bool runs_whole(const BuildTest& test) {
     return test.discovered || test.args.empty() || test.args[0].starts_with("--gtest_filter=") ||
@@ -191,27 +216,37 @@ private:
       all.of.push_back(&target);
     }
     if (!all.of.empty()) parts_.push_back(std::move(all));
-    std::set<std::string> test_names;
     std::set<std::string> program_names;
     std::vector<Part> programs;
     for (const BuildTarget& target : build_.targets) {
       if (target.is_library() || is_vendored(target.folder)) continue;
       const BuildTest* whole = nullptr;
+      std::vector<const BuildTest*> runs;
       for (const BuildTest& test : build_.tests) {
-        if (test.target == target.name && runs_whole(test) && whole == nullptr) whole = &test;
+        if (test.target != target.name) continue;
+        runs.push_back(&test);
+        if (runs_whole(test) && whole == nullptr) whole = &test;
+      }
+      // A program for testing that one test starts, with arguments.
+      if (whole == nullptr && runs.size() == 1 && is_for_testing(target) &&
+          words_of(runs.front()->args, folder_of_test(*runs.front()).value_or(""))) {
+        whole = runs.front();
       }
       Part part;
       part.is = whole != nullptr ? Part::Is::test : Part::Is::program;
       if (whole != nullptr) {
-        part.name = free_name(target.output, test_names); // `mud compare` pairs them by it
+        // As people call it: `mud test sky` goes on working. The cases in a program have names of
+        // their own.
+        const bool cases = runs_whole(*whole) && (whole->discovered || !whole->args.empty());
+        part.name = free_name(cases ? target.output : whole->name, test_names_);
         part.target = "test_" + part.name;
         registered_.insert(whole);
       } else {
-        part.name = free_name(target.output, program_names);
+        part.name = free_program_name(target.output, program_names);
         part.target = "bin_" + part.name;
         if (part.name != target.output) {
           add(settings, "# The program `" + target.output + "` is `" + part.name +
-                            "` here: mud.toml takes lower-case letters, digits, `_` and `-`.\n");
+                            "` here: mud.toml takes letters, digits, `_` and `-`.\n");
         }
       }
       part.of = {&target};
@@ -220,6 +255,85 @@ private:
     std::ranges::stable_sort(programs, {}, [](const Part& part) { return std::pair(part.is, part.name); });
     parts_.insert(parts_.end(), std::make_move_iterator(programs.begin()),
                   std::make_move_iterator(programs.end()));
+  }
+
+  // Whether its name or the folder of a source of it says so.
+  static bool is_for_testing(const BuildTarget& target) {
+    return lowered(target.output).find("test") != std::string::npos ||
+           std::ranges::any_of(target.sources, [](const BuildSource& source) {
+             return lowered(folder_of(source.path)).find("test") != std::string::npos;
+           });
+  }
+
+  // The folder of the project that the test starts in, empty for the top one, where mud starts those
+  // that the CMake build starts in its own folder. Nothing for another folder.
+  std::optional<std::string> folder_of_test(const BuildTest& test) const {
+    const auto given = test.properties.find("WORKING_DIRECTORY");
+    if (given == test.properties.end() || given->second.starts_with("<build>") || given->second == "<project>") {
+      return std::string();
+    }
+    constexpr std::string_view own = "<project>/";
+    if (!given->second.starts_with(own) || !has_folder(given->second.substr(own.size()))) return std::nullopt;
+    return given->second.substr(own.size());
+  }
+
+  // Arguments of a test as mud.toml has them, for one that starts in `folder`: a program of the
+  // project as {bin.<name>}, and its files from there. Nothing when one names something else of the
+  // build, or a file by a path that only the folder of the CMake build gives a meaning.
+  std::optional<std::vector<std::string>> words_of(const std::vector<std::string>& args,
+                                                   const std::string& folder) const {
+    std::vector<std::string> out;
+    for (const std::string& argument : args) {
+      const bool relative = argument.find('/') != std::string::npos && argument.find('<') == std::string::npos &&
+                            !argument.starts_with("-") && !argument.starts_with("/") &&
+                            argument.find("://") == std::string::npos;
+      if (relative || argument.find("$<") != std::string::npos || argument.find("{bin.") != std::string::npos) {
+        return std::nullopt;
+      }
+      std::string word = argument;
+      for (std::size_t at = word.find("<build>/"); at != std::string::npos; at = word.find("<build>/", at)) {
+        const std::size_t end = std::min(word.find_first_of(" \"'", at), word.size());
+        std::string file = file_name(word.substr(at, end - at));
+        if (file.ends_with(".exe")) file.resize(file.size() - 4);
+        const auto program = std::ranges::find_if(parts_, [&](const Part& part) {
+          return part.is == Part::Is::program && part.of.front()->output == file;
+        });
+        if (program == parts_.end()) return std::nullopt;
+        word.replace(at, end - at, "{bin." + program->name + "}");
+      }
+      if (word.find("<build>") != std::string::npos) return std::nullopt;
+      out.push_back(seen_from(std::move(word), folder));
+    }
+    return out;
+  }
+
+  // The command of a test that is no program of its own, as `script` of mud.toml, or nothing.
+  std::optional<std::vector<std::string>> script_of(const BuildTest& test, const Part* part,
+                                                    const std::string& folder) const {
+    std::vector<std::string> args = test.args;
+    std::string program;
+    if (part != nullptr) {
+      if (part->is != Part::Is::program) return std::nullopt;
+      program = "{bin." + part->name + "}";
+    } else {
+      if (args.empty()) return std::nullopt;
+      const std::string given = args.front();
+      args.erase(args.begin());
+      program = file_name(given);
+      if (program.ends_with(".exe")) program.resize(program.size() - 4);
+      if (given.starts_with("<project>/")) {
+        program = given.substr(10);
+        if (program.find('/') == std::string::npos || !std::ranges::binary_search(in_.files, program)) return std::nullopt;
+      } else if (program.starts_with("python")) {
+        // Only Windows has it by this name, and there often no other.
+        program = in_.system == "windows" ? "python" : "python3";
+      } else if (given.starts_with("<build>") || program.starts_with("cmake") || program.empty()) {
+        return std::nullopt; // what the build makes, or a tool of mud's own, which no PATH has
+      }
+    }
+    auto words = words_of(args, folder);
+    if (words) words->insert(words->begin(), program);
+    return words;
   }
 
   // --- Places, and what they say of systems ------------------------------------------------------
@@ -287,6 +401,136 @@ private:
     return "if(" + known->second + ")\n" + inside + "endif()\n";
   }
 
+  // --- Templates ---------------------------------------------------------------------------------
+
+  // Whether `made` is what mud makes of the template: its text with the values filled in, and
+  // something for each name whose value only CMake or the build knows.
+  static bool is_filled(const Template& one, std::string_view text, std::string_view made, const Manifest& manifest) {
+    const std::map<std::string, std::string> values = template_values(one, manifest);
+    bool open = false; // a name without a known value is read, up to the next text
+    bool commit = false;
+    const auto take = [&](std::string_view piece) {
+      const std::size_t at = open ? made.find(piece) : made.starts_with(piece) ? 0 : std::string_view::npos;
+      if (at == std::string_view::npos) return false;
+      if (commit && made.substr(0, at) != "unknown" &&
+          (at < 7 || made.substr(0, at).find_first_not_of("0123456789abcdef") != std::string_view::npos)) {
+        return false;
+      }
+      made.remove_prefix(at + piece.size());
+      open = commit = false;
+      return true;
+    };
+    std::size_t start = 0;
+    for (std::size_t at = 0; at < text.size();) {
+      const bool braced = one.braces && text.substr(at).starts_with("${");
+      if (text[at] != '@' && !braced) {
+        ++at;
+        continue;
+      }
+      const std::size_t name = at + (braced ? 2 : 1);
+      const std::size_t end = text.find(braced ? '}' : '@', name);
+      const std::string word(end == std::string_view::npos ? "" : text.substr(name, end - name));
+      if (!std::ranges::binary_search(one.names, word)) {
+        ++at;
+        continue;
+      }
+      if (at > start && !take(text.substr(start, at - start))) return false;
+      if (const auto value = values.find(word); value != values.end()) {
+        if (!take(value->second)) return false;
+      } else {
+        open = true;
+        commit = word == commit_name;
+      }
+      at = start = end + 1;
+    }
+    return start == text.size() ? open || made.empty() : take(text.substr(start)) && made.empty();
+  }
+
+  // The configure_file() calls that mud does by itself, with the same result: `src/version.h.in` is its
+  // template of `version.h`, where the names in it are those that mud knows.
+  void read_templates() {
+    files_ = in_.files;
+    Manifest manifest;
+    manifest.name = in_.name;
+    manifest.version = in_.version;
+    for (const ScriptCommand& command : in_.commands) {
+      if (command.name != "configure_file" || command.args.size() < 2 || is_vendored(command.file)) continue;
+      if (command.systems.holds(in_.system) == Systems::Holds::no || !in_.read || !in_.read_built) continue;
+      const std::string input = named_file(command.args[0], command.file, in_.files);
+      const auto output = output_path(command, command.args[1]);
+      const std::string made = file_name(command.args[1]);
+      if (!output || !is_template_name(input) || file_name(input) != made + ".in" ||
+          std::ranges::find(command.args, "COPYONLY") != command.args.end()) {
+        continue;
+      }
+      const std::string filled = input.substr(0, input.size() - 3);
+      if (std::ranges::binary_search(in_.files, filled) || filled_.contains(made)) continue;
+      const std::string text = without_returns(in_.read(input));
+      const Template one = read_template(input, text, manifest);
+      if (one.names.empty() || !check_template(one, manifest) ||
+          !is_filled(one, text, without_returns(in_.read_built(*output)), manifest)) {
+        continue;
+      }
+      filled_[made] = filled;
+      built_as_[made] = *output;
+      files_.insert(std::ranges::lower_bound(files_, filled), filled);
+    }
+  }
+  static std::string without_returns(std::string text) {
+    std::erase(text, '\r');
+    return text;
+  }
+
+  // Takes back the headers that some file would not find: mud gives a template's header to those that
+  // have its folder among their include folders, or a source beside it.
+  void leave_templates_out_of_reach() {
+    std::erase_if(filled_, [&](const auto& one) {
+      const auto& [made, filled] = one;
+      if (source_kind(filled) != SourceKind::none) return false;
+      bool any = false;
+      for (const Part& part : parts_) {
+        std::set<std::string> names; // by which `#include` finds the header in the CMake build
+        for (const BuildTarget* target : part.of) {
+          for (const CompileGroup& group : target->groups) {
+            for (const BuildItem& include : group.includes) {
+              if (!include.text.starts_with("<build>")) continue;
+              const std::string folder = include.text == "<build>" ? "" : include.text.substr(8) + "/";
+              if (built_as_.at(made).starts_with(folder)) names.insert(built_as_.at(made).substr(folder.size()));
+            }
+          }
+        }
+        if (names.empty()) continue;
+        any = true;
+        if (std::ranges::none_of(names, [&](const std::string& name) { return finds(part, name, filled); })) return true;
+      }
+      return !any;
+    });
+  }
+
+  bool finds(const Part& part, const std::string& name, const std::string& filled) {
+    const auto is_in = [&](const std::string& folder) {
+      return filled == (folder == "." || folder.empty() ? "" : folder + "/") + name;
+    };
+    if (library() != nullptr && std::ranges::any_of(public_includes_, [&](const std::string& folder) {
+          return folder != "." && is_in(folder);
+        })) {
+      return true;
+    }
+    if (const auto own = own_includes_.find(&part);
+        own != own_includes_.end() && std::ranges::any_of(own->second, [&](const std::string& folder) {
+          return folder != "." && is_in(folder);
+        })) {
+      return true;
+    }
+    // These are for `#include "x.h"` alone.
+    if (in_.system != "windows" && angled().contains(name)) return false;
+    return is_in("src") || (part.is == Part::Is::test && is_in("tests")) ||
+           std::ranges::any_of(part.sources, [&](const std::string& source) {
+             const std::string folder = folder_of(source);
+             return is_in(folder.empty() ? folder : folder.substr(0, folder.size() - 1));
+           });
+  }
+
   // --- Sources -----------------------------------------------------------------------------------
 
   // The systems that the CMake files name the file for: in any one command that does.
@@ -326,7 +570,12 @@ private:
         for (const BuildSource& source : target->sources) {
           const std::string& language = target->groups[source.group].language;
           if (source.generated) {
-            generated_[file_name(source.path)].insert(part.target);
+            const auto filled = filled_.find(file_name(source.path));
+            if (filled != filled_.end()) {
+              part.sources.insert(filled->second);
+            } else {
+              generated_[file_name(source.path)].insert(part.target);
+            }
             continue;
           }
           compiled_.insert(source.path);
@@ -394,7 +643,7 @@ private:
         std::set<std::string> beside = table.empty() ? elsewhere_ : std::set<std::string>{};
         if (part.is == Part::Is::library && table.empty()) beside.insert(claimed.begin(), claimed.end());
         if (!part.main.empty()) beside.insert(part.main);
-        part.tables[table].sources = source_patterns(wanted, beside, in_.files);
+        part.tables[table].sources = source_patterns(wanted, beside, files_, table.empty());
       }
     }
   }
@@ -677,13 +926,15 @@ private:
   }
 
   bool has_header(const std::string& folder) const {
-    return std::ranges::any_of(build_.headers,
-                               [&](const auto& header) { return header.second.path.starts_with(folder); });
+    return std::ranges::any_of(build_.headers, [&](const auto& header) {
+      return header.second.path.starts_with(folder) && !filled_.contains(header.first);
+    });
   }
 
-  // Whether a file of the project has `#include <x.h>` for a header in src/, which mud gives its
-  // targets for `#include "x.h"` only. One that is called as the system's is the system's.
-  bool has_angled_src() const {
+  // The names that the project's files have in `#include <...>`.
+  const std::set<std::string>& angled() {
+    if (angled_) return *angled_;
+    angled_.emplace();
     for (const std::string& file : in_.files) {
       if (is_vendored(file) || !in_.read || (source_kind(file) == SourceKind::none && !is_header(file))) continue;
       const std::string text = in_.read(file);
@@ -691,11 +942,18 @@ private:
         const std::size_t open = line.find('<');
         const std::size_t close = line.find('>', open == std::string_view::npos ? 0 : open);
         if (close == std::string_view::npos || line.substr(0, open).find("include") == std::string_view::npos) continue;
-        const std::string name(line.substr(open + 1, close - open - 1));
-        if (!is_system_header(name) && std::ranges::binary_search(in_.files, "src/" + name)) return true;
+        angled_->emplace(line.substr(open + 1, close - open - 1));
       }
     }
-    return false;
+    return *angled_;
+  }
+
+  // Whether one of them is a header in src/, which mud gives its targets for `#include "x.h"` only. One
+  // that is called as the system's is the system's.
+  bool has_angled_src() {
+    return std::ranges::any_of(angled(), [&](const std::string& name) {
+      return !is_system_header(name) && std::ranges::binary_search(in_.files, "src/" + name);
+    });
   }
 
   // With Visual C++ mud gives src/ to every target for both kinds of include. Where a header in it is
@@ -742,8 +1000,13 @@ private:
     keep_system_headers(uses_of([](const CompileGroup& group) {
       return std::ranges::find(group.includes, "src", &BuildItem::text) != group.includes.end();
     }));
+    // The project's own first: they say which templates are found without a word more.
+    std::ranges::stable_partition(all, [](const std::string& folder) { return !folder.starts_with("<build>"); });
+    bool asked = false;
     for (const std::string& folder : all) {
       const bool built = folder.starts_with("<build>");
+      if (built && !asked) leave_templates_out_of_reach();
+      asked = asked || built;
       if (!built && !has_folder(folder)) continue;
       const Uses uses = uses_of([&](const CompileGroup& group) {
         return std::ranges::find(group.includes, folder, &BuildItem::text) != group.includes.end();
@@ -930,7 +1193,10 @@ private:
     for (const ScriptCommand& command : in_.commands) {
       if (is_vendored(command.file)) continue;
       if (command.name == "add_executable" && std::ranges::find(command.args, "WIN32") != command.args.end()) {
-        if (const Part* part = part_of(command.args[0])) {
+        Part* part = part_of(command.args[0]);
+        if (part != nullptr && std::ranges::find(command.args, "MACOSX_BUNDLE") != command.args.end()) {
+          part->gui = true;
+        } else if (part != nullptr) {
           add(settings, guarded("windows", "set_target_properties(" + part->target +
                                                " PROPERTIES WIN32_EXECUTABLE ON)  # " + place_text(command) + "\n"));
         }
@@ -1084,8 +1350,19 @@ private:
       if (is_vendored(test.from.file)) continue;
       std::string name = test.name;
       const bool registered = registered_.contains(&test);
+      const std::optional<std::string> folder = folder_of_test(test);
+      bool has_place = false; // mud.toml says where it starts
       if (registered) {
         name = part->name;
+        Part& own = const_cast<Part&>(*part);
+        own.folder = folder.value_or("");
+        has_place = folder.has_value();
+        if (!runs_whole(test)) own.args = words_of(test.args, own.folder).value_or(std::vector<std::string>{});
+      } else if (auto script = folder ? script_of(test, part, *folder) : std::nullopt;
+                 script && !(part != nullptr && part->is == Part::Is::test)) {
+        name = free_name(test.name, test_names_);
+        scripts_.push_back({name, std::move(*script), *folder});
+        has_place = true;
       } else {
         // Another case of a program that is a test as a whole.
         if (part != nullptr && part->is == Part::Is::test && runs_whole(test)) continue;
@@ -1114,7 +1391,7 @@ private:
       }
       std::string properties;
       for (const auto& [property, value] : test.properties) {
-        if (value == "<build>" && property == "WORKING_DIRECTORY") continue;
+        if (property == "WORKING_DIRECTORY" && (has_place || value == "<build>")) continue;
         if (property.starts_with("ENVIRONMENT") && value.find("PATH=") != std::string::npos) {
           add(tests, "# " + name + " changes the PATH of its program" +
                          (test.from.file.empty() ? "" : ", near " + test.from.file + ":" + std::to_string(test.from.line)) +
@@ -1279,6 +1556,11 @@ private:
       const std::string input = named_file(command.args[0], command.file, in_.files);
       const auto output = output_path(command, command.args[1]);
       const std::string made = file_name(command.args[1]);
+      if (const auto filled = filled_.find(made); filled != filled_.end() && filled->second + ".in" == input) {
+        done_.insert(&command);
+        written_.insert(made);
+        continue;
+      }
       // Others are for installing: a .pc file, a CMake package.
       if (!build_.headers.contains(made) && !generated_.contains(made)) continue;
       done_.insert(&command);
@@ -1334,6 +1616,14 @@ private:
       first.push_back("# " + file + ", compiled into " + users + ": make it here, and add it with\n" +
                       "# target_sources(" + *targets.begin() + " PRIVATE \"${CMAKE_CURRENT_BINARY_DIR}/" + file +
                       "\")\n");
+    }
+    // mud fills in a template in these folders too that the CMake build does not, unless this file names it.
+    for (const std::string& file : in_.files) {
+      if (!is_template_name(file) || is_vendored(file) || !in_.read) continue;
+      if (std::ranges::any_of(filled_, [&](const auto& one) { return one.second + ".in" == file; })) continue;
+      const bool named = std::ranges::any_of(first, [&](const std::string& text) { return text.find(file_name(file)) != std::string::npos; });
+      if (named || !is_template(read_template(file, in_.read(file), Manifest{}))) continue;
+      first.push_back("# " + file + " is not filled in here: your CMake files do not do it on " + in_.system + " either.\n");
     }
     for (const auto& [name, text] : build_.headers) {
       if (!written_.contains(name)) first.push_back("# " + name + ", a header: make it here.\n");
@@ -1436,6 +1726,99 @@ private:
     return found == own_includes_.end() ? std::string() : toml_list(key, found->second);
   }
 
+  std::string library_text(Part& part) {
+    Table& table = part.tables[""];
+    std::string more;
+    const bool compiled = !part.sources.empty() || !generated_.empty();
+    const bool shared = std::ranges::any_of(part.of, [](const BuildTarget* target) {
+      return target->kind == Kind::shared_library;
+    });
+    const bool others = std::ranges::any_of(part.of, [](const BuildTarget* target) {
+      return target->kind == Kind::static_library || target->kind == Kind::objects;
+    });
+    if (shared && !others) more += "type = \"shared\"\n";
+    if (!compiled) more += "sources = []\n";
+    if (!table.sources.empty()) more += toml_list("sources", table.sources);
+    more += own_includes("private-include", part);
+    if (!public_includes_.empty() || has_folder("include")) {
+      more += toml_list("include", {public_includes_.begin(), public_includes_.end()});
+    }
+    Table rest = table;
+    rest.sources.clear();
+    std::string out = "\n" + table_text("[lib]", rest, more);
+    add_system_tables(out, "lib", part.tables);
+    return out;
+  }
+
+  // What a program's table says after its name and its file, those for one system too.
+  std::string settings_text(const Part& part, const std::vector<std::string>& left_out = {}) const {
+    Table table = part.tables.contains("") ? part.tables.at("") : Table{};
+    std::vector<std::string> sources = std::move(table.sources);
+    table.sources.clear();
+    sources.insert(sources.end(), left_out.begin(), left_out.end());
+    std::string more;
+    if (!sources.empty()) more += toml_list("sources", sources);
+    more += own_includes("include", part);
+    if (part.gui) more += "gui = true\n";
+    if (!part.args.empty()) more += toml_list("args", part.args);
+    if (!part.folder.empty()) more += "folder = " + toml_text(part.folder) + "\n";
+    std::string out = table_text("", table, more).substr(1); // without the line of the head
+    add_system_tables(out, part.is == Part::Is::program ? "bin" : "test", part.tables);
+    return out;
+  }
+
+  // The programs or the tests, each with a table; those that are alike but for their file share one,
+  // whose `main` is a pattern and that names each after its file.
+  std::string programs_text(Part::Is is) const {
+    const std::string head = is == Part::Is::program ? "\n[[bin]]\n" : "\n[[test]]\n";
+    std::map<std::string, std::map<std::string, const Part*>> alike; // settings -> main -> part
+    std::set<std::string> mains;
+    for (const Part& part : parts_) {
+      if (part.is == Part::Is::library) continue;
+      mains.insert(part.main);
+      const std::string file = file_name(part.main);
+      if (part.is != is || part.main.empty() || file.substr(0, file.size() - ending(file).size()) != part.name) continue;
+      alike[settings_text(part)][part.main] = &part;
+    }
+    std::map<const Part*, std::string> shared; // the table of each that has one with others
+    for (const auto& [settings, parts] : alike) {
+      if (parts.size() < 2) continue;
+      std::set<std::string> wanted;
+      for (const auto& [main, part] : parts) wanted.insert(main);
+      std::set<std::string> beside = mains;
+      const Part& first = *parts.begin()->second;
+      beside.insert(first.sources.begin(), first.sources.end());
+      std::vector<std::string> patterns = source_patterns(wanted, beside, in_.files, true);
+      std::vector<std::string> left_out;
+      for (const std::string& one : patterns) {
+        if (one.starts_with("!")) left_out.push_back(one);
+      }
+      for (const std::string& pattern : patterns) {
+        if (!is_pattern(pattern) || pattern.starts_with("!")) continue;
+        const std::string text = "main = " + toml_text(pattern) + "\n" + settings_text(first, left_out);
+        for (const auto& [main, part] : parts) {
+          const bool deep = pattern.find("**/") != std::string::npos;
+          const std::string where = deep ? pattern.substr(0, pattern.find("**/")) : folder_of(pattern);
+          if (main.starts_with(where) && (deep || folder_of(main) == where) &&
+              segment_matches(file_name(pattern), file_name(main))) {
+            shared.emplace(part, text);
+          }
+        }
+      }
+    }
+    std::string out;
+    std::set<std::string> said;
+    for (const Part& part : parts_) {
+      if (part.is != is) continue;
+      if (const auto one = shared.find(&part); one != shared.end()) {
+        if (said.insert(one->second).second) out += head + one->second;
+        continue;
+      }
+      out += head + "name = " + toml_text(part.name) + "\nmain = " + toml_text(part.main) + "\n" + settings_text(part);
+    }
+    return out;
+  }
+
   std::string manifest() {
     std::string out = "# Written by `mud init --pure` from what CMake builds on " + in_.system +
                       ". `mud build --pure` builds from it,\n"
@@ -1448,38 +1831,11 @@ private:
       out += "\n" + table_text("[build]", build, static_runtime_ ? "msvc-runtime = \"static\"\n" : "");
     }
     add_system_tables(out, "build", build_tables_);
-    for (Part& part : parts_) {
-      Table& table = part.tables[""];
-      std::string more;
-      std::string name;
-      if (part.is == Part::Is::library) {
-        name = "lib";
-        const bool compiled = !part.sources.empty() || !generated_.empty();
-        const bool shared = std::ranges::any_of(part.of, [](const BuildTarget* target) {
-          return target->kind == Kind::shared_library;
-        });
-        const bool others = std::ranges::any_of(part.of, [](const BuildTarget* target) {
-          return target->kind == Kind::static_library || target->kind == Kind::objects;
-        });
-        if (shared && !others) more += "type = \"shared\"\n";
-        if (!compiled) more += "sources = []\n";
-        more += own_includes("private-include", part);
-        if (!public_includes_.empty() || has_folder("include")) {
-          more = more + (table.sources.empty() ? "" : toml_list("sources", table.sources)) +
-                 toml_list("include", {public_includes_.begin(), public_includes_.end()});
-          Table rest = table;
-          rest.sources.clear();
-          out += "\n" + table_text("[lib]", rest, more);
-        } else {
-          out += "\n" + table_text("[lib]", table, more);
-        }
-      } else {
-        name = part.is == Part::Is::program ? "bin" : "test";
-        more = "name = " + toml_text(part.name) + "\nmain = " + toml_text(part.main) + "\n";
-        more += own_includes("include", part);
-        out += "\n" + table_text("[[" + name + "]]", table, more);
-      }
-      add_system_tables(out, name, part.tables);
+    if (Part* part = library()) out += library_text(*part);
+    for (const Part::Is is : {Part::Is::program, Part::Is::test}) out += programs_text(is);
+    for (const Script& test : scripts_) {
+      out += "\n[[test]]\nname = " + toml_text(test.name) + "\n" + toml_list("script", test.words, 140) + // a command is read as one
+             (test.folder.empty() ? "" : "folder = " + toml_text(test.folder) + "\n");
     }
     if (!switches_.empty()) {
       std::string list;
@@ -1547,6 +1903,12 @@ private:
   }
 
   const PureInput& in_;
+  std::vector<std::string> files_; // of the project, and what mud makes of its templates
+  std::map<std::string, std::string> filled_;   // `version.h` -> src/version.h, which a template gives
+  std::map<std::string, std::string> built_as_; // and the file of the CMake build
+  std::optional<std::set<std::string>> angled_;
+  std::vector<Script> scripts_;
+  std::set<std::string> test_names_;
   // The include folders of the project that a part alone has, which no user of the library gets.
   std::map<const Part*, std::vector<std::string>> own_includes_;
   const BuildDescription& build_;
@@ -1592,66 +1954,66 @@ std::string toml_text(std::string_view text) {
 
 std::vector<std::string> source_patterns(const std::set<std::string>& wanted,
                                          const std::set<std::string>& elsewhere,
-                                         const std::vector<std::string>& files) {
+                                         const std::vector<std::string>& files, bool leave_out) {
   std::set<std::string> left = wanted;
   std::vector<std::string> out;
-  // Whether what a pattern matches is all wanted or spoken for, and how many of `left` it takes in.
-  const auto takes = [&](const std::string& folder, bool deep, const std::string& name) -> std::size_t {
+  std::set<std::string> excluded;
+  const auto matches = [](const std::string& file, const std::string& folder, bool deep, const std::string& name) {
+    if (!file.starts_with(folder)) return false;
+    const std::string_view rest = std::string_view(file).substr(folder.size());
+    if (rest.starts_with(".") || rest.find("/.") != std::string_view::npos) return false;
+    return (deep || rest.find('/') == std::string_view::npos) && segment_matches(name, file_name(rest));
+  };
+  // Takes the pattern when it has `least` of what is left, and nothing beside that is not spoken for
+  // or, with `others`, few enough to be left out.
+  const auto take = [&](const std::string& folder, bool deep, const std::string& name, std::size_t least, bool others) {
     std::size_t count = 0;
+    std::vector<std::string> beside;
     for (auto at = std::ranges::lower_bound(files, folder); at != files.end() && at->starts_with(folder); ++at) {
-      const std::string_view rest = std::string_view(*at).substr(folder.size());
-      if (source_kind(*at) == SourceKind::none || (!deep && rest.find('/') != std::string_view::npos)) continue;
-      if (rest.starts_with(".") || rest.find("/.") != std::string_view::npos) continue;
-      if (!segment_matches(name, file_name(rest))) continue;
-      if (!wanted.contains(*at) && !elsewhere.contains(*at)) return 0;
+      if (source_kind(*at) == SourceKind::none || !matches(*at, folder, deep, name)) continue;
       count += left.contains(*at) ? 1 : 0;
+      if (!wanted.contains(*at) && !elsewhere.contains(*at)) beside.push_back(*at);
     }
-    return count;
-  };
-  const auto take = [&](const std::string& folder, bool deep, const std::string& name) {
-    std::erase_if(left, [&](const std::string& file) {
-      if (!file.starts_with(folder)) return false;
-      const std::string rest = file.substr(folder.size());
-      return (deep || rest.find('/') == std::string::npos) && segment_matches(name, file_name(rest));
-    });
+    if (count < least || (!beside.empty() && (!others || beside.size() * 4 > count))) return;
+    std::erase_if(left, [&](const std::string& file) { return matches(file, folder, deep, name); });
     out.push_back(folder + (deep ? "**/" : "") + name);
+    for (const std::string& file : beside) excluded.insert("!" + file);
   };
-  // The highest folder first: `src/**/*.cpp` says more than one line for each folder in it.
-  std::set<std::pair<std::string, std::string>> tried;
-  for (const std::string& file : wanted) {
-    const std::string end = ending(file);
-    for (std::size_t slash = file.find('/'); slash != std::string::npos; slash = file.find('/', slash + 1)) {
-      const std::string folder = file.substr(0, slash + 1);
-      if (!left.contains(file) || !tried.emplace(folder, end).second) continue;
-      const bool below = std::ranges::any_of(left, [&](const std::string& other) {
-        return other.starts_with(folder) && other.ends_with(end) && other.find('/', folder.size()) != std::string::npos;
-      });
-      if (below && takes(folder, true, "*" + end) >= 2) {
-        take(folder, true, "*" + end);
-      } else if (takes(folder, false, "*" + end) >= 2) {
-        take(folder, false, "*" + end);
+  for (const bool others : leave_out ? std::vector<bool>{false, true} : std::vector<bool>{false}) {
+    // The highest folder first: `src/**/*.cpp` says more than one line for each folder in it.
+    std::set<std::pair<std::string, std::string>> tried;
+    for (const std::string& file : wanted) {
+      const std::string end = ending(file);
+      for (std::size_t slash = file.find('/'); slash != std::string::npos; slash = file.find('/', slash + 1)) {
+        const std::string folder = file.substr(0, slash + 1);
+        if (!left.contains(file) || !tried.emplace(folder, end).second) continue;
+        const bool below = std::ranges::any_of(left, [&](const std::string& other) {
+          return other.starts_with(folder) && other.ends_with(end) && other.find('/', folder.size()) != std::string::npos;
+        });
+        if (below) take(folder, true, "*" + end, 2, others);
+        if (left.contains(file)) take(folder, false, "*" + end, 2, others);
       }
     }
   }
   // Names that begin or end alike: `src/*_test.cc`.
   for (const std::string& file : wanted) {
-    if (!left.contains(file)) continue;
     const std::string folder = folder_of(file);
     const std::string name = file_name(file);
     const std::string end = ending(file);
     const std::string stem = name.substr(0, name.size() - end.size());
-    if (const std::size_t at = stem.find_last_of("_-."); at != std::string::npos && at > 0) {
-      const std::string pattern = "*" + stem.substr(at) + end;
-      if (takes(folder, false, pattern) >= 3) take(folder, false, pattern);
-    }
-    if (!left.contains(file)) continue;
-    if (const std::size_t at = stem.find_first_of("_-."); at != std::string::npos && at > 0) {
-      const std::string pattern = stem.substr(0, at + 1) + "*" + end;
-      if (takes(folder, false, pattern) >= 3) take(folder, false, pattern);
+    for (const bool others : {false, true}) {
+      if (others && !leave_out) continue;
+      if (const std::size_t at = stem.find_last_of("_-."); left.contains(file) && at != std::string::npos && at > 0) {
+        take(folder, false, "*" + stem.substr(at) + end, 3, others);
+      }
+      if (const std::size_t at = stem.find_first_of("_-."); left.contains(file) && at != std::string::npos && at > 0) {
+        take(folder, false, stem.substr(0, at + 1) + "*" + end, 3, others);
+      }
     }
   }
   out.insert(out.end(), left.begin(), left.end());
   std::ranges::sort(out);
+  out.insert(out.end(), excluded.begin(), excluded.end());
   return out;
 }
 

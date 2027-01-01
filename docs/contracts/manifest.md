@@ -52,15 +52,17 @@ links = ["ws2_32"]              # system libraries, linked by users of the libra
 [lib.windows]                   # optional, also .macos, .linux and .unix: `sources`, `defines` and `links`
 
 [[bin]]                         # optional, repeatable
-name = "tool"                   # required. Same pattern as package.name
+name = "tool"                   # required. ^[A-Za-z][A-Za-z0-9_-]{0,63}$
 main = "src/tool.cpp"           # required. The file that defines main(), or a pattern: one table for each file
 sources = ["tools/*.cpp"]       # optional. Extra sources for this executable only
 include = ["third_party/cli"]   # optional. Include directories of this executable only, besides src/
 defines = ["NAME=VALUE"]        # optional. Of this executable only
 links = ["ws2_32"]              # optional. Of this executable only
-[bin.windows]                   # optional, as for [lib]: of the [[bin]] above it
+files = ["assets", "keys.conf"] # optional. Put beside it. See "Files beside a program"
+gui = false                     # optional. true: a program with windows. See "A program with windows"
+[bin.windows]                   # optional, as for [lib], and `files`: of the [[bin]] above it
 
-[[test]]                        # optional, repeatable. Same keys as [[bin]]
+[[test]]                        # optional, repeatable. Same keys as [[bin]], but `files` and `gui`
 name = "parse"
 main = "tests/parse.cpp"
 args = ["--quick"]              # optional. What it is started with. See "Tests"
@@ -109,14 +111,14 @@ sources = ["src/*-posix.cc"]
 
 `[build]`, `[lib]`, `[[bin]]` and `[[test]]` take a table for each of `windows`, `macos`, `linux` and `unix`, which is every system but Windows. mud 0.1.1 and older refuse them, as they do `links`, `flags`, and `defines` in `[[bin]]`.
 
-- **What it may hold** is the lists of the table it is in: `defines`, `links` and `flags` in `[build]`; `sources`, `defines` and `links` in the others. Everything else is the same on every system. Another key is an error.
+- **What it may hold** is the lists of the table it is in: `defines`, `links` and `flags` in `[build]`; `sources`, `defines` and `links` in the others, and `files` in that of a `[[bin]]`. Everything else is the same on every system. Another key is an error.
 - **It adds** to the lists of its table, after them. On macOS both `unix` and `macos` do, in that order wherever they are written, so that the system itself has the last word. (A dependency's table for one system is laid over the entry instead: its keys are settings, not lists of a project's code.) `[lib.windows] sources` adds to the default sources when `[lib]` has none of its own.
 - **A source file that it names belongs to that system.** On a system that no table naming the file is for, the file is in no target, whatever other pattern matches it. The `main` of a `[[bin]]` or `[[test]]` is always its own.
-- **Every table is checked on every system**: its keys, its definitions, and that each pattern matches a file. So a mistake in `[lib.windows]` does not wait for somebody with Windows.
+- **Every table is checked on every system**: its keys, its definitions, that each pattern matches a file, and that `files` are there. So a mistake in `[lib.windows]` does not wait for somebody with Windows.
 - **The system** is the one built for, which a toolchain file may name ([toolchain.md](toolchain.md)). One without a table of its own (Android, the web) has those of `unix`.
 - **There is no table for a processor.** Of the sixty projects of a study ([no-cmake.md](../notes/no-cmake.md)) 18 have flags for one, nearly always of single files of a large library: `if(CMAKE_SYSTEM_PROCESSOR ...)` in `build.cmake` says that. A file of assembly tests `__aarch64__` or `__x86_64__` itself.
 
-`include`, `private-include`, `args`, `folder` and `script` are the same on every system. A `[[bin]]` or `[[test]]` for one system only has no form either: its file in `src/bin/` or `tests/` may guard its `main`, or be of a kind that one system has ([Source files](#source-files)).
+`include`, `private-include`, `gui`, `args`, `folder` and `script` are the same on every system. A `[[bin]]` or `[[test]]` for one system only has no form either: its file in `src/bin/` or `tests/` may guard its `main`, or be of a kind that one system has ([Source files](#source-files)).
 
 ### System libraries
 
@@ -131,6 +133,58 @@ sources = ["src/*-posix.cc"]
 - `[build] links` is linked by every target of the package and is private, like its `defines`. It works for a project that is one `src/main.cpp`. `[lib] links` is the library's and of whoever links it, in this package and in others. `[[bin]] links` is that program's.
 - The same words, with the same meaning, are the `links` of a `sources` recipe ([backends.md](backends.md)). One place reads and writes them for both: `util/links.hpp`.
 - A CMake target (`fmt::fmt`) or a path is an error: the libraries of `[dependencies]` are linked by themselves, and a library file in the project is for `build.cmake`.
+
+### Files beside a program
+
+```toml
+[[bin]]
+name = "game"
+main = "src/main.cpp"
+files = ["assets", "config/keys.conf"]
+
+[bin.windows]
+files = ["redist/steam_api64.dll"]
+```
+
+`files` names files and folders of the project that the program opens while it runs. After every build they are beside it, each by its own name: `assets/`, with all that is in it, and `keys.conf`. 24 of the sixty projects of a study ([no-cmake.md](../notes/no-cmake.md)) put files there. mud 0.1.1 and older refuse the key.
+
+- **The program finds them from its own folder, the same way on every system**, whoever starts it and from where: `mud run`, a person, a test, and what `mud install` installs. Its current folder says nothing of them: `mud run` leaves that where the user is.
+- **An entry** is a file or a folder that exists. A pattern is an error, as is `.`: a folder says it. In a folder, hidden files (`.DS_Store`, `.gitkeep`) and hidden folders are left out, and a link is what it leads to, by the rules of "Links" under [What the folders make](#what-the-folders-make).
+- **When.** A file is copied when it is new, when it was edited since it was last copied (its size or its time is another), and when it is missing there. In between it is left alone, so what the program itself writes into its configuration file stays until the project's own is edited. What is no longer named, or no longer in the project, is taken away; what `mud` did not put there never is. `mud` does this after Ninja, not by a rule of the build: a folder of thousands of images costs one look at each file, and no program of the build may count on them.
+- **One folder.** All programs of a build are in one folder, those of a workspace's members too, so two entries of one name from two places are an error, and so is one with the name of a program or a test. Without regard to case, as for programs. Several programs may name the same file.
+- **Where build.cmake has put the program**, they are as well: its `RUNTIME_OUTPUT_DIRECTORY` counts.
+- **In a bundle** ([next](#a-program-with-windows)) they are in `Contents/Resources`, where macOS has them and a signature allows them, and beside the program, in `Contents/MacOS`, is a link to each. So a program that looks beside itself finds them, and so does one that asks macOS for its resources (`SDL_GetBasePath()`, `NSBundle`).
+- **A test** has no `files`. It runs in the project's folder, or in its `folder`, and opens the project's own. But it is built into the folder that the programs are in, so code that looks beside itself finds there what the programs of its package have, also where those are bundles.
+- **In a workspace** they belong to the program: from its member's folder, and installed with its member. A library has none, and brings none to a program of another member: a path that leaves the member's folder is an error.
+- **What a build makes** (a compiled shader) is not in the project, and is for `build.cmake` to copy.
+
+### A program with windows
+
+```toml
+[[bin]]
+name = "Game"
+main = "src/main.cpp"
+gui = true
+files = ["assets"]
+
+[bin.macos]
+files = ["art/game.icns"]
+```
+
+| | `gui = true` makes |
+|---|---|
+| Windows | A program without a console: no window of text opens beside its own |
+| macOS | An application bundle, `Game.app` |
+| Linux and others | Nothing else |
+
+27 of the sixty projects need one of the two. mud 0.1.1 and older refuse the key.
+
+- **`main()` stays.** On Windows such a program starts in `WinMain`, and one that has only a `main` does not link. `mud` has it start where a program with a console does, which calls `main` with its arguments ([generated-cmake.md](generated-cmake.md), "A program with windows"). One that has a `WinMain` keeps it.
+- **Its exit code** is `mud run`'s, as of any program. Windows gives it no console, so what it prints is not seen in a terminal; it is where the output goes to a file or another program.
+- **The bundle** has an `Info.plist` with the program's name, the version without what follows a `-`, and an identifier, `local.<package>`, or `local.<package>.<program>` when the two have different names, with `-` for `_`. The first `.icns` among `files` is its icon. `build.cmake` can set every property that CMake has for it, the identifier and the whole `Info.plist` too.
+- **The icon on Windows** is in a resource file, which is a source like others ([Source files](#source-files)).
+- **Only one of the two** has no key: `set_target_properties(bin_Game PROPERTIES MACOSX_BUNDLE OFF)` in `build.cmake` leaves a plain program on macOS.
+- Nothing is signed.
 
 ### Flags
 
@@ -447,7 +501,7 @@ Hidden files and folders are skipped. Lists are sorted by path so that output is
 - mud 0.1.1 and older take `!` and a pattern in `main` for names of files, and say that there is no such file.
 - **Links.** A link to a file is that file. A link to a folder is followed, under the link's name, in `src/`, `include/` and `tests/`, in the folders at the project's root that `main`, `sources` and `[lib].include` start with, and where such a folder is a link itself. It is passed over when the folder it leads to holds the project, or is already found below the same folder of the root (`src/latest -> v2`), so that no file is compiled twice and links that lead round in a circle end. Links elsewhere in the project are not followed.
 - Two targets with one name are an error that names the file of each. They have one name when their CMake targets or their program files ([Target model](#target-model)) are called the same, compared without regard to case on every system: `tests/Parse.cc` and `tests/parse.cpp` would be one program on macOS and Windows, where the second replaces the first and `mud test` runs it twice.
-- A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. Names written in `[[bin]]` and `[[test]]` follow the stricter package-name pattern.
+- A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. A name written in `[[bin]]` or `[[test]]` starts with a letter and goes on with letters of either case, digits, `_` and `-`, 64 at most: a program is called what its project calls it (`SimpleNES`). mud 0.1.1 and older refuse capitals there. The package's own name has none.
 - Only direct children count: `tests/sub/x.cpp` is in no target, and `src/sub/main.cpp` is a library source.
 - Endings are matched exactly: `.S` is a capital letter, the others are lower case.
 - A dependency named in both `[dependencies]` and `[dev-dependencies]` is an error.
@@ -459,7 +513,7 @@ The names below are fixed. `build.cmake` and wrapped-mode CMake refer to them.
 | Kind | CMake target | Output file name | Alias |
 |---|---|---|---|
 | Library | `<pkg>` | `<pkg>` | `<pkg>::<pkg>` |
-| Executable | `bin_<name>` | `<name>` | none |
+| Executable | `bin_<name>` | `<name>`; on macOS with `gui`, `<name>.app/Contents/MacOS/<name>` | none |
 | Test | `test_<name>` | `test_<name>` | none |
 
 The prefixes mean an executable, a test and the library can share a name without colliding. What still collides (an executable `test_x` beside a test `x`, a library `bin_tool` beside an executable `tool`) is an error of the layout conventions. A library cannot have a name CMake keeps for itself (`all`, `clean`, `edit_cache`, `help`, `install`, `preinstall`, `rebuild_cache`, `test`; `mud new --lib` and `mud init --lib` refuse it too), nor that of one of the package's dependencies.

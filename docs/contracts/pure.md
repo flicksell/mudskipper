@@ -22,6 +22,7 @@ The user's page is [drop-cmake.md](../drop-cmake.md).
 - Without `--pure`, every command does what it did: `mud` reads neither file. With it, `mud build`, `run` and `test` read these two in place of `mud.toml` and `build.cmake`, and take no notice of `CMakeLists.txt`.
 - **Why a second name** and not a switch in `mud.toml`: targets in the `mud.toml` of a CMake project are added to that project's build ([wrapped.md](wrapped.md), "Targets"), so one file cannot say both.
 - **A build of its own.** `--pure` works in `.mud/pure/`, which is laid out as `.mud/` is. It never touches the other build, `mud.lock` or `compile_commands.json`. Its lockfile is `.mud/pure/mud.lock`, which starts as a copy of the project's, so that both builds have the same versions.
+- **The libraries are the same too.** Where `mud.toml` names no `cpp`, the libraries of the CMake build are compiled as C++20, whatever standard its own code has. `--pure` uses the standard of that build for them and not the `cpp` of `mud.pure.toml`, so nothing is built twice while both stand side by side. After the last step they follow `cpp`, as in any project.
 - **The last step is the user's**: rename the two files and delete the CMake files. `mud` deletes and renames nothing.
 - Not in a workspace, and not with `--toolchain`.
 
@@ -48,7 +49,7 @@ Each build is read from what CMake itself reports: its File API reply (`codemode
 | The compiler's extensions | For C, where `-std=c11` hides functions that `-std=gnu11` has. Not for C++, where nearly every CMake project has them on without asking |
 | Other compiler flags | Both ways, less those that do not change what code means: warnings, `-O`, debug information, `-fPIC`, the SDK and architecture, and what `mud` passes to Visual C++ by itself |
 | Linked libraries, linker flags | Only those that the CMake build has and the other lacks. By the library's name, or by its package: `ssl` of the machine is the same as the store's |
-| Tests | By name, or by program and arguments: a test that is missing, other arguments, another folder of the project to start in |
+| Tests | By name, or by program and arguments: a test that is missing, other arguments, another folder of the project to start in. A file of the project is the same by its whole path and from where the test starts |
 
 One line names the program or library, and the files where not all of them differ:
 
@@ -81,8 +82,13 @@ It promises a draft, not a build: `mud compare` says what is missing.
 | `[package]` | The name in `mud.toml`, else of `project()`. The version of `project()`, else of `mud.toml`; missing parts are 0. `cpp`, `c`: the highest standard of any target. A project that names none gets its compiler's own for `cpp`, but at least 17, and no `c` |
 | `[lib]` | All libraries of the project together. `include`: the folders that users of a library get. `type = "shared"` when it has no static one |
 | `[[bin]]`, `[[test]]` | Each program. It is a test when CTest runs it without arguments, or when its tests are found by GoogleTest's or Catch2's CMake function |
+| `gui` | `add_executable(x WIN32 MACOSX_BUNDLE ...)`. With `WIN32` alone, a line in `build.pure.cmake` |
 | `include`, `private-include` | The other include folders of the project that a program, a test or the library alone has. `src/` only when a file of the project has `#include <x.h>` for a header in it |
-| `sources` | A pattern for a folder, or for a folder and those in it, when every source file that matches belongs to the target or is named for another one; else a pattern by how names begin or end (`src/*_test.cc`) when it takes in three files or more; else the files |
+| `sources` | A pattern for a folder, or for a folder and those in it, when every source file that matches belongs to the target or is named for another one; else a pattern by how names begin or end (`src/*_test.cc`) when it takes in three files or more; else the files. A pattern may match other files as well, up to one for every four that belong to the target: an entry with `!` leaves each out |
+| One table for several programs | Programs, or tests, that are alike but for their file, and are named after it, share a table: `main = "tests/*.cpp"` |
+| The name of a test | The one it has in CTest, in lower case, so that `mud test <name>` goes on working; that of its program where the program holds many cases. `mud compare` knows the program by its test |
+| How a test is run | `folder`, and `args` for a program that is for testing (its name or its folder says so) and that one test starts. Any other test with arguments, or that is a script, has `script`. A program of the project is `{bin.<name>}`, a file of the project is named from where the test starts |
+| No line: templates | `configure_file(src/version.h.in version.h)` is what `mud` does by itself ([manifest.md](manifest.md), "Files to fill in"), when the names in the template are those that it knows, the file that the CMake build made has just that text, and every target that includes it would find it. Else it stays in `build.pure.cmake`: with `project(x VERSION 1.2)`, `@PROJECT_VERSION@` is `1.2` there and would be `1.2.0` |
 | `[cmake] options` | The variables with which the project sets a property of all its targets: link-time optimisation, visibility, `CMAKE_POSITION_INDEPENDENT_CODE`, `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` |
 | Definitions, links, flags | In `[build]` when every target has it, else in the table of the targets that do. A definition or a flag that only a library has, and not its users, goes to `build.pure.cmake`: `[lib] defines` would give it to them |
 | Libraries | The tables of `mud.toml` word for word. Of the others, those that the index has by version, those that the project declares with `FetchContent` by their source, one in the tree with a `project()` of its own by `path`, and what is left `from-machine`. In `[dev-dependencies]` when only tests link it |
@@ -104,8 +110,8 @@ One configure sees one system. What the CMake files say of the others is read fr
 CMake that runs, where the meaning is certain:
 
 - definitions, flags and another language standard of one target, and of single files;
-- tests with arguments, in another folder, with an environment, or that are scripts;
-- `configure_file()` whose paths are plain, with the values its template asks for where they are known, and `generate_export_header()`;
+- properties of a test, such as its environment or a time limit; and a test that names something else in the build folder, or a file by a path from there;
+- another `configure_file()` whose paths are plain, with the values its template asks for where they are known, and `generate_export_header()`;
 - with Visual C++, which looks in `src/` for `#include <x.h>` too: `src/` taken off the include folders again, when a header in it would hide one of the system.
 
 Everything else is a comment with the original lines and where they are: other generated files and custom commands, checks, options with their values, install rules for what `mud install` does not take along, files that an option left out. `mud` translates none of it.

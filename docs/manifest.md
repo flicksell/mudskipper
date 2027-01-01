@@ -123,11 +123,13 @@ A program. Repeat the table for each one. Once you list one, `mud` no longer loo
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `name` | string | required | The program's name, written like `package.name` |
+| `name` | string | required | The program's name: letters, digits, `_` and `-` |
 | `main` | string | required | The file with `main()`. With a pattern such as `"tools/*.cpp"`, each file is a program named after itself, and there is no `name` |
 | `sources` | array of [patterns](#source-patterns) | `[]` | More files, for this program only |
 | `include` | array of strings | `[]` | More header folders, for this program only |
 | `defines`, `links` | array of strings | `[]` | Definitions and [libraries of the system](#libraries-of-the-system), for this program only |
+| `files` | array of strings | `[]` | Files and folders that the program needs [beside it](#files-beside-the-program) |
+| `gui` | boolean | `false` | [A program with windows](#a-program-with-windows) |
 
 ```toml
 [[bin]]
@@ -136,9 +138,47 @@ main = "apps/cli.cpp"
 sources = ["apps/format.cpp"]
 ```
 
+### Files beside the program
+
+```toml
+[[bin]]
+name = "game"
+main = "src/main.cpp"
+files = ["assets", "config/keys.conf"]
+```
+
+After each build, the folder `assets` and the file `keys.conf` are beside your program. [Files your program opens](new-project.md#files-your-program-opens) shows how it finds them.
+
+- A file that you edit is copied again. One that only your program has changed stays as it is.
+- Hidden files in a folder, such as `.DS_Store`, are left out.
+- All your programs are in one folder, so two things can't have the same name there.
+- [`mud install`](ship.md) takes the files along.
+
+### A program with windows
+
+```toml
+[[bin]]
+name = "Game"
+main = "src/main.cpp"
+gui = true
+
+[bin.macos]
+files = ["art/game.icns"]
+```
+
+| On | You get |
+|---|---|
+| Windows | A program that opens no console. Your `main()` works as before, and so does a `WinMain()` |
+| macOS | An application, `Game.app`. The `.icns` file in `files` is its icon |
+| Linux | A program like any other |
+
+On Windows, what such a program prints isn't shown in a terminal. [`build.cmake`](build-cmake.md#change-the-mac-application) can change everything else about the Mac application.
+
+`mud` 0.1.1 and older refuse `files`, `gui` and a `name` with capitals.
+
 ## `[[test]]`
 
-A test, with the same keys as `[[bin]]`. Once you list one, `mud` no longer looks for tests in `tests/`.
+A test, with the same keys as `[[bin]]` except `files` and `gui`. Once you list one, `mud` no longer looks for tests in `tests/`.
 
 ```toml
 [[test]]
@@ -229,7 +269,7 @@ flags = ["-fvisibility=hidden"]
 | Table | Can have |
 |---|---|
 | `[build.windows]` | `defines`, `links`, `flags` |
-| `[lib.windows]`, `[bin.windows]`, `[test.windows]` | `sources`, `defines`, `links` |
+| `[lib.windows]`, `[bin.windows]`, `[test.windows]` | `sources`, `defines`, `links`. `[bin.windows]` also [`files`](#files-beside-the-program) |
 
 They are added to what the table itself says. A file that is named for one system is left out on the others, even if `src/*.cpp` matches it. `[bin.windows]` is for the `[[bin]]` above it.
 

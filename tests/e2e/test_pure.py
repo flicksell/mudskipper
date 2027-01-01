@@ -1,6 +1,7 @@
 """End-to-end tests of the step from a CMake project to none: `mud init --pure`, `mud build --pure`
 and `mud compare`. docs/contracts/pure.md."""
 
+import os
 import shutil
 import sys
 import unittest
@@ -139,7 +140,7 @@ class Pure(MudTestCase):
                   if path.is_file() and ".mud" not in path.parts}
         made = self.mud("init", "--pure", cwd=project)
         self.assertOk(made)
-        self.assertIn("mud.pure.toml: a library, 1 program, 1 test, 1 more dependency\n", made.err)
+        self.assertIn("mud.pure.toml: a library, 1 program, 2 tests, 1 more dependency\n", made.err)
         manifest = (project / "mud.pure.toml").read_text(encoding="utf-8")
         here = {"windows": ('[lib.windows]\nsources = ["src/pipe_win32.cpp"]\ndefines = ["NOMINMAX"]\nlinks = ["ws2_32"]\n'),
                 "other": '[lib.unix]\nsources = ["src/pipe_posix.cpp"]\n\n[lib.windows]\n'
@@ -148,7 +149,8 @@ class Pure(MudTestCase):
         for part in ('name = "viewer"\nversion = "1.2.0"\ncpp = 17\n',
                      'sources = ["src/*.cpp"]\ninclude = ["include"]\ndefines = ["IMAGE_MAX=64"]\n',
                      '[[bin]]\nname = "viewer"\nmain = "apps/viewer.cpp"\ninclude = ["third_party/stb"]\ndefines = ["TITLE=\\"a viewer\\"", "USE_SSL"]\n',
-                     '[[test]]\nname = "image_test"\nmain = "checks/image_test.cpp"\n',
+                     '[[test]]\nname = "imagetest"\nmain = "checks/image_test.cpp"\n',
+                     '[[test]]\nname = "smoke"\nscript = ["{bin.viewer}", "--check", "viewer.cpp"]\nfolder = "apps"\n',
                      'basic-leaf = "1.0.0"\n',
                      'kit = { from-machine = true, find = ["Kit"], targets = ["Kit::widget"] }\n'):
             self.assertIn(part, manifest)
@@ -156,7 +158,6 @@ class Pure(MudTestCase):
             self.assertIn(here["other"], manifest)
         script = (project / "build.pure.cmake").read_text(encoding="utf-8")
         for part in ('configure_file("${MUD_PROJECT_DIR}/src/version.h.in" "${CMAKE_CURRENT_BINARY_DIR}/version.h")',
-                     "add_test(NAME smoke COMMAND bin_viewer",
                      '"$<$<CONFIG:Debug>:IMAGE_CHECKS>"',
                      "# VIEWER_TRACE is OFF  (CMakeLists.txt:5)\n",
                      "# install(FILES README.txt DESTINATION share/viewer)\n"):
@@ -194,11 +195,12 @@ class Pure(MudTestCase):
         text = manifest.read_text(encoding="utf-8")
         manifest.write_text(text.replace(', "USE_SSL"', "").replace("cpp = 17", "cpp = 20")
                             .replace("IMAGE_MAX=64", "IMAGE_MAX=32")
-                            .replace('include = ["third_party/stb"]\n', ""), encoding="utf-8")
+                            .replace('include = ["third_party/stb"]\n', "")
+                            .replace('"viewer.cpp"]\nfolder = "apps"\n', '"apps/viewer.cpp"]\n'), encoding="utf-8")
         script = project / "build.pure.cmake"
         lines = script.read_text(encoding="utf-8").splitlines(keepends=True)
         script.write_text("".join(line for line in lines if "IMAGE_BUILD" not in line)
-                          .replace('set(PROJECT_VERSION "1.2")', "") + 'set_tests_properties(smoke PROPERTIES WORKING_DIRECTORY "")\n',
+                          .replace('set(PROJECT_VERSION "1.2")', ""),
                           encoding="utf-8")
         self.assertEqual(self.compared(project, 1), [
             "`image`, `image_test` and `viewer`: C++17 in the CMake build, C++20 in the mud.pure.toml build",
@@ -308,6 +310,58 @@ class Pure(MudTestCase):
         self.assertIn(f'[dev-dependencies]\nbasic-leaf = {{ url = "{url}", sha256 = "{sha256}" }}\n', manifest)
         self.same(project)
         self.assertOk(self.mud("test", "--pure", cwd=project))
+
+    def test_a_project_that_mud_toml_says_all_of(self):
+        """Nothing is left for a build.cmake, and both builds have the same libraries."""
+        project = self.make_project("whole", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(whole VERSION 1.4.0 LANGUAGES CXX)\n"
+                              "set(CMAKE_CXX_STANDARD 17)\nfind_package(basic-leaf REQUIRED)\n"
+                              "configure_file(src/version.h.in version.h)\n"
+                              "add_library(core src/a.cpp src/b.cpp src/c.cpp src/d.cpp)\n"
+                              "target_include_directories(core PUBLIC include PRIVATE ${CMAKE_CURRENT_BINARY_DIR})\n"
+                              "target_link_libraries(core PUBLIC basic-leaf::basic-leaf)\n"
+                              "add_executable(whole app/main.cpp)\ntarget_link_libraries(whole PRIVATE core)\n"
+                              "enable_testing()\nforeach(name one two)\n  add_executable(${name} tests/${name}.cpp)\n"
+                              "  target_include_directories(${name} PRIVATE tests/support)\n"
+                              "  target_link_libraries(${name} PRIVATE core)\n  add_test(NAME ${name} COMMAND ${name})\nendforeach()\n"
+                              "add_executable(reads tests/reads.cpp)\n"
+                              "add_test(NAME reads COMMAND reads ${CMAKE_CURRENT_SOURCE_DIR}/data/a.txt WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/data)\n"
+                              "find_package(Python3 REQUIRED COMPONENTS Interpreter)\n"
+                              "add_test(NAME spec COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/spec.py \"$<TARGET_FILE:whole>\")\n",
+            "src/version.h.in": '#define WHOLE_VERSION "@PROJECT_VERSION@"\n',
+            "src/a.cpp": '#include "whole.h"\n#include "version.h"\nconst char* version() { return WHOLE_VERSION; }\n',
+            **{f"src/{name}.cpp": f"int {name}() {{ return 0; }}\n" for name in "bcd"},
+            "src/old.cpp": "#error nothing compiles this\n",
+            "include/whole.h": "#pragma once\nconst char* version();\n",
+            "app/main.cpp": '#include <cstdio>\n#include "basic_leaf.hpp"\n#include "whole.h"\n'
+                            'int main() { std::printf("%s %d\\n", version(), basic_leaf_value()); }\n',
+            "tests/support/check.h": "#pragma once\n",
+            "tests/one.cpp": '#include <check.h>\nint main() {}\n', "tests/two.cpp": '#include <check.h>\nint main() {}\n',
+            "tests/reads.cpp": '#include <cstdio>\nint main(int count, char** words) {\n'
+                               '  return count == 2 && std::fopen(words[1], "r") && std::fopen("a.txt", "r") ? 0 : 1;\n}\n',
+            "data/a.txt": "x\n",
+            "spec.py": "import subprocess, sys\nout = subprocess.run([sys.argv[1]], capture_output=True, text=True).stdout\n"
+                       "sys.exit(0 if out == '1.4.0 42\\n' else 1)\n"})
+        self.assertOk(self.mud("add", "basic-leaf", cwd=project))
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        self.assertFalse((project / "build.pure.cmake").exists())
+        manifest = (project / "mud.pure.toml").read_text(encoding="utf-8")
+        for part in ('sources = ["src/*.cpp", "!src/old.cpp"]\n',
+                     '[[test]]\nmain = "tests/*.cpp"\ninclude = ["tests/support"]\n',
+                     '[[test]]\nname = "reads"\nmain = "tests/reads.cpp"\nargs = ["a.txt"]\nfolder = "data"\n',
+                     '"spec.py", "{bin.whole}"]\n'):
+            self.assertIn(part, manifest)
+        compared = self.mud("compare", cwd=project)
+        self.assertOk(compared)
+        self.assertEqual(compared.out, f"No difference in the dev build on {SYSTEM}: 1 program, 8 source files, 4 tests\n")
+        self.assertNotIn("Building", compared.err)
+        self.assertEqual(len(self.entries("basic-leaf")), 1)
+        env = self.env()
+        env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env["PATH"]
+        tested = self.mud("test", "--pure", cwd=project, env=env)
+        self.assertOk(tested)
+        self.assertIn("4 tests", tested.err)
+        self.same(project)
 
     # --- What is refused ----------------------------------------------------------------------
 

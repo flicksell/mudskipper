@@ -126,6 +126,11 @@ struct ExeSpec {
   std::vector<std::string> args = {};
   std::string folder = {};              // where it runs; empty: the project's folder
   std::vector<std::string> script = {}; // the command that is the test, which then has no `main`
+  // Of a [[bin]] only: files and folders that are put beside the program, and those that the tables
+  // for other systems name, which only have to be there. And whether it is a program with windows.
+  std::vector<std::string> files = {};
+  std::vector<std::string> other_files = {};
+  bool gui = false;
 };
 
 // [workspace]: which folders are its members (docs/contracts/workspace.md). Normalised paths below
@@ -145,6 +150,9 @@ struct Manifest {
   std::string version;
   int cpp = 20;
   bool cpp_set = false; // whether [package] names `cpp`; else `cpp` is the default above
+  // The C++ standard of the libraries where it is not `cpp`: a build from mud.pure.toml has those of
+  // the build from the CMake files (pure.md). No key says it.
+  std::optional<int> libraries_cpp = {};
   std::optional<int> c;
 
   // [build]
