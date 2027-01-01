@@ -62,7 +62,7 @@ TEST_CASE("uses: the name a linker takes for a library file") {
   CHECK(mud::library_stem("/usr/lib/libz.1.dylib") == "z");
   CHECK(mud::library_stem("libz.a") == "z");
   CHECK(mud::library_stem("libz.dll.a") == "z");
-  CHECK(mud::library_stem("lua5.4.lib") == "lua5");
+  CHECK(mud::library_stem("lua5.4.lib") == "lua5.4");
   CHECK(mud::library_stem("OpenAL32.lib") == "openal32");
   CHECK_FALSE(mud::library_stem("/usr/include/z.h").has_value());
   CHECK_FALSE(mud::library_stem("/usr/bin/z").has_value());
@@ -284,6 +284,23 @@ TEST_CASE("uses: what the build links decides when no lookup tells") {
 #endif
   // An entry the last build did not have: nothing is known.
   CHECK_FALSE(mud::taken("gull", world.store, world.used()).has_value());
+}
+
+TEST_CASE("uses: a library whose name ends in numbers, by each form of its file") {
+  World world;
+  test::put(world.entry / "lib" / "libtern-1.0.a", "");
+  world.store.front().stems = {"tern-1.0", "tern-1"};
+  for (const std::string library : {"-ltern-1.0", "/usr/lib/libtern-1.0.so", "/m/lib/libtern-1.0.dylib",
+                                    "/m/lib/libtern-1.0.0.dylib"}) {
+    CAPTURE(library);
+#ifdef _WIN32 // no absolute paths there
+    if (!library.starts_with("-l")) continue;
+#endif
+    test::put(world.lookups.build_dir / "build.ninja",
+              "build app: LINK a.o\n  LINK_LIBRARIES = " + library + "\n");
+    CHECK(mud::taken_text("tern", *mud::taken("tern", world.store, world.used())).find(library) !=
+          std::string::npos);
+  }
 }
 
 TEST_CASE("uses: a header in a folder with a library's name is that library's") {

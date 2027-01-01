@@ -61,7 +61,7 @@ Rates use the upper line counts; with the lower ones, CMake-only code has 7.1 in
 | Why a configure failed | `diagnose_configure_failure` (`wrapped.cpp`), `missing_dependency_help` (`driver.cpp`) | `failure_help`, `asked_by_module` (`engine.cpp`), `deps/failure.cpp` |
 | Comparing runs of digits | `compare_digits` (`wrapped.cpp`) | `compare_numbers` (`spec.cpp`), the same code |
 
-The first two already disagree ([below](#the-same-thing-written-more-than-once)).
+The first two disagreed, and are one function each now ([below](#the-three-rules-and-the-signs)).
 
 ## Code that never runs
 
@@ -115,7 +115,7 @@ A detector (PMD's CPD, 50 tokens) finds 921 repeated lines in the C++, 1.5%; at 
 | The build folder | 4 places put it together | No |
 | The version of a tool | 3 | No, for the versions tools print today |
 
-The first two were run on these inputs, the others read. None was seen to cause a fault in a real project.
+The first two were run on these inputs, the others read. None was seen to cause a fault in a real project. The first three are settled since ([below](#the-three-rules-and-the-signs)).
 
 ## Where the size is
 
@@ -230,6 +230,30 @@ By value. None was done here. Items 1, 2 and 7 touch what every branch touches: 
 - **A step says how it ended in what it returns:** nothing, "again" for what was `continue`, or a result for what ended the whole function early. Most steps of `ensure` can stop it; only four can finish it.
 - **Put the variables into the struct first.** Most of what looked shared was used by one step only and stayed there.
 - **Compare by program.** With the new prefixes taken off again, the old and the new function have the same statements and the same texts in the same order; a script shows the exceptions, which are few enough to read.
+
+### The three rules and the signs
+
+**Items 2 and 3 are done.** They did not make the program smaller: `src/` has 60,448 lines of C++ without comments and blank lines before, and 60,493 after. About 550 lines went and 650 came, a third of them comments, blank lines and the tables of signs. What is gone is the second answer to one question.
+
+| Rule | Now | Input | Answers before | Now |
+|---|---|---|---|---|
+| A path is inside a folder | `path_inside` (`util/fs`), called in about 50 places | `/p/..data/x` in `/p` | no in `uses.cpp`, `open.cpp`, `install.cpp`, `pure.cpp`, `wrapped.cpp`, `cmake_files.cpp` and `driver/adopt.cpp`; yes in the others | yes |
+| | | `/p` in `/p` | no in `driver/adopt.cpp` and for where a library comes from in `open.cpp`, yes elsewhere | yes |
+| | | `/p/x` in `/p/` | no in `checks.cpp` and `probe.cpp`, yes elsewhere | yes |
+| | | `C:/P/x` in `c:/p` on Windows | yes in `driver/adopt.cpp` and for the list of installed files, no elsewhere | yes |
+| The name of a library file | `library_name` (`util/library_names`) | `libz.1.dylib` | `z.1` in the leak check, `z` in `uses.cpp` | `z`; the leak check takes `-lz.1` too |
+| | | `libz.dll.a` | `z.dll` and `z` | `z` |
+| | | `liblua5.4.a` | `lua5` in `uses.cpp`, which said `lua5.4` for `liblua5.4.so`; `lua5.4` in the leak check | `lua5.4` |
+| | | `libcurl.lib` | `libcurl` without a folder, `curl` with one, both in `compare.cpp` | `curl` |
+| | | `libm.sort.a` | `m` in the hook's judge of platform files, `m.sort` elsewhere | `m.sort` |
+| Folders of other package managers | `package_manager_folders` (`util/distribution`) | `/home/linuxbrew/.linuxbrew` named by a toolchain file | part of the target's platform; the three others say it is the machine's | the machine's |
+
+- **Not everything that looked like a copy was one.** What a linker has to be told to take one file (`link_name`: `z.1` for `libz.1.dylib`) is another question than which library a file is. Both are in `util/library_names`, side by side.
+- **A `.dylib` does not say where its version starts:** `liblua5.4.dylib` is Lua 5.4, `libpng16.16.dylib` is version 16 of png16. Names from one are compared without the numbers at the end.
+- **`path_inside` is asked for each file of a build,** so it compares text and normalises only a path that needs it. With 5,000 targets that link 50,000 libraries, `used_packages` takes 470 ms; with the copies it took 685, and with a first version that normalised every path 1,230.
+- **The signs** are in `util/signs.hpp`: tables of what the system, curl and git, compilers and linkers, and CMake and Ninja print, each for one meaning. Where two places knew one thing by different words, both know all of them now: certificates that are missing (`curl: (77)`), a file that may not be written, a header that Clang wants in quotes, a symbol that no library has, a target that is not there.
+- **Left where they are:** texts that are taken apart and not only recognised (pkg-config's lists, CMake's log, `: not found` of a shell), and words that one place alone reads.
+- **Left in CMake:** the hook's and `mud-deps.cmake`'s own versions of the first two rules, which cannot call C++. A test compares the one in `mud-deps.cmake` with `library_name`; it leaves out every number at the end, also of a `.a`.
 
 ## How it was measured
 

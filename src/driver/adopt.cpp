@@ -34,6 +34,7 @@
 #include "util/names.hpp"
 #include "util/process.hpp"
 #include "util/project_dir.hpp"
+#include "util/signs.hpp"
 #include "util/text.hpp"
 
 namespace mud {
@@ -57,7 +58,7 @@ std::optional<std::string> toolchain_entry(const fs::path& project_root, std::st
   if (path.is_absolute()) {
     std::error_code error;
     const fs::path relative = fs::relative(path, project_root, error);
-    if (!error && !relative.empty() && !relative.generic_string().starts_with("..")) {
+    if (!error && is_inside(relative, ".")) {
       value = relative.generic_string();
     }
   }
@@ -227,8 +228,7 @@ void pkg_config_misses(std::vector<MissingLookup>& missing, std::string_view out
       }
       break;
     }
-    if (line == "The following required packages were not found:" ||
-        line.ends_with("The following required packages were not found:")) {
+    if (line.find(signs::modules_not_found) != std::string_view::npos) {
       for (std::size_t j = i + 1; j < lines.size(); ++j) {
         std::string_view item = lines[j];
         while (item.starts_with(' ')) item.remove_prefix(1);
@@ -342,7 +342,7 @@ void name_packages(std::vector<MissingLookup>& missing, const std::set<std::stri
                    std::string_view output, const PackageNamer& namer) {
   const std::optional<Index>& index = namer.index;
   const std::optional<NameMap>& map = namer.map;
-  const std::size_t error_at = output.find("CMake Error");
+  const std::size_t error_at = output.find(signs::cmake_error);
   const std::string errors = lowered(error_at == std::string_view::npos ? std::string_view()
                                                                          : output.substr(error_at));
   std::erase_if(missing, [&](MissingLookup& lookup) {
@@ -395,17 +395,6 @@ std::string cache_value(const fs::path& build_dir, std::string_view name) {
   return {};
 }
 
-// Whether `file` is inside the folder `root`, both as CMake writes them ('/', absolute).
-bool inside(std::string file, std::string root) {
-  if (root.empty()) return false;
-#ifdef _WIN32
-  file = lowered(file);
-  root = lowered(root);
-#endif
-  if (!root.ends_with('/')) root += '/';
-  return file.starts_with(root);
-}
-
 } // namespace
 
 std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>& requests,
@@ -428,7 +417,7 @@ std::vector<MissingLookup> project_lookups_not_found(const std::vector<Request>&
       // Nested: the project's own when a file of its source asked, as its own Find module
       // wrapping CMake's does (RPCS3's FindZLIB.cmake). Required when the lookup it is nested
       // in, of the same name, was.
-      if (!inside(request.from, source_dir)) continue;
+      if (!is_inside(request.from, source_dir)) continue;
       for (std::size_t j = i; j-- > 0;) {
         if (requests[j].depth == request.depth - 1) {
           required = required || (requests[j].required && lowered(requests[j].name) ==
@@ -579,7 +568,7 @@ std::string old_tool_help(std::string_view output, Os os) {
              "on PATH (export PATH=\"$(brew --prefix bison)/bin:$PATH\") and add "
              "`from-machine = [\"BISON\"]` under [cmake]";
     }
-    failed = line.starts_with("FAILED: ");
+    failed = line.starts_with(signs::step_failed);
   }
   return {};
 }
@@ -648,16 +637,6 @@ std::vector<MissingFile> missing_files(std::string_view output) {
       files.push_back(std::move(file));
     }
   };
-  // The text between `head` and `tail` in `line`, after the first `head`.
-  const auto between = [](std::string_view line, std::string_view head,
-                          std::string_view tail) -> std::optional<std::string_view> {
-    const std::size_t at = line.find(head);
-    if (at == std::string_view::npos) return std::nullopt;
-    std::string_view rest = line.substr(at + head.size());
-    const std::size_t end = tail.empty() ? rest.size() : rest.find(tail);
-    if (end == std::string_view::npos) return std::nullopt;
-    return rest.substr(0, end);
-  };
   std::string before; // the line above
   for (const std::string_view line : lines_of(output)) {
     // GCC in another language than English: "fatal error: openssl/ssl.h: Datei oder Verzeichnis
@@ -669,32 +648,19 @@ std::vector<MissingFile> missing_files(std::string_view output) {
       add(false, header);
     }
     before = plain;
-    // GCC: "fatal error: openssl/ssl.h: No such file or directory"; Clang: "fatal error:
-    // 'openssl/ssl.h' file not found"; MSVC: "fatal error C1083: Cannot open include file:
-    // 'openssl/ssl.h': No such file or directory".
-    if (auto name = between(line, "Cannot open include file: '", "'")) {
-      add(false, *name);
-    } else if (auto clang = between(line, "fatal error: '", "' file not found")) {
-      add(false, *clang);
-    } else if (auto angled = between(line, "error: '", "' file not found with <angled>")) {
-      add(false, *angled); // Clang, of one that `#include "..."` would find
-    } else if (auto gcc = between(line, "fatal error: ", ": No such file or directory")) {
-      add(false, *gcc);
-    }
-    // GNU ld: "cannot find -lssl"; lld: "unable to find library -lssl"; Apple's ld: "library
-    // not found for -lssl" and "library 'ssl' not found"; MSVC: "LNK1104: cannot open file
-    // 'ssl.lib'".
-    for (const std::string_view head :
-         {"cannot find -l", "unable to find library -l", "library not found for -l"}) {
-      if (auto name = between(line, head, "")) {
-        add(true, name->substr(0, name->find_first_of(": ")));
+    add(false, signs::header_missing_in(line));
+    for (const std::string_view head : signs::missing_library) {
+      if (const std::size_t at = line.find(head); at != std::string_view::npos) {
+        const std::string_view name = line.substr(at + head.size());
+        add(true, name.substr(0, name.find_first_of(": ")));
         break;
       }
     }
-    if (auto name = between(line, "library '", "' not found")) add(true, *name);
-    if (auto name = between(line, "LNK1104: cannot open file '", "'");
-        name && lowered(*name).ends_with(".lib")) {
-      add(true, name->substr(0, name->size() - 4));
+    add(true, signs::name_in(line, signs::missing_library_quoted));
+    for (const signs::Named& message : {signs::cannot_open, signs::missing_input}) {
+      if (const std::string_view name = signs::name_in(line, message); lowered(name).ends_with(".lib")) {
+        add(true, name.substr(0, name.size() - 4));
+      }
     }
   }
   return files;
@@ -705,7 +671,7 @@ std::vector<std::string> failed_steps(std::string_view output) {
   std::ranges::replace(text, '\\', '/');
   std::vector<std::string> steps;
   for (const std::string_view line : lines_of(text)) {
-    if (line.starts_with("FAILED: ")) steps.emplace_back();
+    if (line.starts_with(signs::step_failed)) steps.emplace_back();
     if (!steps.empty()) steps.back().append(line).append("\n");
   }
   if (steps.empty()) steps.push_back(std::move(text));
@@ -1090,7 +1056,7 @@ Result<Observation> observe(const fs::path& project_root,
   const Captured& failed = observation.plain_configured ? *result : *plain_result;
   // From CMake's first error, which explains the failure, else the end.
   const std::string all = failed.out + failed.err;
-  const std::size_t first_error = all.find("CMake Error");
+  const std::size_t first_error = all.find(signs::cmake_error);
   observation.output = first_error == std::string::npos ? tail(all, 40)
                                                         : all.substr(first_error, 6000) + "\n";
   return observation;

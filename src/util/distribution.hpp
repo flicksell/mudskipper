@@ -1,9 +1,16 @@
-// Linux distributions, for the command that installs a package: the one place that knows them.
+// Linux distributions, for the command that installs a package, and where other package managers keep
+// theirs: the one place that knows them.
 #pragma once
+#include <array>
 #include <string>
 #include <string_view>
 
 namespace mud {
+
+// The folders of libraries that are never the platform's: what is installed by hand, and by Homebrew
+// and MacPorts (toolchain.md, "Search restrictions").
+inline constexpr std::array<std::string_view, 4> package_manager_folders = {
+    "/usr/local", "/opt/homebrew", "/opt/local", "/home/linuxbrew/.linuxbrew"};
 
 // By where a distribution's packages come from; `other` is one that mud does not know.
 // `amazon2` has Fedora's packages and only `yum` to install them.

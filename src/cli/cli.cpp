@@ -1620,8 +1620,7 @@ Result<int> execute(const Args& args) {
                          "it takes the path of a CMake toolchain file, from the current folder");
     }
     // As `[cmake] toolchain` writes it: relative to the project when it is in it.
-    const fs::path inside = file.lexically_relative(*root);
-    options.toolchain = (inside.empty() || *inside.begin() == ".." ? file : inside).generic_string();
+    options.toolchain = path_inside(file, *root).value_or(file).generic_string();
   }
   if (command == "install") {
     options.install = true;

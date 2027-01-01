@@ -19,6 +19,7 @@
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -472,7 +473,7 @@ bool failure_follows(const Download& download, std::string_view output) {
     const std::size_t end = std::min(output.find('\n', start), output.size());
     std::string_view line = output.substr(start, end - start);
     if (line.ends_with('\r')) line.remove_suffix(1);
-    if (line.starts_with("CMake Error")) {
+    if (line.starts_with(signs::cmake_error)) {
       in_error = true;
     } else if (!line.empty() && !line.starts_with(' ') && !line.starts_with('\t') &&
                !line.starts_with("Call Stack")) {

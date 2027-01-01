@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "driver/uses.hpp"
+#include "util/library_names.hpp"
 #include "util/names.hpp"
 #include "util/text.hpp"
 
@@ -403,7 +404,7 @@ private:
     const BuildTarget* other = program(pure_, paired_key(target));
     std::set<std::string> there;
     for (const BuildItem& item : other->linked) {
-      there.insert(linked_name(item.text));
+      there.insert(without_version(linked_name(item.text)));
       if (help_.package) there.insert(help_.package(item.text));
     }
     // Without these a program does not link, or it links them unasked.
@@ -412,7 +413,7 @@ private:
     std::set<std::string> said;
     for (const BuildItem& item : target.linked) {
       const std::string name = linked_name(item.text);
-      if (name.empty() || everywhere.contains(name) || there.contains(name)) continue;
+      if (name.empty() || everywhere.contains(name) || there.contains(without_version(name))) continue;
       const std::string package = help_.package ? help_.package(item.text) : std::string();
       if (!package.empty() && there.contains(package)) continue;
       // libfmtd.a, a library's debug build
@@ -676,9 +677,6 @@ std::string program_key(const BuildTarget& target) {
 std::string linked_name(const std::string& linked) {
   if (linked.starts_with("-framework ")) return linked;
   if (linked.starts_with("-l")) return lowered(linked.substr(2));
-  if (linked.find('/') == std::string::npos && linked.ends_with(".lib")) {
-    return lowered(linked.substr(0, linked.size() - 4));
-  }
   return lowered(library_stem(linked).value_or(file_name(linked)));
 }
 

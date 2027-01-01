@@ -255,6 +255,15 @@ int main() {
             "src/main.cpp": "import shapes;\nint main() { return sides() - 3; }\n"})
         self.assertOk(self.mud("run", cwd=proj))
 
+    @unittest.skipIf(HOST == "macos", "Objective-C is compiled there")
+    def test_objective_c_is_not_compiled_elsewhere(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE, "src/main.cpp": 'extern "C" int twice(int);\nint main() { return twice(0); }\n',
+            "src/twice.m": "int twice(int n) { return n * 2; }\n"})
+        res = self.mud("build", cwd=proj)
+        self.assertFailed(res)
+        self.assertIn("help: `src/twice.m` is not compiled, because Objective-C is for macOS only", res.err)
+
     @unittest.skipUnless(HOST == "macos", "Objective-C is for macOS")
     def test_objective_c(self):
         proj = self.make_project("app", {

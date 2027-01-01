@@ -3,11 +3,11 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
-#include <initializer_list>
 #include <utility>
 
 #include "util/log.hpp"
 #include "util/process.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -38,7 +38,7 @@ bool may_be_ninjas(std::string_view text) {
   const auto begins = [&](std::string_view head) {
     return head.starts_with(text.substr(0, head.size()));
   };
-  return text.starts_with('[') || text.starts_with('\x1b') || begins("FAILED: ") || begins("ninja: ");
+  return text.starts_with('[') || text.starts_with('\x1b') || begins(signs::step_failed) || begins("ninja: ");
 }
 
 // The line with which CMake, which links for Visual C++, repeats the command that failed before
@@ -72,11 +72,7 @@ std::string in_use_help(std::string_view output) {
   // LINK : fatal error LNK1168: cannot open bin\app.exe for writing
   // LINK : fatal error LNK1104: cannot open file 'bin\app.exe'
   // ld.exe: cannot open output file bin\app.exe: Permission denied
-  constexpr std::pair<std::string_view, std::string_view> said[] = {
-      {"LNK1168: cannot open ", " for writing"},
-      {"LNK1104: cannot open file '", "'"},
-      {"cannot open output file ", ": Permission denied"}};
-  for (const auto& [before, after] : said) {
+  for (const auto& [before, after] : signs::output_in_use) {
     const std::size_t at = output.find(before);
     if (at == std::string_view::npos) {
       continue;
@@ -90,8 +86,8 @@ std::string in_use_help(std::string_view output) {
     // A library that the failed step makes; one that it only links is not there.
     std::string made(file);
     std::ranges::replace(made, '\\', '/');
-    for (std::size_t line = output.find("FAILED: "); line != std::string_view::npos;
-         line = output.find("FAILED: ", line + 1)) {
+    for (std::size_t line = output.find(signs::step_failed); line != std::string_view::npos;
+         line = output.find(signs::step_failed, line + 1)) {
       const std::string_view failed = output.substr(line, output.find('\n', line) - line);
       if (failed.find(" " + made) != std::string_view::npos) {
         return held_file_help(file);
@@ -99,14 +95,8 @@ std::string in_use_help(std::string_view output) {
     }
   }
   // a.cpp : fatal error C1083: Cannot open compiler generated file: 'C:\...\a.cpp.obj': Permission denied
-  constexpr std::string_view object = "Cannot open compiler generated file: '";
-  if (const std::size_t at = output.find(object); at != std::string_view::npos) {
-    std::string_view file = output.substr(at + object.size());
-    file = file.substr(0, file.find_first_of("\r\n"));
-    if (file.ends_with("': Permission denied")) {
-      file = file.substr(0, file.rfind("': "));
-      return held_file_help(file.substr(file.find_last_of("\\/") + 1));
-    }
+  if (const std::string_view file = signs::name_in(output, signs::object_in_use); !file.empty()) {
+    return held_file_help(file.substr(file.find_last_of("\\/") + 1));
   }
   return {};
 }
@@ -120,12 +110,7 @@ std::string damaged_library_help(std::string_view output, const std::filesystem:
   while (!output.empty()) {
     std::string line(output.substr(0, output.find('\n')));
     output.remove_prefix(std::min(line.size() + 1, output.size()));
-    const bool says = std::ranges::any_of(
-        std::initializer_list<std::string_view>{"is corrupt", "corrupt file", "file format not recognized",
-                                                "file truncated", "not a mach-o file", "unknown file type",
-                                                "malformed archive", "truncated or malformed"},
-        [&](std::string_view sign) { return line.find(sign) != std::string::npos; });
-    if (!says) {
+    if (!signs::says(line, signs::damaged_library)) {
       continue;
     }
     std::ranges::replace(line, '\\', '/');
@@ -276,7 +261,7 @@ void BuildOutput::line(std::string_view text) {
   }
   const std::string plain = without_colour(text); // Ninja writes FAILED in red
   const bool of_ninja = plain.starts_with("ninja: ");
-  const bool failed = plain.starts_with("FAILED: ");
+  const bool failed = plain.starts_with(signs::step_failed);
   if (command_next_) {
     command_next_ = false;
     if (!std::exchange(configure_, false)) {
@@ -294,7 +279,7 @@ void BuildOutput::line(std::string_view text) {
     return; // only with --verbose, like Ninja's own line with the command
   }
   if (text == "ninja: no work to do." || says_nothing_more(text) ||
-      text == "ninja: error: rebuilding 'build.ninja': subcommand failed") {
+      text == "ninja: error: " + std::string(signs::configure_failed)) {
     return;
   }
   if (step) {
@@ -311,7 +296,7 @@ void BuildOutput::line(std::string_view text) {
     return;
   }
   if (failed) {
-    std::string_view what = std::string_view(plain).substr(std::string_view("FAILED: ").size());
+    std::string_view what = std::string_view(plain).substr(signs::step_failed.size());
     if (what.starts_with("[code=")) { // since Ninja 1.13
       what.remove_prefix(std::min(what.find("] ") + 2, what.size()));
     }
@@ -324,7 +309,7 @@ void BuildOutput::line(std::string_view text) {
       command_next_ = configure_ = true;
       return;
     }
-    own("FAILED: " + short_step(what, options_.root));
+    own(std::string(signs::step_failed) + short_step(what, options_.root));
     command_next_ = true;
     return;
   }

@@ -15,6 +15,7 @@
 #include "intercept/system_pkgconfig.hpp"
 #include "nlohmann/json.hpp"
 #include "util/distribution.hpp"
+#include "util/signs.hpp"
 #include "util/text.hpp"
 
 namespace mud::deps {
@@ -118,7 +119,7 @@ std::string cmake_errors(std::string_view err) {
       end = err.size();
     }
     const std::string_view line = err.substr(start, end - start);
-    if (line.starts_with("CMake Error")) {
+    if (line.starts_with(signs::cmake_error)) {
       in_error = true;
     } else if (line.starts_with("CMake Warning") || line.starts_with("CMake Deprecation Warning")) {
       in_error = false;

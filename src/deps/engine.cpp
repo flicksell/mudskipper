@@ -377,8 +377,7 @@ std::vector<fs::path> nested_builds(const fs::path& build_dir) {
 Error leaked(std::string_view name, const std::vector<Leak>& leaks, const fs::path& source) {
   const Leak& leak = leaks.front();
   // One in the library's own folder is refused for where a link leads.
-  const fs::path inside = leak.path.lexically_normal().lexically_relative(source.lexically_normal());
-  if (!inside.empty() && *inside.begin() != "..") {
+  if (is_inside(leak.path, source)) {
     std::error_code error;
     return Error{ticked(name) + " is built from " + leak.path.string() +
                      ", which a link leads out of its folder, to " +
@@ -637,8 +636,7 @@ std::optional<std::string> outside_repository(const fs::path& project_root, std:
       break;
     }
   }
-  const fs::path inside = fs::path(pin.dir).lexically_relative(root);
-  if ((!inside.empty() && *inside.begin() != "..") || !fs::is_directory(pin.dir, error)) {
+  if (is_inside(pin.dir, root) || !fs::is_directory(pin.dir, error)) {
     return std::nullopt; // inside, or missing: the build stops on that with its own error
   }
   return ticked(name) + " is the folder " + pin.url +
@@ -694,8 +692,7 @@ Result<void> replace_header_links(std::string_view name, const fs::path& include
   std::error_code error;
   const fs::path root = fs::weakly_canonical(inside, error);
   const auto check = [&](const std::string& shown, const fs::path& real) -> Result<void> {
-    const fs::path within = real.lexically_relative(root);
-    if (within.empty() || *within.begin() == "..") {
+    if (!is_inside(real, root)) {
       return fail(ticked(name) + " installs " + shown + ", a link that leads out of its folder, to " +
                       real.string(),
                   "a library used as a dependency is built from its own folder alone: move what the "
@@ -3486,8 +3483,7 @@ std::vector<std::string> Engine::files_beside(const Build& build, const fs::path
   const fs::path folder = fs::weakly_canonical(build.source_dir, error);
   const fs::path copy = private_source_dir(build);
   const auto below = [](const fs::path& path, const fs::path& root) {
-    fs::path relative = path.lexically_relative(root);
-    return relative.empty() || *relative.begin() == ".." ? fs::path() : relative;
+    return path_inside(path, root).value_or(fs::path());
   };
   const Roots roots = leak_roots(build);
   for (fs::path& file :

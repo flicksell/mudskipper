@@ -15,6 +15,7 @@
 #include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/links.hpp"
+#include "util/signs.hpp"
 #include "util/text.hpp"
 
 namespace mud::deps {
@@ -758,11 +759,7 @@ Aim aim(BuildSystem system, const Profile& profile, const CompilerFlags& flags,
 }
 
 bool wants_to_run(std::string_view output) {
-  return std::ranges::any_of(
-      std::initializer_list<std::string_view>{
-          "cannot run test program while cross compiling", "cannot run C compiled programs",
-          "cannot run C++ compiled programs", "an not run test applications in this cross environment"},
-      [&](std::string_view words) { return output.find(words) != std::string_view::npos; });
+  return signs::says(output, signs::cannot_run_built);
 }
 
 std::string emulated_compiler(const std::string& command, const std::vector<std::string>& emulator) {
