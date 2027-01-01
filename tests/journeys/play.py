@@ -28,7 +28,8 @@ sys.path.insert(0, str(HERE))
 from person import SYSTEM, Person  # noqa: E402
 
 ALL = ["tool", "server", "client", "game", "panel", "library", "database", "numbers", "text", "pair", "plugin",
-       "existing", "overlay", "borrowed", "sdk", "publish", "deliver", "systems"]
+       "existing", "overlay", "borrowed", "sdk", "publish", "deliver", "systems",
+       "leaving"]
 
 
 def day(journey):
