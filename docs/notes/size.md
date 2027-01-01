@@ -225,7 +225,7 @@ By value. None was done here. Items 1, 2 and 7 touch what every branch touches: 
 
 **Item 1 is done for `ensure`.** It had 1,109 lines by then and has 60 now, which call 12 steps in order; the list is the comment above it. The longest step, `prepare_configure`, has 104 lines. What the steps share is the struct `Job`, and a second one, `Pass`, holds what belongs to one configure of the loop. For `build_package` and `regenerate`, the same way:
 
-- **Leave the blocks where they are.** The function comes first and its steps follow in their old order, so the diff is mostly inserted headers, and `git diff -w` shows the rest unchanged.
+- **Leave the blocks where they are.** The function comes first and its steps follow in their old order, so the diff can be read from top to bottom: with `git diff -w`, three quarters of the old lines are unchanged, and most others only got a prefix (`job.`, `pass.`).
 - **Give a loop a struct of its own,** made again in each round. What one round leaves (a lock, the output of a configure) then ends with it, as the variables in the loop did.
 - **A step says how it ended in what it returns:** nothing, "again" for what was `continue`, or a result for what ended the whole function early. Most steps of `ensure` can stop it; only four can finish it.
 - **Put the variables into the struct first.** Most of what looked shared was used by one step only and stayed there.
