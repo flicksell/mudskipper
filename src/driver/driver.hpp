@@ -40,6 +40,11 @@ struct BuildOptions {
   // programs, by their targets, for this machine, in .mud/host (toolchain.md, "Programs that run
   // on this machine"). `toolchain` is then empty.
   std::set<std::string> host_programs = {};
+  // From mud.pure.toml and build.pure.cmake, in .mud/pure, whatever CMake files there are (pure.md).
+  bool pure = false;
+  // Stop once the build is configured: nothing of the project is compiled, and nothing is said of
+  // what it uses.
+  bool configure_only = false;
   // The build is for `mud install`: a native project is configured with its install rules
   // (install.md).
   bool install = false;

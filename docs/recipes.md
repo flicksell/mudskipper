@@ -19,10 +19,10 @@ A recipe tells `mud` how to build a library that has no CMake build. [Use a libr
 | `include` | array of strings | `["include"]`, or `["."]` when there is no such folder | Folders with public headers |
 | `headers` | array of patterns | every header in `include` | Headers to install |
 | `defines` | array of strings | `[]` | Definitions, also for whoever uses the library |
-| `links` | array of strings | `[]` | Libraries of the system to link, such as `ws2_32`. On Linux, `m`, `pthread` and `dl` are always linked |
+| `links` | array of strings | `[]` | [Libraries of the system](cross-platform.md#libraries-of-the-system) to link, such as `ws2_32`. On Linux, `m`, `pthread` and `dl` are always linked |
 | `deps` | array of strings | `[]` | Other libraries it needs |
 
-A system can need more files, definitions or links. Put them into a table for that system:
+A system can need more files, definitions or links. Put them into a table for that system, `windows`, `macos`, `linux` or `unix`:
 
 ```toml
 [dependencies.netlib.sources]

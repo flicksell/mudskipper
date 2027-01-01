@@ -96,7 +96,9 @@ bool Gpu::upload(std::span<const std::byte> bytes) const {
   buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
   VmaAllocationCreateInfo memory_info{};
   memory_info.usage = VMA_MEMORY_USAGE_AUTO;
-  memory_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+  // Mapped for as long as it lives: vmaCopyMemoryToAllocation() otherwise unmaps memory before it flushes
+  // it, which Vulkan does not allow and which shows where memory is not coherent.
+  memory_info.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
   VkBuffer buffer = VK_NULL_HANDLE;
   VmaAllocation memory = VK_NULL_HANDLE;
   if (vmaCreateBuffer(allocator, &buffer_info, &memory_info, &buffer, &memory, nullptr) != VK_SUCCESS) return false;

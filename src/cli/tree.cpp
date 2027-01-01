@@ -54,8 +54,8 @@ struct Graph {
   std::map<std::string, std::string> elsewhere;
   // Libraries that mud does not build -> what the tree says of each: "from this machine".
   std::map<std::string, std::string> unbuilt;
-  // The dependencies with `profiles`, each with the Top::name it is one of -> those.
-  std::map<std::pair<std::string, std::string>, std::vector<std::string>> limited;
+  // The dependencies that not every build has, each with the Top::name it is one of.
+  std::map<std::pair<std::string, std::string>, Limits> limited;
   bool recorded = false;                         // a build recorded its entries
   std::string profile;                           // of that build
 };
@@ -105,8 +105,8 @@ void add_unbuilt(Graph& graph, const std::string& owner, const Manifest& manifes
     graph.unbuilt[library.name] = !systems.empty()      ? systems + " only"
                                   : library.path.empty() ? "from this machine"
                                                          : "prebuilt";
-    if (!library.profiles.empty()) {
-      graph.limited[{owner, library.name}] = library.profiles;
+    if (!library.only.empty()) {
+      graph.limited[{owner, library.name}] = library.only;
     }
   }
 }
@@ -114,8 +114,8 @@ void add_unbuilt(Graph& graph, const std::string& owner, const Manifest& manifes
 void limit(Graph& graph, const std::string& owner, const Manifest& manifest) {
   for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (const Dependency& dep : *deps) {
-      if (!dep.profiles.empty()) {
-        graph.limited[{owner, dep.name}] = dep.profiles;
+      if (!dep.only.empty()) {
+        graph.limited[{owner, dep.name}] = dep.only;
       }
     }
   }
@@ -132,8 +132,8 @@ Result<Graph> load_graph(const fs::path& root, bool has_manifest, const Workspac
       graph.labels[name] = titled(member.manifest);
       add_unbuilt(graph, name, member.manifest);
       limit(graph, name, member.manifest);
-      for (const auto& [used, profiles] : member.use_profiles) {
-        graph.limited[{name, used}] = profiles;
+      for (const auto& [used, only] : member.use_limits) {
+        graph.limited[{name, used}] = only;
       }
       if (members.empty() || std::ranges::find(members, name) != members.end()) {
         graph.tops.push_back(
@@ -251,24 +251,32 @@ bool built(const Graph& graph, const std::string& name) {
          graph.unbuilt.contains(name);
 }
 
-// Whether `name`, a dependency of `owner`, is not in the last build because of its `profiles`.
+// Whether `name`, a dependency of `owner`, is not in the last build because of its Limits.
 bool left_out(const Graph& graph, const std::string& owner, const std::string& name) {
   const auto limited = graph.limited.find({owner, name});
-  return graph.recorded && limited != graph.limited.end() &&
-         std::ranges::find(limited->second, graph.profile) == limited->second.end();
+  if (!graph.recorded || limited == graph.limited.end()) {
+    return false;
+  }
+  const std::vector<std::string>& profiles = limited->second.profiles;
+  return !has_system(limited->second) ||
+         (!profiles.empty() && std::ranges::find(profiles, graph.profile) == profiles.end());
 }
 
-// The label with the marks of cli.md: (override), (FetchContent), (<profile> only), (<systems>
-// only), (not built). `owner`: what it is a dependency of.
+// The label with the marks of cli.md: (override), (FetchContent), (<limits> only), (<systems> only),
+// (not built). `owner`: what it is a dependency of.
 std::string marked(const Graph& graph, const std::string& owner, const std::string& name) {
   std::string text = graph.labels.at(name);
   const auto limited = graph.limited.find({owner, name});
   const std::string only =
-      limited == graph.limited.end() ? "" : " (" + profiles_text(limited->second) + " only)";
+      limited == graph.limited.end() ? "" : " (" + only_mark(limited->second, true) + ")";
   if (graph.members.contains(name)) {
     return text + " (member)" + only;
   }
   text += only;
+  if (graph.unbuilt.contains(name) && limited != graph.limited.end() &&
+      !has_system(limited->second)) {
+    return text; // where it comes from is another system's
+  }
   if (const auto unbuilt = graph.unbuilt.find(name); unbuilt != graph.unbuilt.end()) {
     return text + " (" + unbuilt->second + ")";
   }
@@ -281,6 +289,9 @@ std::string marked(const Graph& graph, const std::string& owner, const std::stri
     text += " (FetchContent, not mud's copy)";
   } else if (graph.declared_all.contains(name)) {
     text += " (FetchContent)";
+  }
+  if (limited != graph.limited.end() && !has_system(limited->second)) {
+    return text; // said already
   }
   if (const auto systems = graph.elsewhere.find(name); systems != graph.elsewhere.end()) {
     text += " (" + systems->second + " only)";

@@ -26,7 +26,7 @@ You don't list your files anywhere. `mud` looks at the folders:
 
 Your programs and tests are linked with your library and with everything in `[dependencies]`. They can include headers from both `include/` and `src/`. Another project that uses your library sees only `include/`.
 
-C++ files end in `.cpp`, `.cc`, `.cxx` or `.c++`, and C files in `.c`.
+C++ files end in `.cpp`, `.cc`, `.cxx` or `.c++`, and C files in `.c`. Objective-C, assembly and Windows resource files [work too](manifest.md#source-files). Put them beside the others, and `mud` compiles them on the systems that use them.
 
 ## Several programs
 
@@ -73,6 +73,18 @@ defines = ["GAME_TRACE=1"]
 ```
 
 You get C++20 if you leave `cpp` out. The settings in `[build]` are for your own code, not for the libraries you use. The [`mud.toml` reference](manifest.md#build) lists the compiler flags behind them.
+
+For any other flag, use `flags`. Compilers have different ones, so say which system it is for:
+
+```toml
+[build.unix]
+flags = ["-fno-rtti"]
+
+[build.windows]
+flags = ["/GR-"]
+```
+
+`unix` is every system but Windows. [One project for Windows, macOS and Linux](cross-platform.md) shows what else can differ.
 
 ## Your own folder names
 

@@ -4,9 +4,80 @@ The same `mud.toml` works on all three systems. This page shows how to say what 
 
 To build for a system you are not on, such as Android, see [Build for another system](cross-compile.md).
 
+## Your own code
+
+Put what only one system needs into a table for that system:
+
+```toml
+[lib.windows]
+sources = ["src/*_win32.cpp"]
+links = ["ws2_32"]
+
+[lib.unix]
+sources = ["src/*_posix.cpp"]
+```
+
+There are four: `windows`, `macos`, `linux`, and `unix` for every system but Windows. A file that you name in one of them is left out on the others.
+
+A flag or a definition goes into `[build]`:
+
+```toml
+[build.windows]
+defines = ["NOMINMAX"]
+
+[build.unix]
+flags = ["-fno-rtti"]
+```
+
+`[[bin]]` and `[[test]]` have such tables too. The [`mud.toml` reference](manifest.md#for-one-system-only) says what each one takes. You need a `mud` newer than 0.1.1.
+
+Some files belong to one system by themselves. `mud` compiles `.mm` files only on a Mac, and `.rc` files only on Windows.
+
+## Libraries of the system
+
+`mud` never compiles the libraries that belong to the system, such as OpenGL, X11 or Apple's frameworks. Name them in `links`:
+
+```toml
+[build]
+links = ["Threads"]
+
+[build.windows]
+links = ["ws2_32"]
+
+[build.macos]
+links = ["-framework Cocoa", "-framework Metal"]
+```
+
+`Threads`, `OpenGL`, `OpenMP` and `X11` have a different name on each system. `mud` knows them all, so you write only this one.
+
+On Linux you may have to install packages for them. If one is missing, the error gives you the command, and the page of a library in the [index](../index/libraries/) lists what it needs.
+
+## A library on one system only
+
+```mud
+$ mud add backward-cpp --system linux
+...
+      Adding backward-cpp 1.6 to dependencies, on linux only
+```
+
+This writes:
+
+```toml
+[dependencies]
+backward-cpp = { version = "1.6", systems = ["linux"] }
+```
+
+On the other systems, `mud` leaves the library out:
+
+```
+    Skipping `backward-cpp`, which mud.toml has on linux only
+```
+
+Put the code that uses it inside `#ifdef __linux__`, or [ask whether its header is there](library-settings.md#only-in-dev-builds).
+
 ## Different library settings
 
-Give the library a table for `windows`, `macos` or `linux`:
+Give the library a table for `windows`, `macos`, `linux` or `unix`:
 
 ```toml
 [dependencies.fmt]
@@ -60,10 +131,6 @@ pthreads4w  not built here: the index builds it on windows only
 
 Put the code that uses such a library inside `#ifdef _WIN32` or the like. The [library index](../index/libraries/) shows which systems each library works on.
 
-## Your own code
-
-`warnings` and `defines` in [`[build]`](manifest.md#build) work with every compiler. For a flag that only one system needs, use [`build.cmake`](build-cmake.md).
-
 ## Programs that need no Visual C++ Redistributable
 
 On Windows, programs need Microsoft's C++ runtime, which not every machine has. To put it into your program instead:
@@ -74,9 +141,3 @@ msvc-runtime = "static"
 ```
 
 This also applies to your libraries. It can't be used together with a [shared library](dependencies.md#use-a-shared-library). In a [CMake project](adopting.md), your CMake files decide, and `mud` follows them.
-
-## Libraries of the system
-
-`mud` never compiles the libraries that belong to the system, such as OpenGL, X11 or Apple's frameworks. To link one, [give its name in `mud.toml`](from-machine.md#a-library-of-the-system).
-
-On Linux you may have to install packages for them. If one is missing, the error gives you the command, and the page of a library in the [index](../index/libraries/) lists what it needs.

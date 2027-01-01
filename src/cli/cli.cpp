@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,6 +20,7 @@
 #include "cli/commands.hpp"
 #include "deps/deps.hpp"
 #include "driver/driver.hpp"
+#include "driver/pure.hpp"
 #include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "index/index.hpp"
@@ -79,7 +81,7 @@ std::unexpected<Error> usage_error(std::string message, std::string help = {}) {
 // --- Arguments ----------------------------------------------------------------------------
 
 constexpr std::string_view commands[] = {"new",    "init",   "build",  "run",
-                                         "test",   "install", "clean", "add", "remove",
+                                         "test",   "install", "compare", "clean", "add", "remove",
                                          "update", "status", "tree",   "search", "info",
                                          "doctor", "completions", "index", "help"};
 
@@ -99,9 +101,10 @@ const std::vector<Flag>& flags() {
       {"-C", true, {}},
       {"--help", false, {}},
       {"--version", false, {}},
-      {"--release", false, {"build", "run", "test"}},
-      {"-j", true, {"build", "run", "test", "install"}},
-      {"--jobs", true, {"build", "run", "test", "install"}},
+      {"--release", false, {"build", "run", "test", "compare"}},
+      {"-j", true, {"build", "run", "test", "install", "compare"}},
+      {"--jobs", true, {"build", "run", "test", "install", "compare"}},
+      {"--pure", false, {"init", "build", "run", "test"}},
       {"--toolchain", true, {"build", "run", "test", "install"}},
       {"-p", true, {"build", "run", "test", "install", "add", "remove"}},
       {"--package", true, {"build", "run", "test", "install", "add", "remove"}},
@@ -116,6 +119,7 @@ const std::vector<Flag>& flags() {
       {"--why", true, {"tree"}},
       {"--dev", false, {"add"}},
       {"--profile", true, {"add", "install"}},
+      {"--system", true, {"add"}},
       {"--git", true, {"add"}},
       {"--tag", true, {"add"}},
       {"--branch", true, {"add"}},
@@ -145,11 +149,12 @@ struct Args {
   std::optional<std::string> name;
   bool no_agents = false;
   bool isolated = false;
+  bool pure = false;
   std::map<std::string, std::string> cmake_options; // -D, by name, without a `:<type>`
   bool all = false; // help --all
   std::optional<std::string> why; // tree --why
   bool dev = false;
-  std::vector<std::string> profiles; // --profile, as given
+  Limits only; // --profile and --system
   std::optional<std::string> git;
   std::optional<std::string> tag;
   std::optional<std::string> branch;
@@ -175,6 +180,29 @@ std::string meant_command(std::string_view name) {
     }
   }
   return did_you_mean(name, commands);
+}
+
+// Puts the values of `--<noun>` in the order of `known`, each once; an error for one it lacks.
+std::optional<Error> in_order(std::vector<std::string>& values,
+                              std::span<const std::string_view> known, const std::string& noun) {
+  std::string all;
+  for (const std::string_view each : known) {
+    all += (all.empty() ? "" : ", ") + std::string(each);
+  }
+  for (const std::string& value : values) {
+    if (std::ranges::find(known, value) == known.end()) {
+      return Error{"`--" + noun + "` names a " + noun + " that does not exist: " + ticked(value),
+                   "the " + noun + "s are: " + all, exit_usage};
+    }
+  }
+  std::vector<std::string> sorted;
+  for (const std::string_view each : known) {
+    if (std::ranges::find(values, each) != values.end()) {
+      sorted.emplace_back(each);
+    }
+  }
+  values = std::move(sorted);
+  return std::nullopt;
 }
 
 Result<Args> parse(int argc, char** argv) {
@@ -293,6 +321,8 @@ Result<Args> parse(int argc, char** argv) {
       args.name = value;
     } else if (name == "--no-agents") {
       args.no_agents = true;
+    } else if (name == "--pure") {
+      args.pure = true;
     } else if (name == "--isolated") {
       args.isolated = true;
     } else if (name == "-D") {
@@ -310,7 +340,9 @@ Result<Args> parse(int argc, char** argv) {
     } else if (name == "--dev") {
       args.dev = true;
     } else if (name == "--profile") {
-      args.profiles.push_back(value);
+      args.only.profiles.push_back(value);
+    } else if (name == "--system") {
+      args.only.systems.push_back(value);
     } else if (name == "--git") {
       args.git = value;
     } else if (name == "--tag") {
@@ -333,25 +365,21 @@ Result<Args> parse(int argc, char** argv) {
     }
   }
 
-  for (const std::string& profile : args.profiles) {
-    if (std::ranges::find(names::profiles, profile) == std::end(names::profiles)) {
-      std::string known;
-      for (const std::string_view each : names::profiles) {
-        known += (known.empty() ? "" : ", ") + std::string(each);
-      }
-      return usage_error("`--profile` names a profile that does not exist: " + ticked(profile),
-                         "the profiles are: " + known);
-    }
-  }
-  if (args.command == "install" && args.profiles.size() > 1) {
+  if (args.command == "install" && args.only.profiles.size() > 1) {
     return usage_error("`--profile` can be given once: an install is of one profile");
   }
-  if (std::ranges::all_of(names::profiles, [&](std::string_view profile) {
-        return std::ranges::find(args.profiles, profile) != args.profiles.end();
-      })) {
-    args.profiles.clear(); // every one, which is what no `profiles` says
-  } else if (args.profiles.size() > 1) {
-    args.profiles.resize(1); // the same one again
+  if (auto unknown = in_order(args.only.profiles, names::profiles, "profile")) {
+    return std::unexpected(std::move(*unknown));
+  }
+  if (auto unknown = in_order(args.only.systems, system_words, "system")) {
+    return std::unexpected(std::move(*unknown));
+  }
+  // Every one is what the entry says without the key.
+  if (args.only.profiles.size() == std::size(names::profiles)) {
+    args.only.profiles.clear();
+  }
+  if (has_system(args.only, "windows") && has_system(args.only, "unix")) {
+    args.only.systems.clear();
   }
   if (args.quiet && args.verbose) {
     return usage_error("`-q` and `-v` cannot be used together");
@@ -367,6 +395,9 @@ std::string usage(std::string_view command) {
                                   "      --toolchain <file>\n"
                                   "                     Build with this CMake toolchain file, for the\n"
                                   "                     system it names, in a folder of its own\n";
+  const std::string pure_flag = "      --pure         Build from " + std::string(names::pure_manifest) +
+                                ", which `" + tool + " init --pure`\n"
+                                "                     writes, and not from the project's CMake files\n";
   const std::string members_flag =
       "  -p, --package <m>  In a workspace: the member <m>; may be repeated\n";
   const std::string member_flag = "  -p, --package <m>  In a workspace: the member <m>\n";
@@ -380,46 +411,59 @@ std::string usage(std::string_view command) {
   }
   if (command == "init") {
     return "Usage: " + tool +
-           " init [--lib | --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]\n\n"
+           " init [--lib | --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]\n"
+           "       " + tool + " init --pure\n\n"
            "Creates " + manifest_name +
            ", a starter source file, .gitignore and AGENTS.md in the current folder.\n"
            "In a folder with a CMakeLists.txt, writes no starter files: it configures the project\n"
            "once and lists in " + manifest_name + " what the project finds on this machine. Those come\n"
            "from the machine; everything else is isolated from it.\n"
-           "Files that already exist are left alone.\n\n"
+           "Files that already exist are left alone.\n"
+           "With --pure, writes what the project's CMake files build as " + std::string(names::pure_manifest) + ",\n"
+           "and what that has no key for as " + std::string(names::pure_script) + ". It changes no other file.\n\n"
            "Options:\n"
            "      --lib          Create a library with a test instead of an application\n"
            "      --isolated     With a CMakeLists.txt: list nothing, so that nothing of this\n"
            "                     machine is used\n"
+           "      --pure         With a CMakeLists.txt: a first version of a build without it\n"
            "  -D <name>=<value>  With a CMakeLists.txt: an option of the project's CMake, as cmake\n"
            "                     takes it, kept in " + manifest_name + "; may be repeated\n"
            "      --name <name>  The package name. Default: project() name or folder name\n"
            "      --no-agents    Do not write AGENTS.md\n";
   }
   if (command == "build") {
-    return "Usage: " + tool + " build [-p <member>]... [--release] [-j <n>] [--toolchain <file>]\n\n"
+    return "Usage: " + tool + " build [-p <member>]... [--release] [-j <n>] [--toolchain <file>] [--pure]\n\n"
            "Builds every target of the project. A CMake project with no " + manifest_name + " is built as\n"
            "CMake builds it on this machine, and what it takes from the machine is said.\n"
            "In a workspace: every member at its root, and in a member's folder that member and\n"
            "what it needs.\n\n"
-           "Options:\n" + build_flags + members_flag;
+           "Options:\n" + build_flags + pure_flag + members_flag;
   }
   if (command == "run") {
     return "Usage: " + tool +
            " run [-p <member>] [--bin <name>] [--release] [-j <n>] [--toolchain <file>]\n"
-           "           [-- <args>...]\n\n"
+           "           [--pure] [-- <args>...]\n\n"
            "Builds, then runs an executable in the current folder. What follows `--` is\n"
            "passed to the program, and " + tool + " exits with the program's exit code.\n\n"
            "Options:\n"
            "      --bin <name>   The executable to run, when the project has several\n" +
-           build_flags + member_flag;
+           build_flags + pure_flag + member_flag;
+  }
+  if (command == "compare") {
+    return "Usage: " + tool + " compare [--release] [-j <n>]\n\n"
+           "For a CMake project with a " + std::string(names::pure_manifest) + ", which `" + tool + " init --pure` writes: lists\n"
+           "what differs between the build from that file and the one from the CMake files, a\n"
+           "line for each. Compiles nothing of the project. Exits with 1 when they differ.\n\n"
+           "Options:\n"
+           "      --release      Compare the release builds\n"
+           "  -j, --jobs <n>     Parallel build jobs for libraries, 1 or more\n";
   }
   if (command == "test") {
     return "Usage: " + tool + " test [<name>...] [-p <member>]... [--release] [-j <n>]\n"
-           "           [--toolchain <file>]\n\n"
+           "           [--toolchain <file>] [--pure]\n\n"
            "Builds, then runs the tests: all of them, or only the ones named.\n"
            "In a workspace: every member's at its root, and in a member's folder its own.\n\n"
-           "Options:\n" + build_flags + members_flag;
+           "Options:\n" + build_flags + pure_flag + members_flag;
   }
   if (command == "install") {
     return "Usage: " + tool +
@@ -445,7 +489,7 @@ std::string usage(std::string_view command) {
            "/ and compile_commands.json from the project, or from the workspace it is in.\n";
   }
   if (command == "add") {
-    return "Usage: " + tool + " add <name>[@<version>]... [--dev] [--profile <name>]\n"
+    return "Usage: " + tool + " add <name>[@<version>]... [--dev] [--profile <name>] [--system <name>]\n"
            "       " + tool +
            " add <name> --git <url> [--tag <tag> | --branch <branch> | --rev <commit>] [--dev]\n"
            "       " + tool + " add <name> --url <url> [--sha256 <hash>] [--dev]\n"
@@ -459,6 +503,8 @@ std::string usage(std::string_view command) {
            "Options:\n"
            "      --dev              Add to [dev-dependencies]\n"
            "      --profile <name>   Only in builds of this profile: dev, or release\n"
+           "      --system <name>    Only on this system: windows, macos, linux, or unix for all but\n"
+           "                         Windows. May be given more than once\n"
            "      --git <url>        Git repository source\n"
            "      --tag <tag>        Git tag to resolve (with --git)\n"
            "      --branch <branch>  Git branch to resolve (with --git)\n"
@@ -546,6 +592,7 @@ std::string usage(std::string_view command) {
          "  run                 Build, then run an executable\n"
          "  test                Build, then run the tests\n"
          "  install             Build, then put the result into a folder or a system\n"
+         "  compare             Say how a build without CMake files would differ\n"
          "  clean               Delete what " + tool + " generated\n"
          "  add <name>...       Add dependencies to " + manifest_name + " and " + lockfile_name + "\n"
          "  remove <name>...    Remove dependencies from " + manifest_name + " and " + lockfile_name + "\n"
@@ -731,6 +778,63 @@ std::string wrapped_manifest_text(std::string_view name,
             (value == "ON" ? "true" : value == "OFF" ? "false" : adopt::toml_string(value));
   }
   return list.empty() ? text : text + "options = { " + list + " }\n";
+}
+
+// "3 tests", "1 test"; empty for none.
+std::string counted(std::size_t count, const std::string& what) {
+  if (count == 0) return {};
+  const bool y = what.ends_with('y');
+  return std::to_string(count) + " " + (count == 1 ? what : y ? what.substr(0, what.size() - 1) + "ies" : what + "s");
+}
+
+// `mud init --pure` (pure.md).
+Result<int> init_pure(const fs::path& folder) {
+  const WrappedName name = wrapped_init_name(folder, std::nullopt);
+  const auto files = draft_pure(folder, name.name);
+  if (!files) {
+    return std::unexpected(files.error());
+  }
+  std::string parts = files->library ? "a library" : "";
+  for (const std::string& part : {counted(files->programs, "program"), counted(files->tests, "test"),
+                                  counted(files->dependencies, "more dependency")}) {
+    parts += part.empty() ? "" : (parts.empty() ? "" : ", ") + part;
+  }
+  status("Creating", std::string(names::pure_manifest) + ": " + parts);
+  if (!files->script.empty()) {
+    status("Creating", std::string(names::pure_script) + ": what " + std::string(names::pure_manifest) +
+                           " has no key for");
+  }
+  // What would stop the build from it: a first version may need a hand.
+  if (const auto package = load_pure_package(folder); !package) {
+    warning(package.error().message + (package.error().help.empty() ? "" : ": " + package.error().help));
+  }
+  status("Note", "your CMake files still build as before; " + ticked(tool + " compare") +
+                     " says what is different");
+  return 0;
+}
+
+// `mud compare` (pure.md).
+Result<int> compare_command(const fs::path& root, ProfileName profile, std::optional<int> jobs) {
+  const auto result = compare_pure(root, profile, jobs);
+  if (!result) {
+    return std::unexpected(result.error());
+  }
+  const std::string where = "in the " + std::string(to_string(profile)) + " build on " + std::string(target_system());
+  if (result->differences.empty()) {
+    std::string parts;
+    for (const std::string& part : {counted(result->programs, "program"), counted(result->sources, "source file"),
+                                    counted(result->tests, "test")}) {
+      parts += part.empty() ? "" : (parts.empty() ? ": " : ", ") + part;
+    }
+    print("No difference " + where + parts + "\n");
+    return 0;
+  }
+  std::string text;
+  for (const std::string& line : result->differences) {
+    text += line + "\n";
+  }
+  print(text + counted(result->differences.size(), "difference") + " " + where + "\n");
+  return 1;
 }
 
 // What to do when one of `names` is no library of the index but a member of a workspace above
@@ -1083,6 +1187,12 @@ Result<int> execute(const Args& args) {
     }
     return create(cwd / name, name, args.lib, write_agents(args));
   }
+  if (command == "init" && args.pure) {
+    if (args.lib || args.isolated || args.name || !args.cmake_options.empty()) {
+      return usage_error("`--pure` takes no other option of " + ticked(tool + " init"));
+    }
+    return init_pure(cwd);
+  }
   if (command == "init") {
     std::error_code cmake_error;
     if (fs::is_regular_file(cwd / "CMakeLists.txt", cmake_error)) {
@@ -1226,6 +1336,7 @@ Result<int> execute(const Args& args) {
   // "Choosing the mode"). `remove` and `update` still need a manifest.
   const bool accepts_cmake = command == "build" || command == "run" || command == "test" ||
                              command == "install" || command == "clean" || command == "add" || command == "tree" ||
+                             command == "compare" ||
                              command == "status";
   if (!root && accepts_cmake) {
     std::error_code fs_error;
@@ -1318,7 +1429,7 @@ Result<int> execute(const Args& args) {
       entry.name = name;
       entry.dev = args.dev;
       entry.from_machine = args.from_machine;
-      entry.profiles = args.profiles;
+      entry.only = args.only;
       if (args.git) {
         entry.git = *args.git;
         if (args.tag) {
@@ -1364,7 +1475,7 @@ Result<int> execute(const Args& args) {
         AddEntry entry;
         entry.name = other.package;
         entry.dev = args.dev;
-        entry.profiles = args.profiles;
+        entry.only = args.only;
         entry.with = other.with;
         why[other.package] = other.why;
         request.entries.push_back(std::move(entry));
@@ -1385,9 +1496,7 @@ Result<int> execute(const Args& args) {
     for (const Added& one : added->entries) {
       const auto reason = why.find(one.name);
       status("Adding", one.label + (one.from_machine ? " from this machine" : "") + " to " + one.table +
-                           (args.profiles.empty()
-                                ? ""
-                                : ", in the " + profiles_text(args.profiles) + " profile only") +
+                           (args.only.empty() ? "" : ", " + only_text(args.only)) +
                            (one.in_place_of.empty() ? "" : ", in place of " + one.in_place_of) +
                            (reason == why.end() ? "" : ": " + reason->second));
       if (!one.buildable.empty()) {
@@ -1417,10 +1526,11 @@ Result<int> execute(const Args& args) {
         warning(ticked(one.name) + " is for tests only: to use it elsewhere, move its entry in " +
                 manifest_name + " from [dev-dependencies] to [dependencies]");
       }
-      if (!one.profiles.empty() && args.profiles.empty()) {
-        warning(ticked(one.name) + " is in the " + profiles_text(one.profiles) +
-                " profile only: to have it in every build, remove `profiles` from its entry in " +
-                manifest_name);
+      if (!one.only.empty() && args.only.empty()) {
+        const bool both = !one.only.profiles.empty() && !one.only.systems.empty();
+        warning(ticked(one.name) + " is " + only_text(one.only) + ": to have it in every build, remove " +
+                (both ? "`profiles` and `systems`" : one.only.systems.empty() ? "`profiles`" : "`systems`") +
+                " from its entry in " + manifest_name);
       }
     }
     return 0;
@@ -1482,8 +1592,22 @@ Result<int> execute(const Args& args) {
     return 0;
   }
 
+  if (args.pure || command == "compare") {
+    const std::string subject = command == "compare" ? ticked(tool + " compare") : "`--pure`";
+    if (workspace != nullptr) {
+      return usage_error(subject + " does not work in a workspace");
+    }
+    if (args.toolchain) {
+      return usage_error(subject + " does not work with `--toolchain`");
+    }
+  }
+  if (command == "compare") {
+    return compare_command(*root, args.release ? ProfileName::release : ProfileName::dev, args.jobs);
+  }
+
   BuildOptions options;
   options.project_root = *root;
+  options.pure = args.pure;
   options.profile = args.release ? ProfileName::release : ProfileName::dev;
   options.jobs = args.jobs;
   options.members = scope.members;
@@ -1500,7 +1624,7 @@ Result<int> execute(const Args& args) {
   }
   if (command == "install") {
     options.install = true;
-    options.profile = args.profiles == std::vector<std::string>{"dev"} ? ProfileName::dev
+    options.profile = args.only.profiles == std::vector<std::string>{"dev"} ? ProfileName::dev
                                                                        : ProfileName::release;
     fs::path prefix = (cwd / args.prefix).lexically_normal();
     if (!prefix.has_filename() && prefix.has_relative_path()) {

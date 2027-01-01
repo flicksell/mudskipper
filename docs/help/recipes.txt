@@ -37,7 +37,7 @@ library (files = [] for header-only); [sources.libraries.<Name>] adds more:
   links = ["ws2_32"]            system libraries; m, pthread, dl are not needed
   deps = ["imgui"]              packages built first and linked publicly
 
-Its linux, macos and windows subtables add files, defines and links there.
+Its windows, macos, linux and unix subtables add files, defines and links there.
 
 "autotools" and "meson" are the usual commands for a configure script or a
 Meson build. The commands table is optional, for what differs (args, tools,

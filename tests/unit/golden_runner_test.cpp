@@ -81,7 +81,8 @@ TEST_CASE("golden: every case under tests/golden") {
     }
 
     REQUIRE_MESSAGE(package.has_value(), (package ? "" : package.error().message));
-    const auto compare = [&](const fs::path& into, const mud::Generated& generated) {
+    const auto compare = [&](const fs::path& into, mud::Generated generated) {
+      generated.files.erase(std::string(mud::sources_file)); // the text of src/gen/mud-sources.cmake
       for (const auto& [name, content] : generated.files) {
         CAPTURE(name);
         if (update) {

@@ -460,6 +460,35 @@ class ForOthers(InstallCase):
 
 
 class OtherRules(InstallCase):
+    def test_links_and_the_tables_for_one_system_reach_the_users(self):
+        """Of [build], which are private, and of [lib]; and a source that one system has."""
+        part = ("#ifdef __APPLE__\n#include <CoreFoundation/CoreFoundation.h>\n"
+                "int part() { return (int)CFStringGetLength(CFSTR(\"\")); }\n#elif defined(_WIN32)\n"
+                "#include <winsock2.h>\nint part() { return (int)htonl(0); }\n"
+                "#else\nint part() { return 0; }\n#endif\n")
+        project = self.make_project("greet", {**GREET, "mud.toml": GREET["mud.toml"] + """links = ["Threads"]
+
+[build.windows]
+links = ["ws2_32"]
+
+[build.macos]
+links = ["-framework CoreFoundation"]
+""", "src/part.cpp": part, "src/twice.m": "int twice(int n) { return n * 2; }\n",
+            "src/greet.cpp": "#include <greet/greet.hpp>\n#include <thread>\nint part();\nint greet_answer() {\n"
+                             "  int got = 0;\n  std::thread([&] { got = 42 + part(); }).join();\n  return got;\n}\n"})
+        self.install(project)
+        config = (self.out / "lib/cmake/greet/greetConfig.cmake").read_text()
+        self.assertEqual(config.count("find_dependency(Threads)"), 1, msg=config)
+        libs = re.search(r"^Libs: (.*)$", (self.out / "lib/pkgconfig/greet.pc").read_text(), re.M)[1]
+        self.assertIn("-pthread", libs)
+        if WINDOWS:
+            self.assertIn("-lws2_32", libs)
+        elif sys.platform == "darwin":
+            self.assertIn("-Wl,-framework,CoreFoundation", libs)
+        self.away(project, self.home)
+        built = self.cmake("app", self.consumer(), f"-DCMAKE_PREFIX_PATH={self.out.as_posix()}")
+        self.assertEqual(self.start(built / ("app" + EXE)), "good day 42\n")
+
     def test_rules_of_build_cmake(self):
         """They come after mud's own, a helper library joins the export, and Threads is looked up."""
         files = dict(GREET)

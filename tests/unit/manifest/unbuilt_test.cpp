@@ -124,17 +124,17 @@ TEST_CASE("manifest unbuilt: what is wrong is an error that names the line") {
 TEST_CASE("manifest unbuilt: profiles") {
   mud::Manifest manifest =
       parse_ok(with_dep("pix = { path = \"pix\", libs = [\"p.a\"], profiles = [\"dev\"] }"));
-  CHECK(manifest.unbuilt[0].profiles == Strings{"dev"});
-  mud::choose_profile(manifest, "dev");
+  CHECK(manifest.unbuilt[0].only.profiles == Strings{"dev"});
+  mud::choose_build(manifest, "dev");
   CHECK(manifest.by_profile);
   CHECK(manifest.unbuilt[0].used_here());
-  mud::choose_profile(manifest, "release");
+  mud::choose_build(manifest, "release");
   CHECK_FALSE(manifest.unbuilt[0].used_here());
   CHECK(has(message(with_dep("a = { from-machine = true, linux = { profiles = [\"dev\"] } }")),
             "cannot be set for one system"));
   mud::Unbuilt library;
   library.name = "a";
-  library.profiles = {"dev"};
+  library.only.profiles = {"dev"};
   const auto with = mud::with_machine_library(package, library);
   REQUIRE(with.has_value());
   CHECK(has(*with, "a = { from-machine = true, profiles = [\"dev\"] }\n"));

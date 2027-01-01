@@ -4,11 +4,11 @@
 
 ## Your project
 
-- **C++20 modules** don't work in a project with a `mud.toml`.
+- **C++20 modules** aren't picked up in a project with a `mud.toml`. With some compilers you can [add them yourself](build-cmake.md#use-a-c20-module).
 - **Packages and installers.** [`mud install`](ship.md) fills a folder, but `mud` doesn't make an archive, a `.deb`, a Mac app or an installer from it, and signs nothing. There is no command to uninstall: delete the folder, or the files listed in `.mud/build/release/install_manifest.txt`.
 - **`mud install` leaves some files to you:** the licences of the libraries inside your program, and files that a shared library loads by itself, such as Qt's plug-ins. Libraries go into `lib`, never `lib64`.
 - **Your folder names can be inside what you install:** where your code uses `__FILE__`, in debug builds, and in static libraries made by Visual C++.
-- **Dev and release are the only two builds.** You can't define more. A sanitizer or another special flag goes into [`build.cmake`](build-cmake.md), and is for your code only, not for your libraries.
+- **Dev and release are the only two builds.** You can't define more. A sanitizer goes into [`build.cmake`](build-cmake.md). Like your `flags`, it is for your code only, not for your libraries.
 - **No Visual Studio solution or Xcode project.** `mud` builds with Ninja. See [Set up your editor](editors.md) for what works.
 - **CMake presets** are not used.
 - **A CMake project can't be a member of a [workspace](workspaces.md).**

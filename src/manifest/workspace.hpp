@@ -23,8 +23,8 @@ struct Member {
   // The members it names in [dependencies], and in [dev-dependencies]. Sorted.
   std::vector<std::string> uses;
   std::vector<std::string> dev_uses;
-  // Dependency::profiles of those of them that have any.
-  std::map<std::string, std::vector<std::string>> use_profiles = {};
+  // Dependency::only of those of them that not every build has.
+  std::map<std::string, Limits> use_limits = {};
 };
 
 struct Workspace {
@@ -70,7 +70,7 @@ struct EditedManifest {
 };
 
 // Reads the manifests of the workspace at `root` and checks what they say together. Errors carry
-// exit_usage. With `profile`, as choose_profile leaves each for a build of it: a member used in
+// exit_usage. With `profile`, as choose_build leaves each for a build of it: a member used in
 // another profile only is in no list then.
 Result<Workspace> load_workspace(const std::filesystem::path& root,
                                  const std::optional<EditedManifest>& edited = {},

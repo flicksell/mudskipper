@@ -109,6 +109,8 @@ Your tests are part of a release build, too, so the same goes for them.
 
 If another library needs it too, it is in your release build all the same.
 
+You can also have a library [on one system only](cross-platform.md#a-library-on-one-system-only).
+
 ## Debug a library
 
 Libraries are optimised, also in dev builds, and your debugger steps over their code. To step into it:

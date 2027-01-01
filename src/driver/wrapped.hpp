@@ -126,6 +126,8 @@ std::filesystem::path query_file(const std::filesystem::path& build_dir);
 
 // Whether the build directory holds a codemodel reply for that query.
 bool has_reply(const std::filesystem::path& build_dir);
+// The file with that reply; empty when there is none. The file of each target is beside it.
+std::filesystem::path codemodel_file(const std::filesystem::path& build_dir);
 
 struct Executable {
   std::string name;            // the target name
@@ -154,11 +156,11 @@ Result<std::vector<Test>> parse_tests(std::string_view ctest_json);
 // Explains a failed configure of a wrapped project from the hook's request log, when a required
 // lookup caused it. Returns nothing when no required lookup failed, so the caller can show
 // CMake's own output. `os` and `os_release` choose the install hints. `left_out`: the dependencies
-// the profile does not have (manifest.md, "Dependencies of some profiles"), with the ones that do.
+// the build does not have by their Limits.
 std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                                 const std::vector<Request>& requests,
                                                 const NameMap& map, Os os,
                                                 std::string_view os_release = {},
-                                                const std::map<std::string, std::string>& left_out = {});
+                                                const std::map<std::string, Limits>& left_out = {});
 
 } // namespace mud::wrapped

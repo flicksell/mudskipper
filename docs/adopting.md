@@ -124,11 +124,13 @@ If a few libraries have to stay on the machine, name them: `from-machine = ["Ope
 
 ## Drop the CMake files
 
-There is no need to, and no deadline. If you'd rather have one short file:
+There is no need to, and no deadline. If you'd rather have one short file, `mud` writes the first version for you:
 
-1. Delete the `[cmake]` table from `mud.toml`, and your `CMakeLists.txt`.
-2. If your files aren't in [the folders `mud` looks in](new-project.md#where-files-go), [list them](new-project.md#your-own-folder-names) in `mud.toml`.
-3. Put what is left of your CMake code into a [`build.cmake`](build-cmake.md).
+```sh
+mud init --pure
+```
+
+Your CMake files still work, and `mud compare` shows you what is different. [Drop your CMake files, if you ever want to](drop-cmake.md) goes through it.
 
 ## Something doesn't work
 

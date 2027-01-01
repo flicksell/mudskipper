@@ -179,6 +179,29 @@ TEST_CASE("backends: the CMakeLists.txt written for a sources recipe") {
   CHECK(header_only.find("config-version") == std::string::npos);
 }
 
+TEST_CASE("backends: links of a sources recipe name frameworks and packages of the platform") {
+  mud::deps::SourcesLayout layout;
+  layout.name = "viewer";
+  layout.version = "1.0";
+  layout.root = "/src/viewer";
+  layout.files = {"viewer.c"};
+  layout.links = {"z", "OpenGL", "-framework Cocoa", "Threads"};
+  mud::deps::SourcesLayout extra;
+  extra.name = "extra";
+  extra.files = {"extra.c"};
+  extra.links = {"X11"};
+  layout.libraries.push_back(extra);
+  const std::string text = mud::deps::sources_cmakelists(layout);
+  CAPTURE(text);
+  CHECK(text.find("set(MUD_SOURCE_ROOT \"/src/viewer\")\nfind_package(OpenGL REQUIRED)\n"
+                  "find_package(Threads REQUIRED)\nfind_package(X11 REQUIRED)\n") !=
+        std::string::npos);
+  CHECK(text.find("target_link_libraries(viewer PUBLIC z OpenGL::GL \"-framework Cocoa\" "
+                  "Threads::Threads)\n") != std::string::npos);
+  CHECK(text.find("find_dependency(OpenGL)\\nfind_dependency(Threads)\\n") != std::string::npos);
+  CHECK(text.find("Libs.private: -lz -lGL -Wl,-framework,Cocoa -pthread\\n") != std::string::npos);
+}
+
 TEST_CASE("backends: a sources recipe with deps looks them up and links their targets") {
   mud::deps::SourcesLayout layout;
   layout.name = "implot";

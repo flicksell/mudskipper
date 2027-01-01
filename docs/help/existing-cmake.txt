@@ -41,6 +41,13 @@ Or keep the rest of the machine out from the start:
   [dependencies]
   fmt = "12"
 
+Nobody has to drop their CMake files. To do so all the same:
+
+  mud init --pure       writes mud.pure.toml and build.pure.cmake beside them
+  mud build --pure      builds from those (run and test take --pure too)
+  mud compare           lists what differs; when nothing does, rename the two to
+                        mud.toml and build.cmake, and delete the CMake files
+
 The project's find_package() and FetchContent_MakeAvailable() calls for added
 libraries are answered from mud's store without editing CMakeLists.txt. Missing
 old Find-module variables (CURL_INCLUDE_DIRS, ZLIB_LIBRARIES) are filled from

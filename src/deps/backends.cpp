@@ -14,6 +14,7 @@
 #include "util/cmake_text.hpp"
 #include "util/distribution.hpp"
 #include "util/fs.hpp"
+#include "util/links.hpp"
 #include "util/text.hpp"
 
 namespace mud::deps {
@@ -267,10 +268,7 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
     if (!main.empty()) {
       text += " " + std::string(main);
     }
-    for (const std::string& link : layout.links) {
-      text += " " + link;
-    }
-    text += ")\n";
+    text += link_items(layout.links, true, true) + ")\n";
   }
   text += "\ninstall(TARGETS " + name +
           " EXPORT mud-targets ARCHIVE DESTINATION lib LIBRARY DESTINATION lib RUNTIME "
@@ -303,11 +301,7 @@ std::string library_cmake(const SourcesLayout& layout, std::string_view main,
     pc += "Libs: -L${libdir} -l" + name + "\n";
   }
   if (!layout.links.empty()) {
-    pc += "Libs.private:";
-    for (const std::string& link : layout.links) {
-      pc += " -l" + link;
-    }
-    pc += "\n";
+    pc += "Libs.private:" + link_pc_words(layout.links) + "\n";
   }
   text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name +
           ".pc\" \"prefix=${CMAKE_INSTALL_PREFIX}\\n" + cmake_escaped(pc) + "\")\n";
@@ -420,6 +414,12 @@ std::string sources_cmakelists(const SourcesLayout& layout) {
   for (const LinkPlan::Find& find : layout.finds) {
     text += "find_package(" + lookup_args(find) + " REQUIRED)\n";
   }
+  // What `links` names of the platform's packages.
+  std::vector<std::string> links = layout.links;
+  for (const SourcesLayout& library : layout.libraries) {
+    links.insert(links.end(), library.links.begin(), library.links.end());
+  }
+  text += link_lookups(links, "find_package");
   // An entry of several libraries says how they depend on each other in .pc files as well
   // (backends.md, "More libraries").
   const std::string version =
@@ -440,12 +440,14 @@ std::string sources_cmakelists(const SourcesLayout& layout) {
           " FILE " + name + "-targets.cmake)\n";
   // The config file looks `deps` up before it names their targets.
   std::string config;
-  if (!layout.finds.empty()) {
+  const std::string platform = link_lookups(links, "find_dependency");
+  if (!layout.finds.empty() || !platform.empty()) {
     config += "include(CMakeFindDependencyMacro)\n";
   }
   for (const LinkPlan::Find& find : layout.finds) {
     config += "find_dependency(" + lookup_args(find) + ")\n";
   }
+  config += platform;
   config += "include(\"${CMAKE_CURRENT_LIST_DIR}/" + name + "-targets.cmake\")\n";
   text += "file(WRITE \"${CMAKE_CURRENT_BINARY_DIR}/" + name + "-config.cmake\"\n  " +
           cmake_quoted(config) + ")\n";

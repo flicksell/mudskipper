@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "model/source_kind.hpp"
 #include "util/glob.hpp"
 #include "util/names.hpp"
 
@@ -46,16 +47,18 @@ std::string_view stem(std::string_view path) {
   return name.substr(0, name.rfind('.'));
 }
 
-bool is_source(std::string_view path) {
-  const std::string_view name = file_name(path);
-  const std::size_t dot = name.rfind('.');
-  if (dot == std::string_view::npos) return false;
-  const std::string_view extension = name.substr(dot + 1);
-  for (std::string_view known : {"cpp", "cc", "cxx", "c++", "c"}) {
-    if (extension == known) return true;
+bool is_source(std::string_view path) { return source_kind(path) != SourceKind::none; }
+
+// The files of a project, sorted, and those that a build for the system passes over: they mean
+// nothing to its compilers, or a table for another system names them.
+struct Files {
+  const std::vector<std::string>& all;
+  std::set<std::string> passed_over;
+
+  bool is_compiled(const std::string& file) const {
+    return is_source(file) && !passed_over.contains(file);
   }
-  return false;
-}
+};
 
 bool is_hidden(std::string_view path) {
   const auto parts = segments(path);
@@ -104,7 +107,9 @@ std::string lowered(std::string text) {
   return text;
 }
 
-constexpr std::string_view source_extensions = "source files end in .cpp, .cc, .cxx, .c++ or .c";
+constexpr std::string_view source_extensions =
+    "source files end in .cpp, .cc, .cxx, .c++ or .c, those of some systems in .m, .mm, .S, .asm, .rc "
+    "or .manifest";
 
 // What `glob`, which matches no source file, may have been meant to be. Empty: nothing is near.
 std::string near_miss(const std::string& glob, const std::vector<std::string>& files) {
@@ -124,9 +129,9 @@ std::string near_miss(const std::string& glob, const std::vector<std::string>& f
   return {};
 }
 
-// The source files that match at least one of the globs that mud.toml gives as the `sources` of
-// `owner`, each once. A glob that matches none is an error: what it was meant to add, or to leave
-// out, would be missing without a word.
+// The source files, those of other systems too, that match at least one of the globs that mud.toml
+// gives as the `sources` of `owner`, each once. A glob that matches none is an error: what it was
+// meant to add, or to leave out, would be missing without a word.
 Result<std::vector<std::string>> sources_of(const std::string& owner,
                                             const std::vector<std::string>& globs,
                                             const std::vector<std::string>& files) {
@@ -169,11 +174,10 @@ constexpr Kind executable_kind{TargetKind::executable, "executable", "[[bin]]", 
 constexpr Kind test_kind{TargetKind::test, "test", "[[test]]", "test_"};
 
 // The executables or tests found on disk, as if each had been written as a table.
-std::vector<ExeSpec> discover(const Kind& kind, const Manifest& manifest,
-                              const std::vector<std::string>& files) {
+std::vector<ExeSpec> discover(const Kind& kind, const Manifest& manifest, const Files& files) {
   std::vector<ExeSpec> found;
-  for (const std::string& file : files) {
-    if (!is_source(file)) continue;
+  for (const std::string& file : files.all) {
+    if (!files.is_compiled(file) || !can_be_program(source_kind(file))) continue;
     const std::string_view dir = directory(file);
     if (kind.kind == TargetKind::test) {
       if (dir == "tests") found.push_back({std::string(stem(file)), file, {}});
@@ -201,9 +205,56 @@ bool valid_target_name(std::string_view name) {
   return !name.empty() && std::all_of(name.begin(), name.end(), allowed);
 }
 
-// `files` is sorted. The result is sorted by name.
+// What the tables for one system name (manifest.md, "Tables for one system"), and what is passed
+// over: files named for other systems only, and kinds of source that `system` has no compiler for.
+Result<Files> files_of(const Manifest& manifest, const std::vector<std::string>& all,
+                       std::string_view system) {
+  Files files{all, {}};
+  std::set<std::string> here;
+  const auto add = [&](const std::string& table,
+                       const std::vector<SystemSources>& tables) -> Result<void> {
+    for (const SystemSources& each : tables) {
+      auto found = sources_of("[" + table + "." + each.system + "]", each.sources, all);
+      if (!found) return std::unexpected(found.error());
+      (means_system(each.system, system) ? here : files.passed_over)
+          .insert(found->begin(), found->end());
+    }
+    return {};
+  };
+  if (manifest.lib) {
+    if (auto added = add("lib", manifest.lib->system_sources); !added) {
+      return std::unexpected(added.error());
+    }
+  }
+  for (const auto& [table, specs] :
+       {std::pair{"bin", &manifest.bins}, std::pair{"test", &manifest.tests}}) {
+    for (const ExeSpec& spec : *specs) {
+      if (auto added = add(table, spec.system_sources); !added) {
+        return std::unexpected(added.error());
+      }
+    }
+  }
+  std::erase_if(files.passed_over, [&](const std::string& file) { return here.contains(file); });
+  for (const std::string& file : all) {
+    if (is_source(file) && !compiled_on(source_kind(file), system)) files.passed_over.insert(file);
+  }
+  return files;
+}
+
+// `globs` with those of the tables for `system`.
+std::vector<std::string> globs_on(std::string_view system, std::vector<std::string> globs,
+                                  const std::vector<SystemSources>& tables) {
+  for (const SystemSources& each : tables) {
+    if (means_system(each.system, system)) {
+      globs.insert(globs.end(), each.sources.begin(), each.sources.end());
+    }
+  }
+  return globs;
+}
+
+// The result is sorted by name.
 Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpec> specs,
-                                            const std::vector<std::string>& files) {
+                                            const Files& files, std::string_view system) {
   const std::string noun(kind.noun);
   const std::string table(kind.table);
   std::stable_sort(specs.begin(), specs.end(),
@@ -217,14 +268,22 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
                       noun + " a name in a " + table + " table",
                   exit_usage);
     }
-    if (!std::binary_search(files.begin(), files.end(), spec.main)) {
+    if (!std::binary_search(files.all.begin(), files.all.end(), spec.main)) {
       return fail("`main` of " + noun + " `" + spec.name + "` does not exist: `" + spec.main + "`",
                   "check the " + table + " table in " + std::string(names::manifest), exit_usage);
     }
-    if (!is_source(spec.main)) {
+    const SourceKind main_kind = source_kind(spec.main);
+    if (!can_be_program(main_kind)) {
       return fail("`main` of " + noun + " `" + spec.name + "` is not a C or C++ source file: `" +
                       spec.main + "`",
                   std::string(source_extensions), exit_usage);
+    }
+    if (!compiled_on(main_kind, system)) {
+      return fail("`main` of " + noun + " `" + spec.name + "` is Objective-C, which is compiled on "
+                      "macOS only: `" + spec.main + "`",
+                  "a program that one system has cannot have a table: put its file in `src/bin/` "
+                  "or `tests/`, where the other systems pass it over",
+                  exit_usage);
     }
 
     Target target;
@@ -232,9 +291,14 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
     target.name = spec.name;
     target.cmake_name = std::string(kind.prefix) + spec.name;
     target.main = spec.main;
-    auto sources = sources_of(described(target), spec.sources, files);
+    target.private_defines = spec.defines;
+    target.links = spec.links;
+    auto sources = sources_of(described(target), globs_on(system, spec.sources, spec.system_sources),
+                              files.all);
     if (!sources) return std::unexpected(sources.error());
     target.sources = std::move(*sources);
+    std::erase_if(target.sources,
+                  [&](const std::string& file) { return files.passed_over.contains(file); });
     target.sources.push_back(spec.main);
     std::sort(target.sources.begin(), target.sources.end());
     target.sources.erase(std::unique(target.sources.begin(), target.sources.end()),
@@ -250,10 +314,12 @@ Result<std::vector<Target>> resolve_targets(const Kind& kind, std::vector<ExeSpe
 // them is never also compiled into the library.
 // `conventions` off (wrapped mode without them): no default sources and no default include
 // folder, and no library without a [lib] table.
-Result<std::optional<Target>> resolve_library(const Manifest& manifest,
-                                              const std::vector<std::string>& files,
+// `resources`: receives the resource files it finds unless they are the library's own, a DLL's. The
+// linker takes none out of a static library: they are the programs'.
+Result<std::optional<Target>> resolve_library(const Manifest& manifest, const Files& files,
                                               const std::set<std::string>& claimed,
-                                              bool conventions) {
+                                              bool conventions, std::string_view system,
+                                              std::vector<std::string>& resources) {
   const LibSpec spec = manifest.lib.value_or(LibSpec{});
 
   Target library;
@@ -261,26 +327,36 @@ Result<std::optional<Target>> resolve_library(const Manifest& manifest,
   library.name = manifest.name;
   library.cmake_name = manifest.name;
   library.public_defines = spec.defines;
+  library.links = spec.links;
 
   // By convention: every source file under src/ except src/main.<ext> and all of src/bin/,
   // whether or not those are executables.
   std::vector<std::string> found;
   if (spec.sources) {
-    auto sources = sources_of(described(library), *spec.sources, files);
+    auto sources = sources_of(described(library), *spec.sources, files.all);
     if (!sources) return std::unexpected(sources.error());
     found = std::move(*sources);
   } else if (conventions) {
-    found = matching("src/**", files);
+    found = matching("src/**", files.all);
+    std::erase_if(found, [](const std::string& file) {
+      return file.starts_with("src/bin/") ||
+             (is_package_main(file) && can_be_program(source_kind(file)));
+    });
   }
+  auto here = sources_of(described(library), globs_on(system, {}, spec.system_sources), files.all);
+  if (!here) return std::unexpected(here.error());
+  found.insert(found.end(), here->begin(), here->end());
+  std::sort(found.begin(), found.end());
+  found.erase(std::unique(found.begin(), found.end()), found.end());
   for (const std::string& file : found) {
-    const bool executable_place = is_package_main(file) || file.starts_with("src/bin/");
-    const bool excluded = claimed.contains(file) || (!spec.sources && executable_place);
-    if (!excluded) library.sources.push_back(file);
+    if (claimed.contains(file) || files.passed_over.contains(file)) continue;
+    const bool resource = source_kind(file) == SourceKind::resource;
+    (resource && spec.type != LibType::shared_lib ? resources : library.sources).push_back(file);
   }
 
   const bool include_dir_exists =
       conventions &&
-      std::any_of(files.begin(), files.end(),
+      std::any_of(files.all.begin(), files.all.end(),
                   [](const std::string& file) { return file.starts_with("include/"); });
   if (spec.include) {
     library.public_includes = *spec.include;
@@ -423,7 +499,8 @@ Result<void> check_source_case(const Package& package) {
   return {};
 }
 
-Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files) {
+Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files,
+                                std::string_view system) {
   std::vector<std::string> visible;
   for (const std::string& file : files) {
     if (!is_hidden(file)) visible.push_back(file);
@@ -450,18 +527,22 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
   }
   const bool conventions = !wrapped || manifest.conventions;
 
+  const auto sources = files_of(manifest, visible, system);
+  if (!sources) return std::unexpected(sources.error());
+
   Package package;
   package.manifest = manifest;
 
   // Explicit tables switch off discovery for their kind only.
   const auto specs = [&](const Kind& kind, const std::vector<ExeSpec>& tables) {
-    return tables.empty() && conventions ? discover(kind, manifest, visible) : tables;
+    return tables.empty() && conventions ? discover(kind, manifest, *sources) : tables;
   };
-  auto executables = resolve_targets(executable_kind, specs(executable_kind, manifest.bins), visible);
+  auto executables = resolve_targets(executable_kind, specs(executable_kind, manifest.bins),
+                                     *sources, system);
   if (!executables) return std::unexpected(executables.error());
   package.executables = std::move(*executables);
 
-  auto tests = resolve_targets(test_kind, specs(test_kind, manifest.tests), visible);
+  auto tests = resolve_targets(test_kind, specs(test_kind, manifest.tests), *sources, system);
   if (!tests) return std::unexpected(tests.error());
   package.tests = std::move(*tests);
 
@@ -471,9 +552,14 @@ Result<Package> resolve_package(const Manifest& manifest, const std::vector<std:
       claimed.insert(target.sources.begin(), target.sources.end());
     }
   }
-  auto library = resolve_library(manifest, visible, claimed, conventions);
+  std::vector<std::string> resources;
+  auto library = resolve_library(manifest, *sources, claimed, conventions, system, resources);
   if (!library) return std::unexpected(library.error());
   package.library = std::move(*library);
+  for (Target& program : package.executables) {
+    program.sources.insert(program.sources.end(), resources.begin(), resources.end());
+    std::sort(program.sources.begin(), program.sources.end());
+  }
   if (auto checked = check_names(package); !checked) return std::unexpected(checked.error());
 
   if (!wrapped && !package.library && package.executables.empty() && package.tests.empty()) {

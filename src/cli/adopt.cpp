@@ -373,7 +373,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
   for (const auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (const Dependency& dep : *deps) {
       const LockedPackage* locked = lockfile.find(dep.name);
-      if (locked != nullptr) {
+      if (locked != nullptr && has_system(dep.only)) {
         if (const std::string systems = built_elsewhere(*locked); !systems.empty()) {
           add_row(rows, seen,
                   {dep.name, "not built here: the index builds it on " + systems + " only", ""});
@@ -382,7 +382,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
       }
       const std::string version =
           "mud store" + version_of(dep.name) +
-          (dep.profiles.empty() ? "" : ", " + profiles_text(dep.profiles) + " profile only");
+          (dep.only.empty() ? "" : ", " + only_mark(dep.only));
       const bool in_project = locked != nullptr && (locked->in_tree || !locked->populate.empty());
       if (!in_project && !built.contains(dep.name)) {
         add_row(rows, seen, {dep.name, version + ", not built", ""});
@@ -417,6 +417,10 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
       add_row(rows, seen, {library.name, "not used here: mud.toml says how for " + systems + " only", ""});
       continue;
     }
+    if (!has_system(library.only)) {
+      add_row(rows, seen, {library.name, "not used here: mud.toml has it " + only_text(library.only), ""});
+      continue;
+    }
     const auto at = std::ranges::find(located, library.name, &FoundUnbuilt::name);
     std::string source = library.path.empty() ? "this machine" : "prebuilt: " + library.path;
     bool outside = library.path.empty() || library.path.starts_with("$env{");
@@ -432,7 +436,7 @@ Result<int> status(const fs::path& project_root, const Workspace* workspace,
       }
       if (!at->version.empty()) source += " (" + at->version + ")";
     }
-    if (!library.profiles.empty()) source += ", " + profiles_text(library.profiles) + " profile only";
+    if (!library.only.empty()) source += ", " + only_mark(library.only);
     if (outside) source += ", not isolated";
     add_row(rows, seen,
             {library.name, source,

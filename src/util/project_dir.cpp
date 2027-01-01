@@ -42,6 +42,7 @@ const std::map<std::string, PathKind, std::less<>> made_by_mud = {
     {"src", PathKind::folder},
     {std::string(names::targets_dir), PathKind::folder},
     {std::string(names::host_dir), PathKind::folder},
+    {std::string(names::pure_dir), PathKind::folder},
     {std::string(names::last_target), PathKind::file},
 };
 
@@ -92,7 +93,8 @@ Result<void> check_entries(const fs::path& project_root) {
     std::vector<fs::path> parts(relative.begin(), relative.end());
     if (parts.front() == names::targets_dir && parts.size() > 2) {
       parts.erase(parts.begin(), parts.begin() + 2); // the same as in .mud itself
-    } else if (parts.front() == names::host_dir && parts.size() > 1) {
+    } else if ((parts.front() == names::host_dir || parts.front() == names::pure_dir) &&
+               parts.size() > 1) {
       parts.erase(parts.begin()); // here too
     }
     if (parts.front() == "observe" || parts.front() == "observe-plain" || parts.front() == "src") {

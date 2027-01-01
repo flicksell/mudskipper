@@ -26,7 +26,10 @@ struct Target {
   std::vector<std::string> sources;
   std::vector<std::string> public_includes;
   std::vector<std::string> private_includes;
-  std::vector<std::string> public_defines;
+  std::vector<std::string> public_defines;  // of a library
+  std::vector<std::string> private_defines; // of an executable or a test, besides [build]'s
+  // System libraries besides [build]'s (util/links.hpp): a library's users link them too.
+  std::vector<std::string> links;
 };
 
 struct Package {
@@ -41,8 +44,10 @@ struct Package {
 bool is_reserved_library_name(std::string_view name);
 
 // Pure: `files` is every file in the project as returned by list_files(project_root).
-// Nothing is read from disk, so this is testable with plain lists.
-Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files);
+// Nothing is read from disk, so this is testable with plain lists. The targets hold the sources of
+// `system`, which must be the one that `manifest` was read for.
+Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files,
+                                std::string_view system = target_system());
 
 // For macOS and Windows: an error for two sources of one target whose names differ only in case.
 // CMake takes them for one file there and compiles one of them, without a word, also in a folder
@@ -53,6 +58,10 @@ Result<void> check_source_case(const Package& package);
 // but with a CMakeLists.txt at the project root: the package of wrapped mode without a manifest
 // (docs/contracts/wrapped.md), named after the folder, with no version, targets or script.
 Result<Package> load_package(const std::filesystem::path& project_root);
+
+// The package that mud.pure.toml and build.pure.cmake describe (docs/contracts/pure.md): as if they
+// were the project's mud.toml and build.cmake, and there were no CMakeLists.txt.
+Result<Package> load_pure_package(const std::filesystem::path& project_root);
 
 // The package in `folder`, whose mud.toml is `manifest`, when another project uses it: resolved
 // from the files its own project builds it from, those of other members below it left out.

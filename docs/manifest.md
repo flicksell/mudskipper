@@ -34,8 +34,9 @@ options = { GAME_ENABLE_TRACE = false }
 | Table | Holds |
 |---|---|
 | [`[package]`](#package) | Name, version, C++ version |
-| [`[build]`](#build) | Warnings and definitions for your code |
+| [`[build]`](#build) | Warnings, flags and definitions for your code |
 | [`[lib]`](#lib), [`[[bin]]`](#bin), [`[[test]]`](#test) | Your library, programs and tests, if your folders have [other names](new-project.md#your-own-folder-names) |
+| [`[build.windows]`, `[lib.unix]` and others](#for-one-system-only) | What only one system needs |
 | [`[dependencies]`](#dependencies), `[dev-dependencies]` | The libraries you use, also [those that `mud` doesn't build](#libraries-that-mud-does-not-build) |
 | [`[overrides]`](#overrides) | Changes to libraries that other libraries bring |
 | [`[cmake]`](#cmake) | Options for `build.cmake`, and settings for a CMake project |
@@ -71,6 +72,8 @@ These settings are for your own code. Only the last two are for your libraries t
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `defines` | array of strings | `[]` | Definitions |
+| `links` | array of strings | `[]` | [Libraries of the system](#libraries-of-the-system), for all your programs and tests |
+| `flags` | array of strings | `[]` | Compiler flags, each in quotes of its own. They come after those of `mud` |
 | `warnings` | string | `"default"` | `"none"`, `"default"` or `"all"` |
 | `warnings-as-errors` | boolean | `false` | Stop on a warning |
 | `msvc-runtime` | string | `"dll"` | [The C++ runtime](cross-platform.md#programs-that-need-no-visual-c-redistributable) on Windows: `"dll"` (`/MD`) or `"static"` (`/MT`) |
@@ -85,6 +88,16 @@ These settings are for your own code. Only the last two are for your libraries t
 | `"all"` | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow` | `/W4` |
 | `warnings-as-errors` | `-Werror` | `/WX` |
 
+With MSVC and `clang-cl`, your code also gets what other compilers do by themselves:
+
+| Setting | What it does | To undo it, under `[build.windows]` |
+|---|---|---|
+| `/utf-8` | Your files are read as UTF-8 | `flags = ["/source-charset:.1252", "/execution-charset:.1252"]` |
+| `/Zc:__cplusplus` | `__cplusplus` is the C++ version you chose | `flags = ["/Zc:__cplusplus-"]` |
+| `_CRT_SECURE_NO_WARNINGS` | No warning about `fopen` or `strcpy` | `flags = ["/U_CRT_SECURE_NO_WARNINGS"]` |
+
+`mud` 0.1.1 has none of these three, and refuses `links` and `flags`.
+
 ## `[lib]`
 
 | Key | Type | Default | Meaning |
@@ -93,6 +106,7 @@ These settings are for your own code. Only the last two are for your libraries t
 | `sources` | array of [patterns](#source-patterns) | Everything in `src/` but `main` files and `src/bin/` | Files to compile. `[]` makes the library header-only |
 | `include` | array of strings | `["include"]` | Public header folders |
 | `defines` | array of strings | `[]` | Definitions for the library and whoever uses it |
+| `links` | array of strings | `[]` | [Libraries of the system](#libraries-of-the-system) for the library and whoever uses it |
 
 ```toml
 [lib]
@@ -111,6 +125,7 @@ A program. Repeat the table for each one. Once you list one, `mud` no longer loo
 | `name` | string | required | The program's name, written like `package.name` |
 | `main` | string | required | The file with `main()` |
 | `sources` | array of [patterns](#source-patterns) | `[]` | More files, for this program only |
+| `defines`, `links` | array of strings | `[]` | Definitions and [libraries of the system](#libraries-of-the-system), for this program only |
 
 ```toml
 [[bin]]
@@ -129,6 +144,53 @@ name = "arith"
 main = "checks/arith.cpp"
 ```
 
+## For one system only
+
+Add `windows`, `macos`, `linux` or `unix` to the name of a table. `unix` is every system but Windows.
+
+```toml
+[lib]
+sources = ["src/*.cpp"]
+
+[lib.windows]
+sources = ["src/*_win32.cpp"]
+links = ["ws2_32"]
+
+[build.unix]
+flags = ["-fvisibility=hidden"]
+```
+
+| Table | Can have |
+|---|---|
+| `[build.windows]` | `defines`, `links`, `flags` |
+| `[lib.windows]`, `[bin.windows]`, `[test.windows]` | `sources`, `defines`, `links` |
+
+They are added to what the table itself says. A file that is named for one system is left out on the others, even if `src/*.cpp` matches it. `[bin.windows]` is for the `[[bin]]` above it.
+
+`mud` 0.1.1 and older refuse these tables.
+
+### Libraries of the system
+
+In `links` you name what belongs to the system. Your other libraries go into `[dependencies]`, and are linked by themselves.
+
+| Write | For |
+|---|---|
+| `"ws2_32"`, `"m"` | The library with this name |
+| `"-framework Cocoa"` | One of Apple's frameworks |
+| `"Threads"`, `"OpenGL"`, `"OpenMP"`, `"X11"` | What this system has for it |
+
+### Source files
+
+| Files | Compiled |
+|---|---|
+| `.cpp`, `.cc`, `.cxx`, `.c++`, `.c` | Everywhere |
+| `.m`, `.mm` | On macOS |
+| `.S` | On every system but Windows |
+| `.asm` | On Windows, with Microsoft's assembler |
+| `.rc`, `.manifest` | On Windows. They become part of your programs |
+
+`mud` 0.1.1 and older compile only the first row.
+
 ### Source patterns
 
 In `sources` you can write a path or a pattern:
@@ -139,7 +201,7 @@ In `sources` you can write a path or a pattern:
 | `?` | One character |
 | `**` | Any number of folders, as in `src/**/*.cpp` |
 
-Only source files match: `.cpp`, `.cc`, `.cxx`, `.c++` and `.c`. A pattern that matches no file is an error. You can't exclude files.
+Only [source files](#source-files) match. A pattern that matches no file is an error. You can't exclude files.
 
 ## `[dependencies]`
 
@@ -176,6 +238,7 @@ A table with none of these is a library of the index, at any version. Don't put 
 | Key | Type | Meaning | Example |
 |---|---|---|---|
 | `profiles` | array of strings | Which [builds](library-settings.md#only-in-dev-builds) have this library, `"dev"` or `"release"`. Default: both | `profiles = ["dev"]` |
+| `systems` | array of strings | Which [systems](cross-platform.md#a-library-on-one-system-only) have this library: `"windows"`, `"macos"`, `"linux"`, or `"unix"` for all but Windows. Default: all | `systems = ["linux"]` |
 | `options` | table | The library's CMake options. `{ unset = true }` removes one that the index sets | `options = { PNG_FRAMEWORK = false }` |
 | `targets` | array of strings | The CMake targets to link. Default: the only one, or the one named after the library | `targets = ["absl::strings"]` |
 | `cpp` | integer | Compile this library as another C++ version | `cpp = 17` |
@@ -191,9 +254,9 @@ A table with none of these is a library of the index, at any version. Don't put 
 | `vendor` | table of tables | Sources for what it downloads itself with `FetchContent` | `vendor = { imgui = { git = "...", rev = "..." } }` |
 | `build` | string | `"cmake"` (default), `"sources"`, `"autotools"`, `"meson"` or `"commands"` | `build = "autotools"` |
 | `sources`, `commands` | table | The [recipe](recipes.md) for `build` | |
-| `linux`, `macos`, `windows` | table | Settings for that system only: any of these but `find` | [Cross-platform settings](cross-platform.md) |
+| `windows`, `macos`, `linux`, `unix` | table | Settings for that system only: any of these but `find`, `profiles` and `systems` | [Different library settings](cross-platform.md#different-library-settings) |
 
-`mud` 0.1.1 and older don't know `profiles` and refuse the file. It doesn't work in `[overrides]` or in the table for one system.
+`mud` 0.1.1 and older don't know `profiles`, `systems` and `unix`, and refuse the file. `profiles` and `systems` don't work in `[overrides]` or in the table for one system.
 
 `mud` sets these CMake options for every library, and you can change them in `options`: `BUILD_SHARED_LIBS=OFF`, `BUILD_TESTING=OFF`, `CMAKE_INSTALL_INCLUDEDIR=include`, `CMAKE_INSTALL_LIBDIR=lib`, `CMAKE_POLICY_VERSION_MINIMUM=3.5`, `CMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON`, `CMAKE_EXPORT_PACKAGE_REGISTRY=OFF`, `CPM_USE_LOCAL_PACKAGES=ON`, `FETCHCONTENT_FULLY_DISCONNECTED=ON`.
 
@@ -209,7 +272,7 @@ An installed library has `from-machine = true`. If the index doesn't know it, ad
 |---|---|---|
 | `find` | array of strings | Names for `find_package`. The first one that your machine has is used |
 | `pkg-config` | array of strings | pkg-config modules, all of them |
-| `libs` | array of strings | Names of system libraries, such as `ws2_32`, or of Apple's frameworks, such as `Metal` |
+| `libs` | array of strings | Names of installed libraries, as for the linker. What belongs to the system goes into [`links`](#libraries-of-the-system) instead |
 
 A CMake package can also have `components`, `targets` and `find-variables`, as [above](#settings). Without `targets`, those of the `components` are linked, or the one named after the library.
 
@@ -221,8 +284,8 @@ Compiled files have a `path`, the folder they are in:
 | `debug-libs` | array of strings | The same for dev builds, if they need other files |
 | `include` | array of strings | Folders with headers. Default: `include`, if there is one |
 
-- `linux`, `macos` and `windows` hold these keys for one system, except `find` and `find-variables`. If a library has only such tables, it is left out on the other systems.
-- `profiles` works as for other libraries. `options` and the other settings don't, because `mud` doesn't build the library. It can't be in `[overrides]` either.
+- `windows`, `macos`, `linux` and `unix` hold these keys for one system, except `find` and `find-variables`. If a library has only such tables, it is left out on the other systems.
+- `profiles` and `systems` work as for other libraries. `options` and the other settings don't, because `mud` doesn't build the library. It can't be in `[overrides]` either.
 - In `build.cmake`, the library is the target `mud::<name>`.
 
 ## `[overrides]`
@@ -260,6 +323,15 @@ root = "CMakeLists.txt"
 options = { VIEWER_BUILD_DOCS = false }
 from-machine = ["OpenSSL", "Qt6*"]
 ```
+
+CMake has switches for things that `mud.toml` has no key for. You can set them in `options`, without a `build.cmake`:
+
+| Option | What it does |
+|---|---|
+| `CMAKE_INTERPROCEDURAL_OPTIMIZATION = true` | Link-time optimisation |
+| `CMAKE_UNITY_BUILD = true` | Compiles several files as one, which can be faster |
+| `CMAKE_CXX_FLAGS = "-fno-rtti"`, `CMAKE_C_FLAGS` | Flags for your C++ files only, or your C files only. On Windows, write `/EHsc` in front of the C++ ones |
+| `CMAKE_CXX_VISIBILITY_PRESET = "hidden"` | A shared library exports only what you mark |
 
 You can't let variables such as `PATH`, `CC`, `CFLAGS` or names that end in `_ROOT` through with `environment`, because they change which compiler and libraries are found.
 

@@ -62,6 +62,7 @@ USER_PAGES: list[tuple[str, str, str, str]] = [
     ("continuous-integration", "GitHub Actions", "A workflow that builds and tests a project on three systems, and what to cache", "Guides"),
     ("library-authors", "For library authors", "Make your own library easy to add", "Guides"),
     ("adopting", "CMake projects", "Build a CMake project with no file changed, and move one library at a time", "Guides"),
+    ("drop-cmake", "Without CMake files", "From a CMake project to one mud.toml, if you ever want to: a first version, and what is different", "Guides"),
     ("cmake-projects", "More on CMake projects", "FetchContent, vcpkg and Conan, libraries in your own tree, downloads, and what differs from plain CMake", "Guides"),
     ("troubleshooting", "Troubleshooting", "Error messages, warnings, and what to do about them", "Guides"),
     ("troubleshooting-libraries", "Problems with libraries", "When a library can't be found, downloaded or compiled", "Guides"),

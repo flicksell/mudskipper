@@ -688,7 +688,9 @@ fs::path reply_dir(const fs::path& build_dir) {
   return build_dir / ".cmake" / "api" / "v1" / "reply";
 }
 
-// The latest index file's reply to our query: the codemodel file, or empty.
+} // namespace
+
+// By the latest index file.
 fs::path codemodel_file(const fs::path& build_dir) {
   std::error_code error;
   fs::path latest;
@@ -715,6 +717,8 @@ fs::path codemodel_file(const fs::path& build_dir) {
   if (file == codemodel->end() || !file->is_string()) return {};
   return reply_dir(build_dir) / file->get<std::string>();
 }
+
+namespace {
 
 Result<nlohmann::json> read_json(const fs::path& path) {
   auto text = read_file(path);
@@ -894,7 +898,7 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
                                                 const std::vector<Request>& requests,
                                                 const NameMap& map, Os os,
                                                 std::string_view os_release,
-                                                const std::map<std::string, std::string>& left_out) {
+                                                const std::map<std::string, Limits>& left_out) {
   std::vector<const Request*> log;
   for (const Request& request : requests) {
     log.push_back(&request);
@@ -956,10 +960,10 @@ std::optional<Error> diagnose_configure_failure(std::string_view project_name,
   if (const auto out = mapped ? left_out.find(*mapped) : left_out.end();
       out != left_out.end() && failed->answer == Request::Answer::not_found) {
     return Error{self + " requires the CMake package " + ticked(failed->name) + ", and " +
-                     std::string(names::manifest) + " has " + ticked(*mapped) + " in the " +
-                     out->second + " profile only",
-                 "look it up without REQUIRED and use it only when it is found, or remove "
-                 "`profiles` from the entry of " + ticked(*mapped),
+                     std::string(names::manifest) + " has " + ticked(*mapped) + " " +
+                     only_text(out->second),
+                 "look it up without REQUIRED and use it only when it is found, or remove " +
+                     ticked(limiting_key(out->second)) + " from the entry of " + ticked(*mapped),
                  exit_failure};
   }
 

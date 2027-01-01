@@ -11,9 +11,11 @@ version or none; and the library is not built with your compiler and flags.
 
   [dependencies]
   openssl = { from-machine = true }                the index knows its names
-  gl   = { from-machine = true, find = ["OpenGL"], targets = ["OpenGL::GL"] }
+  cuda = { from-machine = true, find = ["CUDAToolkit"] }  or targets = [...] too
   gtk  = { from-machine = true, pkg-config = ["gtk4"] }
-  sockets = { from-machine = true, windows = { libs = ["ws2_32"] } }
+
+What belongs to the system itself (ws2_32, a framework of macOS, OpenGL) needs
+no entry: links = ["ws2_32"] in [build.windows]. See mud help manifest.
 
   [dependencies.fmod]
   path = "$env{FMOD_SDK}/api/core"      or in the project: "vendor/fmod"
@@ -25,7 +27,7 @@ With from-machine = true, one of:
   (none)        the index says how it is found
   find          CMake packages: the first that this machine has
   pkg-config    pkg-config modules, all of them
-  libs          libraries by name, or frameworks of macOS: ["Metal"]
+  libs          installed libraries, by the name the linker knows
 and, for a CMake package, components, targets and find-variables.
 
 With path, the folder of prebuilt files, which may start with $env{NAME}:
@@ -33,9 +35,9 @@ With path, the folder of prebuilt files, which may start with $env{NAME}:
   debug-libs    the same for the dev profile, in place of libs
   include       header folders; default: include, when there is one
 
-profiles = ["dev"] leaves it out of mud build --release.
-linux, macos and windows are tables of these for one system. An entry that says
-how for other systems only is left out on this one.
+profiles = ["dev"] leaves it out of mud build --release, systems = ["linux"] of
+builds for others. windows, macos, linux and unix are tables of these for one
+system. An entry that says how for other systems only is left out on this one.
 
 mud builds a library only against libraries it built: when curl needs openssl,
 have mud build both, or take both from this machine. The end of each build

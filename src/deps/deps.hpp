@@ -81,11 +81,16 @@ struct DepsRequest {
   // It is itself the build for this machine that a build for another system needs, which said
   // already which libraries it leaves out.
   bool on_host = false;
+  // Another lockfile than lockfile_path() of the project (pure.md); empty: that one.
+  std::filesystem::path lockfile = {};
 };
 
 // The project's lockfile: mud.lock beside mud.toml. A project without mud.toml has the mud.lock
 // it brings beside its CMakeLists.txt, else `.mud/mud.lock`, so that mud adds no file to it.
 std::filesystem::path lockfile_path(const std::filesystem::path& project_root);
+inline std::filesystem::path lockfile_path(const DepsRequest& request) {
+  return request.lockfile.empty() ? lockfile_path(request.project_root) : request.lockfile;
+}
 // What it holds, for the commands that read .mud without the project lock: a link to it in .mud
 // is not followed.
 Result<Lockfile> load_project_lockfile(const std::filesystem::path& project_root);
@@ -126,11 +131,11 @@ struct ResolvedPackage {
   std::vector<std::filesystem::path> shared = {};
 };
 
-// A dependency of mud.toml that the profile of the build does not have, and that nothing else in
-// the graph needs (manifest.md, "Dependencies of some profiles").
+// A dependency of mud.toml that the build does not have by its Limits, and that nothing else in the
+// graph needs.
 struct LeftOut {
   std::string name;
-  std::string profiles;           // profiles_text of its entry
+  Limits only;                    // of its entry
   std::vector<std::string> find;  // its CMake package names besides its own
   std::string url;                // of its own source; empty for a package of the index
 };
@@ -200,11 +205,11 @@ std::string unstarted_program_help(const std::string& output,
 Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& request,
                                   const Compiler& compiler, const Tools& tools);
 
-// After a configure of the project that ran to the end: drops from the lockfile every entry
+// After a configure of the project that ran to the end: drops from the file `lockfile` every entry
 // pinned for a FetchContent declaration that is neither in `declared`, the packages that
 // answered the configure's declarations, nor pinned from one of `sources`, the URLs the
 // project's FetchContent_Declare calls name. Returns true when the lockfile changed.
-Result<bool> keep_declared(const std::filesystem::path& project_root,
+Result<bool> keep_declared(const std::filesystem::path& lockfile,
                            const std::set<std::string>& declared,
                            const std::set<std::string>& sources);
 
@@ -243,7 +248,7 @@ std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph);
 struct AddEntry {
   std::string name; // with `@<version>`, that version of the index
   bool dev = false;
-  std::vector<std::string> profiles = {}; // Dependency::profiles
+  Limits only = {};
   // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
   std::string git;
   std::string ref_kind; // "tag" | "branch" | "rev" | ""; only with `git`
@@ -296,7 +301,7 @@ struct Kept {
   std::string name;
   std::string label; // "fmt 12.2.1": what mud.lock pins, else what mud.toml says
   std::string table; // "dependencies" | "dev-dependencies"
-  std::vector<std::string> profiles = {}; // the only ones that have it
+  Limits only = {}; // the builds that have it
 
   bool operator==(const Kept&) const = default;
 };

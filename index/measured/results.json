@@ -26,7 +26,8 @@
     "52776400065": {"date": "2026-12-30T16:23:59Z", "repository": "flicksell/mudskipper-index", "commit": "0c53eae5230ac2097d72b466790ba92bf76e2458", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "52790512680": {"date": "2026-12-30T16:59:41Z", "repository": "flicksell/mudskipper-index", "commit": "0c655fa0ac43ef2c418ae5a5d96dd6aa34327f32", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
     "53012490726": {"date": "2026-12-31T19:15:09Z", "repository": "flicksell/mudskipper-index", "commit": "78df538aaa68d54953b844a3053ec88a641d673f", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
-    "53033560330": {"date": "2026-12-31T21:31:40Z", "repository": "flicksell/mudskipper-index", "commit": "3bd2ad65dfb933f759555af7c01cc4b15e199de2", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
+    "53033560330": {"date": "2026-12-31T21:31:40Z", "repository": "flicksell/mudskipper-index", "commit": "3bd2ad65dfb933f759555af7c01cc4b15e199de2", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}},
+    "53041706616": {"date": "2026-12-31T22:24:30Z", "repository": "flicksell/mudskipper-index", "commit": "593c73d07331dd4501f6d2ef0a549c92f433a89c", "mud": "v0.1.1", "linux": {"compiler": "GNU 13.3.0", "image": "Ubuntu 24.04.5 LTS"}, "macos": {"compiler": "AppleClang 17.0.0", "image": "macos15 20261215.0602.1"}, "windows": {"compiler": "MSVC 19.52.37032.0", "image": "win25-vs2026 20261213.340.1"}}
   },
   "libraries": {
     "abseil": {
@@ -366,8 +367,8 @@
     },
     "curl": {
       "8.24.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "904e072978d3", "deps": ["openssl"], "seconds": 90.3, "targets": ["CURL::libcurl_static"], "built": ["curl", "openssl"], "disk_gib": [0.4, 0.2], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "904e072978d3", "deps": ["openssl"], "seconds": 0.8, "targets": ["CURL::libcurl_static"], "built": [], "disk_gib": [0.0, 0.0], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl"], "system": ["CoreFoundation.framework", "CoreServices.framework", "SystemConfiguration.framework"]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "904e072978d3", "deps": ["openssl"], "seconds": 120.0, "targets": ["CURL::libcurl_static"], "built": ["curl", "openssl"], "disk_gib": [0.6, 0.4], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "904e072978d3", "deps": ["openssl"], "seconds": 136.1, "targets": ["CURL::libcurl_static"], "built": ["curl", "openssl"], "disk_gib": [0.6, 0.6], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["perl"], "system": ["CoreFoundation.framework", "CoreServices.framework", "SystemConfiguration.framework"]},
         "windows": {"result": "pass", "run": "52150518388", "of": "429bef5c98b6", "seconds": 2.2, "targets": ["CURL::libcurl_static"], "built": [], "disk_gib": [0.0, 0.0], "not_found": ["Brotli", "Libidn2", "Libssh2", "NGHTTP2", "ZLIB", "Zstd"], "tools": ["msys2_shell.cmd", "perl"]}
       }
     },
@@ -666,8 +667,8 @@
     },
     "gamenetworkingsockets": {
       "1.6.1": {
-        "linux": {"result": "pass", "run": "52156089839", "of": "e51935c68666", "deps": ["openssl", "protobuf"], "seconds": 658.2, "targets": ["GameNetworkingSockets::GameNetworkingSockets_s"], "built": ["abseil", "gamenetworkingsockets", "openssl", "protobuf"], "disk_gib": [0.5, 0.4]},
-        "macos": {"result": "pass", "run": "51823825266", "of": "e51935c68666", "deps": ["openssl", "protobuf"], "seconds": 461.4, "built": ["gamenetworkingsockets", "protobuf"], "disk_gib": [1.7, 0.7]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "e51935c68666", "deps": ["openssl", "protobuf"], "seconds": 562.7, "targets": ["GameNetworkingSockets::GameNetworkingSockets_s"], "built": ["abseil", "gamenetworkingsockets", "protobuf"], "disk_gib": [0.4, 0.2]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "e51935c68666", "deps": ["openssl", "protobuf"], "seconds": 535.0, "targets": ["GameNetworkingSockets::GameNetworkingSockets_s"], "built": ["abseil", "gamenetworkingsockets", "protobuf"], "disk_gib": [0.5, 0.5]},
         "windows": {"result": "pass", "run": "52159206976", "of": "7f773afa97e3", "deps": ["openssl", "protobuf"], "seconds": 770.7, "targets": ["GameNetworkingSockets::GameNetworkingSockets_s"], "built": ["abseil", "gamenetworkingsockets", "openssl", "protobuf"], "disk_gib": [2.8, 1.4]}
       }
     },
@@ -881,7 +882,7 @@
     },
     "ixwebsocket": {
       "13.0.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "fed2d4eb41c9", "deps": ["openssl", "zlib"], "seconds": 16.1, "targets": ["ixwebsocket::ixwebsocket"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "fed2d4eb41c9", "deps": ["openssl", "zlib"], "seconds": 23.1, "targets": ["ixwebsocket::ixwebsocket"], "built": ["ixwebsocket", "zlib"], "disk_gib": [0.0, 0.0]},
         "macos": {"result": "pass", "run": "52159301696", "of": "fed2d4eb41c9", "deps": ["zlib"], "seconds": 17.8, "targets": ["ixwebsocket::ixwebsocket"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "52150518388", "of": "fed2d4eb41c9", "deps": ["mbedtls", "zlib"], "seconds": 53.2, "targets": ["ixwebsocket::ixwebsocket"], "built": ["ixwebsocket", "mbedtls"], "disk_gib": [0.1, 0.1]}
       }
@@ -923,9 +924,9 @@
     },
     "jwt-cpp": {
       "0.7.3": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "c9cc412aa9f9", "deps": ["openssl"], "seconds": 3.7, "targets": ["jwt-cpp::jwt-cpp"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "c9cc412aa9f9", "deps": ["openssl"], "seconds": 4.9, "targets": ["jwt-cpp::jwt-cpp"], "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "c9cc412aa9f9", "deps": ["openssl"], "seconds": 280.7, "targets": ["jwt-cpp::jwt-cpp"], "built": ["jwt-cpp", "openssl"], "disk_gib": [0.1, 0.1]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "c9cc412aa9f9", "deps": ["openssl"], "seconds": 4.6, "targets": ["jwt-cpp::jwt-cpp"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "c9cc412aa9f9", "deps": ["openssl"], "seconds": 5.2, "targets": ["jwt-cpp::jwt-cpp"], "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "c9cc412aa9f9", "deps": ["openssl"], "seconds": 332.0, "targets": ["jwt-cpp::jwt-cpp"], "built": ["jwt-cpp", "openssl"], "disk_gib": [0.4, 0.3]}
       }
     },
     "kcp": {
@@ -1006,7 +1007,7 @@
     },
     "libcoro": {
       "0.17.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "b66b53906474", "deps": ["c-ares", "openssl"], "seconds": 22.6, "targets": ["libcoro::libcoro"], "built": ["c-ares", "libcoro"], "disk_gib": [0.0, 0.0], "tools": ["git"]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "b66b53906474", "deps": ["c-ares", "openssl"], "seconds": 28.4, "targets": ["libcoro::libcoro"], "built": ["c-ares", "libcoro"], "disk_gib": [0.0, 0.0], "tools": ["git"]},
         "macos": {"result": "fail", "run": "51572019692", "of": "b66b53906474", "reason": "building `libcoro` failed", "seconds": 54.3, "built": ["c-ares"], "disk_gib": [0.1, 0.1]},
         "windows": {"result": "pass", "run": "52150518388", "of": "b66b53906474", "seconds": 13.8, "targets": ["libcoro::libcoro"], "disk_gib": [0.0, 0.0]}
       }
@@ -1074,9 +1075,9 @@
     },
     "libgit2": {
       "2.0.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "57be5385a391", "deps": ["openssl"], "seconds": 28.8, "targets": ["libgit2::libgit2package"], "disk_gib": [0.2, 0.1], "not_found": ["GSSAPI", "PCRE", "ZLIB", "mbedTLS"], "system": ["libc.so"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "c25c392996ec", "seconds": 28.5, "targets": ["libgit2::libgit2package"], "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"], "tools": ["krb5-config"], "system": ["CoreFoundation.framework", "GSS.framework", "Security.framework", "libiconv.tbd", "libpcre.tbd"]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "fac03a34765e", "seconds": 54.7, "targets": ["libgit2::libgit2package"], "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "57be5385a391", "deps": ["openssl"], "seconds": 35.5, "targets": ["libgit2::libgit2package"], "disk_gib": [0.2, 0.1], "not_found": ["GSSAPI", "PCRE", "ZLIB", "mbedTLS"], "system": ["libc.so"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "c25c392996ec", "seconds": 25.5, "targets": ["libgit2::libgit2package"], "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"], "tools": ["krb5-config"], "system": ["CoreFoundation.framework", "GSS.framework", "Security.framework", "libiconv.tbd", "libpcre.tbd"]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "fac03a34765e", "seconds": 59.2, "targets": ["libgit2::libgit2package"], "disk_gib": [0.1, 0.1], "not_found": ["GSSAPI", "OpenSSL", "PCRE", "ZLIB", "mbedTLS"]}
       }
     },
     "libgpg-error": {
@@ -1129,9 +1130,9 @@
     },
     "libpq": {
       "19.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "2bbac6d8a0d2", "deps": ["openssl"], "seconds": 24.3, "targets": ["PostgreSQL::PostgreSQL"], "disk_gib": [0.3, 0.2], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "2bbac6d8a0d2", "deps": ["openssl"], "seconds": 50.7, "targets": ["PostgreSQL::PostgreSQL"], "disk_gib": [0.2, 0.2], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "47b700b225ab", "deps": ["openssl"], "seconds": 68.2, "targets": ["PostgreSQL::PostgreSQL"], "disk_gib": [0.2, 0.2], "tools": ["cmd", "meson", "ninja", "perl"]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "2bbac6d8a0d2", "deps": ["openssl"], "seconds": 29.6, "targets": ["PostgreSQL::PostgreSQL"], "disk_gib": [0.4, 0.2], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "2bbac6d8a0d2", "deps": ["openssl"], "seconds": 41.9, "targets": ["PostgreSQL::PostgreSQL"], "disk_gib": [0.2, 0.2], "tools": ["ar", "make", "perl", "ranlib", "sh"]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "47b700b225ab", "deps": ["openssl"], "seconds": 64.8, "targets": ["PostgreSQL::PostgreSQL"], "disk_gib": [0.2, 0.2], "tools": ["cmd", "meson", "ninja", "perl"]}
       }
     },
     "libpqxx": {
@@ -1142,9 +1143,9 @@
     },
     "librdkafka": {
       "2.16.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 23.9, "targets": ["RdKafka::rdkafka"], "disk_gib": [0.0, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"], "system": ["librt.a"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 23.2, "targets": ["RdKafka::rdkafka"], "disk_gib": [0.0, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 32.9, "targets": ["RdKafka::rdkafka"], "disk_gib": [0.1, 0.1], "not_found": ["CURL", "LZ4", "ZSTD"]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 30.7, "targets": ["RdKafka::rdkafka"], "disk_gib": [0.0, 0.0], "not_found": ["CURL", "LZ4", "ZSTD"], "system": ["librt.a"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 23.6, "targets": ["RdKafka::rdkafka"], "built": ["librdkafka", "zlib"], "disk_gib": [0.1, 0.1], "not_found": ["CURL", "LZ4", "ZSTD"]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "c642cf71f232", "deps": ["openssl", "zlib"], "seconds": 38.2, "targets": ["RdKafka::rdkafka"], "built": ["librdkafka", "zlib"], "disk_gib": [0.1, 0.1], "not_found": ["CURL", "LZ4", "ZSTD"]}
       }
     },
     "libsamplerate": {
@@ -1184,15 +1185,15 @@
     },
     "libssh": {
       "0.12.2": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 13.9, "targets": ["ssh"], "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Doxygen", "GSSAPI", "NaCl"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 34.3, "targets": ["ssh"], "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Argp", "Doxygen", "NaCl"], "tools": ["krb5-config"], "system": ["libcom_err.tbd", "libgssapi_krb5.tbd", "libk5crypto.tbd", "libkrb5.tbd"]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 36.3, "targets": ["ssh"], "disk_gib": [0.0, 0.0], "not_found": ["Argp", "Doxygen", "GSSAPI", "NSIS", "NaCl"]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 22.7, "targets": ["ssh"], "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Doxygen", "GSSAPI", "NaCl"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 46.3, "targets": ["ssh"], "disk_gib": [0.0, 0.0], "not_found": ["ABIMap", "Argp", "Doxygen", "NaCl"], "tools": ["krb5-config"], "system": ["libcom_err.tbd", "libgssapi_krb5.tbd", "libk5crypto.tbd", "libkrb5.tbd"]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "bfa7c4490626", "deps": ["openssl", "zlib"], "seconds": 33.2, "targets": ["ssh"], "disk_gib": [0.0, 0.0], "not_found": ["Argp", "Doxygen", "GSSAPI", "NSIS", "NaCl"]}
       }
     },
     "libssh2": {
       "1.11.1": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "71c3d8489e16", "deps": ["openssl"], "seconds": 6.1, "targets": ["libssh2::libssh2_static"], "disk_gib": [0.0, 0.0], "not_found": ["ZLIB"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "71c3d8489e16", "deps": ["openssl"], "seconds": 11.7, "targets": ["libssh2::libssh2_static"], "disk_gib": [0.0, 0.0], "not_found": ["ZLIB"]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "71c3d8489e16", "deps": ["openssl"], "seconds": 7.5, "targets": ["libssh2::libssh2_static"], "disk_gib": [0.0, 0.0], "not_found": ["ZLIB"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "71c3d8489e16", "deps": ["openssl"], "seconds": 11.0, "targets": ["libssh2::libssh2_static"], "disk_gib": [0.1, 0.1], "not_found": ["ZLIB"]},
         "windows": {"result": "pass", "run": "52150518388", "of": "ae077ab5447a", "seconds": 8.3, "targets": ["libssh2::libssh2_static"], "disk_gib": [0.0, 0.0]}
       }
     },
@@ -1267,9 +1268,9 @@
     },
     "libwebsockets": {
       "4.5.8": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "7cbd828c49a9", "deps": ["openssl"], "seconds": 18.8, "targets": ["websockets"], "disk_gib": [0.1, 0.1], "tools": ["git", "openssl"]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "7cbd828c49a9", "deps": ["openssl"], "seconds": 22.8, "targets": ["websockets"], "disk_gib": [0.1, 0.1], "tools": ["git", "openssl"]},
         "macos": {"result": "fail", "run": "51572019692", "of": "606ef581871c", "reason": "`libwebsockets` picked up libcrypto.dylib from the machine (pkgcfg_lib_PC_OPENSSL_crypto)", "seconds": 31.4, "built": [], "disk_gib": [0.1, 0.1]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "7cbd828c49a9", "deps": ["openssl"], "seconds": 59.0, "targets": ["websockets"], "disk_gib": [0.1, 0.1], "tools": ["git", "openssl"]}
+        "windows": {"result": "pass", "run": "53041706616", "of": "7cbd828c49a9", "deps": ["openssl"], "seconds": 56.9, "targets": ["websockets"], "disk_gib": [0.1, 0.1], "tools": ["git", "openssl"]}
       }
     },
     "libxml2": {
@@ -1385,8 +1386,8 @@
     },
     "mariadb-connector-c": {
       "3.4.12": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "1b1311ff7816", "deps": ["openssl", "zlib"], "seconds": 7.9, "targets": ["mariadb-connector-c::mariadb-connector-c"], "disk_gib": [0.0, 0.0], "tools": ["cmake", "ninja"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "1b1311ff7816", "deps": ["openssl", "zlib"], "seconds": 13.5, "targets": ["mariadb-connector-c::mariadb-connector-c"], "disk_gib": [0.0, 0.0], "tools": ["cmake", "ninja"]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "1b1311ff7816", "deps": ["openssl", "zlib"], "seconds": 9.6, "targets": ["mariadb-connector-c::mariadb-connector-c"], "disk_gib": [0.0, 0.0], "tools": ["cmake", "ninja"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "1b1311ff7816", "deps": ["openssl", "zlib"], "seconds": 13.8, "targets": ["mariadb-connector-c::mariadb-connector-c"], "disk_gib": [0.1, 0.1], "tools": ["cmake", "ninja"]},
         "windows": {"result": "fail", "run": "51463578734", "of": "205e7e19cbda", "reason": "the library builds, but its example program does not: main.cpp(1): fatal error C1083: Cannot open include file: 'mariadb/mysql.h': No such file or directory", "deps": ["zlib"], "seconds": 13.3, "disk_gib": [0.0, 0.0], "tools": ["cmake", "cmd", "ninja"]}
       }
     },
@@ -1474,7 +1475,7 @@
     },
     "mongo-c-driver": {
       "2.6.1": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "79e360eeb58b", "deps": ["openssl", "utf8proc", "zlib"], "seconds": 23.1, "targets": ["mongoc::mongoc"], "built": ["mongo-c-driver", "utf8proc"], "disk_gib": [0.1, 0.1], "not_found": ["SASL2", "mongocrypt"], "system": ["libm.so", "librt.a"]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "79e360eeb58b", "deps": ["openssl", "utf8proc", "zlib"], "seconds": 28.6, "targets": ["mongoc::mongoc"], "built": ["mongo-c-driver", "utf8proc"], "disk_gib": [0.1, 0.1], "not_found": ["SASL2", "mongocrypt"], "system": ["libm.so", "librt.a"]},
         "macos": {"result": "pass", "run": "52159301696", "of": "8098b4263463", "deps": ["utf8proc", "zlib"], "seconds": 31.5, "targets": ["mongoc::mongoc"], "disk_gib": [0.1, 0.1], "not_found": ["mongocrypt"], "system": ["libsasl2.tbd"]},
         "windows": {"result": "pass", "run": "52150518388", "of": "52f0fb94007f", "deps": ["utf8proc", "zlib"], "seconds": 64.1, "targets": ["mongoc::mongoc"], "built": ["mongo-c-driver", "utf8proc"], "disk_gib": [0.1, 0.1], "not_found": ["mongocrypt"]}
       }
@@ -1647,9 +1648,9 @@
     },
     "openssl": {
       "4.1.1": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "fd3f7f142a70", "seconds": 0.7, "built": [], "disk_gib": [0.0, 0.0], "tools": ["make", "perl"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "fd3f7f142a70", "seconds": 1.2, "built": [], "disk_gib": [0.0, 0.0], "tools": ["make", "perl"]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "f722fed3cff7", "seconds": 4.2, "built": [], "disk_gib": [0.1, 0.0], "tools": ["nmake", "perl"]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "fd3f7f142a70", "seconds": 0.9, "built": [], "disk_gib": [0.0, 0.0], "tools": ["make", "perl"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "fd3f7f142a70", "seconds": 1.0, "built": [], "disk_gib": [0.0, 0.0], "tools": ["make", "perl"]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "9630cac2914a", "seconds": 3.5, "built": [], "disk_gib": [0.0, 0.0], "tools": ["nmake", "perl"]}
       }
     },
     "opensubdiv": {
@@ -1696,15 +1697,15 @@
     },
     "paho-mqtt-c": {
       "1.3.17": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "f820024d3cc9", "deps": ["openssl"], "seconds": 5.5, "disk_gib": [0.0, 0.0], "system": ["libanl.so"]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "f820024d3cc9", "deps": ["openssl"], "seconds": 8.7, "disk_gib": [0.0, 0.0]},
-        "windows": {"result": "pass", "run": "52347053406", "of": "f820024d3cc9", "deps": ["openssl"], "seconds": 14.0, "disk_gib": [0.0, 0.0]}
+        "linux": {"result": "pass", "run": "53041706616", "of": "f820024d3cc9", "deps": ["openssl"], "seconds": 7.0, "disk_gib": [0.0, 0.0], "system": ["libanl.so"]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "f820024d3cc9", "deps": ["openssl"], "seconds": 7.3, "disk_gib": [0.0, 0.0]},
+        "windows": {"result": "pass", "run": "53041706616", "of": "f820024d3cc9", "deps": ["openssl"], "seconds": 13.5, "disk_gib": [0.0, 0.0]}
       }
     },
     "paho-mqtt-cpp": {
       "1.7.0": {
-        "linux": {"result": "pass", "run": "52347053406", "of": "685f8473e537", "deps": ["openssl", "paho-mqtt-c"], "seconds": 9.5, "targets": ["PahoMqttCpp::paho-mqttpp3-static"], "disk_gib": [0.0, 0.0]},
-        "macos": {"result": "pass", "run": "52159301696", "of": "685f8473e537", "deps": ["openssl", "paho-mqtt-c"], "seconds": 13.6, "targets": ["PahoMqttCpp::paho-mqttpp3-static"], "disk_gib": [0.0, 0.0]},
+        "linux": {"result": "pass", "run": "53041706616", "of": "685f8473e537", "deps": ["openssl", "paho-mqtt-c"], "seconds": 12.3, "targets": ["PahoMqttCpp::paho-mqttpp3-static"], "disk_gib": [0.0, 0.0]},
+        "macos": {"result": "pass", "run": "53041706616", "of": "685f8473e537", "deps": ["openssl", "paho-mqtt-c"], "seconds": 12.2, "targets": ["PahoMqttCpp::paho-mqttpp3-static"], "disk_gib": [0.0, 0.0]},
         "windows": {"result": "pass", "run": "52150518388", "of": "685f8473e537", "deps": ["paho-mqtt-c"], "seconds": 317.3, "targets": ["PahoMqttCpp::paho-mqttpp3-static"], "built": ["openssl", "paho-mqtt-c", "paho-mqtt-cpp"], "disk_gib": [0.4, 0.3]}
       }
     },

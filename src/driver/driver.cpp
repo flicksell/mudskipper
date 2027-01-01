@@ -32,6 +32,7 @@
 #include "deps/unbuilt.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
+#include "model/source_kind.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
 #include "manifest/workspace.hpp"
@@ -148,7 +149,51 @@ Result<Project> load_workspace_project(const BuildOptions& options) {
   return project;
 }
 
+// The lockfile of a build: the project's, or the one of its build without CMake files.
+fs::path lockfile_of(const BuildOptions& options) {
+  return options.pure ? options.project_root / names::project_dir / names::pure_dir / names::lockfile
+                      : lockfile_path(options.project_root);
+}
+
+// The first build from mud.pure.toml starts with the versions that the project has. What its CMake
+// files declare is not in it: mud.pure.toml names those libraries itself.
+Result<void> start_pure_lockfile(const BuildOptions& options) {
+  const fs::path file = lockfile_of(options);
+  std::error_code error;
+  if (fs::exists(file, error)) {
+    return {};
+  }
+  auto lockfile = load_project_lockfile(options.project_root);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  std::erase_if(lockfile->packages, [](const LockedPackage& package) { return package.declared; });
+  if (lockfile->packages.empty()) {
+    return {};
+  }
+  if (auto saved = save_lockfile_at(file, *lockfile); !saved) {
+    return std::unexpected(saved.error());
+  }
+  return {};
+}
+
 Result<Project> load_as_written(const BuildOptions& options) {
+  if (options.pure) {
+    auto package = load_pure_package(options.project_root);
+    if (!package) {
+      return std::unexpected(package.error());
+    }
+    if (auto started = start_pure_lockfile(options); !started) {
+      return std::unexpected(started.error());
+    }
+    choose_build(package->manifest, to_string(options.profile));
+    Project project;
+    project.package = std::move(*package);
+    project.name = project.package.manifest.name;
+    project.built = versioned(project.package.manifest);
+    project.configured = project.built;
+    return project;
+  }
   if (const auto text = read_file(options.project_root / names::manifest)) {
     // An error in the table is one of the workspace's, which says it.
     const auto own = parse_workspace(*text, names::manifest);
@@ -158,7 +203,7 @@ Result<Project> load_as_written(const BuildOptions& options) {
   }
   auto package = load_package(options.project_root);
   if (package) {
-    choose_profile(package->manifest, to_string(options.profile));
+    choose_build(package->manifest, to_string(options.profile));
   }
   if (package && !has_manifest(options.project_root)) {
     // The toolchain file its package manager needs, which a mud.toml would name.
@@ -208,6 +253,9 @@ Result<Project> load(const BuildOptions& options) {
 // second file of that name gets a number. In each, `toolchain.txt` says whose it is.
 std::string work_folder(const BuildOptions& options) {
   const std::string own(names::project_dir);
+  if (options.pure) {
+    return own + "/" + std::string(names::pure_dir);
+  }
   if (!options.host_programs.empty()) {
     return own + "/" + std::string(names::host_dir);
   }
@@ -770,6 +818,10 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
   add(read_file(options.project_root / names::manifest).value_or(""));
   add(read_file(options.project_root / names::lockfile).value_or(""));
   add(read_file(options.project_root / names::project_dir / names::lockfile).value_or(""));
+  if (options.pure) {
+    add(read_file(options.project_root / names::pure_manifest).value_or(""));
+    add(read_file(lockfile_of(options)).value_or(""));
+  }
   const auto add_target = [&](const Target& target) {
     add(target.cmake_name);
     for (const auto* paths : {&target.sources, &target.public_includes}) {
@@ -867,7 +919,7 @@ std::vector<std::string> left_to_machine(const Manifest& manifest,
       lines.push_back(kind + name);
     }
   }
-  // Not what the profile leaves out: that is found nowhere, so what a pattern let the machine answer
+  // Not what this build leaves out: that is found nowhere, so what a pattern let the machine answer
   // for it before is not to stay in the cache, nor the other way round.
   for (const Dependency& dep : manifest.left_out) {
     for (std::string& line : lines) {
@@ -1253,7 +1305,8 @@ private:
 // build of host programs: the file is that of the build that runs them.
 Result<void> refresh_compile_commands(const BuildOptions& options, const fs::path& build_dir) {
   const fs::path& project_root = options.project_root;
-  if (!has_manifest(project_root) || !options.host_programs.empty()) {
+  if (!has_manifest(project_root) || !options.host_programs.empty() || options.pure ||
+      options.configure_only) {
     return {};
   }
   // The copy gets the time of the file it is of, and one with its size and time is not read again:
@@ -1405,9 +1458,9 @@ constexpr Os this_os() {
 }
 
 // The names of the packages the lockfile pins for the project's FetchContent declarations.
-std::set<std::string> declared_names(const fs::path& project_root) {
+std::set<std::string> declared_names(const fs::path& file) {
   std::set<std::string> names;
-  if (const auto lockfile = load_lockfile_at(lockfile_path(project_root))) {
+  if (const auto lockfile = load_lockfile_at(file)) {
     for (const LockedPackage& package : lockfile->packages) {
       if (package.declared) {
         names.insert(package.name);
@@ -1454,14 +1507,14 @@ std::optional<Error> diagnose_wrapped_configure(const Package& package, const Gr
     }
     sources.push_back(std::move(source));
   }
-  std::map<std::string, std::string> left_out;
+  std::map<std::string, Limits> left_out;
   for (const LeftOut& dep : graph.left_out) {
     NameSource source{dep.name, dep.find, {}};
     if (!dep.url.empty()) {
       source.urls.push_back(dep.url);
     }
     sources.push_back(std::move(source));
-    left_out[dep.name] = dep.profiles;
+    left_out[dep.name] = dep.only;
   }
   auto names = make_name_map(*index, sources);
   if (!names) {
@@ -1628,7 +1681,7 @@ std::set<std::string> linked_names(const Project& project,
   return names;
 }
 
-// The one of `left_out`, dependencies the profile does not have, that a header or library is of: by
+// The one of `left_out`, dependencies the build does not have, that a header or library is of: by
 // the package the index has for it, by its own name, or by what the last build of another profile
 // had in the store (`others`). Null when none is.
 const Dependency* left_out_with(const std::vector<Dependency>& left_out, const MissingFile& file,
@@ -1646,8 +1699,14 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
                            : fs::is_regular_file(library.prefix / "include" / file.name, error));
     });
   };
+  // A header writes `_` where its library's name has a `-`.
+  const auto dashed = [](std::string name) {
+    std::ranges::replace(name, '_', '-');
+    return name;
+  };
   const auto named = [&](const Dependency& dep) {
-    return std::ranges::find(names, dep.name) != names.end();
+    return std::ranges::any_of(
+        names, [&](const std::string& name) { return dashed(name) == dashed(dep.name); });
   };
   for (const auto& test : {std::function<bool(const Dependency&)>(installed),
                            std::function<bool(const Dependency&)>(
@@ -1678,7 +1737,7 @@ const Unbuilt* prebuilt_left_out_with(const Manifest& manifest, const fs::path& 
   return nullptr;
 }
 
-// The help for a configure that failed with `output` where a dependency the profile does not have
+// The help for a configure that failed with `output` where a dependency the build does not have
 // is missed: `output` names a target of it, or the package an optional lookup did not find. Else
 // empty.
 std::string left_out_configure_help(const std::string& output, const std::vector<Request>& requests,
@@ -1697,10 +1756,10 @@ std::string left_out_configure_help(const std::string& output, const std::vector
     for (const std::string& name : names) {
       const std::string lower = lowered(name);
       const std::string limited = std::string(names::manifest) + " has " + ticked(dep.name) +
-                                  " in the " + dep.profiles + " profile only: ";
+                                  " " + only_text(dep.only) + ": ";
+      const std::string remove = "remove " + ticked(limiting_key(dep.only)) + " from its entry";
       if (target && said.find(lower + "::") != std::string::npos) {
-        return limited + "use its targets inside `if(TARGET <name>)`, or remove `profiles` from its "
-                         "entry";
+        return limited + "use its targets inside `if(TARGET <name>)`, or " + remove;
       }
       if (said.find(lower) != std::string::npos &&
           std::ranges::any_of(requests, [&](const Request& request) {
@@ -1708,7 +1767,7 @@ std::string left_out_configure_help(const std::string& output, const std::vector
                    lowered(request.name) == lower;
           })) {
         return limited + "find_package(" + name + ") finds nothing here. Use it only when it is "
-                         "found, or remove `profiles` from its entry";
+                         "found, or " + remove;
       }
     }
   }
@@ -1717,7 +1776,7 @@ std::string left_out_configure_help(const std::string& output, const std::vector
 
 // The help for a build that failed: which library has a header or a library that a step in Ninja's
 // `output` did not find, when that is none of the dependencies of the package the step is of. One
-// that mud.toml has in another profile only; for a native package, one of the index too. Else empty.
+// that mud.toml has in other builds only; for a native package, one of the index too. Else empty.
 std::string missing_dependency_help(const std::string& output, const Project& project,
                                     const fs::path& project_root, ProfileName profile) {
   if (missing_files(output).empty()) {
@@ -1758,20 +1817,19 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
           }
         }
       }
-      const auto elsewhere = [&](const std::string& name, const std::vector<std::string>& profiles) {
+      const auto elsewhere = [&](const std::string& name, const Limits& only) {
         return ticked(file.name) + " belongs to " + ticked(name) + ", which " +
-               std::string(names::manifest) + " has in the " + profiles_text(profiles) +
-               " profile only: " +
+               std::string(names::manifest) + " has " + only_text(only) + ": " +
                (file.library ? "link it only when its target is there"
                              : "put the code that needs it inside `#if __has_include(<" + file.name +
                                    ">)`") +
-               ", or remove `profiles` from its entry";
+               ", or remove " + ticked(limiting_key(only)) + " from its entry";
       };
       if (const Dependency* out = left_out_with(left_out, file, package, others)) {
-        return elsewhere(out->name, out->profiles);
+        return elsewhere(out->name, out->only);
       }
       if (const Unbuilt* out = prebuilt_left_out_with(project.package.manifest, project_root, file)) {
-        return elsewhere(out->name, out->profiles);
+        return elsewhere(out->name, out->only);
       }
       if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
@@ -1847,7 +1905,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   }
   command.share_stdin = true;
   BuildOutput output({terminal, verbose, false, options.project_root.generic_string(),
-                      [&] { status("Building", title); }});
+                      [&] { status(options.configure_only ? "Configuring" : "Building", title); }});
   command.on_output = [&](std::string_view text) { output.write(text); };
   // A first step that takes long is announced before Ninja says anything of it.
   std::mutex mutex;
@@ -1975,13 +2033,13 @@ std::string other_compiler(const fs::path& build_dir, const Compiler& compiler) 
 // prints the files of its errors, and `sources` the source folders of the packages.
 std::map<std::string, std::string>
 changed_declared_targets(const std::vector<wrapped::ImportedTargetChange>& changes,
-                         const fs::path& project_root, const fs::path& source_dir,
+                         const fs::path& lockfile_file, const fs::path& source_dir,
                          const fs::path& hook_dir, const std::map<std::string, fs::path>& sources) {
   std::map<std::string, std::string> out;
   if (changes.empty()) {
     return out;
   }
-  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  const auto lockfile = load_lockfile_at(lockfile_file);
   const auto requests = read_requests(hook_dir);
   if (!lockfile || !requests) {
     return out;
@@ -2064,14 +2122,14 @@ std::string file_ending_with(const fs::path& folder, const std::string& name) {
 // the header is where the project looks for it (wrapped.md, "Built with the project"). Without
 // `sources`, the source folders of the packages, those that may be such.
 std::map<std::string, std::string>
-moved_header_packages(const std::vector<MissingFile>& files, const fs::path& project_root,
+moved_header_packages(const std::vector<MissingFile>& files, const fs::path& lockfile_file,
                       const std::vector<std::string>& prefixes,
                       const std::optional<std::map<std::string, fs::path>>& sources) {
   std::map<std::string, std::string> out;
   if (std::ranges::all_of(files, &MissingFile::library)) {
     return out;
   }
-  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  const auto lockfile = load_lockfile_at(lockfile_file);
   if (!lockfile) {
     return out;
   }
@@ -2573,12 +2631,15 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     const fs::path error_file = build_dir / wrapped_error_file;
     if (wrapped) {
       fs::remove(error_file, error);
+    }
+    if (wrapped || options.pure) {
       if (auto written = write_file_if_changed(wrapped::query_file(build_dir), ""); !written) {
         return std::unexpected(written.error());
       }
     }
     status("Configuring", project.configured + " (" + profile_name + ")" +
                               (!options.host_programs.empty() ? " for this machine"
+                               : options.pure ? " from " + std::string(names::pure_manifest)
                                : open ? " as CMake does on this machine" : ""));
     if (compiler.target) {
       status("Using", "the toolchain file " + ticked(*package.manifest.toolchain) + ", for " +
@@ -2699,7 +2760,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           unanswered.pending = pending_declarations(hook_dir);
         }
         unanswered.in_tree = changed_declared_targets(
-            wrapped::imported_target_changes(result->out + result->err), options.project_root,
+            wrapped::imported_target_changes(result->out + result->err), lockfile_of(options),
             source_dir, hook_dir, source_folders(graph));
         if (unanswered.any()) {
           return {};
@@ -2828,7 +2889,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
          linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
       linked.push_back({{}, 0, std::move(name), true});
     }
-    unanswered.in_tree = changed_declared_targets(linked, options.project_root, {}, hook_dir,
+    unanswered.in_tree = changed_declared_targets(linked, lockfile_of(options), {}, hook_dir,
                                                   source_folders(graph));
     if (unanswered.any()) {
       return {};
@@ -3145,8 +3206,34 @@ bool ninja_configured(const fs::path& build_dir) {
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
-// For a link that lacks symbols: an Objective-C file under src/, which mud does not compile by
-// itself (manifest.md, "Layout conventions") and the project's script does not name; else empty.
+// Names the sources that build.cmake adds although a target has them, which the last configure
+// compiles once (gen.hpp, twice_file).
+void warn_sources_twice(const Project& project, const fs::path& build_dir) {
+  const auto warn = [](const fs::path& dir, const std::string& member, const std::string& script) {
+    std::string files;
+    const std::string text = read_file(dir / twice_file).value_or("");
+    for (std::size_t at = 0; at < text.size();) {
+      const std::size_t end = std::min(text.find('\n', at), text.size());
+      std::string name = text.substr(at, end - at);
+      if (name.ends_with('\r')) name.pop_back();
+      if (!name.empty()) files += (files.empty() ? "" : ", ") + ticked(name);
+      at = end + 1;
+    }
+    if (!files.empty()) {
+      warning(member + script + " adds " + files + ", which " + std::string(names::tool) +
+              " compiles without it: remove that from " + script);
+    }
+  };
+  if (project.package.script) warn(build_dir, "", *project.package.script);
+  for (const Package& member : project.members) {
+    if (member.script) {
+      warn(build_dir / member_part(member.manifest.name), member.manifest.name + ": ", *member.script);
+    }
+  }
+}
+
+// For a link of a project with Objective-C that fails: a framework that is not linked, or a file
+// under src/ that no target has and the script does not name. Else empty.
 std::string left_out_source_help(std::string_view output, const fs::path& project_root,
                                  const Package& package) {
   if (output.find("Undefined symbols") == std::string_view::npos &&
@@ -3154,14 +3241,33 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
       output.find("undefined symbol") == std::string_view::npos) {
     return {};
   }
+  if (output.find("_OBJC_CLASS_$_") != std::string_view::npos) {
+    return "the Objective-C classes are those of a framework that is not linked: name it in " +
+           std::string(names::manifest) + ", as in `links = [\"-framework Cocoa\"]` under [build.macos]";
+  }
+  std::set<std::string> compiled;
+  for (const std::vector<Target>* targets : {&package.executables, &package.tests}) {
+    for (const Target& target : *targets) {
+      compiled.insert(target.sources.begin(), target.sources.end());
+    }
+  }
+  if (package.library) {
+    compiled.insert(package.library->sources.begin(), package.library->sources.end());
+  }
   const std::string script =
       package.script ? read_file(project_root / *package.script).value_or("") : std::string();
   for (const std::string& file : list_files(project_root)) {
-    if (file.starts_with("src/") && (file.ends_with(".mm") || file.ends_with(".m")) &&
+    const SourceKind kind = source_kind(file);
+    if (!file.starts_with("src/") || (kind != SourceKind::objc && kind != SourceKind::objcxx)) {
+      continue;
+    }
+    if (!compiled.contains(file) &&
         script.find(fs::path(file).filename().string()) == std::string::npos) {
-      return ticked(file) + " is not compiled, because it is Objective-C: add it in " +
-             std::string(names::default_script) + ", with enable_language(" +
-             (file.ends_with(".mm") ? "OBJCXX" : "OBJC") + ") and target_sources()";
+      return ticked(file) + " is not compiled" +
+             (compiled_on(kind, target_system())
+                  ? ": add it to `sources` in " + std::string(names::manifest)
+                  : ", because Objective-C is for macOS only: what it defines needs another "
+                    "source file here");
     }
   }
   return {};
@@ -3198,7 +3304,7 @@ std::string missing_main_help(const std::string& output, const Project& project)
 
 // Says whose the folder `dir` of the build is, and that it is the one built last.
 Result<void> record_work_dir(const BuildOptions& options, const fs::path& dir) {
-  if (!options.host_programs.empty()) {
+  if (!options.host_programs.empty() || options.pure) {
     return {};
   }
   const fs::path last = options.project_root / names::project_dir / names::last_target;
@@ -3315,6 +3421,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                        toolchain_unchanged(state.toolchain) &&
                        machine_unchanged(state, home_dir().value_or(fs::path())) &&
                        found_unchanged(state, profile_name) &&
+                       (!options.pure || wrapped::has_reply(build_dir)) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          (open || !foreign_toolchain(build_dir,
@@ -3492,7 +3599,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   };
   // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
   // profile may use it, and a committed mud.lock is the project's.
-  const std::set<std::string> pinned_before = declared_names(options.project_root);
+  const std::set<std::string> pinned_before = declared_names(lockfile_of(options));
   // An open build takes the libraries the project declares from mud's store where that works, and
   // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
   // build, or whose copy the project does not configure or build with. All of them, because what
@@ -3513,7 +3620,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
     declared.clear();
     in_tree.clear();
-    if (auto kept = keep_declared(options.project_root, pinned_before, {}); !kept) {
+    if (auto kept = keep_declared(lockfile_of(options), pinned_before, {}); !kept) {
       return std::unexpected(kept.error());
     }
     if (say) {
@@ -3594,7 +3701,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                       runs == state.host_programs.end()
                           ? std::set<std::string>()
                           : std::set<std::string>(runs->second.begin(), runs->second.end()),
-                      !options.host_programs.empty()},
+                      !options.host_programs.empty(), lockfile_of(options)},
           compiler, tools);
       if (!graph) {
         // The project may be edited to ask for another target, because of this very failure, and
@@ -3829,6 +3936,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       current = false;
       continue;
     }
+    if (options.configure_only) {
+      wanted = {"build.ninja"}; // again, when a CMake file was edited
+    }
     for (const std::string& member : project.selected) {
       // Everything in its folder of the build, and through Ninja what that needs.
       wanted.push_back(member_part(member) + "/all");
@@ -3913,7 +4023,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         continue;
       }
       if (auto changed = changed_declared_targets(
-              changes, options.project_root,
+              changes, lockfile_of(options),
               is_wrapped(package) ? source_folder(options.project_root, package) : dir / "gen",
               hook_dir, source_dirs.value_or(std::map<std::string, fs::path>{}));
           !changed.empty()) {
@@ -3922,7 +4032,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         continue;
       }
       const std::vector<MissingFile> files = missing_files(built->out + built->err);
-      if (const auto moved = moved_header_packages(files, options.project_root,
+      if (const auto moved = moved_header_packages(files, lockfile_of(options),
                                                    state.prefixes[profile_name], source_dirs);
           !moved.empty()) {
         if (source_dirs) {
@@ -3953,7 +4063,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       // A first build that fails with mud's copies in it is tried with the project's own. Not
       // one after a build that went through: that one failed for what was edited since.
-      if (!state.built.contains(profile_name) && !declared_names(options.project_root).empty()) {
+      if (!state.built.contains(profile_name) && !declared_names(lockfile_of(options)).empty()) {
         auto left = leave_declared("the build failed with them");
         if (!left) {
           return std::unexpected(left.error());
@@ -4007,7 +4117,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         help = unstarted_program_help(built->out + built->err, build_dir, target->second.name,
                                       target->second.file, target->second.host);
       }
-      if (help.empty() && (!is_wrapped(package) || package.manifest.by_profile)) {
+      if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
         help = missing_dependency_help(built->out + built->err, project, options.project_root,
                                        options.profile);
         if (help.empty() && !project.workspace && !is_wrapped(package)) {
@@ -4048,6 +4158,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         continue;
       }
     }
+    if (options.configure_only) {
+      return BuildResult{std::move(project.package), build_dir};
+    }
     if (auto placed = place_dlls(package, build_dir, dlls); !placed) {
       return std::unexpected(placed.error());
     }
@@ -4087,6 +4200,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   // anything.
   const std::string configure = configure_id(build_dir, hook_dir);
   const bool unseen = !current || state.seen[profile_name] != configure;
+  if (unseen) {
+    warn_sources_twice(project, build_dir);
+  }
   bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
   if (unseen && has_requests(hook_dir)) {
     std::set<std::string> made;
@@ -4117,7 +4233,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     for (const std::string& name : state.populated[std::string(to_string(options.profile))]) {
       made.insert(name);
     }
-    auto kept = keep_declared(options.project_root, made, sources);
+    auto kept = keep_declared(lockfile_of(options), made, sources);
     if (!kept) {
       return std::unexpected(kept.error());
     }

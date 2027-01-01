@@ -26,9 +26,11 @@ function(_mud_install_licence file folder)
 endfunction()
 
 if(MUD_BINS)
+  # Optional for a program that build.cmake makes of the same file, so that mud does not build its
+  # own (mud-sources.cmake). The others were built just before.
   install(TARGETS ${MUD_BINS}
-    RUNTIME DESTINATION bin COMPONENT mud-programs
-    BUNDLE DESTINATION bin COMPONENT mud-programs
+    RUNTIME DESTINATION bin COMPONENT mud-programs OPTIONAL
+    BUNDLE DESTINATION bin COMPONENT mud-programs OPTIONAL
   )
 endif()
 
@@ -393,6 +395,7 @@ function(_mud_install_library)
   # A library without a shared form is linked with all it needs; one that is shared has that
   # inside, and its headers may need the others'.
   list(JOIN modules ", " modules)
+  list(TRANSFORM libs REPLACE "^-framework " "-Wl,-framework,") # one word (wrapped.md)
   list(JOIN libs " " libs)
   set(own "")
   if(NOT _mud_header_only)
