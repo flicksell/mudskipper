@@ -8,6 +8,12 @@ Fixed:
 
 - `mud init --pure` writes a library of this machine into `libs` by the name of its file. It wrote `ternkit-1` for `libTernKit-1.2.a`, which names no file.
 - `mud compare` names a library whole (`lua5.4`, it said `lua5`), and takes one library under two spellings for the same.
+- `mud init --pure`:
+  - A test that `add_test` calls by its path, such as `COMMAND ./parser_test`, is a `[[test]]`. It became a program, and a script that no machine could find.
+  - Files in `src/` that your CMake files don't compile stay out. In a project without a library, they became one.
+  - `build.pure.cmake` doesn't set `CMAKE_BUILD_TYPE` any more, which made every build of `mud` the one it named.
+  - A linker flag that all programs have is written once, and the compiler's own flags are not written as linker flags.
+- `mud compare` and `mud init --pure` know the folder in `target_include_directories(app PRIVATE .)`. They called it `app//` and said that the other build lacks it.
 - Errors that had no help in some wordings of CMake, `curl`, Clang, Visual C++ and Windows now have it, such as a missing library or target, missing certificates and a folder that may not be written.
 
 ## 0.1.2

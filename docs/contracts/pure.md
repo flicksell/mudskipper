@@ -48,7 +48,7 @@ Each build is read from what CMake itself reports: its File API reply (`codemode
 | Language standard | The number. Where the project names none, a newer one than its compiler's own is no difference |
 | The compiler's extensions | For C, where `-std=c11` hides functions that `-std=gnu11` has. Not for C++, where nearly every CMake project has them on without asking |
 | Other compiler flags | Both ways, less those that do not change what code means: warnings, `-O`, debug information, `-fPIC`, the SDK and architecture, and what `mud` passes to Visual C++ by itself |
-| Linked libraries, linker flags | Only those that the CMake build has and the other lacks. By the library's name, or by its package: `ssl` of the machine is the same as the store's |
+| Linked libraries, linker flags | Only those that the CMake build has and the other lacks. Not the flags of `CMAKE_C_FLAGS` that say nothing to the linker, which CMake gives it too (`-std=c89`, `-fvisibility=hidden`). By the library's name, or by its package: `ssl` of the machine is the same as the store's |
 | Tests | By name, or by program and arguments: a test that is missing, other arguments, another folder of the project to start in. A file of the project is the same by its whole path and from where the test starts |
 
 One line names the program or library, and the files where not all of them differ:
@@ -80,7 +80,7 @@ It promises a draft, not a build: `mud compare` says what is missing.
 | Part | From |
 |---|---|
 | `[package]` | The name in `mud.toml`, else of `project()`. The version of `project()`, else of `mud.toml`; missing parts are 0. `cpp`, `c`: the highest standard of any target. A project that names none gets its compiler's own for `cpp`, but at least 17, and no `c` |
-| `[lib]` | All libraries of the project together. `include`: the folders that users of a library get. `type = "shared"` when it has no static one |
+| `[lib]` | All libraries of the project together. `include`: the folders that users of a library get. `type = "shared"` when it has no static one. A project without a library has `sources = []` when `src/` holds files that nothing compiles: they would be one |
 | `[[bin]]`, `[[test]]` | Each program. It is a test when CTest runs it without arguments, or when its tests are found by GoogleTest's or Catch2's CMake function |
 | `gui` | `add_executable(x WIN32 MACOSX_BUNDLE ...)`. With `WIN32` alone, a line in `build.pure.cmake` |
 | `include`, `private-include` | The other include folders of the project that a program, a test or the library alone has. `src/` only when a file of the project has `#include <x.h>` for a header in it |
@@ -111,7 +111,7 @@ CMake that runs, where the meaning is certain:
 
 - definitions, flags and another language standard of one target, and of single files;
 - properties of a test, such as its environment or a time limit; and a test that names something else in the build folder, or a file by a path from there;
-- another `configure_file()` whose paths are plain, with the values its template asks for where they are known, and `generate_export_header()`;
+- another `configure_file()` whose paths are plain, with the values its template asks for where they are known (never `CMAKE_BUILD_TYPE`, which is the profile's), and `generate_export_header()`;
 - with Visual C++, which looks in `src/` for `#include <x.h>` too: `src/` taken off the include folders again, when a header in it would hide one of the system.
 
 Everything else is a comment with the original lines and where they are: other generated files and custom commands, checks, options with their values, install rules for what `mud install` does not take along, files that an option left out. `mud` translates none of it.

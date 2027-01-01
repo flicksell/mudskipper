@@ -1,13 +1,33 @@
 [package]
 name = "julius"
 version = "1.8.0"
-c = 99
 
 [build.linux]
 links = ["m"]
 
-# What the game and the program that replays saved games share
+# No library: the program that replays saved games has other files in place of four of the game's.
 [lib]
+sources = []
+
+[[bin]]
+name = "julius"
+main = "src/platform/julius.c"
+gui = true
+sources = [
+  "src/**/*.c",
+  "!src/platform/android/*.c",
+  "!src/platform/switch/*.c",
+  "!src/platform/vita/*.c",
+  "ext/**/*.c",
+]
+include = ["ext", "ext/png", "ext/zlib"]
+
+[bin.windows]
+sources = ["res/windows/julius.rc"]
+
+[[bin]]
+name = "autopilot"
+main = "test/sav/run.c"
 sources = [
   "src/building/*.c",
   "src/city/*.c",
@@ -21,55 +41,25 @@ sources = [
   "src/scenario/*.c",
   "src/sound/*.c",
   "src/platform/file_manager.c",
-  "ext/png/*.c",
-  "ext/zlib/*.c",
   "!src/building/model.c",
   "!src/core/image.c",
   "!src/core/lang.c",
   "!src/core/speed.c",
+  "test/sav/sav_compare.c",
+  "test/stub/*.c",
 ]
-include = ["src"]
-private-include = ["ext", "ext/png", "ext/zlib"]
-
-[[bin]]
-name = "julius"
-main = "src/platform/julius.c"
-gui = true
-sources = [
-  "src/building/model.c",
-  "src/core/image.c",
-  "src/core/lang.c",
-  "src/core/speed.c",
-  "src/graphics/*.c",
-  "src/input/*.c",
-  "src/platform/*.c",
-  "src/translation/*.c",
-  "src/widget/**/*.c",
-  "src/window/**/*.c",
-  "ext/tinyfiledialogs/*.c",
-  "!src/platform/file_manager.c",
-]
-include = ["ext", "ext/png", "ext/zlib"]
-
-[bin.windows]
-sources = ["res/windows/julius.rc"]
-
-[[bin]]
-name = "autopilot"
-main = "test/sav/run.c"
-sources = ["test/sav/sav_compare.c", "test/stub/*.c"]
 include = ["test", "ext", "ext/png"]
 
 [[bin]]
 name = "compare"
 main = "test/sav/compare.c"
-sources = ["test/sav/sav_compare.c", "test/stub/log.c"]
+sources = ["src/core/zip.c", "test/sav/sav_compare.c", "test/stub/log.c"]
 include = ["test", "ext", "ext/png"]
 
 [[bin]]
 name = "translationcheck"
 main = "test/translation/check.c"
-sources = ["test/stub/log.c", "src/translation/*.c"]
+sources = ["src/core/encoding*.c", "src/core/string.c", "src/translation/*.c", "test/stub/log.c"]
 include = ["test", "ext", "ext/png"]
 
 [dependencies]
