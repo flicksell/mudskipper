@@ -13,6 +13,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
   gen/mud-sources.cmake     what compiles once a source that build.cmake adds too; only with a build.cmake
+  gen/mud-commit.cmake      what fills in the commit, in each build; only with a file that has it
   gen/mud-machine.cmake     what mud-deps.cmake calls for libraries mud does not build; only with some
   gen/<profile>/            those files for one profile, when a dependency has `profiles`, and the
                             rules of `mud install` (install.md)
@@ -84,8 +85,8 @@ In this order:
 3. `MUD_PACKAGE_NAME` and `MUD_PACKAGE_VERSION` (the full version, prerelease included). Then settings: `CMAKE_CXX_STANDARD` from `package.cpp`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`, `CMAKE_CXX_SCAN_FOR_MODULES OFF`; the first three for C when `package.c` is set. Module scanning is off because it needs `clang-scan-deps`, which a plain Clang install lacks; it comes back when modules are supported.
 4. Output directories: executables in `${CMAKE_BINARY_DIR}/bin`, libraries in `${CMAKE_BINARY_DIR}/lib`. A `[cmake] options` entry of a name this file sets (3, 4, 8 and the variables below) would be hidden by it, and is an error ([manifest.md](manifest.md)).
 5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies in either table. Then, below the comment `# links`, `find_package(<name> REQUIRED)` for each platform package that a `links` names ([manifest.md](manifest.md), "System libraries"), once each and sorted. In a workspace these too are in the root's file, because a target of a lookup is known only in the folder of the lookup and below it.
-6. The library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`. `[lib] links` come after them, `PUBLIC` or `INTERFACE`; a program's and a test's own `defines` and `links` are `PRIVATE`.
-7. `enable_testing()`, when there are tests or an escape-hatch script, which may add some, and one `add_test(NAME <name> COMMAND test_<name> WORKING_DIRECTORY "${MUD_PROJECT_DIR}")` per test.
+6. The files that are filled in ([below](#files-that-are-filled-in)), when there are any, and the function `_mud_own_headers`, which gives a target `src/`, and a test `tests/`, for `#include "x.h"` alone: `-iquote` for the files of a C, C++ or Objective-C compiler, and an ordinary include directory for what else reads headers (an assembler, `rc`) and with Visual C++ and `clang-cl`, which have no such flag ([manifest.md](manifest.md), "Include directories"). Then the library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`. `[lib] links` come after them, `PUBLIC` or `INTERFACE`; a program's and a test's own `defines` and `links` are `PRIVATE`.
+7. `enable_testing()`, when there are tests or an escape-hatch script, which may add some, and one `add_test(NAME <name> COMMAND test_<name> [<args>] WORKING_DIRECTORY "${MUD_PROJECT_DIR}[/<folder>]")` per test. Then one per `script`, sorted by name, whose command is its words: a file of the project by its whole path, `{bin.<name>}` as `$<TARGET_FILE:bin_<name>>`, or as `bin_<name>` where it is all of the first word, so that CMake puts the emulator of a build for another system before it.
 8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`. When there are programs or tests, a block for MSVC and `clang-cl` in the `dev` profile follows. It adds a source of `mud`'s own, `mud-no-window.cpp` (`.c` in a package without C++), to each. The debug runtime of Visual C++ tells of a failed `assert()` and of an exception that nothing catches in a window that waits for an answer; with that source it writes to the standard error output, and the program ends with the status a release build has (0xC0000409), by which `mud run` and `mud test` say what ended it. A handler for `SIGABRT` or a report mode that the program sets itself comes after it and counts.
 9. `if(MUD_INSTALL)`, the `include` of `"${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake"`, the install rules ([install.md](install.md)). `-DMUD_INSTALL=ON` is on the configure command line for `mud install` alone, and `OFF` for every other command; the file is written for that command too. Not in the form for a package built as a dependency.
 10. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists, between the two calls of ["Sources that `build.cmake` adds too"](#sources-that-buildcmake-adds-too).
@@ -152,6 +153,26 @@ mud_prebuilt("fmod" INCLUDE "include" LIBS "lib/libfmod.so")
 - For the lookups the hook is told what `[cmake] from-machine`, `pkg-config-from-machine` and `variables-from-machine` would tell it ([interception.md](interception.md), "Left to the machine"): the names of `FIND`, the modules, and the variables `MUD_FOUND_*`, in which the libraries are found.
 - What was found is written to `machine.txt` in the hook folder, a line for each library: its name, whether it is the platform's, its version and its files. What was not found, or gives no target to link, is written to `machine-error.txt`, and the configure stops; `mud` makes its error of that.
 - The files found are in `.mud/state.json` with what each was: where its links lead, its size and its time. When one is changed or gone, the project is configured again from an empty cache.
+
+## Files that are filled in
+
+For each template of the package ([manifest.md](manifest.md), "Files to fill in"), before the targets, inside a `block()` so that no variable of it is seen by `build.cmake`:
+
+```cmake
+# Files that mud fills in.
+block()
+  set(PROJECT_VERSION "0.1.0")
+  configure_file("${MUD_PROJECT_DIR}/src/version.h.in" "${CMAKE_CURRENT_BINARY_DIR}/filled/src/version.h" @ONLY)
+endblock()
+```
+
+- There is a `set()` for each name that the templates have and that stands for something of `[package]`, and for no other. The values of `[cmake] options` are in the cache. A `CMAKE_` variable that is not defined stops the configure. Without `@ONLY` when the file has such a name as `${NAME}`.
+- `configure_file` has the configure run again when the template changes, and leaves the file alone when its text is the same.
+- **The commit** is filled in by the build. The configure writes `filled/src/version.h.in` with everything else filled in, and a custom command runs `mud-commit.cmake`, which writes the file without `.in` when its text is another. It finds the `.git` of the project's folder or of one above it, also of a worktree and of a submodule, and reads `HEAD`, the branch and `packed-refs`. Only a repository of the `reftable` format, which git alone reads, has it run `git rev-parse`, which starts no program that the repository names. Its depfile names the files it has read, and for a branch that is packed the nearest folder in which the next commit makes its file. So Ninja runs it after a commit, a checkout or a `git gc`, and a build with none of these runs nothing and says nothing. Outside git the depfile names the project's folder, so that a `git init` is noticed.
+- Every target of the package depends on that command (`mud_commit_<pkg>`), so nothing is compiled before.
+- A package built as a dependency has `unknown` for the commit, filled in by the configure, and no such command.
+
+What of the package comes from the text of its files (the names in its templates, and which tests include a source of the library) is in the hash of ["Regeneration"](#regeneration).
 
 ## Sources that `build.cmake` adds too
 
@@ -251,26 +272,41 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(game STATIC
   "${MUD_PROJECT_DIR}/src/world.cpp"
 )
 add_library(game::game ALIAS game)
 target_include_directories(game
   PUBLIC "${MUD_PROJECT_DIR}/include"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(game "${MUD_PROJECT_DIR}/src")
 
 add_executable(bin_game
   "${MUD_PROJECT_DIR}/src/main.cpp"
 )
 set_target_properties(bin_game PROPERTIES OUTPUT_NAME "game")
-target_include_directories(bin_game PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_game "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_game PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,game>")
 
 add_executable(test_world
   "${MUD_PROJECT_DIR}/tests/world.cpp"
 )
-target_include_directories(test_world PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_world "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_world PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,game>")
 
 enable_testing()
@@ -361,7 +397,7 @@ Differences from the native file:
 1. `MUD_PROJECT_DIR` is not computed: the configure passes `-DMUD_PROJECT_DIR=<the package's folder>`, and the file stops with an error when it does not name a folder. It passes `-DMUD_PROFILE=<profile>` as a project's own does, with the profile of the project that uses the library; a wrapped `mud` project built as a dependency gets that too.
 2. `set(MUD_AS_DEPENDENCY TRUE)` after `MUD_PACKAGE_VERSION`.
 3. Only the library: no executables, no tests, no `enable_testing()`; `MUD_BINS` and `MUD_TESTS` are `""`; `[dev-dependencies]` are left out. A `shared` library is `STATIC`.
-4. Public include folders are `"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/<folder>>"`, followed by `"$<INSTALL_INTERFACE:include>"`.
+4. Public include folders are `"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/<folder>>"`, those with files that are filled in `"$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/filled/<folder>>"` too, which are installed after the others, followed by `"$<INSTALL_INTERFACE:include>"`.
 5. After the library's link line: `target_compile_features(<name> PUBLIC|INTERFACE cxx_std_<cpp>)` when the library has C++ sources or none, and `c_std_<c>` as well when it has C sources and `package.c` is set. A user of the library is then compiled with at least its standard.
 6. After the `[build]` loop and before the script:
 
@@ -391,7 +427,7 @@ The entry so installed is an ordinary CMake package: target discovery finds `<na
 
 ## Regeneration
 
-`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, whether the script file exists, for `mud install` that it is one and the headers and licence files it installs, the profile name, the `mud` version, the running `mud` program's path, size and modification time (a rebuilt `mud` keeps its version and may write other files), the environment variables that choose the compiler and the index (`CC`, `CXX`, `DEVELOPER_DIR`, `MUD_REGISTRY`), in wrapped mode the variables of [wrapped.md](wrapped.md), "Configured again", the names and bytes of the files of the index in use (the `*.toml` files of `MUD_REGISTRY`'s folder, or the embedded ones; read, not parsed), the CMake executable's path and version, the Ninja executable's path, and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used, the DLLs among them, the fingerprint of each `path` dependency's folder, and what the dependencies took from the machine with its identity then (`machine`).
+`driver` computes a hash of: the project folder's path, the manifest bytes, the lockfile bytes, the sorted list of discovered source paths, the library's public include directories, the names in the files that are filled in, which tests include a source of the library, whether the script file exists, for `mud install` that it is one and the headers and licence files it installs, the profile name, the `mud` version, the running `mud` program's path, size and modification time (a rebuilt `mud` keeps its version and may write other files), the environment variables that choose the compiler and the index (`CC`, `CXX`, `DEVELOPER_DIR`, `MUD_REGISTRY`), in wrapped mode the variables of [wrapped.md](wrapped.md), "Configured again", the names and bytes of the files of the index in use (the `*.toml` files of `MUD_REGISTRY`'s folder, or the embedded ones; read, not parsed), the CMake executable's path and version, the Ninja executable's path, and `mud`'s home folder. It is stored in `.mud/state.json`, together with the store prefixes the build used, the DLLs among them, the fingerprint of each `path` dependency's folder, and what the dependencies took from the machine with its identity then (`machine`).
 
 - Hash unchanged, the build directory has `build.ninja` (and a File API reply in wrapped mode), every one of those store entries still has its `.mud-meta.json`, and every `path` dependency's folder has the fingerprint recorded with them ([store.md](store.md), "Path sources"), and what the dependencies took from the machine is what it was ([store.md](store.md), "Libraries of the machine"): skip dependencies and generation and go straight to the build. No compiler is looked for: CMake keeps the one a build folder was configured with. On Windows the build runs in the environment of Visual Studio it was configured in, from `mud`'s copy ([toolchain.md](toolchain.md)), named in the state by profile (`msvc_environment`); without that copy, or with its toolset gone, the compiler is looked for as on a first build.
 - Otherwise: make the dependencies exist ([cli.md](cli.md), "Dependencies in `build`, `run` and `test`"), which may rewrite the lockfile; compute the hash again from the new bytes; regenerate, writing each file only when its bytes differ, so an unchanged file does not trigger a CMake reconfigure. The profile is configured again when its completed-configure stamp, the SHA-256 of the configure command (which names the hook file by its content), the CMake version, the toolchain file's text, the generated files' text and those variables of the environment, differs from the one recorded.

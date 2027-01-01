@@ -26,6 +26,8 @@ You don't list your files anywhere. `mud` looks at the folders:
 
 Your programs and tests are linked with your library and with everything in `[dependencies]`. They can include headers from both `include/` and `src/`. Another project that uses your library sees only `include/`.
 
+Write `#include "parser.h"` for a header in `src/`, and `#include <vector>` for the system's and your libraries'. [What `#include` finds](manifest.md#what-include-finds) has the details.
+
 C++ files end in `.cpp`, `.cc`, `.cxx` or `.c++`, and C files in `.c`. Objective-C, assembly and Windows resource files [work too](manifest.md#source-files). Put them beside the others, and `mud` compiles them on the systems that use them.
 
 ## Several programs
@@ -56,6 +58,49 @@ $ mud add doctest --dev
 ```
 
 Each test file still needs a `main`. Most test libraries bring one, and [their pages](../index/libraries/) say how to get it.
+
+Give a test arguments, or a folder to run in:
+
+```toml
+[[test]]
+name = "parse-small"
+main = "tests/parse.cpp"
+args = ["small.txt"]
+folder = "tests/data"
+```
+
+A test can also be a script that runs your program:
+
+```toml
+[[test]]
+name = "spec"
+script = ["python3", "tests/spec.py", "{bin.calc}"]
+```
+
+`{bin.calc}` is the path of your program `calc`. Once you list a test with a `main`, `mud` stops looking for others in `tests/`. To keep them, add `main = "tests/*.cpp"` in one more `[[test]]`, without a name. You need a `mud` newer than 0.1.1 for all of these.
+
+## The version in your code
+
+Write a file whose name ends in `.in`:
+
+```c
+// src/version.h.in
+#define VERSION "@PROJECT_VERSION@"
+#define COMMIT "@GIT_COMMIT@"
+```
+
+Then include it without the `.in`:
+
+```cpp
+#include <cstdio>
+#include "version.h"
+
+int main() {
+  std::printf("calc %s (%.8s)\n", VERSION, COMMIT);
+}
+```
+
+`mud` fills in the version from `mud.toml` and the commit from git, in each build. [Files to fill in](manifest.md#files-to-fill-in) lists the other names. You need a `mud` newer than 0.1.1.
 
 ## C++ version and warnings
 
@@ -109,7 +154,20 @@ name = "arith"
 main = "checks/arith.cpp"
 ```
 
-Once you list one program, `mud` stops looking for others in `src/`, so list them all. The same is true for tests.
+Once you list one program, `mud` stops looking for others in `src/`, so list them all. The same is true for tests. A pattern lists many at once, and `!` leaves files out:
+
+```toml
+[lib]
+sources = ["core/**/*.cpp", "!core/**/*_bench.cpp"]
+include = ["headers"]
+private-include = ["extern/stb"]
+
+[[test]]
+main = "checks/*.cpp"
+include = ["checks/support"]
+```
+
+Here each file in `checks/` is a test of its own. `private-include` and `include` name more folders with headers, for the library alone and for these tests. You need a `mud` newer than 0.1.1.
 
 ## Dev and release
 

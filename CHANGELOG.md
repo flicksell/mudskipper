@@ -51,6 +51,10 @@ Fixed:
 
 New:
 
+- **The version and the commit in your code**, without a `build.cmake`: `src/version.h.in` with `@PROJECT_VERSION@` and `@GIT_COMMIT@` in it is filled in, and your code includes `version.h` ([The version in your code](docs/new-project.md#the-version-in-your-code)). The templates of a CMake project work as they are.
+- **Tests with arguments, in a folder, or that are scripts:** `args`, `folder` and `script` in `[[test]]`. In a script, `{bin.calc}` is your program `calc`. `main = "checks/*.cpp"` is a test for each file, and the same works for `[[bin]]` ([Tests](docs/new-project.md#tests)).
+- **Files left out of a pattern:** `sources = ["src/**/*.cpp", "!src/**/*_bench.cpp"]`.
+- **Header folders for one part of a project:** `include` in `[[bin]]` and `[[test]]`, and `private-include` in `[lib]` for what only the library itself needs.
 - **`mud install --prefix <folder>`** puts what you built where others can use it: programs in `bin`, with the shared libraries that `mud` built for them, or a library with its headers, a CMake package for `find_package` and a `.pc` file for pkg-config. Nobody needs `mud` to use the result ([Give your program or library to others](docs/ship.md)).
 - **A library that is already on your machine** can be used without a line of CMake: installed (`openssl = { from-machine = true }`, a CMake package, a pkg-config module, or a library by its name) or as prebuilt files (`path` with `libs`), with different files for each system and for the debug build. `mud add <name> --from-machine` writes the entry. It is the exception: `mud` counts such libraries at the end of each build and gives the command that has it build one instead ([A library that is already on your machine](docs/from-machine.md)). `mud` 0.1.1 refuses these keys.
 - **`build.cmake` can look things up on your machine** when `mud.toml` says so: `from-machine`, `pkg-config-from-machine`, `variables-from-machine` and `environment` work without a `CMakeLists.txt`, and `from-machine = ["*"]` holds nothing back from it ([`build.cmake`](docs/build-cmake.md#look-something-up-on-your-machine)).
@@ -65,6 +69,8 @@ New:
 
 Changed:
 
+- **`#include <x.h>` no longer looks in `src/`**, but with Visual C++ and `clang-cl`, which cannot tell it from `#include "x.h"`. So a `src/signal.h` does not take the place of the system's any more. A build that needs the old way gets an error that says what to write ([What `#include` finds](docs/manifest.md#what-include-finds)).
+- A test may include one of the library's source files, to reach its `static` functions. Each symbol was there twice.
 - **Windows: your own code is compiled with `/utf-8` and `/Zc:__cplusplus`, and without warnings about `fopen` and `strcpy`.** Libraries are not. The [reference](docs/manifest.md#build) says how to undo each.
 - **Windows: the libraries of a debug build are optimised**, as they were on Linux and macOS. In a debug build a physics step with Jolt takes a twelfth of the time, and packing a texture with KTX a sixteenth ([Debug and release](docs/new-project.md#dev-and-release)). The first debug build takes longer: twice as long for these two.
 - **Linux and macOS: the checks inside libraries (`assert`) are on in a debug build**, as they are in your own code and on Windows. Before, a library whose header gives a class more members in a debug build disagreed with the program about that class.
