@@ -625,6 +625,25 @@ class OpenFetchContent(MudTestCase):
         self.assertNotIn("neither a dependency", failed.err, msg=repr(failed))
         self.assertIn("no-such-tag", failed.err, msg=repr(failed))
 
+    def test_a_failure_to_leave_the_copies_comes_after_why_they_were_left(self):
+        # Once mud has built what it declares, its configure asks for that with a patch, and puts a
+        # folder where mud is to write that the project is left to FetchContent.
+        url, _ = self.lib_repo("ix-base", tag="v1")
+        self.registry({})
+        proj = self.declaring("turns", (
+            'set(patch "")\n'
+            'if(EXISTS "${CMAKE_SOURCE_DIR}/once")\n  set(patch PATCH_COMMAND git apply fix.patch)\n'
+            '  file(REMOVE "${CMAKE_SOURCE_DIR}/.mud/state.json")\n'
+            '  file(WRITE "${CMAKE_SOURCE_DIR}/.mud/state.json/in-the-way" "")\nendif()\n'
+            'file(WRITE "${CMAKE_SOURCE_DIR}/once" "")\n'
+            f"FetchContent_Declare(mybase GIT_REPOSITORY {url} GIT_TAG v1 ${{patch}})"))
+        failed = self.mud("build", cwd=proj)
+        self.assertExit(failed, 1)
+        message, _ = self.assertErrorFormat(failed, require_help=True)
+        self.assertRegex(message, r"its configure did not take what mud built.*; cannot write .*state\.json: ",
+                         msg=repr(failed))
+        self.assertIn("help: add it to mud.toml with the settings it needs", failed.err, msg=repr(failed))
+
     def test_a_profile_left_to_fetchcontent_keeps_the_pins_of_the_other(self):
         # Only the release build needs the target built here. The branch the project declares has
         # moved since dev pinned it, and dev stays at its commit, as mud.lock says.

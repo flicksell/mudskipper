@@ -4344,7 +4344,14 @@ Result<bool> configure_with(BuildJob& job, const Graph& graph) {
       if (left && *left) {
         return true;
       }
-      return std::unexpected(taken.error());
+      Error error = std::move(taken.error());
+      if (!left) {
+        error.message += "; " + left.error().message;
+        if (!left.error().help.empty()) {
+          error.help += "; " + left.error().help;
+        }
+      }
+      return std::unexpected(std::move(error));
     }
     job.in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
     return true;
