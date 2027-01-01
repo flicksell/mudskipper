@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       projects:
-        description: "Projects of held-out-2.toml and held-out-3.toml: their `mud add` trials and nothing else (empty: all the jobs). Spaces between jobs, commas between the projects of one job"
+        description: "Projects of held-out-2.toml and held-out-3.toml: their `mud add` trials and nothing else (empty: all the jobs; `tests`: the tests of moving over alone). Spaces between jobs, commas between the projects of one job"
         required: false
         default: ""
         type: string
@@ -26,6 +26,7 @@ env:
 jobs:
   mud:
     name: Build mud
+    if: inputs.projects != 'tests'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -99,23 +100,40 @@ jobs:
 
   tests:
     name: Tests of moving over
-    if: inputs.projects == ''
-    runs-on: ubuntu-24.04
+    if: inputs.projects == '' || inputs.projects == 'tests'
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, windows-latest] }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - if: runner.os == 'Windows'
+        uses: ./.github/actions/adoption-setup
+      - if: runner.os == 'Linux'
+        run: command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
+      - uses: ./.github/actions/build-mud
+        with: { type: Debug, targets: all }
       - name: Unit tests
+        shell: bash
         run: |
-          command -v ninja >/dev/null || { sudo apt-get update && sudo apt-get install -y ninja-build; }
-          cmake -S . -B build -G Ninja && cmake --build build
-          ./build/mud_unit
+          python=python3; if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          program=build/mud_unit; if [ "$RUNNER_OS" = Windows ]; then program=build/mud_unit.exe; fi
+          "$python" tests/unit/run.py "$program"
+      # In PowerShell on Windows, as ci.yml.
       - name: End-to-end tests
+        if: ${{ !cancelled() }}
+        shell: pwsh
         run: |
-          status=0
-          for file in moved_back move_over open_build adoption deps_split wrapped_ux wrapped_tools; do
-            python3 tests/e2e/run.py --mud build/mud --jobs 0 --file "test_${file}.py" || status=1
-          done
-          exit $status
+          $python = if ($IsWindows) { "python" } else { "python3" }
+          if ($IsWindows) { New-Item -ItemType Directory -Force D:\t | Out-Null; $env:TEMP = "D:\t"; $env:TMP = "D:\t" }
+          $mud = if ($IsWindows) { "build/mud.exe" } else { "build/mud" }
+          $failed = 0
+          foreach ($file in "moved_back", "move_over", "open_build", "adoption", "deps_split", "wrapped_ux", "wrapped_tools") {
+            & $python tests/e2e/run.py --mud $mud --jobs 0 --file "test_$file.py"
+            if ($LASTEXITCODE) { $failed = 1 }
+          }
+          exit $failed
 
   platform:
     name: Index entries and the platform (${{ matrix.shard }}/3)
@@ -160,7 +178,7 @@ jobs:
   table:
     name: Table
     needs: [mud, add]
-    if: ${{ !cancelled() && needs.mud.result == 'success' }}
+    if: ${{ !cancelled() && needs.mud.result == 'success' && inputs.projects != 'tests' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

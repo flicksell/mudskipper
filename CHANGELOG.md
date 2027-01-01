@@ -37,6 +37,13 @@ Fixed:
 - When a library needs Python and this machine has none, the error says how to install it. It said that `Python3` is neither a dependency nor in the index.
 - **Windows: a larger project in a folder with a letter outside ASCII** did not link (`LNK1104`), nor did a small one in a folder such as `R&D é`. For a user whose own name has such a letter, larger projects with libraries need `MUD_HOME` set to another folder ([Troubleshooting](docs/troubleshooting.md#lnk1104-for-a-library-that-is-there)).
 - An error in `mud.lock` names the file from the current folder, as one in `mud.toml` does.
+- **Moving a library to `mud` in an existing CMake project**, most of all on Windows with vcpkg:
+  - What a static library needs is linked with it, also when the project finds the library by its file name or with a Find module: `setupapi.lib` for SDL2, a framework on macOS, the libraries it was built against.
+  - The headers of a library that has moved are used, not those that vcpkg or Homebrew has for the same library in one folder with all others. The link failed with `unresolved external symbol __imp_...`. The headers of the libraries that stay are still found there.
+  - OpenSSL moves when vcpkg provides it, and when `OPENSSL_ROOT_DIR` is set.
+  - `libtiff` can be used together with `libjpeg-turbo`.
+  - `mud add` says at once when the project asks CMake for a version that the index does not have. It took until all was built.
+  - The error of a build that fails names the target, the variable or the other library that is the reason.
 - The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
 - A test or a program that does not link because it has no `main` gets an error that says so, and where doctest has one ([Tests](docs/new-project.md#tests)). Tests written with GoogleTest have one without a word in `mud.toml`; a project that has `googletest` already gets it with `mud update googletest`.
 - **`mud update` keeps the versions of the libraries that your libraries bring.** It took them out of `mud.lock`, and the next build chose again. Now they move as the others do, one that nothing needs any more is taken out with a line that says so, and with nothing new it says `mud.lock is up to date`.

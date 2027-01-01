@@ -65,7 +65,8 @@ struct DependencyLinks {
 // store entries `prefixes` before the compiler's and the linker's own, so that a header or a
 // library the project names without a folder is a dependency's and not the machine's. Folders that
 // do not exist are left out; empty when none is left.
-std::string search_first_text(const std::vector<std::filesystem::path>& prefixes);
+std::string search_first_text(const std::vector<std::filesystem::path>& prefixes,
+                              const std::vector<std::filesystem::path>& needed = {});
 
 // Wrapped mode (docs/contracts/wrapped.md): the file included after the project's first
 // project() call, in .mud/gen, and the file in the build directory where it reports a replaced

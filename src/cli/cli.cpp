@@ -1352,8 +1352,14 @@ Result<int> execute(const Args& args) {
     // What has to move with them goes along in one step (wrapped.md, "Packages that move
     // together"). The last configure says what the project asks for.
     std::map<std::string, std::string> why;
+    std::vector<std::string> doubts;
     if (workspace == nullptr && !args.git && !args.url && !args.path && !args.from_machine &&
         fs::is_regular_file(*root / "CMakeLists.txt", fs_ignored)) {
+      VersionAsked asked = version_asked(*root, args.positional);
+      if (asked.refused) {
+        return std::unexpected(std::move(*asked.refused));
+      }
+      doubts = std::move(asked.doubts);
       for (const MovesAlong& other : packages_along(*root, args.positional)) {
         AddEntry entry;
         entry.name = other.package;
@@ -1395,6 +1401,9 @@ Result<int> execute(const Args& args) {
       if (one.held) {
         say_held(*one.held);
       }
+    }
+    for (const std::string& doubt : doubts) {
+      warning(doubt);
     }
     std::string kept;
     for (const Kept& one : added->kept) {

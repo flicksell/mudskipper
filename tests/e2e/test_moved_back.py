@@ -258,6 +258,73 @@ class MovedBack(MudTestCase):
         self.assertOk(self.mud("build", cwd=project, env=env))
         self.assertRegex(self.mud("status", cwd=project, env=env).out, r"(?m)^heron +mud store")
 
+    def test_a_version_the_index_does_not_have_is_known_at_the_add(self):
+        # SimpleNES built SFML 3 and all it needs for nine minutes before it heard. The machine's
+        # package says that it takes its own major version only, as SFML's does.
+        env = self.machine_of({"Gull": "set(Gull_FOUND TRUE)\n",
+                               "Heron": "set(Heron_FOUND TRUE)\n"})
+        folder = self.tmp / "packages" / "lib" / "cmake"
+        strict = ("set(PACKAGE_VERSION 0.4)\nif(PACKAGE_FIND_VERSION_MAJOR STREQUAL \"0\")\n"
+                  "  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n")
+        (folder / "Gull" / "GullConfigVersion.cmake").write_text(strict, encoding="utf-8")
+        (folder / "Heron" / "HeronConfigVersion.cmake").write_text(
+            "set(PACKAGE_VERSION 0.4)\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\n", encoding="utf-8")
+        project = self.make_project("early", {
+            "CMakeLists.txt": HEAD + "find_package(Heron 0.4 REQUIRED)\nfind_package(Gull 0.4 REQUIRED)\n"
+                              "add_executable(app main.c)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        refused = self.mud("add", "heron", "gull", cwd=project, env=env)
+        self.assertExit(refused, 1)
+        message, help_line = self.assertErrorFormat(refused, require_help=True)
+        self.assertEqual(message, "error: the project asks CMake for `Gull` 0.4, and the index has no "
+                                  "version 0 of `gull`")
+        self.assertEqual(help_line.strip(), "help: it can stay on this machine, and other libraries still move to "
+                                    "mud; `mud add gull@1.0.0` adds 1.0.0 all the same")
+        self.assertFalse((project / "mud.toml").exists())
+        # One that may take a newer one is for the build to say; and what the user insists on.
+        self.assertOk(self.mud("add", "heron", cwd=project, env=env))
+        self.assertOk(self.mud("add", "gull@1.0.0", cwd=project, env=env))
+
+    def test_a_library_of_the_machine_made_for_its_copy_of_a_moved_one(self):
+        # nemo-speech: this machine's protobuf calls functions of this machine's abseil.
+        env = self.machine_of({
+            "Gull": "add_library(Gull::gull INTERFACE IMPORTED)\nset(Gull_FOUND TRUE)\n",
+            "Heron": "add_library(Heron::heron INTERFACE IMPORTED)\nset_target_properties(Heron::heron "
+                     "PROPERTIES INTERFACE_LINK_LIBRARIES Gull::gull)\nset(Heron_FOUND TRUE)\n"})
+        project = self.make_project("made-for", {
+            "CMakeLists.txt": HEAD + "find_package(Gull REQUIRED)\nfind_package(Heron REQUIRED)\n"
+                              "add_executable(app main.c)\ntarget_link_libraries(app PRIVATE Heron::heron)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        self.assertOk(self.mud("add", "gull", cwd=project, env=env))
+        (project / "main.c").write_text("int heron_of_another_gull(void);\n"
+                                        "int main(void) { return heron_of_another_gull(); }\n",
+                                        encoding="utf-8")
+        failed = self.mud("build", cwd=project, env=env)
+        self.assertExit(failed, 1)
+        _, help_line = self.assertErrorFormat(failed, require_help=True)
+        self.assertIn("`Heron` of this machine was made for this machine's `gull`, and may not go with "
+                      "mud's: mud add heron; ", help_line)
+        self.assertIn(UNDO, help_line)
+
+    def test_a_version_that_the_projects_own_module_judges(self):
+        # As SimpleNES, which brings a FindSFML.cmake: mud cannot know what it takes.
+        env = self.machine()
+        project = self.make_project("doubt", {
+            "CMakeLists.txt": HEAD + "list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR})\n"
+                              "find_package(Gull 0.4 REQUIRED)\nadd_executable(app main.c)\n"
+                              "target_include_directories(app PRIVATE ${GULL_INCLUDE_DIR})\n"
+                              "target_link_libraries(app PRIVATE ${GULL_LIBRARIES})\n",
+            "FindGull.cmake": FIND_GULL, "main.c": GULL_MAIN})
+        self.assertOk(self.mud("build", cwd=project, env=env))
+        added = self.mud("add", "gull", cwd=project, env=env)
+        self.assertOk(added)
+        self.assertIn("warning: the project asks CMake for `Gull` 0.4, and mud has gull 1.0.0: whether "
+                      "its own FindGull.cmake takes that shows only when all is built; `mud remove gull` "
+                      "undoes the add", added.err)
+        self.assertOk(self.mud("build", cwd=project, env=env))
+
     @unittest.skipIf(os.name == "nt", "a DLL is linked by its import library there")
     def test_a_library_the_project_needs_shared(self):
         env = self.machine("SHARED")
