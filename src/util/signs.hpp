@@ -92,6 +92,8 @@ inline constexpr Sign missing_library[] = {"cannot find -l", "unable to find lib
 inline constexpr Named missing_library_quoted = {"library '", "' not found"}; // Apple's newer one
 // A library that is not there, and a file that the linker makes and another program holds.
 inline constexpr Named cannot_open = {"LNK1104: cannot open file '", "'"};
+// What link.exe says of a library on its command line that is not there.
+inline constexpr Named missing_input = {"LNK1181: cannot open input file '", "'"};
 // The linker cannot write what it makes.
 inline constexpr Named output_in_use[] = {{"LNK1168: cannot open ", " for writing"},
                                           cannot_open,

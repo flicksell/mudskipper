@@ -657,9 +657,10 @@ std::vector<MissingFile> missing_files(std::string_view output) {
       }
     }
     add(true, signs::name_in(line, signs::missing_library_quoted));
-    if (const std::string_view name = signs::name_in(line, signs::cannot_open);
-        lowered(name).ends_with(".lib")) {
-      add(true, name.substr(0, name.size() - 4));
+    for (const signs::Named& message : {signs::cannot_open, signs::missing_input}) {
+      if (const std::string_view name = signs::name_in(line, message); lowered(name).ends_with(".lib")) {
+        add(true, name.substr(0, name.size() - 4));
+      }
     }
   }
   return files;

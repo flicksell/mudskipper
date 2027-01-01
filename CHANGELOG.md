@@ -8,7 +8,7 @@ Fixed:
 
 - `mud init --pure` writes a library of this machine into `libs` by the name of its file. It wrote `ternkit-1` for `libTernKit-1.2.a`, which names no file.
 - `mud compare` names a library whole (`lua5.4`, it said `lua5`), and takes one library under two spellings for the same.
-- Errors that had no help in some wordings of CMake, `curl`, Clang, Visual C++ and Windows now have it, such as a missing target, missing certificates and a folder that may not be written.
+- Errors that had no help in some wordings of CMake, `curl`, Clang, Visual C++ and Windows now have it, such as a missing library or target, missing certificates and a folder that may not be written.
 
 ## 0.1.2
 
