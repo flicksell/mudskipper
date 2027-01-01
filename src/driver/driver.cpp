@@ -3637,26 +3637,159 @@ build_host_programs(const BuildOptions& options, const std::set<std::string>& pr
   return made;
 }
 
-// `failure` is filled as far as the build gets.
+// What the steps of build_package() share, for one build: made once, and each step adds what it
+// finds.
+struct BuildJob {
+  const BuildOptions& options;
+  Project project;
+  const Tools& tools;
+  const std::chrono::steady_clock::time_point started;
+  Failure& failure; // filled as far as the build gets
+
+  const std::string profile_name{to_string(options.profile)};
+  const fs::path dir = work_dir(options);
+  const fs::path build_dir = dir / "build" / profile_name;
+  const fs::path hook_dir = build_dir / names::project_hook_dir;
+  // Built as CMake builds it on this machine, less what [dependencies] answers.
+  const bool open = is_open(project.package.manifest);
+
+  std::string hash = {}; // of the input as it is now
+  State state = {};
+  bool current = false; // nothing has changed since the last configure: straight to the build
+  // For what has to run on this machine in a build for another: its compiler, and the manifest as
+  // it reads there.
+  std::optional<Compiler> host = {};
+  Manifest host_manifest = {};
+  Compiler compiler = {};
+  bool have_compiler = false; // else `compiler` has only the environment it runs in
+  // What the dependencies are built for.
+  MsvcRuntime runtime = {};
+  bool runtime_followed = false;
+  MacosTarget macos_target = {};
+  bool macos_followed = false;
+  // FetchContent declarations of the project that a configure stopped at are built, and the
+  // project is configured again, as long as configures find new ones (wrapped.md,
+  // "FetchContent declarations").
+  std::vector<Declaration> declared = {};
+  // Declared packages a configure showed the store cannot stand in for, each with why.
+  std::map<std::string, std::string> in_tree = {};
+  // The source folder of each package, once this build has resolved them.
+  std::optional<std::map<std::string, fs::path>> source_dirs = {};
+  std::optional<std::vector<Declaration>> written_declarations = {};
+  std::set<std::string> handled = {};
+  bool configured_for_ninja = false; // mud's own configure followed one of Ninja's: once a build
+  std::string shown_for_ninja = {};  // what that one said, when it failed
+  std::set<std::string> pinned_before = {};
+  // Why the configure is tried without mud's copies, until it is known that they were to blame.
+  std::string suspected = {};
+  bool toolchain_said = false;
+};
+
+// What is found out after the build, for what is said of it.
+struct BuildEnd {
+  std::string configure; // configure_id
+  bool unseen = false;   // that one was not looked at to its end yet
+  bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
+  char seconds[32] = {};
+  std::string kind;
+  std::size_t from_machine = 0;
+  std::size_t downloaded = 0;
+  std::size_t prebuilt = 0;  // libraries that mud does not build, that come with the project
+  std::size_t not_built = 0; // and of this machine
+};
+
+// The steps of build_package(), in their order; what each does is said there.
+Result<void> read_last_build(BuildJob& job);
+Result<void> check_cmake_files(BuildJob& job);
+Result<void> find_compiler(BuildJob& job);
+void read_targets(BuildJob& job);
+// What the rounds may find out, and do about it.
+Result<bool> follow_runtime(BuildJob& job);
+Result<bool> follow_macos_target(BuildJob& job);
+Result<bool> follow_project(BuildJob& job);
+Result<void> take_declarations(BuildJob& job, const std::vector<Request>& pending,
+                               const std::vector<Declaration>& populate);
+void say_left(const std::string& why);
+Result<bool> leave_declared(BuildJob& job, const std::string& why, bool say = true);
+// The next two of build_package().
+void start_declared(BuildJob& job);
+Result<void> build_rounds(BuildJob& job);
+// The last ones of build_package().
+Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end);
+void say_taken(BuildJob& job, BuildEnd& end);
+void say_unbuilt(BuildJob& job, BuildEnd& end);
+void say_from_machine(BuildJob& job, BuildEnd& end);
+Result<void> finish_build(BuildJob& job, BuildEnd& end);
+
+// One build of a project, in these steps. Each is a function of its own, below in this order.
+//
+//  1. read_last_build: what the last build left (state.json), and whether anything has changed
+//     since the last configure.
+//  2. check_cmake_files: refuses what a project's own CMakeLists.txt may not do, when it is to be
+//     configured.
+//  3. find_compiler: the compiler; or only its environment, when nothing has changed.
+//  4. read_targets: the MSVC runtime, the macOS release and the architectures that the libraries
+//     are built for, as the last configure had them.
+//  5. start_declared: what is known of the libraries the project declares with FetchContent.
+//  6. build_rounds: configures when something has changed, and builds; again for as long as that
+//     shows something that the libraries or the configure have to be made anew for.
+//  7. keep_made_declarations: takes the declarations that are gone out of mud.lock.
+//  8. say_taken, say_unbuilt, say_from_machine: whether the project took the libraries mud.toml
+//     gives it, and what it took from this machine.
+//  9. finish_build: records that this configure was looked at, and says the last line.
+//
+// A build that only configures, or is for the programs that another build runs, ends after 6. The
+// steps share one BuildJob, and any can end the build with an error.
 Result<BuildResult> build_package(const BuildOptions& options, Project project,
                                   const Tools& tools,
                                   std::chrono::steady_clock::time_point started,
                                   Failure& failure) {
-  const Package& package = project.package;
   const HeldWarnings held; // a long build would scroll them away
-  const std::string profile_name(to_string(options.profile));
-  const fs::path dir = work_dir(options);
-  const fs::path build_dir = dir / "build" / profile_name;
-  // Built as CMake builds it on this machine, less what [dependencies] answers.
-  const bool open = is_open(package.manifest);
-  if (auto recorded = record_work_dir(options, dir); !recorded) {
+  BuildJob job{options, std::move(project), tools, started, failure};
+  if (auto recorded = record_work_dir(options, job.dir); !recorded) {
     return std::unexpected(recorded.error());
   }
+  if (auto done = read_last_build(job); !done) {
+    return std::unexpected(done.error());
+  }
+  if (auto done = check_cmake_files(job); !done) {
+    return std::unexpected(done.error());
+  }
+  if (auto done = find_compiler(job); !done) {
+    return std::unexpected(done.error());
+  }
+  read_targets(job);
+  start_declared(job);
+  if (auto done = build_rounds(job); !done) {
+    return std::unexpected(done.error());
+  }
+  // The rest is about the build that runs them.
+  if (options.configure_only || !options.host_programs.empty()) {
+    return BuildResult{std::move(job.project.package), job.build_dir};
+  }
+  BuildEnd end;
+  if (auto done = keep_made_declarations(job, end); !done) {
+    return std::unexpected(done.error());
+  }
+  say_taken(job, end);
+  say_unbuilt(job, end);
+  say_from_machine(job, end);
+  if (auto done = finish_build(job, end); !done) {
+    return std::unexpected(done.error());
+  }
+  return BuildResult{std::move(job.project.package), job.build_dir};
+}
 
+Result<void> read_last_build(BuildJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& build_dir = job.build_dir;
   // Unchanged input, a configured build directory and every store entry it used: straight to
   // the build. Otherwise the dependencies are made to exist first, which may rewrite mud.lock.
-  std::string hash = input_hash(options, project, tools);
-  State state = read_state(dir / "state.json");
+  job.hash = input_hash(options, job.project, job.tools);
+  state = read_state(job.dir / "state.json");
   std::error_code ignored;
   if (built_in_the_future(build_dir)) {
     warning("the clock was set back since the last build, so what was built looks newer than what "
@@ -3665,245 +3798,280 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       return std::unexpected(removed.error());
     }
   }
-  bool current = state.hash == hash &&
-                       fs::is_regular_file(build_dir / "build.ninja", ignored) &&
-                       prefixes_exist(state, profile_name) && paths_unchanged(state) &&
-                       toolchain_unchanged(state.toolchain) &&
-                       machine_unchanged(state, home_dir().value_or(fs::path())) &&
-                       found_unchanged(state, profile_name) &&
-                       (!options.pure || wrapped::has_reply(build_dir)) &&
-                       (!is_wrapped(package) ||
-                        (wrapped::has_reply(build_dir) &&
-                         (open || !foreign_toolchain(build_dir,
-                                            dir / "toolchain" / (profile_name + ".cmake")))));
-  if (!current && is_wrapped(package)) {
+  job.current = state.hash == job.hash &&
+                      fs::is_regular_file(build_dir / "build.ninja", ignored) &&
+                      prefixes_exist(state, profile_name) && paths_unchanged(state) &&
+                      toolchain_unchanged(state.toolchain) &&
+                      machine_unchanged(state, home_dir().value_or(fs::path())) &&
+                      found_unchanged(state, profile_name) &&
+                      (!options.pure || wrapped::has_reply(build_dir)) &&
+                      (!is_wrapped(package) ||
+                       (wrapped::has_reply(build_dir) &&
+                        (job.open || !foreign_toolchain(build_dir,
+                                           job.dir / "toolchain" / (profile_name + ".cmake")))));
+  return {};
+}
+
+Result<void> check_cmake_files(BuildJob& job) {
+  const Package& package = job.project.package;
+  const Tools& tools = job.tools;
+  if (!job.current && is_wrapped(package)) {
     const std::string& root = *package.manifest.root;
-    auto text = read_file(options.project_root / root);
+    auto text = read_file(job.options.project_root / root);
     if (!text) {
       return std::unexpected(text.error());
     }
     // What the other checks refuse would escape an isolated build; an open one withholds nothing.
-    auto checked = open ? wrapped::check_cmake_version(wrapped::scan(*text), root,
-                                                       tools.cmake_version)
-                        : wrapped::check(*text, root, tools.cmake_version,
-                                         tool_allowlist(!tools.python.empty()));
+    auto checked = job.open ? wrapped::check_cmake_version(wrapped::scan(*text), root,
+                                                           tools.cmake_version)
+                            : wrapped::check(*text, root, tools.cmake_version,
+                                             tool_allowlist(!tools.python.empty()));
     if (!checked) {
       return std::unexpected(checked.error());
     }
   }
+  return {};
+}
+
+Result<void> find_compiler(BuildJob& job) {
+  const Package& package = job.project.package;
   // For what has to run on this machine in a build for another: its compiler, and the manifest as
   // it reads there.
-  std::optional<Compiler> host;
-  const Manifest host_manifest = package.manifest;
-  auto detected = project_compiler_for(!current, options, package.manifest, state, tools, &host);
+  job.host_manifest = package.manifest;
+  auto detected = project_compiler_for(!job.current, job.options, package.manifest, job.state,
+                                       job.tools, &job.host);
   if (!detected) {
     return std::unexpected(detected.error());
   }
-  Compiler compiler = std::move(*detected);
-  bool have_compiler = !current;
+  job.compiler = std::move(*detected);
+  job.have_compiler = !job.current;
+  return {};
+}
+
+void read_targets(BuildJob& job) {
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
   // The MSVC runtime library the dependencies are built for (toolchain.md, "MSVC runtime
   // library"): the one the project's last configure used, else mud.toml's. A configure that
   // turns out to use another has them built again for it, once per run.
-  MsvcRuntime runtime{package.manifest.msvc_static_runtime};
+  job.runtime = MsvcRuntime{package.manifest.msvc_static_runtime};
   if (const auto recorded = state.msvc_runtime.find(profile_name);
       recorded != state.msvc_runtime.end()) {
-    runtime = parse_msvc_runtime(recorded->second).value_or(runtime);
+    job.runtime = parse_msvc_runtime(recorded->second).value_or(job.runtime);
   }
-  bool runtime_followed = false;
-  // True when the project's build directory compiles with another runtime than `runtime`, which
-  // then becomes that one, recorded in the state.
-  const auto follow_runtime = [&]() -> Result<bool> {
-    if (compiler.stdlib != "msvc" || runtime_followed) {
-      return false;
-    }
-    if (!have_compiler) {
-      auto found = project_compiler_for(true, options, package.manifest, state, tools, &host);
-      if (!found) {
-        return std::unexpected(found.error());
-      }
-      compiler = std::move(*found);
-      have_compiler = true;
-    }
-    const auto text = read_file(build_dir / "compile_commands.json");
-    if (!text) {
-      return false;
-    }
-    const std::map<std::string, std::size_t> used = msvc_runtimes_used(*text);
-    if (used.empty()) {
-      return false;
-    }
-    // The runtime most sources use; the first in name order of those used equally often.
-    const auto most = std::max_element(used.begin(), used.end(), [](const auto& a, const auto& b) {
-      return a.second < b.second;
-    });
-    const std::string& wanted = most->first;
-    const std::string had =
-        make_profile(compiler, tools, options.profile, package.manifest.cpp, true, runtime)
-            .msvc_runtime.value_or("");
-    if (wanted == had) {
-      return false;
-    }
-    runtime_followed = true;
-    if (used.size() > 1) {
-      std::string counts;
-      for (const auto& [flag, count] : used) {
-        counts += (counts.empty() ? "" : ", ") + ("/" + flag) + " in " + std::to_string(count);
-      }
-      warning(ticked(package.manifest.name) + " compiles with more than one MSVC runtime "
-              "library (" + counts + " compile commands): its dependencies are built for /" +
-              wanted + ", and a target that uses another cannot link them");
-    }
-    runtime = *parse_msvc_runtime(wanted);
-    state.msvc_runtime[profile_name] = wanted;
-    if (auto written = write_state(dir / "state.json", state); !written) {
-      return std::unexpected(written.error());
-    }
-    status("Using", "the MSVC runtime library /" + wanted + " of " +
-                        ticked(package.manifest.name) + " for its dependencies");
-    return true;
-  };
   // The same for the macOS release and the architectures the project is built for.
-  MacosTarget macos_target;
   if (const auto recorded = state.macos_target.find(profile_name);
       recorded != state.macos_target.end()) {
-    macos_target = recorded->second;
+    job.macos_target = recorded->second;
   }
-  bool macos_followed = false;
-  const auto follow_macos_target = [&]() -> Result<bool> {
-    if (this_os() != Os::macos || macos_followed || state.prefixes[profile_name].empty()) {
-      return false;
+}
+
+// True when the project's build directory compiles with another runtime than `job.runtime`, which
+// then becomes that one, recorded in the state.
+Result<bool> follow_runtime(BuildJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  const Tools& tools = job.tools;
+  State& state = job.state;
+  if (job.compiler.stdlib != "msvc" || job.runtime_followed) {
+    return false;
+  }
+  if (!job.have_compiler) {
+    auto found = project_compiler_for(true, options, package.manifest, state, tools, &job.host);
+    if (!found) {
+      return std::unexpected(found.error());
     }
-    const auto text = read_file(build_dir / compile_commands);
-    if (!text) {
-      return false;
+    job.compiler = std::move(*found);
+    job.have_compiler = true;
+  }
+  const auto text = read_file(job.build_dir / "compile_commands.json");
+  if (!text) {
+    return false;
+  }
+  const std::map<std::string, std::size_t> used = msvc_runtimes_used(*text);
+  if (used.empty()) {
+    return false;
+  }
+  // The runtime most sources use; the first in name order of those used equally often.
+  const auto most = std::max_element(used.begin(), used.end(), [](const auto& a, const auto& b) {
+    return a.second < b.second;
+  });
+  const std::string& wanted = most->first;
+  const std::string had =
+      make_profile(job.compiler, tools, options.profile, package.manifest.cpp, true, job.runtime)
+          .msvc_runtime.value_or("");
+  if (wanted == had) {
+    return false;
+  }
+  job.runtime_followed = true;
+  if (used.size() > 1) {
+    std::string counts;
+    for (const auto& [flag, count] : used) {
+      counts += (counts.empty() ? "" : ", ") + ("/" + flag) + " in " + std::to_string(count);
     }
-    MacosTarget wanted = macos_target_used(*text);
-    if (wanted == macos_target) {
-      return false;
+    warning(ticked(package.manifest.name) + " compiles with more than one MSVC runtime "
+            "library (" + counts + " compile commands): its dependencies are built for /" +
+            wanted + ", and a target that uses another cannot link them");
+  }
+  job.runtime = *parse_msvc_runtime(wanted);
+  state.msvc_runtime[job.profile_name] = wanted;
+  if (auto written = write_state(job.dir / "state.json", state); !written) {
+    return std::unexpected(written.error());
+  }
+  status("Using", "the MSVC runtime library /" + wanted + " of " +
+                      ticked(package.manifest.name) + " for its dependencies");
+  return true;
+}
+
+// The same for the macOS release and the architectures the project is built for.
+Result<bool> follow_macos_target(BuildJob& job) {
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  if (this_os() != Os::macos || job.macos_followed || state.prefixes[profile_name].empty()) {
+    return false;
+  }
+  const auto text = read_file(job.build_dir / compile_commands);
+  if (!text) {
+    return false;
+  }
+  MacosTarget wanted = macos_target_used(*text);
+  if (wanted == job.macos_target) {
+    return false;
+  }
+  if (!job.have_compiler) {
+    auto found = project_compiler_for(true, job.options, package.manifest, state, job.tools,
+                                      &job.host);
+    if (!found) {
+      return std::unexpected(found.error());
     }
-    if (!have_compiler) {
-      auto found = project_compiler_for(true, options, package.manifest, state, tools, &host);
-      if (!found) {
-        return std::unexpected(found.error());
-      }
-      compiler = std::move(*found);
-      have_compiler = true;
+    job.compiler = std::move(*found);
+    job.have_compiler = true;
+  }
+  if (!follows_macos_target(job.compiler)) {
+    return false; // the toolchain file says it
+  }
+  job.macos_followed = true;
+  job.macos_target = std::move(wanted);
+  if (job.macos_target == MacosTarget{}) {
+    state.macos_target.erase(profile_name);
+  } else {
+    state.macos_target[profile_name] = job.macos_target;
+  }
+  if (auto written = write_state(job.dir / "state.json", state); !written) {
+    return std::unexpected(written.error());
+  }
+  status("Using", macos_target_text(job.macos_target) + " for the dependencies of " +
+                      ticked(package.manifest.name) + ", as for itself");
+  return true;
+}
+
+Result<bool> follow_project(BuildJob& job) {
+  auto followed = follow_runtime(job);
+  return followed && !*followed ? follow_macos_target(job) : followed;
+}
+
+// Every declaration taken so far in this build, not only the last configure's: what a project
+// declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
+// record of one is used only once a configure has made it, and the next configure may not make
+// it again before the store answers it.
+Result<void> take_declarations(BuildJob& job, const std::vector<Request>& pending,
+                               const std::vector<Declaration>& populate) {
+  const Package& package = job.project.package;
+  std::vector<Declaration> made = declarations_of(job.options.project_root, pending);
+  made.insert(made.end(), populate.begin(), populate.end());
+  for (std::size_t i = 0; i < made.size(); ++i) {
+    const Declaration& declaration = made[i];
+    const std::string id = declaration.name + '\n' + declaration.url + '\n' +
+                           declaration.ref + '\n' + declaration.hash;
+    if (!job.handled.insert(id).second) {
+      const std::string reason = i < pending.size() ? pending[i].reason : std::string();
+      return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
+                      (declaration.where.empty() ? "" : " at " + declaration.where) +
+                      " with FetchContent, and its configure did not take what mud built" +
+                      (reason.empty() ? "" : ": " + reason),
+                  declined_declaration_help(declaration));
     }
-    if (!follows_macos_target(compiler)) {
-      return false; // the toolchain file says it
-    }
-    macos_followed = true;
-    macos_target = std::move(wanted);
-    if (macos_target == MacosTarget{}) {
-      state.macos_target.erase(profile_name);
-    } else {
-      state.macos_target[profile_name] = macos_target;
-    }
-    if (auto written = write_state(dir / "state.json", state); !written) {
-      return std::unexpected(written.error());
-    }
-    status("Using", macos_target_text(macos_target) + " for the dependencies of " +
-                        ticked(package.manifest.name) + ", as for itself");
-    return true;
-  };
-  const auto follow_project = [&]() -> Result<bool> {
-    auto followed = follow_runtime();
-    return followed && !*followed ? follow_macos_target() : followed;
-  };
-  // FetchContent declarations of the project that a configure stopped at are built, and the
-  // project is configured again, as long as configures find new ones (wrapped.md,
-  // "FetchContent declarations").
-  const fs::path hook_dir = build_dir / names::project_hook_dir;
-  std::vector<Declaration> declared;
-  // Declared packages a configure showed the store cannot stand in for, each with why.
-  std::map<std::string, std::string> in_tree;
-  // The source folder of each package, once this build has resolved them.
-  std::optional<std::map<std::string, fs::path>> source_dirs;
-  std::optional<std::vector<Declaration>> written_declarations;
-  std::set<std::string> handled;
-  bool configured_for_ninja = false; // mud's own configure followed one of Ninja's: once a build
-  std::string shown_for_ninja;       // what that one said, when it failed
-  // Every declaration taken so far in this build, not only the last configure's: what a project
-  // declares from a function of its own (CPM.cmake's), no file of it spells out, so the lockfile's
-  // record of one is used only once a configure has made it, and the next configure may not make
-  // it again before the store answers it.
-  const auto take = [&](const std::vector<Request>& pending,
-                        const std::vector<Declaration>& populate) -> Result<void> {
-    std::vector<Declaration> made = declarations_of(options.project_root, pending);
-    made.insert(made.end(), populate.begin(), populate.end());
-    for (std::size_t i = 0; i < made.size(); ++i) {
-      const Declaration& declaration = made[i];
-      const std::string id = declaration.name + '\n' + declaration.url + '\n' +
-                             declaration.ref + '\n' + declaration.hash;
-      if (!handled.insert(id).second) {
-        const std::string reason = i < pending.size() ? pending[i].reason : std::string();
-        return fail(ticked(package.manifest.name) + " declares " + ticked(declaration.name) +
-                        (declaration.where.empty() ? "" : " at " + declaration.where) +
-                        " with FetchContent, and its configure did not take what mud built" +
-                        (reason.empty() ? "" : ": " + reason),
-                    declined_declaration_help(declaration));
-      }
-      declared.push_back(declaration);
-    }
-    return {};
-  };
+    job.declared.push_back(declaration);
+  }
+  return {};
+}
+
+void say_left(const std::string& why) {
+  status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
+                  "copies do not fit (" + why + ")");
+}
+
+// An open build takes the libraries the project declares from mud's store where that works, and
+// leaves all of them to FetchContent where it does not, from then on: one that mud cannot
+// build, or whose copy the project does not configure or build with. All of them, because what
+// one fetched library links, another one brings. False when they were left already.
+Result<bool> leave_declared(BuildJob& job, const std::string& why, bool say) {
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  if (!job.open || state.plain_fetch.contains(profile_name)) {
+    return false;
+  }
+  state.plain_fetch.insert(profile_name);
+  state.configured.erase(profile_name);
+  state.hash.clear();
+  if (auto written = write_state(job.dir / "state.json", state); !written) {
+    return std::unexpected(written.error());
+  }
+  job.declared.clear();
+  job.in_tree.clear();
+  if (auto kept = keep_declared(lockfile_of(job.options), job.pinned_before, {}); !kept) {
+    return std::unexpected(kept.error());
+  }
+  if (say) {
+    say_left(why);
+  }
+  return true;
+}
+
+void start_declared(BuildJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
   // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
   // profile may use it, and a committed mud.lock is the project's.
-  const std::set<std::string> pinned_before = declared_names(lockfile_of(options));
-  // An open build takes the libraries the project declares from mud's store where that works, and
-  // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
-  // build, or whose copy the project does not configure or build with. All of them, because what
-  // one fetched library links, another one brings. False when they were left already.
-  const auto say_left = [](const std::string& why) {
-    status("Using", "FetchContent for the libraries the project declares, as CMake does: mud's "
-                    "copies do not fit (" + why + ")");
-  };
-  const auto leave_declared = [&](const std::string& why, bool say = true) -> Result<bool> {
-    if (!open || state.plain_fetch.contains(profile_name)) {
-      return false;
-    }
-    state.plain_fetch.insert(profile_name);
-    state.configured.erase(profile_name);
-    state.hash.clear();
-    if (auto written = write_state(dir / "state.json", state); !written) {
-      return std::unexpected(written.error());
-    }
-    declared.clear();
-    in_tree.clear();
-    if (auto kept = keep_declared(lockfile_of(options), pinned_before, {}); !kept) {
-      return std::unexpected(kept.error());
-    }
-    if (say) {
-      say_left(why);
-    }
-    return true;
-  };
-  // Why the configure is tried without mud's copies, until it is known that they were to blame.
-  std::string suspected;
+  job.pinned_before = declared_names(lockfile_of(options));
   // A library a toolchain file's package manager provides goes with that file's settings, which
   // mud's store knows nothing of. Its programs for this machine are built from the same.
-  if (open && (package.manifest.toolchain || !options.host_programs.empty())) {
+  if (job.open && (package.manifest.toolchain || !options.host_programs.empty())) {
     state.plain_fetch.insert(profile_name);
   }
-  if (open && traced_file_edited(hook_dir)) {
+  if (job.open && traced_file_edited(job.hook_dir)) {
     state.configured[profile_name].clear();
     state.hash.clear();
-    current = false;
+    job.current = false;
   }
-  bool toolchain_said = false;
+}
+
+Result<void> build_rounds(BuildJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  const Tools& tools = job.tools;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& build_dir = job.build_dir;
+  const fs::path& hook_dir = job.hook_dir;
+  std::error_code ignored;
   for (;;) {
-    if (!current) {
-      if (!have_compiler) {
+    if (!job.current) {
+      if (!job.have_compiler) {
         auto found =
-            project_compiler_for(true, options, package.manifest, state, tools, &host);
+            project_compiler_for(true, options, package.manifest, state, tools, &job.host);
         if (!found) {
           return std::unexpected(found.error());
         }
-        compiler = std::move(*found);
-        have_compiler = true;
+        job.compiler = std::move(*found);
+        job.have_compiler = true;
       }
-      if (!written_declarations) {
-        written_declarations = written_declarations_of(options.project_root);
+      if (!job.written_declarations) {
+        job.written_declarations = written_declarations_of(options.project_root);
         // And those of the profile's last configure, which no file may spell out (CPM.cmake's):
         // without them it would be told of none, stop at each, and run a second time.
         if (has_requests(hook_dir)) {
@@ -3912,7 +4080,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
               return request.kind != Request::Kind::fetch_content || request.url.empty();
             });
             for (Declaration& made : declarations_of(options.project_root, *requests)) {
-              written_declarations->push_back(std::move(made));
+              job.written_declarations->push_back(std::move(made));
             }
           }
         }
@@ -3925,46 +4093,46 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                         "each is built once more, unless it has been already");
       }
       state.store_abi[profile_name] = mud_abi;
-      if (const std::string name = toolchain_text(compiler);
-          !toolchain_said && !state.toolchain_name.empty() && state.toolchain_name != name) {
+      if (const std::string name = toolchain_text(job.compiler);
+          !job.toolchain_said && !state.toolchain_name.empty() && state.toolchain_name != name) {
         status("Using", name + " in place of " + state.toolchain_name);
-        toolchain_said = true;
+        job.toolchain_said = true;
       }
-      if (compiler.target && system_of(*compiler.target) != target_system()) {
+      if (job.compiler.target && system_of(*job.compiler.target) != target_system()) {
         // mud.toml's settings by system are the target's.
-        set_target_system(system_of(*compiler.target));
+        set_target_system(system_of(*job.compiler.target));
         auto again = load(options);
         if (!again) {
           return std::unexpected(again.error());
         }
-        project = std::move(*again);
+        job.project = std::move(*again);
       }
       const bool plain_fetch = state.plain_fetch.contains(profile_name);
       const auto runs = state.host_programs.find(profile_name);
       auto graph = ensure_dependencies(
           package.manifest,
-          DepsRequest{options.project_root, options.profile, options.jobs, declared,
-                      plain_fetch ? std::vector<Declaration>{} : *written_declarations, runtime,
-                      follows_macos_target(compiler) ? macos_target : MacosTarget{},
-                      package.manifest.debug_dependencies, in_tree, open,
-                      host ? &*host : nullptr, &host_manifest,
+          DepsRequest{options.project_root, options.profile, options.jobs, job.declared,
+                      plain_fetch ? std::vector<Declaration>{} : *job.written_declarations, job.runtime,
+                      follows_macos_target(job.compiler) ? job.macos_target : MacosTarget{},
+                      package.manifest.debug_dependencies, job.in_tree, job.open,
+                      job.host ? &*job.host : nullptr, &job.host_manifest,
                       runs == state.host_programs.end()
                           ? std::set<std::string>()
                           : std::set<std::string>(runs->second.begin(), runs->second.end()),
                       !options.host_programs.empty(), lockfile_of(options)},
-          compiler, tools);
+          job.compiler, tools);
       if (!graph) {
         // The project may be edited to ask for another target, because of this very failure, and
         // only a configure tells: the next build starts from the default, not from this one.
         if (state.macos_target.erase(profile_name) > 0) {
           state.configured.erase(profile_name);
           state.hash.clear();
-          if (auto written = write_state(dir / "state.json", state); !written) {
+          if (auto written = write_state(job.dir / "state.json", state); !written) {
             return std::unexpected(written.error());
           }
         }
-        if (!declared.empty()) {
-          auto left = leave_declared(graph.error().message);
+        if (!job.declared.empty()) {
+          auto left = leave_declared(job, graph.error().message);
           if (!left) {
             return std::unexpected(left.error());
           }
@@ -3974,100 +4142,102 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         }
         return std::unexpected(graph.error());
       }
-      failure.packages = store_packages(*graph);
-      if (auto checked = check_member_names(project, *graph); !checked) {
+      job.failure.packages = store_packages(*graph);
+      if (auto checked = check_member_names(job.project, *graph); !checked) {
         return std::unexpected(checked.error());
       }
-      source_dirs = source_folders(*graph);
-      hash = input_hash(options, project, tools);
+      job.source_dirs = source_folders(*graph);
+      job.hash = input_hash(options, job.project, tools);
       state.paths = path_sources(*graph);
       state.machine = graph->machine;
-      state.toolchain = toolchain_files(compiler);
-      if (host) {
-        state.toolchain.merge(toolchain_files(*host)); // of the programs that run here
+      state.toolchain = toolchain_files(job.compiler);
+      if (job.host) {
+        state.toolchain.merge(toolchain_files(*job.host)); // of the programs that run here
       }
-      state.toolchain_name = toolchain_text(compiler);
-      record_toolchain(state, options, package.manifest, compiler, host.has_value(),
+      state.toolchain_name = toolchain_text(job.compiler);
+      record_toolchain(state, options, package.manifest, job.compiler, job.host.has_value(),
                        home_dir().value_or(fs::path()));
       state.msvc_environment.erase(profile_name);
-      if (!compiler.environment_id.empty()) {
-        state.msvc_environment[profile_name] = compiler.environment_id;
+      if (!job.compiler.environment_id.empty()) {
+        state.msvc_environment[profile_name] = job.compiler.environment_id;
       }
       std::vector<Request> pending;
       Unanswered unanswered;
       // What the last configure printed, which stays there when this one does not come to run.
       const fs::path printed = configure_output_file(hook_dir);
       const auto before = fs::last_write_time(printed, ignored);
-      auto done = regenerate(options, project, tools, compiler, *graph, hash, state, unanswered,
-                             shown_for_ninja);
+      auto done = regenerate(options, job.project, tools, job.compiler, *graph, job.hash, state,
+                             unanswered,
+                             job.shown_for_ninja);
       if (!done) {
         if (std::error_code none; fs::last_write_time(printed, none) != before && !none) {
-          failure.output = read_file(printed).value_or("");
+          job.failure.output = read_file(printed).value_or("");
         }
-        if (!suspected.empty()) { // it fails without them too: they are tried again next time
-          state = read_state(dir / "state.json");
+        if (!job.suspected.empty()) { // it fails without them too: they are tried again next time
+          state = read_state(job.dir / "state.json");
           state.plain_fetch.erase(profile_name);
-          if (auto written = write_state(dir / "state.json", state); !written) {
+          if (auto written = write_state(job.dir / "state.json", state); !written) {
             return std::unexpected(written.error());
           }
         }
         return std::unexpected(done.error());
       }
-      state = read_state(dir / "state.json");
+      state = read_state(job.dir / "state.json");
       if (!unanswered.plain_fetch.empty()) {
-        auto left = leave_declared(unanswered.plain_fetch, false);
+        auto left = leave_declared(job, unanswered.plain_fetch, false);
         if (!left) {
           return std::unexpected(left.error());
         }
-        suspected = *left ? unanswered.plain_fetch : std::string();
+        job.suspected = *left ? unanswered.plain_fetch : std::string();
         continue;
       }
-      if (!suspected.empty() && !unanswered.any()) {
-        say_left(std::exchange(suspected, {}));
+      if (!job.suspected.empty() && !unanswered.any()) {
+        say_left(std::exchange(job.suspected, {}));
       }
       if (unanswered.any()) {
-        if (auto taken = take(unanswered.pending, unanswered.populate); !taken) {
-          auto left = leave_declared("the configure did not take one");
+        if (auto taken = take_declarations(job, unanswered.pending, unanswered.populate); !taken) {
+          auto left = leave_declared(job, "the configure did not take one");
           if (left && *left) {
             continue;
           }
           return std::unexpected(taken.error());
         }
-        in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
+        job.in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
         continue;
       }
-      auto followed = follow_project();
+      auto followed = follow_project(job);
       if (!followed) {
         return std::unexpected(followed.error());
       }
       if (*followed) {
         continue;
       }
-      if (open && package.manifest.toolchain && !compiler.target &&
+      if (job.open && package.manifest.toolchain && !job.compiler.target &&
           !state.asks_target.contains(profile_name) && is_cross_build(build_dir) &&
           !own_programs_run(tools, build_dir, {}).empty()) {
         State asking = state;
         asking.asks_target.insert(profile_name);
         // One that mud cannot read stays CMake's alone, as before.
-        if (auto found = project_compiler_for(true, options, package.manifest, asking, tools, &host);
+        if (auto found = project_compiler_for(true, options, package.manifest, asking, tools,
+                                              &job.host);
             found && found->target) {
-          compiler = std::move(*found);
+          job.compiler = std::move(*found);
           state = std::move(asking);
-          if (auto written = write_state(dir / "state.json", state); !written) {
+          if (auto written = write_state(job.dir / "state.json", state); !written) {
             return std::unexpected(written.error());
           }
           continue;
         }
       }
-      if (host && take_host_programs(state, profile_name, *graph, tools, build_dir)) {
+      if (job.host && take_host_programs(state, profile_name, *graph, tools, build_dir)) {
         continue;
       }
       for (const std::string& message : graph->warnings) {
         warning(message);
       }
-      if (project.workspace && !project.workspace->ignored_lockfiles.empty()) {
-        warning(listed(project.workspace->ignored_lockfiles) +
-                (project.workspace->ignored_lockfiles.size() == 1 ? " is" : " are") +
+      if (job.project.workspace && !job.project.workspace->ignored_lockfiles.empty()) {
+        warning(listed(job.project.workspace->ignored_lockfiles) +
+                (job.project.workspace->ignored_lockfiles.size() == 1 ? " is" : " are") +
                 " not used: the " + std::string(names::lockfile) +
                 " of the workspace, at its root, pins every member's dependencies");
       }
@@ -4079,12 +4249,12 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
 
     // Remove any stale error file before building: Ninja may re-run CMake during the build step.
-    if (is_wrapped(package) && !open) {
+    if (is_wrapped(package) && !job.open) {
       fs::remove(build_dir / wrapped_error_file, ignored);
     }
-    auto env = cmake_environment(compiler, state.pkgconfig[profile_name],
+    auto env = cmake_environment(job.compiler, state.pkgconfig[profile_name],
                                  state.prefixes[profile_name],
-                                 dir / "toolchain" / (profile_name + ".cmake"), tools,
+                                 job.dir / "toolchain" / (profile_name + ".cmake"), tools,
                                  package.manifest);
     if (!env) {
       return std::unexpected(env.error());
@@ -4107,7 +4277,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (const auto target = state.built_for.find(profile_name);
         target != state.built_for.end() && (target->second.host || !target->second.foreign)) {
       const BuiltFor& built_for = target->second;
-      if (current) {
+      if (job.current) {
         Command configure;
         configure.program = tools.ninja;
         configure.cwd = build_dir;
@@ -4122,9 +4292,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         }
         if (configured->exit_code != 0) {
           // mud's own says why and what to do about it, or gives it what it lacks.
-          configured_for_ninja = true;
+          job.configured_for_ninja = true;
           state.configured[profile_name].clear();
-          current = false;
+          job.current = false;
           continue;
         }
         configured_first = configured->out + configured->err;
@@ -4139,7 +4309,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         programs = own_programs_run(tools, build_dir, emulator);
       }
       if (!programs.empty()) {
-        auto made = built_for.host ? build_host_programs(options, programs, project.name,
+        auto made = built_for.host ? build_host_programs(options, programs, job.project.name,
                                                          built_for.name, tools)
                                    : own_program_files(build_dir);
         if (!made) {
@@ -4152,14 +4322,14 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         }
       }
       bool pinned = false; // by it, what only this machine's build needs
-      if (!programs.empty() && state.hash == hash) {
-        hash = input_hash(options, project, tools);
-        pinned = std::exchange(state.hash, hash) != hash;
+      if (!programs.empty() && state.hash == job.hash) {
+        job.hash = input_hash(options, job.project, tools);
+        pinned = std::exchange(state.hash, job.hash) != job.hash;
       }
       if (!given || pinned) {
         state.own_programs[profile_name] = {programs.begin(), programs.end()};
         state.own_programs_given[profile_name] = configure_id(build_dir, hook_dir);
-        if (auto written = write_state(dir / "state.json", state); !written) {
+        if (auto written = write_state(job.dir / "state.json", state); !written) {
           return std::unexpected(written.error());
         }
       }
@@ -4169,12 +4339,12 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (!wanted.empty()) {
       const auto programs = own_program_files(build_dir);
       for (const std::string& program : wanted) {
-        if (!programs.contains(program) && current) {
+        if (!programs.contains(program) && job.current) {
           missing_program = true; // its CMake files may have been edited since
           break;
         }
         if (!programs.contains(program)) {
-          return fail(ticked(project.name) + " has no program " + ticked(program) +
+          return fail(ticked(job.project.name) + " has no program " + ticked(program) +
                           " in its build for this machine",
                       "its CMake files add it only where they build for the other system: add it "
                       "in every build");
@@ -4183,20 +4353,20 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
     if (missing_program) {
       state.configured[profile_name].clear();
-      current = false;
+      job.current = false;
       continue;
     }
     if (options.configure_only) {
       wanted = {"build.ninja"}; // again, when a CMake file was edited
     }
-    for (const std::string& member : project.selected) {
+    for (const std::string& member : job.project.selected) {
       // Everything in its folder of the build, and through Ninja what that needs.
       wanted.push_back(member_part(member) + "/all");
     }
     auto ran = run_ninja(tools, build_dir, std::move(*env), options, wanted,
                          options.host_programs.empty()
-                             ? project.built + " (" + profile_name + ")"
-                             : listed(wanted) + " of " + project.built + " for this machine");
+                             ? job.project.built + " (" + profile_name + ")"
+                             : listed(wanted) + " of " + job.project.built + " for this machine");
     if (!ran) {
       return std::unexpected(ran.error());
     }
@@ -4206,33 +4376,34 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     const bool by_ninja = ninja_configured(build_dir);
     if (by_ninja) {
       (void)write_file(configure_output_file(hook_dir), built->out + built->err);
-      if (open) {
-        if (!have_compiler) {
-          auto found = project_compiler_for(true, options, package.manifest, state, tools, &host);
+      if (job.open) {
+        if (!job.have_compiler) {
+          auto found = project_compiler_for(true, options, package.manifest, state, tools,
+                                            &job.host);
           if (!found) {
             return std::unexpected(found.error());
           }
-          compiler = std::move(*found);
-          have_compiler = true;
+          job.compiler = std::move(*found);
+          job.have_compiler = true;
         }
-        const auto platform = hook_state(Graph{}, tools, compiler);
+        const auto platform = hook_state(Graph{}, tools, job.compiler);
         if (!platform) {
           return std::unexpected(platform.error());
         }
         if (auto recorded =
-                record_open_finds(build_dir, options.project_root, *platform, compiler);
+                record_open_finds(build_dir, options.project_root, *platform, job.compiler);
             !recorded) {
           return std::unexpected(recorded.error());
         }
         if (downloads_outdated(options.project_root, hook_dir)) {
           state.configured[profile_name].clear();
           state.hash.clear();
-          if (auto written = write_state(dir / "state.json", state); !written) {
+          if (auto written = write_state(job.dir / "state.json", state); !written) {
             return std::unexpected(written.error());
           }
-          if (built->exit_code == 0 && !configured_for_ninja) {
-            configured_for_ninja = true;
-            current = false;
+          if (built->exit_code == 0 && !job.configured_for_ninja) {
+            job.configured_for_ninja = true;
+            job.current = false;
             continue;
           }
         }
@@ -4241,85 +4412,86 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (built->exit_code != 0) {
       // A file of a library is gone from the store: that library is built again.
       if (!entries_whole(state, profile_name)) {
-        current = false;
+        job.current = false;
         continue;
       }
-      if (is_wrapped(package) && !open) {
+      if (is_wrapped(package) && !job.open) {
         if (auto wrapped_error = read_wrapped_error(build_dir)) {
           return std::unexpected(std::move(*wrapped_error));
         }
       }
       // Ninja ran the configure again, and what it made may run a program that is for another
       // system: mud's own configure sees to those.
-      if (by_ninja && compiler.target && !configured_for_ninja) {
-        configured_for_ninja = true;
+      if (by_ninja && job.compiler.target && !job.configured_for_ninja) {
+        job.configured_for_ninja = true;
         state.configured[profile_name].clear();
-        current = false;
+        job.current = false;
         continue;
       }
       // Ninja ran the configure again, and it stopped at a new declaration.
       if (auto pending = pending_declarations(hook_dir);
           !pending.empty() && !state.plain_fetch.contains(profile_name)) {
-        if (auto taken = take(pending, {}); !taken) {
+        if (auto taken = take_declarations(job, pending, {}); !taken) {
           return std::unexpected(taken.error());
         }
-        current = false;
+        job.current = false;
         continue;
       }
       // Ninja ran the configure again, and it changed a declared library's targets.
       const auto changes = wrapped::imported_target_changes(built->out + built->err);
-      if (!source_dirs && std::ranges::any_of(changes, &wrapped::ImportedTargetChange::absent)) {
-        current = false; // which library makes the target, its source says
+      if (!job.source_dirs && std::ranges::any_of(changes,
+                                                  &wrapped::ImportedTargetChange::absent)) {
+        job.current = false; // which library makes the target, its source says
         continue;
       }
       if (auto changed = changed_declared_targets(
               changes, lockfile_of(options),
-              is_wrapped(package) ? source_folder(options.project_root, package) : dir / "gen",
-              hook_dir, source_dirs.value_or(std::map<std::string, fs::path>{}));
+              is_wrapped(package) ? source_folder(options.project_root, package) : job.dir / "gen",
+              hook_dir, job.source_dirs.value_or(std::map<std::string, fs::path>{}));
           !changed.empty()) {
-        in_tree.insert(changed.begin(), changed.end());
-        current = false;
+        job.in_tree.insert(changed.begin(), changed.end());
+        job.current = false;
         continue;
       }
       const std::vector<MissingFile> files = missing_files(built->out + built->err);
       if (const auto moved = moved_header_packages(files, lockfile_of(options),
-                                                   state.prefixes[profile_name], source_dirs);
+                                                   state.prefixes[profile_name], job.source_dirs);
           !moved.empty()) {
-        if (source_dirs) {
-          in_tree.insert(moved.begin(), moved.end());
+        if (job.source_dirs) {
+          job.in_tree.insert(moved.begin(), moved.end());
         }
-        current = false; // without the source folders: they are known then
+        job.current = false; // without the source folders: they are known then
         continue;
       }
       // Ninja ran the configure again, and it chose another runtime or macOS target.
-      auto followed = follow_project();
+      auto followed = follow_project(job);
       if (!followed) {
         return std::unexpected(followed.error());
       }
       if (*followed) {
-        current = false;
+        job.current = false;
         continue;
       }
       // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
       // or gives it what it lacks.
-      if (!configured_for_ninja && (built->out + built->err)
-                                           .find("rebuilding 'build.ninja': subcommand failed") !=
+      if (!job.configured_for_ninja && (built->out + built->err)
+                                               .find("rebuilding 'build.ninja': subcommand failed") !=
                                        std::string::npos) {
-        configured_for_ninja = true;
-        shown_for_ninja = without_colour(built->out + built->err);
+        job.configured_for_ninja = true;
+        job.shown_for_ninja = without_colour(built->out + built->err);
         state.configured[profile_name].clear();
-        current = false;
+        job.current = false;
         continue;
       }
       // A first build that fails with mud's copies in it is tried with the project's own. Not
       // one after a build that went through: that one failed for what was edited since.
       if (!state.built.contains(profile_name) && !declared_names(lockfile_of(options)).empty()) {
-        auto left = leave_declared("the build failed with them");
+        auto left = leave_declared(job, "the build failed with them");
         if (!left) {
           return std::unexpected(left.error());
         }
         if (*left) {
-          current = false;
+          job.current = false;
           continue;
         }
       }
@@ -4345,7 +4517,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
           !lacking.empty()) {
         help += (help.empty() ? "" : "; ") + lacking;
       }
-      if (help.empty() && open) {
+      if (help.empty() && job.open) {
         std::set<std::string> added = dependency_names(package.manifest);
         if (const auto last = state.built_with.find(profile_name); last != state.built_with.end()) {
           for (const std::string& name : last->second) added.erase(name);
@@ -4368,30 +4540,30 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                                       target->second.file, target->second.host);
       }
       if (help.empty() && (!is_wrapped(package) || !package.manifest.left_out.empty())) {
-        help = missing_dependency_help(built->out + built->err, project, options.project_root,
+        help = missing_dependency_help(built->out + built->err, job.project, options.project_root,
                                        options.profile);
-        if (help.empty() && !project.workspace && !is_wrapped(package)) {
+        if (help.empty() && !job.project.workspace && !is_wrapped(package)) {
           help = left_out_source_help(built->out + built->err, options.project_root, package);
         }
         if (help.empty()) {
-          help = missing_main_help(built->out + built->err, project);
+          help = missing_main_help(built->out + built->err, job.project);
         }
       }
-      failure.output = built->out + built->err;
-      if (failure.packages.empty()) { // configured by an earlier run
+      job.failure.output = built->out + built->err;
+      if (job.failure.packages.empty()) { // configured by an earlier run
         for (const StoreLibrary& library : store_libraries(options.project_root, build_dir)) {
           StorePackage used{library.meta.name, library.prefix, {}, library.meta.static_only};
           for (const auto& [name, key] : library.meta.deps) {
             used.deps.push_back(name);
           }
-          failure.packages.push_back(std::move(used));
+          job.failure.packages.push_back(std::move(used));
         }
       }
-      return fail("building " + ticked(project.name) + " failed", help);
+      return fail("building " + ticked(job.project.name) + " failed", help);
     }
     // A cache CMake rebuilt around the project's toolchain file can still build when the
     // compiler and Ninja are found without mud's (on Windows, from the MSVC environment).
-    if (is_wrapped(package) && !open) {
+    if (is_wrapped(package) && !job.open) {
       if (auto wrapped_error = read_wrapped_error(build_dir)) {
         return std::unexpected(std::move(*wrapped_error));
       }
@@ -4399,17 +4571,17 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     // Ninja ran the configure again, and it chose another macOS: libraries for a newer one link
     // with no more than a warning.
     if (by_ninja) {
-      auto followed = follow_macos_target();
+      auto followed = follow_macos_target(job);
       if (!followed) {
         return std::unexpected(followed.error());
       }
       if (*followed) {
-        current = false;
+        job.current = false;
         continue;
       }
     }
     if (options.configure_only) {
-      return BuildResult{std::move(project.package), build_dir};
+      return {};
     }
     if (auto placed = place_dlls(package, build_dir, dlls); !placed) {
       return std::unexpected(placed.error());
@@ -4423,12 +4595,12 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       state.built_with[profile_name] = std::move(built_with);
     }
     const bool configured_anew =
-        open && state.built[profile_name] != state.configured[profile_name];
+        job.open && state.built[profile_name] != state.configured[profile_name];
     if (configured_anew) {
       state.built[profile_name] = state.configured[profile_name];
     }
     if (configured_anew || other) {
-      if (auto written = write_state(dir / "state.json", state); !written) {
+      if (auto written = write_state(job.dir / "state.json", state); !written) {
         return std::unexpected(written.error());
       }
     }
@@ -4437,24 +4609,25 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
     break;
   }
+  return {};
+}
 
-  // The rest is about the build that runs them.
-  if (!options.host_programs.empty()) {
-    return BuildResult{std::move(project.package), build_dir};
-  }
-
+Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
+  const BuildOptions& options = job.options;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  const fs::path& hook_dir = job.hook_dir;
   // The last configure, mud's or the one Ninja ran, went to the end: a recorded declaration is
   // gone when that configure did not make it and no FetchContent_Declare in the project's files
   // still names its source (a find_package the store answered can stand in for the
   // FetchContent call behind it). No log means no configure since the hook was last told
   // anything.
-  const std::string configure = configure_id(build_dir, hook_dir);
-  const bool unseen = !current || state.seen[profile_name] != configure;
-  if (unseen) {
-    warn_sources_twice(project, build_dir);
+  end.configure = configure_id(job.build_dir, hook_dir);
+  end.unseen = !job.current || state.seen[profile_name] != end.configure;
+  if (end.unseen) {
+    warn_sources_twice(job.project, job.build_dir);
   }
-  bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
-  if (unseen && has_requests(hook_dir)) {
+  if (end.unseen && has_requests(hook_dir)) {
     std::set<std::string> made;
     std::set<std::string> sources;
     for (const fs::path& file : project_cmake_files(options.project_root)) {
@@ -4475,7 +4648,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       } else if (!request.url.empty()) {
         // Left to FetchContent in this profile: another one may take it from the store.
         sources.insert(without_credentials(request.url));
-        fetched_by_cmake = fetched_by_cmake || state.plain_fetch.contains(profile_name);
+        end.fetched_by_cmake = end.fetched_by_cmake || state.plain_fetch.contains(profile_name);
       }
     }
     // FetchContent_Populate is not the hook's to see: its declarations were made when mud's
@@ -4487,37 +4660,39 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     if (!kept) {
       return std::unexpected(kept.error());
     }
-    if (*kept && state.hash == hash) {
-      state.hash = input_hash(options, project, tools);
-      if (auto written = write_state(dir / "state.json", state); !written) {
+    if (*kept && state.hash == job.hash) {
+      state.hash = input_hash(options, job.project, job.tools);
+      if (auto written = write_state(job.dir / "state.json", state); !written) {
         return std::unexpected(written.error());
       }
     }
   }
+  return {};
+}
 
-  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
-  char seconds[32];
-  std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
+void say_taken(BuildJob& job, BuildEnd& end) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - job.started;
+  std::snprintf(end.seconds, sizeof end.seconds, "%.2fs", elapsed.count());
   // Which kind of build it was, after one line, never more, while a project's own CMake may take
   // anything from the machine (wrapped.md, "What is said").
-  std::string kind = ", isolated";
+  end.kind = ", isolated";
   const bool has_dependencies =
       !package.manifest.dependencies.empty() || !package.manifest.dev_dependencies.empty();
-  std::size_t from_machine = 0;
-  std::size_t downloaded = 0;
-  if (unseen && (open || (is_wrapped(package) && has_dependencies))) {
+  if (end.unseen && (job.open || (is_wrapped(package) && has_dependencies))) {
     // Whether the project really took each library mud.toml gives it (wrapped.md, "Where a
     // package comes from").
     const PackageNamer namer;
-    const Lookups lookups = configured_lookups(build_dir, namer);
+    const Lookups lookups = configured_lookups(job.build_dir, namer);
     const std::vector<StoreLibrary> store =
-        has_dependencies ? store_libraries(options.project_root, build_dir)
+        has_dependencies ? store_libraries(options.project_root, job.build_dir)
                          : std::vector<StoreLibrary>{};
     const std::vector<UsedPackage> used =
         used_packages(options.project_root, lookups, store, namer);
-    from_machine = static_cast<std::size_t>(std::ranges::count_if(
+    end.from_machine = static_cast<std::size_t>(std::ranges::count_if(
         used, [](const UsedPackage& one) { return !one.machine.empty(); }));
-    downloaded = lookups.downloads.size();
+    end.downloaded = lookups.downloads.size();
     for (const auto* deps : {&package.manifest.dependencies, &package.manifest.dev_dependencies}) {
       for (const Dependency& dep : *deps) {
         const auto result = taken(dep.name, store, used);
@@ -4535,20 +4710,22 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
     }
   }
+}
+
+void say_unbuilt(BuildJob& job, BuildEnd& end) {
+  const Package& package = job.project.package;
   // The libraries that mud does not build: named and counted, and for one that it could build, the
   // command that switches (manifest.md, "What is said").
-  std::size_t prebuilt = 0;    // that come with the project
-  std::size_t not_built = 0;   // of this machine
   if (!package.manifest.unbuilt.empty()) {
-    const auto index = unseen ? load_index() : Result<Index>(Index{});
-    for (const FoundUnbuilt& found : read_found_unbuilt(hook_dir)) {
+    const auto index = end.unseen ? load_index() : Result<Index>(Index{});
+    for (const FoundUnbuilt& found : read_found_unbuilt(job.hook_dir)) {
       if (found.origin == FoundUnbuilt::Origin::platform) {
         continue;
       }
       const bool own = found.origin == FoundUnbuilt::Origin::prebuilt &&
-                       resolves_inside(fs::path(found.folder), options.project_root);
-      ++(own ? prebuilt : not_built);
-      if (unseen && index && !version_to_build(*index, found.name, target_system()).empty()) {
+                       resolves_inside(fs::path(found.folder), job.options.project_root);
+      ++(own ? end.prebuilt : end.not_built);
+      if (end.unseen && index && !version_to_build(*index, found.name, target_system()).empty()) {
         status("Using", found.name +
                             (own ? ", prebuilt in this project: "
                              : found.origin == FoundUnbuilt::Origin::prebuilt
@@ -4558,61 +4735,73 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
     }
   }
-  if (open) {
-    if (not_built > 0) {
-      from_machine += unseen ? not_built : 0;
+}
+
+void say_from_machine(BuildJob& job, BuildEnd& end) {
+  const Package& package = job.project.package;
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  if (job.open) {
+    if (end.not_built > 0) {
+      end.from_machine += end.unseen ? end.not_built : 0;
       state.machine_unused.erase(profile_name);
     }
-    const std::string used = machine_use_text(from_machine, downloaded);
-    if (unseen) {
+    const std::string used = machine_use_text(end.from_machine, end.downloaded);
+    if (end.unseen) {
       if (used.empty()) {
         state.machine_unused.insert(profile_name);
       } else {
         state.machine_unused.erase(profile_name);
       }
     }
-    const bool one = from_machine + downloaded == 1;
+    const bool one = end.from_machine + end.downloaded == 1;
     const std::string which = one ? "it" : "them";
     const std::string tool(names::tool);
-    const bool manifest = has_manifest(options.project_root);
-    if (!unseen) {
+    const bool manifest = has_manifest(job.options.project_root);
+    if (!end.unseen) {
       // Said when it was configured.
     } else if (!used.empty()) {
       status("Using", used + ": " + tool + " status lists " + which +
                           (manifest ? "" : ", " + tool + " init records " + which));
-    } else if (!fetched_by_cmake) { // else isolated it may not build
+    } else if (!end.fetched_by_cmake) { // else isolated it may not build
       status("Using", "no library from this machine: to keep it so, " +
                           (manifest ? "delete `from-machine = [\"*\"]` from " +
                                           std::string(names::manifest)
                                     : "run " + ticked(tool + " init --isolated")));
     }
-    kind = state.machine_unused.contains(profile_name) ? ", no library from this machine"
-                                                       : ", not isolated";
+    end.kind = state.machine_unused.contains(profile_name) ? ", no library from this machine"
+                                                           : ", not isolated";
   } else if (const std::size_t listed = package.manifest.from_machine.size() +
                                         package.manifest.pkg_config_from_machine.size() +
                                         package.manifest.variables_from_machine.size();
-             listed + not_built > 0) {
-    const std::size_t machine = listed + not_built;
-    if (unseen && listed > 0) {
+             listed + end.not_built > 0) {
+    const std::size_t machine = listed + end.not_built;
+    if (end.unseen && listed > 0) {
       status("Using", std::to_string(machine) + (machine == 1 ? " package" : " packages") +
                           " from this machine, not isolated: see " + std::string(names::tool) +
                           " status");
     }
-    kind = ", isolated but for " + std::to_string(machine);
+    end.kind = ", isolated but for " + std::to_string(machine);
   }
-  if (prebuilt > 0) {
-    kind += ", with " + std::to_string(prebuilt) + " prebuilt";
+  if (end.prebuilt > 0) {
+    end.kind += ", with " + std::to_string(end.prebuilt) + " prebuilt";
   }
-  if (unseen) {
-    state.seen[profile_name] = configure;
-    if (auto written = write_state(dir / "state.json", state); !written) {
+}
+
+Result<void> finish_build(BuildJob& job, BuildEnd& end) {
+  State& state = job.state;
+  const std::string& profile_name = job.profile_name;
+  if (end.unseen) {
+    state.seen[profile_name] = end.configure;
+    if (auto written = write_state(job.dir / "state.json", state); !written) {
       return std::unexpected(written.error());
     }
   }
   say_held_warnings();
-  status("Finished", profile_name + (compiler.target ? " for " + compiler.target->name : "") +
-                         " in " + seconds + kind);
-  return BuildResult{std::move(project.package), build_dir};
+  status("Finished", profile_name +
+                         (job.compiler.target ? " for " + job.compiler.target->name : "") +
+                         " in " + end.seconds + end.kind);
+  return {};
 }
 
 // A CTest regular expression that matches exactly the given test names.
