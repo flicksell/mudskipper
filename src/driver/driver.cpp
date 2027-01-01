@@ -369,6 +369,15 @@ struct State {
   std::map<std::string, BuiltFor> built_for;
 };
 
+// What `map`, one of State's, has for `profile`, or an empty one. Its operator[] would add that one
+// to the state, and so to the file.
+template <class Value>
+const Value& recorded_for(const std::map<std::string, Value>& map, const std::string& profile) {
+  static const Value none{};
+  const auto found = map.find(profile);
+  return found == map.end() ? none : found->second;
+}
+
 void read_lists(const nlohmann::json& json, const char* key,
                 std::map<std::string, std::vector<std::string>>& out) {
   const auto all = json.find(key);
@@ -2735,7 +2744,7 @@ void judge_build_dir(ConfigureJob& job) {
       !job.reset_build && cache_exists &&
       (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
        old_prefixes->second != job.graph_prefixes ||
-       state.modules[profile_name] != job.modules_stamp ||
+       recorded_for(state.modules, profile_name) != job.modules_stamp ||
        (old_host == state.host_prefixes.end() ? !job.host_prefixes.empty()
                                               : old_host->second != job.host_prefixes) ||
        machine_entry_gone || !found_unchanged(state, profile_name));
@@ -3991,7 +4000,8 @@ Result<bool> follow_macos_target(BuildJob& job) {
   const Package& package = job.project.package;
   State& state = job.state;
   const std::string& profile_name = job.profile_name;
-  if (this_os() != Os::macos || job.macos_followed || state.prefixes[profile_name].empty()) {
+  if (this_os() != Os::macos || job.macos_followed ||
+      recorded_for(state.prefixes, profile_name).empty()) {
     return false;
   }
   const auto text = read_file(job.build_dir / compile_commands);
@@ -4209,7 +4219,7 @@ Result<void> prepare_libraries(BuildJob& job) {
   }
   // Why libraries that nobody touched are built again.
   const int built_with = state.store_abi.try_emplace(profile_name, 13).first->second;
-  if (built_with != mud_abi && !state.prefixes[profile_name].empty()) {
+  if (built_with != mud_abi && !recorded_for(state.prefixes, profile_name).empty()) {
     status("Using", std::string(names::tool) + " " MUD_VERSION
                     ", which builds libraries in another way than the version before: "
                     "each is built once more, unless it has been already");
@@ -4480,7 +4490,7 @@ Result<bool> build_own_programs(BuildJob& job, BuildRound& round) {
     const std::string emulator =
         built_for.emulator.empty() ? std::string() : built_for.emulator.front();
     const std::string configure = configure_id(build_dir, job.hook_dir);
-    const bool given = state.own_programs_given[profile_name] == configure;
+    const bool given = recorded_for(state.own_programs_given, profile_name) == configure;
     std::set<std::string> programs(state.own_programs[profile_name].begin(),
                                    state.own_programs[profile_name].end());
     if (!given) {
@@ -4816,10 +4826,12 @@ Result<void> record_built(BuildJob& job, BuildRound& round) {
   if (other) {
     state.built_with[profile_name] = std::move(built_with);
   }
+  const std::string& configured = recorded_for(state.configured, profile_name);
+  const auto built = state.built.find(profile_name); // that there is one says that it was built
   const bool configured_anew =
-      job.open && state.built[profile_name] != state.configured[profile_name];
+      job.open && (built == state.built.end() || built->second != configured);
   if (configured_anew) {
-    state.built[profile_name] = state.configured[profile_name];
+    state.built[profile_name] = configured;
   }
   if (configured_anew || other) {
     if (auto written = write_state(job.dir / "state.json", state); !written) {
@@ -4843,7 +4855,7 @@ Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
   // FetchContent call behind it). No log means no configure since the hook was last told
   // anything.
   end.configure = configure_id(job.build_dir, hook_dir);
-  end.unseen = !job.current || state.seen[profile_name] != end.configure;
+  end.unseen = !job.current || recorded_for(state.seen, profile_name) != end.configure;
   if (end.unseen) {
     warn_sources_twice(job.project, job.build_dir);
   }
