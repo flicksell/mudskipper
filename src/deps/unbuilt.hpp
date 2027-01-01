@@ -50,6 +50,10 @@ struct FoundUnbuilt {
 };
 std::vector<FoundUnbuilt> read_found_unbuilt(const std::filesystem::path& hook_dir);
 
+// A DLL in each folder that holds those of the libraries `found` on this machine: beside the `.lib`
+// file or above it, or in `bin` there (`C:/Program Files/OpenSSL/bin` for its `lib/VC/x64/MD`).
+std::vector<std::filesystem::path> machine_dlls(const std::vector<FoundUnbuilt>& found);
+
 // Why the last configure stopped, when it was one of these libraries.
 std::optional<Error> read_unbuilt_error(const std::filesystem::path& hook_dir,
                                         const Manifest& manifest, Os os,

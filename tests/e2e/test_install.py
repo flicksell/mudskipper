@@ -143,6 +143,9 @@ class Programs(InstallCase):
         self.assertExit(failed, 2)
         self.assertIn("`mud install` needs `--prefix <folder>`", failed.err)
         self.assertFalse((project / ".mud").exists())
+        failed = self.mud("install", "--prefix", self.out, "--release", cwd=project)
+        self.assertExit(failed, 2)
+        self.assertIn("it installs the release build unless you say `--profile dev`", failed.err)
         tests = self.make_project("tests", {"mud.toml": '[package]\nname = "none"\nversion = "0.1.0"\n',
                                             "tests/a.cpp": "int main() {}\n"})
         failed = self.mud("install", "--prefix", self.out, cwd=tests)
@@ -157,6 +160,36 @@ class Programs(InstallCase):
         failed = self.mud("install", "--prefix", self.out, cwd=project)
         self.assertExit(failed, 1)
         self.assertIn("DESTDIR", self.assertErrorFormat(failed, require_help=True)[1])
+        # One whose folder cannot be made, of which CMake says so in other words.
+        failed = self.mud("install", "--prefix", self.out / "app", cwd=project)
+        self.assertExit(failed, 1)
+        self.assertIn("DESTDIR", self.assertErrorFormat(failed, require_help=True)[1])
+
+    def test_code_that_only_the_programs_share_stays_inside_them(self):
+        """Without public headers nobody else can use it."""
+        files = {**HELLO, "src/word.hpp": "#pragma once\nconst char* word();\n",
+                 "src/word.cpp": '#include "word.hpp"\nconst char* word() { return "hello"; }\n',
+                 "src/main.cpp": '#include "word.hpp"\n#include <cstdio>\nint main() { std::puts(word()); }\n'}
+        project = self.make_project("hello", files)
+        for profile in ("release", "dev"):
+            self.install(project, "--profile", profile)
+            self.assertEqual(self.installed(), {"bin/hello" + EXE, "share/licenses/hello/LICENSE"})
+        # With a public header it is a library too.
+        (project / "include").mkdir()
+        (project / "src/word.hpp").rename(project / "include/word.hpp")
+        self.install(project)
+        self.assertLessEqual({STATIC.format("hello"), "include/word.hpp", "lib/cmake/hello/helloConfig.cmake"},
+                             self.installed())
+
+    @unittest.skipUnless(WINDOWS, "a prefix has a drive there")
+    def test_destdir_with_a_drive(self):
+        project = self.make_project("greet", GREET)
+        ran = self.mud("install", "--prefix", "C:/opt/greet", cwd=project,
+                       env={**self.env(), "DESTDIR": str(self.tmp / "stage")})
+        self.assertOk(ran)
+        self.assertIn("in $DESTDIR\\opt\\greet\n", ran.err)
+        self.assertIn("Installing lib/greet.lib\n", ran.err)
+        self.assertTrue((self.tmp / "stage/opt/greet/lib/greet.lib").is_file())
 
     @unittest.skipIf(WINDOWS, "DESTDIR is for packages of Linux and macOS")
     def test_destdir(self):
@@ -199,7 +232,7 @@ class SharedOfTheStore(InstallCase):
                             'int main() { std::printf("%d\\n", raft_answer()); }\n'})
         ran = self.install(project)
         folder = "bin/" if WINDOWS else "lib/app/"
-        self.assertRegex(ran.err, rf"Installing {folder}\S*otter\S*: built by mud, and loaded from there")
+        self.assertRegex(ran.err, rf"Installing {folder}\S*otter\S*: a shared library, loaded from there")
         copies = {name for name in self.installed() if "otter" in name or "raft" in name}
         self.assertTrue(copies)
         self.assertTrue(all(name.startswith(folder) for name in copies), msg=copies)
@@ -368,6 +401,17 @@ class NotBuiltByMud(InstallCase):
         self.away(project, self.home)
         self.assertEqual(self.start(self.out / "bin" / ("app" + EXE)), "42\n")
 
+    @unittest.skipUnless(sys.platform == "darwin", "Apple's SDK is there only")
+    def test_a_library_that_every_mac_has_is_not_named(self):
+        project = self.make_project("app", {
+            "mud.toml": '[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\n'
+                        'zlib = { from-machine = true, find = ["ZLIB"] }\n',
+            "src/main.cpp": '#include <zlib.h>\nint main() { return zlibVersion()[0] == \'1\' ? 0 : 1; }\n'})
+        ran = self.install(project)
+        self.assertIn("isolated but for 1", ran.err)
+        self.assertNotIn("Leaving", ran.err)
+        self.start(self.out / "bin/app")
+
     @unittest.skipIf(WINDOWS, "a static library and one for a DLL have the same name there")
     def test_what_a_program_needs_of_this_machine(self):
         theirs = self.tmp / "theirs"
@@ -498,7 +542,8 @@ class Members(InstallCase):
             "tool/mud.toml": '[package]\nname = "tool"\nversion = "1.0.0"\n\n'
                              '[dependencies]\ngreet = { path = "../greet" }\n',
             "tool/src/main.cpp": CONSUMER})
-        self.install(root, "-p", "tool")
+        ran = self.install(root, "-p", "tool")
+        self.assertIn(f"Installing `tool` in {self.out}\n", ran.err)
         self.assertEqual(self.installed(), {"bin/tool" + EXE})
         self.install(root / "greet")
         self.assertIn(STATIC.format("core"), self.installed())  # greet's package looks it up

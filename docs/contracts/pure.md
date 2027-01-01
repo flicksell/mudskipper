@@ -58,10 +58,10 @@ One line names the program or library, and the files where not all of them diffe
 2 differences in the dev build on macos
 ```
 
-Without any:
+Without any, with the number of programs that are no tests:
 
 ```
-No difference in the dev build on macos: 2 programs, 5 source files, 2 tests
+No difference in the dev build on macos: 1 program, 5 source files, 2 tests
 ```
 
 It says so for one system and one profile. The other systems have other branches of the CMake files, so a project that builds on several runs it on each.

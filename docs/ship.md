@@ -15,7 +15,9 @@ $ mud install --prefix dist
 
 Copy `dist` to another machine with the same system, and `dist/bin/hello` starts there. This makes a release build. (To install `mud` itself, see [Install, upgrade and uninstall](install.md).)
 
-If your project has a file such as `LICENSE` or `COPYING`, it goes along, into `share/licenses/`. Tests stay behind.
+If your project has a file such as `LICENSE` or `COPYING`, it goes along, into `share/licenses/`. Tests stay behind. If it has public headers in `include/`, it is a library as well, and [that](#a-library) goes along, too.
+
+Git doesn't know that `dist` is only a copy. Add `dist/` to your `.gitignore`.
 
 ## A program that needs other files
 

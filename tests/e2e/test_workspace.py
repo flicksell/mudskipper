@@ -353,6 +353,24 @@ class Dependencies(WorkspaceTestCase):
         self.assertIn("in different ways", added.err)
         self.assertEqual(tool.read_bytes(), before)
 
+    def test_an_entry_takes_the_settings_that_another_member_has(self):
+        root = self.workspace()
+        entry = ('basic-leaf = { version = "1.0", profiles = ["dev"], options = { LEAF_WORD = "a b", LEAF_MORE = true }, '
+                 'targets = ["basic-leaf::basic-leaf"] }')
+        for name, old in (("greet", 'basic-leaf = "1.0"'), ("apps/app", 'basic-leaf = "1.0"')):
+            path = root / name / "mud.toml"
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count(old), 1, msg=text)
+            path.write_text(text.replace(old, entry), encoding="utf-8")
+        added = self.mud("add", "basic-leaf", "-p", "tool", cwd=root)
+        self.assertOk(added)
+        self.assertRegex(added.err, r"Adding basic-leaf 1\.0\.0 to dependencies, with the settings that `(app|greet)` has\n")
+        # But for the builds that have it, which each member says for itself.
+        self.assertIn('basic-leaf = { version = "1.0.0", options = { LEAF_MORE = true, LEAF_WORD = "a b" }, '
+                      'targets = [ "basic-leaf::basic-leaf" ] }\n',
+                      (root / "apps/tool/mud.toml").read_text(encoding="utf-8"))
+        self.assertOk(self.mud("build", "-p", "tool", cwd=root))
+
     def test_members_that_ask_differently_are_settled_at_the_root(self):
         root = self.workspace()
         self._copy_lib("basic-leaf", self.tmp / "fork")

@@ -31,6 +31,7 @@ mud install --prefix <folder> [--profile <name>] [-p <member>]... [-j <n>] [--to
 
 - **`lib`, never `lib64`** or `lib/<processor>`: the same on every system, and searched by CMake everywhere.
 - **Tests are not installed.**
+- **A static library without public headers, in a package with programs, is not installed**, nor a CMake package or a `.pc` file of it: it is the code in `src/` that the programs share, and they have it inside.
 - **Headers** are every file below a public include folder, one that is filled in ([manifest.md](manifest.md), "Files to fill in") as the build wrote it and without its template, but hidden ones and sources that are compiled (`.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.m`, `.mm`). Where the folder is the project's own (`include = ["."]`), only files that end as a header does (`.h`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.inl`, `.ipp`, `.tpp`, `.inc`), outside `tests/` and hidden folders; an earlier install into the project's folder would be among them, so the prefix belongs outside it. A link is installed as the file it leads to. A header that `build.cmake` generates is for `build.cmake` to install.
 - **Licence files** are the files at the project's root (the member's, in a workspace) whose names start with `LICENSE`, `LICENCE`, `COPYING`, `COPYRIGHT`, `NOTICE` or `UNLICENSE`, in either case, but for sources and headers. Those of the libraries inside a program are not collected.
 - **Files beside a program** are the same as after a build, the project's own and not what a program has changed beside itself. They go into `bin/` and not into `share/`, so that the program finds them as it does in the build. In a prefix that many programs share (`/usr/local`), a folder `bin/assets` is in everybody's way: such a program belongs in a prefix of its own, or installs its files with `install()` and knows where they are.
@@ -85,7 +86,7 @@ install(TARGETS helper EXPORT greetTargets ARCHIVE DESTINATION lib)
 A static library is inside the program. A shared one (`options = { BUILD_SHARED_LIBS = true }`) is copied, or the program would start on this machine only:
 
 ```
-  Installing lib/viewer/libfmt.so.12.2.1: built by mud, and loaded from there
+  Installing lib/viewer/libfmt.so.12.2.1: a shared library, loaded from there
 ```
 
 - **In a folder of the project's own**, `lib/<name>/`, as distributions do for private libraries. In `lib/` it would take the place of the system's copy, or of another project's.
@@ -96,7 +97,7 @@ A static library is inside the program. A shared one (`options = { BUILD_SHARED_
 - **Not for a static library without programs**: its users bring their own.
 - A library that finds files by its own place (Qt's plug-ins) is copied without them.
 
-**Libraries of the machine are not copied** (`from-machine = true`, [manifest.md](manifest.md), "Libraries that `mud` does not build"): they are the system's to provide. A line names each that is not the platform's, unless only static archives of it were linked, which are inside:
+**Libraries of the machine are not copied** (`from-machine = true`, [manifest.md](manifest.md), "Libraries that `mud` does not build"): they are the system's to provide. A line names each that is not the platform's, unless only static archives of it were linked, which are inside, or it is a library that Apple's SDK has a stub of, which every Mac has:
 
 ```
      Leaving openssl out: it is this machine's (/opt/homebrew/lib), and has to be installed wherever this is used
@@ -143,7 +144,7 @@ The generated `CMakeLists.txt` includes the first before `build.cmake`, `if(MUD_
 
 ## What it prints
 
-After the lines of the build, one line for the prefix, one for each file, or for each folder of `include/`, `lib/cmake/`, `share/` and `bin/` with the number of files, one for a bundle, and the libraries that were copied with why. `-v` lists every file.
+After the lines of the build, one line for the prefix, with the members that were chosen in a workspace, one for each file, or for each folder of `include/`, `lib/cmake/`, `share/` and `bin/` with the number of files, one for a bundle, and the libraries that were copied with why. `-v` lists every file.
 
 | Error | Exit |
 |---|---|

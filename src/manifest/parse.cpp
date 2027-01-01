@@ -323,8 +323,12 @@ struct Section {
       std::string message = (is_table ? "unknown table " : "unknown key ") + shown(name);
       if (!path.empty()) message += " in " + header;
       const std::string_view guess = closest(name, known);
+      // `[lib.win32]`, `[build.posix]`: a table in a table that one system has.
+      const bool system = guess.empty() && value.is_table() && contains(known, "unix");
       ctx.fail(key.source(), std::move(message),
-               guess.empty() ? std::string() : "did you mean " + ticked(guess) + "?");
+               system          ? "a table for one system is called `windows`, `macos`, `linux` or `unix`"
+               : guess.empty() ? std::string()
+                               : "did you mean " + ticked(guess) + "?");
       return;
     }
   }

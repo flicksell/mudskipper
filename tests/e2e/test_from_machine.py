@@ -227,8 +227,8 @@ class FromMachine(MudTestCase):
         (proj / "mud.toml").write_text(manifest(f"kit = {{ {kit} }}"), "utf-8")
         self.fails(proj, "which targets of the CMake package `Kit` to link is not known",
                    "`Kit::widget` and `Kit::other`")
-        (proj / "mud.toml").write_text(manifest(f"kit = {{ {kit}, targets = [\"Kit::none\"] }}"), "utf-8")
-        self.fails(proj, "`Kit::widget` and `Kit::other`")
+        (proj / "mud.toml").write_text(manifest(f"kit = {{ {kit}, targets = [\"Kit::widget\", \"Kit::none\"] }}"), "utf-8")
+        self.fails(proj, "the CMake package `Kit` has no target `Kit::none`", "`Kit::widget` and `Kit::other`")
         (proj / "mud.toml").write_text(
             manifest('kit = { from-machine = true, find = ["NoKit", "Kit"], targets = ["Kit::widget"] }'),
             "utf-8")
@@ -265,6 +265,19 @@ class FromMachine(MudTestCase):
         unknown = self.mud("add", "nothing", "--from-machine", cwd=proj)
         self.assertExit(unknown, 2)
         self.assertIn('pkg-config = ["..."]', unknown.err)
+
+    @unittest.skipUnless(WINDOWS, "elsewhere the program has the library's folder in it")
+    def test_a_program_finds_the_dll_of_a_library_of_this_machine(self):
+        """As installers lay them out: the import library in lib, the DLL in bin, on no PATH."""
+        (self.machine / "bin").mkdir()
+        made = Path(FromMachine.made.name)
+        shutil.copy(made / "vendor.dll", self.machine / "bin")
+        shutil.copy(made / "vendor.lib", self.machine / "lib")
+        (self.machine / "include/vendor.hpp").write_text("#pragma once\nint vendor_value();\n", "utf-8")
+        proj = self.app('vendor = { from-machine = true, libs = ["vendor"] }', "vendor.hpp", files={
+            "tests/value.cpp": "#include <vendor.hpp>\nint main() { return vendor_value() == 19 ? 0 : 1; }\n"})
+        self.runs(proj, 19, ending=", isolated but for 1")
+        self.assertOk(self.mud("test", cwd=proj))
 
     def test_a_library_of_the_platform_is_isolated_and_one_of_other_systems_is_left_out(self):
         name = {"windows": "ws2_32", "macos": "CoreFoundation", "linux": "m"}[SYSTEM]
@@ -334,6 +347,8 @@ class FromMachine(MudTestCase):
         env = self.env()
         env["VENDOR_SDK"] = str(sdk)
         self.runs(proj, 19, ending=", isolated but for 1", env=env)
+        # The folder has a space in its name, which is no reason to link again.
+        self.assertNotIn("Building", self.runs(proj, 19, env=env).err)
         env["VENDOR_SDK"] = str(self.tmp / "nowhere")
         self.fails(proj, "the folder of `vendor` does not exist", env=env)
 
@@ -413,6 +428,13 @@ int main() { std::puts("without"); }
         self.assertExit(refused, 2)
         self.assertIn("`basic-leaf` comes from this machine", refused.err)
         self.assertOk(self.mud("update", cwd=proj))
+        # One that mud built until now, whose entry was rewritten by hand.
+        self.assertOk(self.mud("add", "basic-leaf", cwd=proj))
+        (proj / "mud.toml").write_text(manifest("basic-leaf = { from-machine = true }"), "utf-8")
+        updated = self.mud("update", cwd=proj)
+        self.assertOk(updated)
+        self.assertIn("Removing basic-leaf from mud.lock: mud.toml has it as one that mud does not build\n",
+                      updated.err)
         removed = self.mud("remove", "basic-leaf", cwd=proj)
         self.assertOk(removed)
         self.assertIn("Removing basic-leaf from dependencies\n", removed.err)
@@ -448,6 +470,38 @@ int main() { std::puts("without"); }
         shutil.rmtree(moved / "lib/cmake/basic-leaf")
         (moved / "lib" / self.libraries["leaf"].name).unlink()
         self.fails(proj, "this machine has no `basic-leaf`")
+
+    def test_another_version_of_prebuilt_files_with_the_times_of_its_maker(self):
+        """Unpacked over the last one, its files may be older than what was built from those."""
+        proj = self.app("", files={"src/main.cpp": """\
+#include <cstdio>
+#include <vendor.hpp>
+int main() { std::printf("%d %d\\n", vendor_value(), VENDOR_VERSION); }
+"""})
+        vendor = proj / "third_party/vendor"
+        libs, _ = self.sdk(vendor)
+        header = vendor / "inc/vendor.hpp"
+        text = header.read_text("utf-8")
+        (proj / "mud.toml").write_text(
+            manifest(f'[dependencies.vendor]\npath = "third_party/vendor"\n{libs}'), "utf-8")
+        for version, day in ((1, 100), (2, 200), (1, 100)):
+            header.write_text(f"{text}#define VENDOR_VERSION {version}\n", "utf-8")
+            for file in vendor.rglob("*.*"):
+                os.utime(file, (day * 86400, day * 86400))
+            self.runs(proj, 19, version)
+        again = self.runs(proj, 19, 1)
+        self.assertNotIn("Configuring", again.err)
+
+    def test_a_header_of_prebuilt_files_that_this_profile_has_not(self):
+        proj = self.app("", "vendor.hpp")
+        libs, _ = self.sdk(proj / "third_party/vendor")
+        (proj / "mud.toml").write_text(manifest(
+            f'[dependencies.vendor]\npath = "third_party/vendor"\nprofiles = ["dev"]\n{libs}'), "utf-8")
+        self.runs(proj, 19)
+        failed = self.mud("build", "--release", cwd=proj)
+        self.assertExit(failed, 1)
+        self.assertIn("`vendor.hpp` belongs to `vendor`, which mud.toml has in the dev profile only",
+                      self.assertErrorFormat(failed, require_help=True)[1])
 
     def test_in_a_workspace_each_member_links_its_own(self):
         root = self.make_project("ws", {

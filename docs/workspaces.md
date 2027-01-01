@@ -100,7 +100,7 @@ In the top folder, a command works on every member: `mud test` runs all their te
 
 ## Libraries that members share
 
-If two members use the same library, they get the same copy. They can ask for different versions, and the newer one is used. If they ask for different options, `mud` stops:
+If two members use the same library, they get the same copy. They can ask for different versions, and the newer one is used. Their options have to be the same. `mud add` sees to that: it copies those that another member has. If you write different ones, `mud` stops:
 
 ```text
 error: `app` and `greet` ask for `zlib` in different ways

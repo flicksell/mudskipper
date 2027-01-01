@@ -268,6 +268,10 @@ Result<std::string> with_dependency(std::string_view toml_text, bool dev,
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name);
 // The same for a library that is installed on the machine, of which only `pkg_config` is written.
 Result<std::string> with_machine_library(std::string_view toml_text, const Unbuilt& library);
+// with_dependency for a library of the index that the mud.toml `other_text` has too: with the settings
+// of that entry, for whatever system. Nothing when it has none.
+Result<std::optional<std::string>> with_settings_of(std::string_view toml_text, const Dependency& dependency, bool dev,
+                                     std::string_view other_text);
 
 // The manifest text with the entries in `names` removed from the array `cmake.<key>`
 // (`from-machine` or `pkg-config-from-machine`). Every other byte is unchanged. An entry that is
