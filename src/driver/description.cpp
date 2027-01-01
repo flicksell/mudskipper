@@ -281,6 +281,11 @@ private:
           add_include(group.includes, word.substr(sign.size()), from);
           word.clear();
         }
+        for (const std::string_view sign : {"-iquote ", "-iquote"}) {
+          if (!word.starts_with(sign)) continue;
+          add_include(group.quoted, word.substr(sign.size()), from);
+          word.clear();
+        }
         if (word.empty()) continue;
         bool extensions = true;
         if (std::string standard = standard_of(word, extensions); !standard.empty()) {
@@ -331,6 +336,7 @@ private:
     if (folder->starts_with("<build>") || *folder == "_deps" || folder->find("/_deps/") != std::string::npos) {
       return;
     }
+    if (target.name.ends_with("-no-window")) return; // of mud's own (gen.cpp)
     target.folder = *folder;
     target.output = target.name;
     if (*kind == BuildTarget::Kind::program) {
@@ -364,7 +370,7 @@ private:
         add_unity(target, path, *group);
         continue;
       }
-      if (built && (is_cmakes_own(path) || file_name(path).starts_with("mud-no-window."))) continue;
+      if (built && is_cmakes_own(path)) continue;
       target.sources.push_back({path, built || source.value("isGenerated", false), *group,
                                 place(given, source)});
     }

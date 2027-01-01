@@ -16,6 +16,21 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(odd-paths STATIC
   "${MUD_PROJECT_DIR}/src/\${NOT_A_VAR}.cpp"
   "${MUD_PROJECT_DIR}/src/dollar\$sign.cpp"
@@ -25,20 +40,20 @@ add_library(odd-paths STATIC
 add_library(odd-paths::odd-paths ALIAS odd-paths)
 target_include_directories(odd-paths
   PUBLIC "${MUD_PROJECT_DIR}/public headers"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(odd-paths "${MUD_PROJECT_DIR}/src")
 
 add_executable(bin_odd-paths
   "${MUD_PROJECT_DIR}/src/main.cpp"
 )
 set_target_properties(bin_odd-paths PROPERTIES OUTPUT_NAME "odd-paths")
-target_include_directories(bin_odd-paths PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_odd-paths "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_odd-paths PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,odd-paths>")
 
 add_executable(test_strings
   "${MUD_PROJECT_DIR}/tests/strings.cpp"
 )
-target_include_directories(test_strings PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_strings "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_strings PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,odd-paths>")
 
 enable_testing()
@@ -48,34 +63,6 @@ set(MUD_LIB odd-paths)
 set(MUD_BINS bin_odd-paths)
 set(MUD_TESTS test_strings)
 set(MUD_TARGETS odd-paths bin_odd-paths test_strings)
-
-if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # A program that aborts says so and ends, and opens no window that waits.
-  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
-#include <crtdbg.h>
-#include <intrin.h>
-#include <io.h>
-#include <signal.h>
-static void __cdecl mud_aborted(int signal_number) {
-  (void)signal_number;
-  _write(2, "\n", 1); // after `abort() has been called`, which does not end its line
-  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
-}
-static int __cdecl mud_no_window(void) {
-  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
-  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
-  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
-  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
-  signal(SIGABRT, mud_aborted);
-  return 0;
-}
-#pragma section(".CRT$XIU", long, read)
-__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
-]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
-  endforeach()
-endif()
 # [build] warnings = "default"
 if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
   set(_mud_warnings /W3)
@@ -99,6 +86,47 @@ include("${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake")
 _mud_note_sources()
 include("${MUD_PROJECT_DIR}/cmake (extra)/odd;script \$x.cmake")
 _mud_keep_one()
+
+# In a dev build with Visual C++: a program that aborts says so and ends, and opens no window
+# that waits.
+function(_mud_no_window)
+  if(NOT MSVC OR NOT MUD_PROFILE STREQUAL "dev")
+    return()
+  endif()
+  file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
+#include <crtdbg.h>
+#include <intrin.h>
+#include <io.h>
+#include <signal.h>
+static void __cdecl mud_aborted(int signal_number) {
+  (void)signal_number;
+  _write(2, "\n", 1); // after `abort() has been called`, which does not end its line
+  __fastfail(7); // FAST_FAIL_FATAL_APP_EXIT, as abort() does in release
+}
+static int __cdecl mud_no_window(void) {
+  _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+  _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+  _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+  signal(SIGABRT, mud_aborted);
+  return 0;
+}
+#pragma section(".CRT$XIU", long, read)
+__declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
+]=] @ONLY)
+  foreach(program IN LISTS MUD_BINS MUD_TESTS)
+    set(own "${program}-no-window")
+    add_library(${own} OBJECT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+    set_target_properties(${own} PROPERTIES INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS ""
+      COMPILE_OPTIONS "")
+    get_target_property(runtime ${program} MSVC_RUNTIME_LIBRARY)
+    if(runtime)
+      set_target_properties(${own} PROPERTIES MSVC_RUNTIME_LIBRARY "${runtime}")
+    endif()
+    target_sources(${program} PRIVATE "$<TARGET_OBJECTS:${own}>")
+  endforeach()
+endfunction()
+_mud_no_window()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

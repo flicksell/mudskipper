@@ -44,16 +44,18 @@ debug-dependencies = false      # true: dependencies of a `dev` build are built 
 
 [lib]                           # optional. Overrides the library conventions
 type = "static"                 # "static" | "shared" | "header-only"
-sources = ["src/**/*.cpp"]      # globs. Replaces the default source set
+sources = ["src/**/*.cpp"]      # globs. Replaces the default source set. "!src/x/**" leaves files out
 include = ["include"]           # public include directories. Replaces the default
+private-include = ["third_party/stb"]  # include directories of the library alone, besides src/
 defines = ["NAME=VALUE"]        # public definitions, seen by users of the library
 links = ["ws2_32"]              # system libraries, linked by users of the library too
 [lib.windows]                   # optional, also .macos, .linux and .unix: `sources`, `defines` and `links`
 
 [[bin]]                         # optional, repeatable
 name = "tool"                   # required. Same pattern as package.name
-main = "src/tool.cpp"           # required. The file that defines main()
+main = "src/tool.cpp"           # required. The file that defines main(), or a pattern: one table for each file
 sources = ["tools/*.cpp"]       # optional. Extra sources for this executable only
+include = ["third_party/cli"]   # optional. Include directories of this executable only, besides src/
 defines = ["NAME=VALUE"]        # optional. Of this executable only
 links = ["ws2_32"]              # optional. Of this executable only
 [bin.windows]                   # optional, as for [lib]: of the [[bin]] above it
@@ -61,6 +63,12 @@ links = ["ws2_32"]              # optional. Of this executable only
 [[test]]                        # optional, repeatable. Same keys as [[bin]]
 name = "parse"
 main = "tests/parse.cpp"
+args = ["--quick"]              # optional. What it is started with. See "Tests"
+folder = "tests/data"           # optional. Where it runs. Default: the project's folder
+
+[[test]]
+name = "spec"
+script = ["python3", "tests/spec.py", "{bin.tool}"]  # a command that is the test, in place of `main`
 
 [dependencies]                  # optional. See "Dependencies"
 [dev-dependencies]              # optional. The same form. Linked into tests only
@@ -108,7 +116,7 @@ sources = ["src/*-posix.cc"]
 - **The system** is the one built for, which a toolchain file may name ([toolchain.md](toolchain.md)). One without a table of its own (Android, the web) has those of `unix`.
 - **There is no table for a processor.** Of the sixty projects of a study ([no-cmake.md](../notes/no-cmake.md)) 18 have flags for one, nearly always of single files of a large library: `if(CMAKE_SYSTEM_PROCESSOR ...)` in `build.cmake` says that. A file of assembly tests `__aarch64__` or `__x86_64__` itself.
 
-A `[[bin]]` or `[[test]]` for one system only has no form either: its file in `src/bin/` or `tests/` may guard its `main`, or be of a kind that one system has ([Source files](#source-files)).
+`include`, `private-include`, `args`, `folder` and `script` are the same on every system. A `[[bin]]` or `[[test]]` for one system only has no form either: its file in `src/bin/` or `tests/` may guard its `main`, or be of a kind that one system has ([Source files](#source-files)).
 
 ### System libraries
 
@@ -386,6 +394,35 @@ Hidden files and folders are skipped. Lists are sorted by path so that output is
 - **Resource files and manifests are the programs'.** The linker takes no resource out of a static library. So those that the library's folder or patterns pick up go into every `[[bin]]` and discovered program, not into tests; into the library itself when it is `shared`, for it is then a DLL. One that a table names in its own `sources` is that target's alone.
 - **C++20 module files** (`.cppm`, `.ixx`) are not source files. To compile them, CMake has to scan every file of the target first. That needs GCC 14, Visual Studio 2022 or LLVM's Clang with `clang-scan-deps` beside it; Apple's Clang has none, so the same project would not build on macOS. A library with modules also has to install their sources, and each user has to compile them again with its own flags. With the first two compilers, two lines of `build.cmake` do it for a program ([build-cmake.md](../build-cmake.md)).
 
+### Files to fill in
+
+```c
+// src/version.h.in
+#define GAME_VERSION "@PROJECT_VERSION@"
+#define GAME_COMMIT "@GIT_COMMIT@"
+```
+
+`#include "version.h"` finds the file without `.in`, which the build writes. There is no key for it. 36 of the sixty projects of a study ([no-cmake.md](../notes/no-cmake.md)) fill in such files. mud 0.1.1 and older do not.
+
+- **Which files.** One whose name without `.in` is a header (`.h`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.inl`, `.ipp`, `.tpp`, `.inc`) or a [source file](#source-files), in an include directory of a target, `src/` and `tests/` among them, or beside one of its sources. `include = ["."]` holds the whole project: of that only what is beside a source counts. To the folders and the patterns below it is the file without `.in`: `src/version.cpp.in` is a source of the library, and `include/game/version.h.in` makes `include/` a public include directory.
+- **Where.** In the build folder, `filled/<path without .in>`. Each include directory of a target that holds such a file has its counterpart there, with the same scope, and so has the folder of each source that is beside one.
+- **What is filled in** is each `@NAME@`, as CMake's `configure_file(... @ONLY)` does it. `${NAME}` is as well when the file has one of the names below in that form; else it is the file's own text.
+
+  | Name | Value |
+  |---|---|
+  | `PROJECT_NAME` | `[package] name` |
+  | `PROJECT_VERSION`, and `_MAJOR`, `_MINOR`, `_PATCH` after it | The version without a prerelease, and its parts. `_TWEAK` is empty |
+  | `<name>_VERSION` and its parts | The same, with the package's name in any case: `@Game_VERSION_MAJOR@` |
+  | `CMAKE_PROJECT_NAME`, `CMAKE_PROJECT_VERSION` and its parts | The same |
+  | `MUD_PACKAGE_NAME`, `MUD_PACKAGE_VERSION` | As in `build.cmake`: the version with its prerelease |
+  | `GIT_COMMIT` | The commit that is checked out, all of it; `unknown` outside a git checkout |
+  | Any other `CMAKE_...` | CMake's variable. One that CMake does not set is an error of the configure |
+  | A name of `[cmake] options` | Its value. It comes before the others |
+
+- **The commit** is looked up again by the build, when git's own files say that something has changed, and not by the configure. What includes the file is compiled again only when the commit is another. Git is asked nothing where its files can be read. A library that another project uses has `unknown`: it is built from a copy of its source, and its build key knows no commit.
+- **Errors**, each with the line of `build.cmake` that would do it: a name that nothing gives a value, for CMake would leave it out without a word; and `#cmakedefine` (or Meson's `#mesondefine`), which asks for a check of the platform. Those stay in `build.cmake`.
+- **What stays as it is:** a file without any such name, as of `autoheader` or of a script; one whose result is in the project already (`src/version.h` beside it); one that `build.cmake` names by its file name, which then fills it in; one that an exclusion in `[lib] sources` matches; hidden ones; and all of them with `[cmake] root`, where the project's CMake files fill them in.
+
 ### What the folders make
 
 | On disk | Result |
@@ -400,10 +437,13 @@ Hidden files and folders are skipped. Lists are sorted by path so that output is
 - **The library exists** when `[lib]` is present, or there is at least one library source, or `include/` holds at least one file. With no sources it is header-only. An empty `include/` folder counts as absent: git does not store empty folders, and a project must build the same from a fresh clone.
 - `type = "header-only"` with sources, and `type = "static"` or `"shared"` with none, are errors.
 - A header-only library with no executables and no tests is a valid package: building it succeeds and compiles nothing.
-- **Explicit tables switch off discovery for their kind only.** Any `[[bin]]` table disables executable discovery; any `[[test]]` table disables test discovery; `[lib].sources` and `[lib].include` each replace their own default.
+- **Explicit tables switch off discovery for their kind only.** Any `[[bin]]` table disables executable discovery; any `[[test]]` table with a `main` disables test discovery; `[lib].sources` and `[lib].include` each replace their own default.
 - A package with no library, no executables and no tests is an error, except in wrapped mode.
-- A `main` that does not exist, a folder of `[lib].include` that does not exist, or a `[cmake].script` that is named but does not exist, is an error.
-- **Patterns.** An entry of `sources` is a path in which `*` stands for any characters within one part, `?` for one character, and a part that is `**` for any number of folders, none included. There is no other form: `!`, `{}` and `[]` are ordinary characters, and `**` beside other characters in a part (`src/**.cpp`) is an error. **Each entry must match at least one source file**, else it is an error that names it and says which forms there are: a misspelt file, an exclusion written with `!`, a bare folder, or a file `mud` does not compile would otherwise be left out of the build without a word. A file that belongs to an executable or a test counts as matched in `[lib].sources`, though it stays out of the library. `sources = []`, or no `sources` and no source file in the default places, is how a header-only library is written.
+- A `main` that does not exist, a folder of an `include`, a `private-include` or a `folder` that does not exist, or a `[cmake].script` that is named but does not exist, is an error.
+- **Patterns.** An entry of `sources` is a path in which `*` stands for any characters within one part, `?` for one character, and a part that is `**` for any number of folders, none included. There is no other form: `{}` and `[]` are ordinary characters, and `**` beside other characters in a part (`src/**.cpp`) is an error. **Each entry must match at least one source file**, else it is an error that names it and says which forms there are: a misspelt file, a bare folder, or a file `mud` does not compile would otherwise be left out of the build without a word. A file that belongs to an executable or a test counts as matched in `[lib].sources`, though it stays out of the library. `sources = []`, or no `sources` and no source file in the default places, is how a header-only library is written.
+- **Exclusions.** An entry that starts with `!` leaves the files it matches out of the list it is in, wherever it stands: `["src/**/*.cpp", "!src/**/*_fuzzer.cpp"]`. It names no other target's files: what `[lib]` leaves out a `[[bin]]` may have. It too must match a file. `sources` of `[lib]` with nothing but exclusions takes them from the default set. In any other list they would leave out nothing, which is an error, but with a pattern in `main` (next). A table for one system stands for itself: it may add what the list without a system leaves out. 26 of the sixty projects take files out of a pattern.
+- **A pattern in `main`** of a `[[bin]]` or `[[test]]` stands for a table for each file it matches that can hold a `main()` and is compiled on this system, with all else that the table says. Each is named after its file, so the table has no `name`. Passed over are the `main` of any other table, and what the table's own `sources` name, shared by all of them, or leave out.
+- mud 0.1.1 and older take `!` and a pattern in `main` for names of files, and say that there is no such file.
 - **Links.** A link to a file is that file. A link to a folder is followed, under the link's name, in `src/`, `include/` and `tests/`, in the folders at the project's root that `main`, `sources` and `[lib].include` start with, and where such a folder is a link itself. It is passed over when the folder it leads to holds the project, or is already found below the same folder of the root (`src/latest -> v2`), so that no file is compiled twice and links that lead round in a circle end. Links elsewhere in the project are not followed.
 - Two targets with one name are an error that names the file of each. They have one name when their CMake targets or their program files ([Target model](#target-model)) are called the same, compared without regard to case on every system: `tests/Parse.cc` and `tests/parse.cpp` would be one program on macOS and Windows, where the second replaces the first and `mud test` runs it twice.
 - A discovered executable or test takes its name from the file name without the extension. That name may use letters of either case, digits and `_ . + -`; anything else is an error that names the file. Names written in `[[bin]]` and `[[test]]` follow the stricter package-name pattern.
@@ -430,13 +470,50 @@ The prefixes mean an executable, a test and the library can share a name without
 - Every test links the library, every entry in `[dependencies]` and every entry in `[dev-dependencies]`.
 - "Links an entry" means: links that dependency's targets, and the default targets of everything it was built against ([generated-cmake.md](generated-cmake.md), "`mud-deps.cmake`").
 - When the library is static, the package's own executables and tests link it whole (`$<LINK_LIBRARY:WHOLE_ARCHIVE,...>`), so that self-registering objects are not dropped. Other packages link it normally.
+- **A test that includes a source of the library** (`#include "../src/parser.c"`, to reach its `static` functions) has the symbols of that file itself, and would have them twice. It links the library as an ordinary one: of it the linker takes what the test lacks. Such a test is known by the `#include "..."` lines of its sources and of the headers in their folders. All other tests link the library whole, as programs do: a part that registers itself would else be in the program and, without a word, not in its test.
 
 ### Include directories
 
-- Library: `include/` public, `src/` private.
-- Executables: `src/` private.
-- Tests: `src/` and `tests/` private.
+| Target | Without being told | Named in `mud.toml` |
+|---|---|---|
+| Library | `include/`, public; `src/` | `include` in place of `include/`; `private-include` besides |
+| Executable | `src/` | `include` besides |
+| Test | `src/` and `tests/` | `include` besides |
+
+- **`src/` and `tests/` are for `#include "x.h"` alone.** `#include <x.h>` finds a header of a library or of the system. Else a `src/getopt.h` or `src/signal.h` would take the place of the system's, in the system's own headers too, and the error would be far from its reason. GCC and Clang have a flag for it (`-iquote`). Visual C++ has none, and `clang-cl` is kept like it: there both forms look in `src/`, so a header in `src/` with the name of a system's is to be avoided.
+- **A project that has `<x.h>` for a header of its own is built as mud 0.1.1 built it**, with `src/` and `tests/` for both forms, on every compiler. So the same source builds or fails alike everywhere, and what built before still does. It is told once for each configure, also where the compiler makes no difference, so that it is heard on Windows too:
+
+  ```
+  warning: src/app.cpp:3 includes `<util.h>`, which is this project's own `src/util.h`: write `"util.h"`; the same in 2 more places
+  ```
+
+  - `mud` reads the lines for the preprocessor in the sources of all targets, and in the headers of `src/`, `tests/`, the include directories and the folders of the sources: `#include`, `__has_include`, and a macro that an `#include` goes by. A line that no compiler sees on this system counts as well. This is done in each build, so a change counts at once.
+  - A header that a folder named in `mud.toml` holds (next) is not meant.
+  - **A name of the system's.** `<getopt.h>` beside a `src/getopt.h` may mean either. When the project also writes `"getopt.h"`, and Linux and macOS both have a header of that name, the system's is meant, and there is no warning. In every other case the project's was found before and still is: the warning then says `and not the system's`, and what to do if that was meant. The names are listed in `model/own_includes.cpp`.
+  - While a project is built so, its other headers with a name of the system's are in the way again. The warning names them: ``Until then `<...>` looks in the project first, and `src/signal.h` may be taken for the system's header of that name``.
+  - In a workspace each member is built by what its own files have, and one warning counts for all. A library that another project uses is built by the same rule and says nothing there.
+- **The folders that `mud.toml` names are for both forms**, before those of the libraries and the system. So code that is to keep `#include <util/log.h>` for its own `src/util/log.h` has `include = ["src"]` in `[[bin]]` and `[[test]]`, and `private-include = ["src"]` in `[lib]`.
+- What only the library needs to be compiled goes into `private-include` and not into `include`, which its users get and `mud install` copies. 41 of the sixty projects have such a folder. mud 0.1.1 and older refuse `private-include`, and `include` in `[[bin]]` and `[[test]]`.
 
 ### Tests
 
-A test is an executable registered with CTest under its plain name. It passes when it exits with 0. It runs with the project root as its current directory, so it can open its data files by relative path.
+```toml
+[[test]]
+name = "tokens-falcon"
+main = "tests/tokens.cpp"
+args = ["models/falcon.gguf"]
+folder = "tests/data"
+
+[[test]]
+name = "spec"
+script = ["python3", "tests/spec.py", "--program", "{bin.cmark}"]
+```
+
+A test is an executable, or a command, registered with CTest under its plain name. It passes when it exits with 0. It runs with the project root as its current directory, so it can open its data files by relative path.
+
+- **`args`** are the words that the test is started with, each one argument. **`folder`** is where it runs instead; paths in `args` are then from there.
+- **`script`** is a command, word by word, that is the test. Nothing is compiled for it, so it goes with `name` and `folder` alone. A first word with a `/` is a file of the project, from the project's folder; any other is a program of the user's `PATH`, looked up when the tests run. No shell reads the words. It has no CMake target and is not in `MUD_TESTS`.
+- **`{bin.<name>}`**, in any word of `args` and `script`, is the path of a program of the project. It is built before the tests run. A name that the project does not have is an error. Other braces are text.
+- **A table with `script` does not switch off discovery** of the tests in `tests/`: it names no file of theirs.
+- Two tests of one name are an error.
+- 35 of the sixty projects have tests with arguments, in a folder, or that are scripts. mud 0.1.1 and older refuse the three keys.

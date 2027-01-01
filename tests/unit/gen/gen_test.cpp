@@ -16,7 +16,7 @@ mud::Package header_only_package() {
   lib.cmake_name = "hdr";
   lib.lib_type = mud::LibType::header_only;
   lib.public_includes = {"include"};
-  lib.private_includes = {"src"};
+  lib.quote_includes = {"src"};
   package.library = lib;
   return package;
 }

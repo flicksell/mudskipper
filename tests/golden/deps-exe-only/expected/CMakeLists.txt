@@ -18,20 +18,56 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_executable(bin_squash
   "${MUD_PROJECT_DIR}/src/main.cpp"
 )
 set_target_properties(bin_squash PROPERTIES OUTPUT_NAME "squash")
-target_include_directories(bin_squash PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_squash "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_squash PRIVATE ${MUD_DEP_TARGETS})
 
 set(MUD_LIB "")
 set(MUD_BINS bin_squash)
 set(MUD_TESTS "")
 set(MUD_TARGETS bin_squash)
+# [build] warnings = "default"
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+  set(_mud_warnings /W3)
+else()
+  set(_mud_warnings -Wall -Wextra)
+endif()
+foreach(_mud_target IN LISTS MUD_TARGETS)
+  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
+  if(MSVC)
+    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
+    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
+  endif()
+endforeach()
 
-if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # A program that aborts says so and ends, and opens no window that waits.
+if(MUD_INSTALL)
+  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
+endif()
+
+# In a dev build with Visual C++: a program that aborts says so and ends, and opens no window
+# that waits.
+function(_mud_no_window)
+  if(NOT MSVC OR NOT MUD_PROFILE STREQUAL "dev")
+    return()
+  endif()
   file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
 #include <crtdbg.h>
 #include <intrin.h>
@@ -53,27 +89,19 @@ static int __cdecl mud_no_window(void) {
 #pragma section(".CRT$XIU", long, read)
 __declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
 ]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+  foreach(program IN LISTS MUD_BINS MUD_TESTS)
+    set(own "${program}-no-window")
+    add_library(${own} OBJECT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+    set_target_properties(${own} PROPERTIES INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS ""
+      COMPILE_OPTIONS "")
+    get_target_property(runtime ${program} MSVC_RUNTIME_LIBRARY)
+    if(runtime)
+      set_target_properties(${own} PROPERTIES MSVC_RUNTIME_LIBRARY "${runtime}")
+    endif()
+    target_sources(${program} PRIVATE "$<TARGET_OBJECTS:${own}>")
   endforeach()
-endif()
-# [build] warnings = "default"
-if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-  set(_mud_warnings /W3)
-else()
-  set(_mud_warnings -Wall -Wextra)
-endif()
-foreach(_mud_target IN LISTS MUD_TARGETS)
-  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
-  if(MSVC)
-    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
-    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
-  endif()
-endforeach()
-
-if(MUD_INSTALL)
-  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
-endif()
+endfunction()
+_mud_no_window()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

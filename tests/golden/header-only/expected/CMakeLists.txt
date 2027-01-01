@@ -16,6 +16,21 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(vec INTERFACE)
 add_library(vec::vec ALIAS vec)
 target_include_directories(vec
@@ -26,13 +41,13 @@ target_compile_definitions(vec INTERFACE "VEC_DIM=3")
 add_executable(test_dim
   "${MUD_PROJECT_DIR}/tests/dim.cpp"
 )
-target_include_directories(test_dim PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_dim "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_dim PRIVATE vec)
 
 add_executable(test_dot
   "${MUD_PROJECT_DIR}/tests/dot.cpp"
 )
-target_include_directories(test_dot PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_dot "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_dot PRIVATE vec)
 
 enable_testing()
@@ -43,9 +58,31 @@ set(MUD_LIB vec)
 set(MUD_BINS "")
 set(MUD_TESTS test_dim test_dot)
 set(MUD_TARGETS vec test_dim test_dot)
+# [build] warnings = "all", warnings-as-errors = true
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+  set(_mud_warnings /W4 /WX)
+else()
+  set(_mud_warnings -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
+endif()
+foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
+  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
+  if(MSVC)
+    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
+    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
+  endif()
+  target_compile_definitions(${_mud_target} PRIVATE "VEC_CHECKED")
+endforeach()
 
-if(MSVC AND MUD_PROFILE STREQUAL "dev")
-  # A program that aborts says so and ends, and opens no window that waits.
+if(MUD_INSTALL)
+  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
+endif()
+
+# In a dev build with Visual C++: a program that aborts says so and ends, and opens no window
+# that waits.
+function(_mud_no_window)
+  if(NOT MSVC OR NOT MUD_PROFILE STREQUAL "dev")
+    return()
+  endif()
   file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp" CONTENT [=[
 #include <crtdbg.h>
 #include <intrin.h>
@@ -67,28 +104,19 @@ static int __cdecl mud_no_window(void) {
 #pragma section(".CRT$XIU", long, read)
 __declspec(allocate(".CRT$XIU")) int(__cdecl* mud_no_window_first)(void) = mud_no_window;
 ]=] @ONLY)
-  foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
-    target_sources(${_mud_target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+  foreach(program IN LISTS MUD_BINS MUD_TESTS)
+    set(own "${program}-no-window")
+    add_library(${own} OBJECT "${CMAKE_CURRENT_BINARY_DIR}/mud-no-window.cpp")
+    set_target_properties(${own} PROPERTIES INCLUDE_DIRECTORIES "" COMPILE_DEFINITIONS ""
+      COMPILE_OPTIONS "")
+    get_target_property(runtime ${program} MSVC_RUNTIME_LIBRARY)
+    if(runtime)
+      set_target_properties(${own} PROPERTIES MSVC_RUNTIME_LIBRARY "${runtime}")
+    endif()
+    target_sources(${program} PRIVATE "$<TARGET_OBJECTS:${own}>")
   endforeach()
-endif()
-# [build] warnings = "all", warnings-as-errors = true
-if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-  set(_mud_warnings /W4 /WX)
-else()
-  set(_mud_warnings -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror)
-endif()
-foreach(_mud_target IN LISTS MUD_BINS MUD_TESTS)
-  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
-  if(MSVC)
-    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
-    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
-  endif()
-  target_compile_definitions(${_mud_target} PRIVATE "VEC_CHECKED")
-endforeach()
-
-if(MUD_INSTALL)
-  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
-endif()
+endfunction()
+_mud_no_window()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

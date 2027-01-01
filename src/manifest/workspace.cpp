@@ -37,8 +37,6 @@ std::vector<std::string> parts_of(std::string_view path) {
   return parts;
 }
 
-bool is_pattern(std::string_view text) { return text.find_first_of("*?") != text.npos; }
-
 // The folders below `root` that `pattern` names and that hold a mud.toml. A pattern passes over
 // hidden folders and links, as the search for sources does.
 std::vector<std::string> folders_of(const fs::path& root, const std::string& pattern) {

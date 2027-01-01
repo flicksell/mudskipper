@@ -32,6 +32,7 @@
 #include "deps/unbuilt.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
+#include "model/own_includes.hpp"
 #include "model/source_kind.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
@@ -141,6 +142,7 @@ Result<Project> load_workspace_project(const BuildOptions& options) {
     std::vector<Target>& tests = project.package.tests;
     executables.insert(executables.end(), member.executables.begin(), member.executables.end());
     tests.insert(tests.end(), member.tests.begin(), member.tests.end());
+    std::ranges::copy(member.script_tests, std::back_inserter(project.package.script_tests));
   }
   std::ranges::sort(project.package.executables, {}, &Target::name);
   std::ranges::sort(project.package.tests, {}, &Target::name);
@@ -838,6 +840,7 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
     std::for_each(one.executables.begin(), one.executables.end(), add_target);
     std::for_each(one.tests.begin(), one.tests.end(), add_target);
     add(one.script ? "script" : "");
+    add(read_from_files(one));
   };
   if (project.workspace) {
     // Every member, whichever are selected: they are configured together.
@@ -3158,9 +3161,17 @@ bool ninja_configured(const fs::path& build_dir) {
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
-// Names the sources that build.cmake adds although a target has them, which the last configure
-// compiles once (gen.hpp, twice_file).
+// What a project hears of itself, once for each configure: headers of its own that it includes as the
+// system's, and the sources that build.cmake adds although a target has them, which the last
+// configure compiles once (gen.hpp, twice_file).
 void warn_sources_twice(const Project& project, const fs::path& build_dir) {
+  std::vector<std::pair<std::string, const Package*>> packages;
+  for (std::size_t i = 0; project.workspace && i < project.members.size(); ++i) {
+    packages.emplace_back(project.workspace->members[i].dir, &project.members[i]);
+  }
+  if (packages.empty()) packages.emplace_back(".", &project.package);
+  if (const std::string text = own_includes_warning(packages); !text.empty()) warning(text);
+
   const auto warn = [](const fs::path& dir, const std::string& member, const std::string& script) {
     std::string files;
     const std::string text = read_file(dir / twice_file).value_or("");
@@ -4708,15 +4719,14 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   // The tests of a project's own CMake, or that a script adds, are what CTest lists, known only
   // once they are built (wrapped.md, "Commands").
   bool listed_by_ctest = is_wrapped(package) || package.script;
-  const auto names_in = [](const std::vector<Target>& tests) {
+  const auto names_in = [](const Package& one) {
     std::vector<std::string> out;
-    for (const Target& test : tests) {
-      out.push_back(test.name);
-    }
+    std::ranges::transform(one.tests, std::back_inserter(out), &Target::name);
+    std::ranges::transform(one.script_tests, std::back_inserter(out), &ScriptTest::name);
     return out;
   };
   if (project->selected.empty()) {
-    folders.push_back({"", names_in(package.tests)});
+    folders.push_back({"", names_in(package)});
   }
   for (const Package& member : project->members) {
     const std::string& name = member.manifest.name;
@@ -4724,7 +4734,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
       if (std::ranges::find(project->selected, name) == project->selected.end()) {
         continue;
       }
-      folders.push_back({member_part(name), names_in(member.tests)});
+      folders.push_back({member_part(name), names_in(member)});
     }
     listed_by_ctest = listed_by_ctest || member.script;
   }

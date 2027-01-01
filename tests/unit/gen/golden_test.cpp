@@ -29,7 +29,7 @@ Target library(const std::string& name, LibType type, Paths sources,
   target.lib_type = type;
   target.sources = std::move(sources);
   target.public_includes = std::move(public_includes);
-  target.private_includes = {"src"};
+  target.quote_includes = {"src"};
   return target;
 }
 
@@ -39,7 +39,7 @@ Target executable(const std::string& name, Paths sources) {
   target.name = name;
   target.cmake_name = "bin_" + name;
   target.sources = std::move(sources);
-  target.private_includes = {"src"};
+  target.quote_includes = {"src"};
   return target;
 }
 
@@ -49,7 +49,7 @@ Target test_target(const std::string& name, Paths sources) {
   target.name = name;
   target.cmake_name = "test_" + name;
   target.sources = std::move(sources);
-  target.private_includes = {"src", "tests"};
+  target.quote_includes = {"src", "tests"};
   return target;
 }
 

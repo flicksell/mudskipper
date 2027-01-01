@@ -39,6 +39,7 @@ struct CompileGroup {
   bool extensions = true;          // -std=gnu17, or no -std at all
   std::vector<BuildItem> defines;  // NAME or NAME=VALUE
   std::vector<BuildItem> includes; // folders of the project, and in the build folder as <build>/...
+  std::vector<BuildItem> quoted;   // the same, which only #include "..." looks in
   std::vector<BuildItem> flags;    // those that change what the code means; a flag with its value is one
 };
 

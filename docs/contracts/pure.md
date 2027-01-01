@@ -43,7 +43,7 @@ Each build is read from what CMake itself reports: its File API reply (`codemode
 | Source files | For each program what it is made of, with the libraries of the project that it links. So several libraries may become one, and a file may move from a program into the library. A file compiled by one build alone is a difference, and so is one compiled as C in one and as C++ in the other. Behind a unity build its real sources are read |
 | Generated sources and headers | By name. The text of a header made by the configure is compared as well, without comments; the first line that differs is shown |
 | Definitions | For each file, both ways. Not those that come with a library from outside the project, nor one that a program has only because it links all of the project's libraries now that they are one |
-| Include folders of the project | Only one that the CMake build has and the other lacks. `mud` adds `src/` and `include/` by itself, and a folder too many is seldom a fault, except when it holds a header that is called as one of the system's (`src/getopt.h`): that is said |
+| Include folders of the project | Only one that the CMake build has and the other lacks, where it is enough that `#include "x.h"` looks in it. `mud` adds `src/` and `include/` by itself, and a folder too many is seldom a fault, except when it holds a header that is called as one of the system's (`src/getopt.h`): that is said |
 | Language standard | The number. Where the project names none, a newer one than its compiler's own is no difference |
 | The compiler's extensions | For C, where `-std=c11` hides functions that `-std=gnu11` has. Not for C++, where nearly every CMake project has them on without asking |
 | Other compiler flags | Both ways, less those that do not change what code means: warnings, `-O`, debug information, `-fPIC`, the SDK and architecture, and what `mud` passes to Visual C++ by itself |
@@ -81,6 +81,7 @@ It promises a draft, not a build: `mud compare` says what is missing.
 | `[package]` | The name in `mud.toml`, else of `project()`. The version of `project()`, else of `mud.toml`; missing parts are 0. `cpp`, `c`: the highest standard of any target. A project that names none gets its compiler's own for `cpp`, but at least 17, and no `c` |
 | `[lib]` | All libraries of the project together. `include`: the folders that users of a library get. `type = "shared"` when it has no static one |
 | `[[bin]]`, `[[test]]` | Each program. It is a test when CTest runs it without arguments, or when its tests are found by GoogleTest's or Catch2's CMake function |
+| `include`, `private-include` | The other include folders of the project that a program, a test or the library alone has. `src/` only when a file of the project has `#include <x.h>` for a header in it |
 | `sources` | A pattern for a folder, or for a folder and those in it, when every source file that matches belongs to the target or is named for another one; else a pattern by how names begin or end (`src/*_test.cc`) when it takes in three files or more; else the files |
 | `[cmake] options` | The variables with which the project sets a property of all its targets: link-time optimisation, visibility, `CMAKE_POSITION_INDEPENDENT_CODE`, `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` |
 | Definitions, links, flags | In `[build]` when every target has it, else in the table of the targets that do. A definition or a flag that only a library has, and not its users, goes to `build.pure.cmake`: `[lib] defines` would give it to them |
@@ -102,9 +103,9 @@ One configure sees one system. What the CMake files say of the others is read fr
 
 CMake that runs, where the meaning is certain:
 
-- definitions, include folders, flags and another language standard of one target, and of single files;
+- definitions, flags and another language standard of one target, and of single files;
 - tests with arguments, in another folder, with an environment, or that are scripts;
 - `configure_file()` whose paths are plain, with the values its template asks for where they are known, and `generate_export_header()`;
-- `src/` taken off the include folders again, when a header in it would hide one of the system.
+- with Visual C++, which looks in `src/` for `#include <x.h>` too: `src/` taken off the include folders again, when a header in it would hide one of the system.
 
 Everything else is a comment with the original lines and where they are: other generated files and custom commands, checks, options with their values, install rules for what `mud install` does not take along, files that an option left out. `mud` translates none of it.

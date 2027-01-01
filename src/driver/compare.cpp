@@ -294,7 +294,10 @@ private:
     for (const BuildItem& include : a.includes) {
       // One in the build folder is there for what is in it, which compare_headers() looks at.
       if (include.text.starts_with("<build>")) continue;
-      if (std::ranges::find(b.includes, include.text, &BuildItem::text) != b.includes.end()) continue;
+      if (std::ranges::find(b.includes, include.text, &BuildItem::text) != b.includes.end() ||
+          std::ranges::find(b.quoted, include.text, &BuildItem::text) != b.quoted.end()) {
+        continue;
+      }
       out.push_back(cmake_build + " has the include folder " +
                     ticked(include.text == "." ? "./" : include.text + "/") + ", " + pure_build + " does not");
     }

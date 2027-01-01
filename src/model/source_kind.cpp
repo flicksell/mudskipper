@@ -1,5 +1,8 @@
 #include "model/source_kind.hpp"
 
+#include <algorithm>
+#include <cctype>
+#include <string>
 #include <utility>
 
 namespace mud {
@@ -39,6 +42,16 @@ bool compiled_on(SourceKind kind, std::string_view system) {
 bool can_be_program(SourceKind kind) {
   return kind == SourceKind::c || kind == SourceKind::cxx || kind == SourceKind::objc ||
          kind == SourceKind::objcxx;
+}
+
+bool is_header(std::string_view path) {
+  std::string name(path.substr(path.rfind('/') + 1));
+  std::ranges::transform(name, name.begin(), [](unsigned char c) { return std::tolower(c); });
+  for (const std::string_view ending :
+       {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp", ".inc"}) {
+    if (name.size() > ending.size() && name.ends_with(ending)) return true;
+  }
+  return false;
 }
 
 } // namespace mud
