@@ -90,6 +90,7 @@ struct Part {
   std::vector<const BuildTarget*> of; // of the CMake build: one, or for the library all
   std::set<std::string> sources = {};  // of the project, the main file too
   std::string main = {};
+  bool gui = false; // a bundle on macOS, and without a console on Windows
   std::map<std::string, Table> tables = {}; // by system; "" for every one
 };
 
@@ -171,6 +172,17 @@ private:
     return free;
   }
 
+  // The same for a program, which may have capitals.
+  std::string free_program_name(const std::string& wanted, std::set<std::string>& taken) const {
+    const auto is_letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const bool as_it_is = !wanted.empty() && wanted.size() <= 64 && is_letter(wanted[0]) &&
+                          std::ranges::all_of(wanted, [&](char c) {
+                            return is_letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '-';
+                          });
+    if (as_it_is && taken.insert(lowered(wanted)).second) return wanted;
+    return free_name(wanted, taken);
+  }
+
   // Whether CTest runs the whole program without more words, or finds its cases in it.
   static bool runs_whole(const BuildTest& test) {
     return test.discovered || test.args.empty() || test.args[0].starts_with("--gtest_filter=") ||
@@ -207,11 +219,11 @@ private:
         part.target = "test_" + part.name;
         registered_.insert(whole);
       } else {
-        part.name = free_name(target.output, program_names);
+        part.name = free_program_name(target.output, program_names);
         part.target = "bin_" + part.name;
         if (part.name != target.output) {
           add(settings, "# The program `" + target.output + "` is `" + part.name +
-                            "` here: mud.toml takes lower-case letters, digits, `_` and `-`.\n");
+                            "` here: mud.toml takes letters, digits, `_` and `-`.\n");
         }
       }
       part.of = {&target};
@@ -930,7 +942,10 @@ private:
     for (const ScriptCommand& command : in_.commands) {
       if (is_vendored(command.file)) continue;
       if (command.name == "add_executable" && std::ranges::find(command.args, "WIN32") != command.args.end()) {
-        if (const Part* part = part_of(command.args[0])) {
+        Part* part = part_of(command.args[0]);
+        if (part != nullptr && std::ranges::find(command.args, "MACOSX_BUNDLE") != command.args.end()) {
+          part->gui = true;
+        } else if (part != nullptr) {
           add(settings, guarded("windows", "set_target_properties(" + part->target +
                                                " PROPERTIES WIN32_EXECUTABLE ON)  # " + place_text(command) + "\n"));
         }
@@ -1477,6 +1492,7 @@ private:
         name = part.is == Part::Is::program ? "bin" : "test";
         more = "name = " + toml_text(part.name) + "\nmain = " + toml_text(part.main) + "\n";
         more += own_includes("include", part);
+        if (part.gui) more += "gui = true\n";
         out += "\n" + table_text("[[" + name + "]]", table, more);
       }
       add_system_tables(out, name, part.tables);

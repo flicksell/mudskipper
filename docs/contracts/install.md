@@ -1,6 +1,6 @@
 # Installing what was built
 
-Status: Implemented, the first step. `mud install --prefix <folder>` puts the programs of a project, or its library with what others need to use it, into a folder: a system's, a package's, or one of its own. It adds no key to `mud.toml`.
+Status: Implemented, the first step. `mud install --prefix <folder>` puts the programs of a project, or its library with what others need to use it, into a folder: a system's, a package's, or one of its own. It has no key of its own in `mud.toml`; what `files` and `gui` of a `[[bin]]` ([manifest.md](manifest.md)) say holds here too.
 
 ```
 $ mud install --prefix /opt/greet
@@ -20,6 +20,8 @@ mud install --prefix <folder> [--profile <name>] [-p <member>]... [-j <n>] [--to
 | What | Where |
 |---|---|
 | Programs | `bin/` |
+| Their `files` | Beside them: `bin/` |
+| A program with `gui`, on macOS | `<name>.app`, whole, at the top of the prefix |
 | The library | `lib/`; a DLL in `bin/`, with its import library in `lib/` |
 | Public headers | `include/`, as they are below each public include folder |
 | The CMake package | `lib/cmake/<name>/` |
@@ -31,7 +33,8 @@ mud install --prefix <folder> [--profile <name>] [-p <member>]... [-j <n>] [--to
 - **Tests are not installed.**
 - **Headers** are every file below a public include folder, one that is filled in ([manifest.md](manifest.md), "Files to fill in") as the build wrote it and without its template, but hidden ones and sources that are compiled (`.c`, `.cc`, `.cpp`, `.cxx`, `.c++`, `.m`, `.mm`). Where the folder is the project's own (`include = ["."]`), only files that end as a header does (`.h`, `.hh`, `.hpp`, `.hxx`, `.h++`, `.inl`, `.ipp`, `.tpp`, `.inc`), outside `tests/` and hidden folders; an earlier install into the project's folder would be among them, so the prefix belongs outside it. A link is installed as the file it leads to. A header that `build.cmake` generates is for `build.cmake` to install.
 - **Licence files** are the files at the project's root (the member's, in a workspace) whose names start with `LICENSE`, `LICENCE`, `COPYING`, `COPYRIGHT`, `NOTICE` or `UNLICENSE`, in either case, but for sources and headers. Those of the libraries inside a program are not collected.
-- **Files beside a program** (assets, a configuration file) have no key yet. When they get one, `mud install` puts them beside the program, in `bin/`, by a rule after that of the programs. Until then: `install(DIRECTORY ...)` in `build.cmake` (5, below).
+- **Files beside a program** are the same as after a build, the project's own and not what a program has changed beside itself. They go into `bin/` and not into `share/`, so that the program finds them as it does in the build. In a prefix that many programs share (`/usr/local`), a folder `bin/assets` is in everybody's way: such a program belongs in a prefix of its own, or installs its files with `install()` and knows where they are.
+- **A bundle** is installed as it was built, with what is in it, and goes to the top of the prefix, where CMake's projects have theirs: `--prefix /Applications` puts it where applications are. It is whole in itself, so that it can be dragged somewhere else: the shared libraries that it loads, of the store and of the project, are in its `Contents/Frameworks` (3, below).
 
 Example, a program: `bin/hello`, `share/licenses/hello/LICENSE`.
 
@@ -89,6 +92,7 @@ A static library is inside the program. A shared one (`options = { BUILD_SHARED_
 - **All of those in the closure of `[dependencies]`**, those of the members it uses among them, needed or not: nothing in a build says what a program loads while it runs. With the links beside each (`libfmt.so.12`), which only `-v` lists.
 - **Run paths.** Programs get `$ORIGIN/../lib/<name>`, and `$ORIGIN/../lib` when the project's own library is shared; the project's library gets `$ORIGIN/<name>`; a copy gets `$ORIGIN` in the place of the store's folders. On macOS the same with `@loader_path`, and names that are a path into the store become `@rpath/<file>`.
 - **On Windows** they go into `bin/`, beside the programs.
+- **Of a bundle** they go into its `Contents/Frameworks`, with the shared libraries of the project and of the members it uses. Its run path is `@loader_path/../Frameworks` alone. They go to `lib/<name>/` as well only when another program, or the project's shared library, loads them.
 - **Not for a static library without programs**: its users bring their own.
 - A library that finds files by its own place (Qt's plug-ins) is copied without them.
 
@@ -112,7 +116,7 @@ CMake's `install()` commands in `build.cmake` are honoured, with destinations re
 install(DIRECTORY "${MUD_PROJECT_DIR}/assets" DESTINATION share/greet)
 ```
 
-The generated rules run first, then the project's, in the order written: a file that both install is the project's. What `build.cmake` changes on a target (its name, its properties) counts for the generated rules, which are worked out at the end of the configure.
+The generated rules run first, then the project's, in the order written: a file that both install is the project's, and an `install(CODE ...)` that signs a bundle finds it finished. But a program with `gui` whose `MACOSX_BUNDLE` `build.cmake` turns off is known for a plain one only at the end, and is installed last, into `bin/`. What `build.cmake` changes on a target (its name, its properties) counts for the generated rules, which are worked out at the end of the configure.
 
 **A project with its own `CMakeLists.txt`** has its own rules: `mud install` builds it and runs those, and adds nothing. A program of it that loads a shared library of the store keeps no run path to it; a warning says so. Without a rule it is an error, as is a `mud.toml` project with nothing but tests.
 
@@ -126,7 +130,7 @@ The generated rules run first, then the project's, in the order written: a file 
 
 ## 7. Not now
 
-`mud package` would first make **an archive**, `<name>-<version>-<system>-<processor>.tar.gz` (`.zip` on Windows). It is this command with an empty prefix below `.mud/`, and the tree packed: it needs that the tree can be moved (6) and that programs bring their libraries (3), which hold here. A `.deb` needs `DESTDIR` with `--prefix /usr`, and a list of what the platform must have. An app bundle and an installer need files beside the program, an icon and a signature.
+`mud package` would first make **an archive**, `<name>-<version>-<system>-<processor>.tar.gz` (`.zip` on Windows). It is this command with an empty prefix below `.mud/`, and the tree packed: it needs that the tree can be moved (6) and that programs bring their libraries (3), which hold here. A `.deb` needs `DESTDIR` with `--prefix /usr`, and a list of what the platform must have. An installer, and a bundle that others can open without a warning, need a signature.
 
 ## Files
 
@@ -139,7 +143,7 @@ The generated `CMakeLists.txt` includes the first before `build.cmake`, `if(MUD_
 
 ## What it prints
 
-After the lines of the build, one line for the prefix, one for each file, or for each folder of `include/`, `lib/cmake/` and `share/` with the number of files, and the libraries that were copied with why. `-v` lists every file.
+After the lines of the build, one line for the prefix, one for each file, or for each folder of `include/`, `lib/cmake/`, `share/` and `bin/` with the number of files, one for a bundle, and the libraries that were copied with why. `-v` lists every file.
 
 | Error | Exit |
 |---|---|

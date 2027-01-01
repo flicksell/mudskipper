@@ -14,6 +14,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
   gen/mud-sources.cmake     what compiles once a source that build.cmake adds too; only with a build.cmake
   gen/mud-commit.cmake      what fills in the commit, in each build; only with a file that has it
+  gen/mud-Info.plist.in     the Info.plist of a bundle; only with a program that has `gui`
   gen/mud-machine.cmake     what mud-deps.cmake calls for libraries mud does not build; only with some
   gen/<profile>/            those files for one profile, when a dependency has `profiles`, and the
                             rules of `mud install` (install.md)
@@ -94,6 +95,32 @@ In this order:
 12. On Windows, when the project's path has a letter beyond ASCII, `OBJECT_NAME` of each source in the project's folder, its path from there (known to CMake from 4.2 on). CMake names the object of a source outside its own folder by the whole path. A link command that is too long for a command line goes into a file, which CMake writes in UTF-8 and the linker of Visual C++ reads in the machine's code page, so it found no such object (`LNK1104`). Not in the form for a package built as a dependency. A library in a store below such a folder still has its whole path in that file: `MUD_HOME` is then to name another folder ([troubleshooting.md](../troubleshooting.md)).
 
 A package without dependencies gets no `mud-deps.cmake`, no `include` of it and none of those link lines: its generated text is what milestone 0 wrote.
+
+### A program with windows
+
+What `gui = true` of a `[[bin]]` ([manifest.md](manifest.md)) writes, for the version 0.1.0 of `game`:
+
+```cmake
+set_target_properties(bin_game PROPERTIES
+  WIN32_EXECUTABLE ON
+  MACOSX_BUNDLE ON
+  MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_LIST_DIR}/mud-Info.plist.in"
+  MACOSX_BUNDLE_BUNDLE_NAME "game"
+  MACOSX_BUNDLE_GUI_IDENTIFIER "local.game"
+  MACOSX_BUNDLE_BUNDLE_VERSION "0.1.0"
+  MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1.0"
+  MACOSX_BUNDLE_ICON_FILE "game.icns")
+if(MSVC OR "${CMAKE_CXX_SIMULATE_ID}${CMAKE_C_SIMULATE_ID}" MATCHES "MSVC")
+  target_link_options(bin_game PRIVATE "LINKER:/ENTRY:mainCRTStartup")
+endif()
+```
+
+- **The entry point.** For a program without a console the linker of Visual C++ starts the C runtime at `WinMainCRTStartup`, which calls `WinMain`. `mainCRTStartup` prepares the runtime in the same way and calls `main`. Which one a program needs is read from its sources, and those of the package's library, outside comments and strings: with a `WinMain`, `wWinMain` or `_tWinMain` there is no such option and the linker chooses; with a `wmain` it is `wmainCRTStartup`. A library of another package that brings the `WinMain` has to have a `main` too, as those of SDL do; else `build.cmake` gives the program `/ENTRY:WinMainCRTStartup`. MinGW's runtime calls a `main` by itself.
+- **`mud-Info.plist.in`** has the keys of CMake's own template, filled in from the same properties, and `NSHighResolutionCapable`: without it macOS blurs the windows of a program in a bundle on a screen with more pixels.
+
+**Where programs are.** `mud` asks for the File API's `codemodel-v2` in every build folder and reads from it where each program is: for `mud run`, for `files`, and for a project with its own CMake files as before. A build folder without the reply, as of an older `mud`, is configured again once.
+
+**`files`** are in no generated file but that of `mud install`. `mud` copies them after Ninja (`driver/beside.cpp`), and keeps in `build/<profile>/mud-files.json` what it copied from where, with the size and time that it had.
 
 ## `mud-deps.cmake`
 

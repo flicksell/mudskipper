@@ -45,6 +45,44 @@ $ mud run --bin one
 
 To pass arguments to your program, put them after `--`: `mud run -- --port 8080`.
 
+## Files your program opens
+
+Name them in `mud.toml`, and they are beside your program after each build:
+
+```toml
+[[bin]]
+name = "game"
+main = "src/main.cpp"
+files = ["assets"]
+```
+
+Your program looks for them in its own folder:
+
+```cpp
+#include <filesystem>
+#include <fstream>
+
+int main(int, char** argv) {
+  const auto folder = std::filesystem::path(argv[0]).parent_path();
+  std::ifstream level(folder / "assets" / "level1.txt");
+}
+```
+
+This works when the program is started by its path, as `mud run` and a double click do. If people also start it by its name alone, ask a library for the folder: `SDL_GetBasePath()` in SDL, `GetApplicationDirectory()` in raylib.
+
+## A program with windows
+
+```toml
+[[bin]]
+name = "Game"
+main = "src/main.cpp"
+gui = true
+```
+
+With `gui = true`, Windows opens no console, and on a Mac you get an application, `Game.app`. `mud run` starts it on each system. The [reference](manifest.md#a-program-with-windows) says how to give it an icon.
+
+You need a `mud` newer than 0.1.1 for `files` and `gui`.
+
 ## Tests
 
 A test is a program that returns 0 when it passes. `mud test` runs them all, and `mud test add parse` only the two with these names. Tests run in the project's folder, so they can open files by a path like `tests/data/a.txt`.

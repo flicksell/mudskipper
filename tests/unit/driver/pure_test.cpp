@@ -618,3 +618,17 @@ TEST_CASE("pure: what an older CMake does not report is read from the CMake file
   REQUIRE(build.imported.size() == 1);
   CHECK(build.targets[0].interface_includes == Words{"lib/include", "lib", "<build>/lib/gen"});
 }
+
+TEST_CASE("pure: a program with windows, and its name") {
+  Draft draft("add_executable(SimpleNES WIN32 MACOSX_BUNDLE main.cpp)\n"
+              "add_executable(tool WIN32 tool.cpp)\n",
+              {"main.cpp", "tool.cpp"});
+  draft.build.targets = {target("SimpleNES", Kind::program, {"main.cpp"}, group("CXX", "17")),
+                         target("tool", Kind::program, {"tool.cpp"}, group("CXX", "17"))};
+  const mud::PureFiles files = draft.write();
+  CAPTURE(files.manifest);
+  CAPTURE(files.script);
+  CHECK(has(files.manifest, "name = \"SimpleNES\"\nmain = \"main.cpp\"\ngui = true\n"));
+  CHECK(has(files.script, "set_target_properties(bin_tool PROPERTIES WIN32_EXECUTABLE ON)"));
+  CHECK_FALSE(has(files.script, "bin_SimpleNES"));
+}

@@ -32,8 +32,10 @@ defines = ["NAME=VALUE"]        public, as links: for users of the library too
 name = "tool"
 main = "src/tool.cpp"           has main(); "tools/*.cpp": one each, unnamed
 sources = ["tools/*.cpp"]       of this one only, as include, defines and links
+files = ["assets"]              files and folders beside it after each build
+gui = true                      no console on Windows, an application on macOS
 
-[[test]]                        repeatable; same keys as [[bin]], and
+[[test]]                        repeatable; as [[bin]] without these two, and
 args = ["--quick"]              what it is started with
 folder = "tests/data"           where it runs; default: the project's folder
 script = ["python3", "tests/spec.py", "{bin.tool}"]   a command, not main

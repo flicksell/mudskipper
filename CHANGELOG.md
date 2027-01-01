@@ -5,6 +5,10 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 ## Unreleased
 
 - **From a CMake project to one without CMake files**, if you ever want to. `mud init --pure` writes a first `mud.pure.toml` from what CMake builds, `mud build --pure` builds from it, and `mud compare` lists what is different. Your CMake files go on working until you delete them ([how](docs/drop-cmake.md)).
+- **Files that your program opens**: `files = ["assets"]` in a `[[bin]]` puts them beside it after each build, copies them again when you edit them, and `mud install` takes them along ([how](docs/new-project.md#files-your-program-opens)).
+- **A program with windows**: `gui = true` in a `[[bin]]`. No console opens on Windows, with the `main()` you have, and on macOS you get an application, with an icon if `files` has one. `mud run` starts it and `mud install` installs it ([how](docs/manifest.md#a-program-with-windows)).
+- The `name` of a `[[bin]]` or a `[[test]]` may have capitals.
+- `mud run` starts a program to which `build.cmake` has given another name or folder. It said `No such file or directory`.
 
 Fixed:
 

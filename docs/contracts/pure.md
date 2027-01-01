@@ -81,6 +81,7 @@ It promises a draft, not a build: `mud compare` says what is missing.
 | `[package]` | The name in `mud.toml`, else of `project()`. The version of `project()`, else of `mud.toml`; missing parts are 0. `cpp`, `c`: the highest standard of any target. A project that names none gets its compiler's own for `cpp`, but at least 17, and no `c` |
 | `[lib]` | All libraries of the project together. `include`: the folders that users of a library get. `type = "shared"` when it has no static one |
 | `[[bin]]`, `[[test]]` | Each program. It is a test when CTest runs it without arguments, or when its tests are found by GoogleTest's or Catch2's CMake function |
+| `gui` | `add_executable(x WIN32 MACOSX_BUNDLE ...)`. With `WIN32` alone, a line in `build.pure.cmake` |
 | `include`, `private-include` | The other include folders of the project that a program, a test or the library alone has. `src/` only when a file of the project has `#include <x.h>` for a header in it |
 | `sources` | A pattern for a folder, or for a folder and those in it, when every source file that matches belongs to the target or is named for another one; else a pattern by how names begin or end (`src/*_test.cc`) when it takes in three files or more; else the files |
 | `[cmake] options` | The variables with which the project sets a property of all its targets: link-time optimisation, visibility, `CMAKE_POSITION_INDEPENDENT_CODE`, `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS` |

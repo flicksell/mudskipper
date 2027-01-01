@@ -233,7 +233,7 @@ class Ports(Case):
         self.assertTrue((project / DEV / "resources/mecha.png").exists())
 
     def test_cppcheck(self):
-        """Six lines: three folders beside it."""
+        """Three lines: three folders beside it."""
         project = self.make_project("cppcheck", {
             "mud.toml": PACKAGE.format("cppcheck") + '\n[lib]\nsources = ["lib/*.cpp"]\ninclude = ["lib"]\n'
                         '\n[[bin]]\nname = "cppcheck"\nmain = "cli/main.cpp"\nfiles = ["addons", "cfg", "platforms"]\n',
@@ -244,7 +244,7 @@ class Ports(Case):
         self.assertTrue((self.tmp / "out/bin/cfg/std.cfg").exists())
 
     def test_julius(self):
-        """Nine lines: a bundle with its icon and version on macOS, no console on Windows."""
+        """Nineteen lines: a bundle with its icon and version on macOS, no console on Windows."""
         project = self.make_project("julius", {
             "mud.toml": PACKAGE.format("julius") + '\n[[bin]]\nname = "julius"\nmain = "src/platform/julius.c"\n'
                         'gui = true\nfiles = ["res/maps"]\n\n[bin.macos]\nfiles = ["res/julius.icns"]\n',
