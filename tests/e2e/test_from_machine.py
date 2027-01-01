@@ -347,6 +347,8 @@ class FromMachine(MudTestCase):
         env = self.env()
         env["VENDOR_SDK"] = str(sdk)
         self.runs(proj, 19, ending=", isolated but for 1", env=env)
+        # The folder has a space in its name, which is no reason to link again.
+        self.assertNotIn("Building", self.runs(proj, 19, env=env).err)
         env["VENDOR_SDK"] = str(self.tmp / "nowhere")
         self.fails(proj, "the folder of `vendor` does not exist", env=env)
 

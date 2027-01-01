@@ -55,6 +55,7 @@ Fixed:
 - `mud install` says how to go on when a folder cannot be made without an administrator. With `-p` it names the member, not `workspace`, and it no longer says that `mud` built a shared library that came as a compiled file. With `DESTDIR` on Windows it names the place without the drive. For `--release` the error says that this is what it does already.
 - When the release build lacks a header of compiled files with `profiles = ["dev"]`, the error says so, as it does for other libraries.
 - A name in `targets` that a CMake package does not have is named in the error.
+- **Linux:** a program was linked again in every build when compiled files that it uses are in a folder with a space in its name.
 - `mud add <name>` warns when the library is there in some builds only.
 - `mud update` says that `mud.toml` has a library from elsewhere when it takes one out of `mud.lock` for that. It said that nothing needs it any more.
 - When a source file for Windows is compiled on another system, or the reverse, the error says where to name it in `mud.toml`. `[lib.win32]` and the like are told how the four tables are called.

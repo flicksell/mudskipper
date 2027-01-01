@@ -27,6 +27,11 @@ function(_mud_machine_note name origin version folder)
   set(files ${ARGN})
   list(REMOVE_DUPLICATES files)
   list(JOIN files "|" files)
+  # GNU ld writes a path with a space into its list of what it read as two files. Ninja finds neither,
+  # and would link again in every build.
+  if(files MATCHES " ")
+    set(CMAKE_LINK_DEPENDS_USE_LINKER FALSE CACHE INTERNAL "")
+  endif()
   file(APPEND "${MUD_HOOK_DIR}/machine.txt" "${name}\t${origin}\t${version}\t${folder}\t${files}\n")
 endfunction()
 

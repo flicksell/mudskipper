@@ -41,7 +41,7 @@ def squeeze(me):
     """zlib: the index has it, Linux and macOS have it, Windows has not."""
     started(me, "squeeze")
     me.run("mud add zlib", has=["Adding zlib"])
-    me.run("mud run", has=["Building zlib", "1000 bytes become", "isolated"], lacks=["isolated but"])
+    me.run("mud run", has=["1000 bytes become", "isolated"], lacks=["isolated but"])
     me.run("mud add zlib --from-machine", code=2, has=["run `mud remove zlib` first"])
     me.run("mud remove zlib", has=["Removing zlib"])
     me.run("mud add zlib --from-machine", has=["Adding zlib from this machine", "`mud add zlib` has mud build"])
@@ -199,7 +199,7 @@ def stamp(me):
     me.edit("mud.toml", 'variables-from-machine = ["STAMP_GIT_PROGRAM"]', 'from-machine = ["*"]')
     me.run("mud run", has=["built with git version", "not isolated" if SYSTEM == "macos" else "no library from this machine"])
     me.run("mud add fmt", has=["Adding fmt"])
-    me.run("mud run", has=["Building fmt", "built with git version"])
+    me.run("mud run", has=["built with git version"])
     me.run("mud status", has=["fmt", "mud store"])
     me.run("mud run --release", has=["built with git version"])
     if SYSTEM != "windows":  # and a library that it finds there

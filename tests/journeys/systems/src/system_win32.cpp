@@ -15,7 +15,8 @@ std::string machine_name() {
 }
 
 std::string system_says() {
-  const bool icon = FindResourceW(nullptr, MAKEINTRESOURCEW(1), RT_GROUP_ICON) != nullptr;
+  // The first of the group icons, which is the one that Explorer shows.
+  const bool icon = FindResourceW(nullptr, L"#1", L"#14") != nullptr;
   return icon ? "windows, with an icon" : "windows, without an icon";
 }
 

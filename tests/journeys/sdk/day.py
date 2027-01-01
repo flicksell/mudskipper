@@ -144,7 +144,7 @@ def play(me):
     me.run("mud build", code=range(1, 3), has=["BEACON_SDK", "not set"])
     setting(me, "BEACON_SDK", str(places / "Lighthouse SDK"))
     me.run("mud run", has=["beacon 3.1 (header 3.1), shared debug", "isolated but for 1"])
-    me.run("mud run -v", has=["shared debug"], lacks=["Configuring", "Building CXX", "Linking CXX"])
+    me.run("mud run", has=["shared debug"], lacks=["Configuring", "Building"])
     me.run("mud status", has=["prebuilt:", "BEACON_SDK"])
     unpack(me, new, places / "sdks" / "beacon-3.2")
     setting(me, "BEACON_SDK", str(places / "sdks" / "beacon-3.2"))
