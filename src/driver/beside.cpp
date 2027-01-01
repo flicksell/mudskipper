@@ -43,7 +43,8 @@ Record read_record(const fs::path& file) {
 std::string record_text(const Record& record) {
   nlohmann::json json = nlohmann::json::object();
   for (const auto& [place, one] : record) json[place] = {one.from, one.size, one.time};
-  return json.dump(1) + "\n";
+  // A name on Linux may be no UTF-8: its file is then copied each time.
+  return json.dump(1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
 }
 
 // A folder that programs find files in, and, for a bundle of macOS, the one of its program, which then

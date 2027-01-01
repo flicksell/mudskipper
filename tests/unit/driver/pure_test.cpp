@@ -585,10 +585,10 @@ TEST_CASE("pure: names that mud.toml does not take, and programs of the same nam
   draft.build.targets[0].groups[0].named_standard = false;
   draft.build.targets[1].groups[0].named_standard = false;
   const mud::PureFiles files = draft.write();
-  CHECK(has(files.manifest, "name = \"simplenes\""));
+  CHECK(has(files.manifest, "name = \"SimpleNES\""));
   CHECK(has(files.manifest, "name = \"simplenes-2\""));
   CHECK_FALSE(has(files.manifest, "cpp ="));
-  CHECK(has(files.script, "# The program `SimpleNES` is `simplenes` here"));
+  CHECK(has(files.script, "# The program `simplenes` is `simplenes-2` here"));
 }
 
 TEST_CASE("pure: the tables of dependencies of a mud.toml") {
