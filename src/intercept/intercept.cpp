@@ -23,6 +23,7 @@
 #include "util/embedded.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
+#include "util/library_names.hpp"
 #include "util/process.hpp"
 
 namespace mud {
@@ -722,18 +723,14 @@ bool platform_file(const fs::path& file, const HookState& platform) {
   };
   const std::string name = file.filename().string();
   if (name.ends_with(".a") || name.ends_with(".so") || name.find(".so.") != std::string::npos) {
-    // The name -l takes: libbrotlidec.so.1 gives brotlidec.
-    const std::size_t so = name.find(".so");
-    std::string library = name.substr(0, so != std::string::npos ? so : name.size() - 2);
-    if (library.starts_with("lib") && library.size() > 3) library.erase(0, 3);
-    return listed(platform.platform_libraries, library);
+    return listed(platform.platform_libraries, library_name(file).value_or(name));
   }
   // A header, by the first part of its path below an include folder and a multiarch folder.
   for (const fs::path& root : platform.platform_roots) {
-    const fs::path relative = file.lexically_relative(root / "include");
-    if (relative.empty() || *relative.begin() == ".." || *relative.begin() == ".") continue;
-    auto part = relative.begin();
-    if (part->string().find("-linux-") != std::string::npos && std::next(part) != relative.end()) {
+    const auto relative = path_inside(file, root / "include");
+    if (!relative || *relative == ".") continue;
+    auto part = relative->begin();
+    if (part->string().find("-linux-") != std::string::npos && std::next(part) != relative->end()) {
       ++part;
     }
     return listed(platform.platform_headers, part->string());

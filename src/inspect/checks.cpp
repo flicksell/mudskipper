@@ -25,7 +25,9 @@
 
 #include "nlohmann/json.hpp"
 #include "util/cmake_reader.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
+#include "util/library_names.hpp"
 #include "util/process.hpp"
 #ifdef _WIN32
 #include "util/win32.hpp"
@@ -35,15 +37,6 @@ namespace mud {
 namespace {
 
 namespace fs = std::filesystem;
-
-// toolchain.md, "Search restrictions": subtracted from platform roots because
-// toolchain::platform_roots returns Linux base folders without subtracting them.
-constexpr std::array<std::string_view, 4> kIgnoredPrefixes = {
-    "/usr/local",
-    "/opt/homebrew",
-    "/opt/local",
-    "/home/linuxbrew/.linuxbrew",
-};
 
 // The C and C++ runtime and toolchain of Linux: what glibc installs (with libcrypt, which the
 // compiler packages require), the dynamic loader, and the runtime libraries of GCC and Clang
@@ -133,21 +126,6 @@ fs::path resolve_path(const fs::path& path) {
   return strip_trailing(std::move(resolved));
 }
 
-// Component-wise prefix check on already-normalized paths.
-bool is_within(const fs::path& path, const fs::path& root) {
-  if (path.empty() || root.empty()) {
-    return false;
-  }
-  auto pit = path.begin();
-  auto rit = root.begin();
-  for (; rit != root.end(); ++rit, ++pit) {
-    if (pit == path.end() || *pit != *rit) {
-      return false;
-    }
-  }
-  return true;
-}
-
 void add_root_variants(std::vector<fs::path>& out, const fs::path& raw) {
   if (raw.empty()) {
     return;
@@ -175,7 +153,8 @@ public:
     for (const fs::path& root : roots.platform) {
       add_root_variants(platform_, root);
     }
-    for (const std::string_view ignored : kIgnoredPrefixes) {
+    // toolchain::platform_roots returns Linux' base folders without subtracting these.
+    for (const std::string_view ignored : package_manager_folders) {
       add_root_variants(ignored_, fs::path(ignored));
     }
     // A tool's or an SDK's folder that holds the root folder, a platform root or an ignored
@@ -186,7 +165,7 @@ public:
         std::vector<fs::path> variants;
         add_root_variants(variants, raw);
         const bool broad = std::ranges::any_of(variants, [&](const fs::path& dir) {
-          const auto holds = [&](const fs::path& root) { return is_within(root, dir); };
+          const auto holds = [&](const fs::path& root) { return is_inside(root, dir); };
           return !dir.has_relative_path() || std::ranges::any_of(platform_, holds) ||
                  std::ranges::any_of(ignored_, holds);
         });
@@ -210,21 +189,21 @@ public:
     // outside it is outside.
     const auto matches_any = [&](const std::vector<fs::path>& list) {
       return std::ranges::any_of(list,
-                                 [&](const fs::path& root) { return is_within(resolved, root); });
+                                 [&](const fs::path& root) { return is_inside(resolved, root); });
     };
 
     bool matched_ignored = false;
     bool allowed_under_ignored = true;
     for (const fs::path* candidate : {&normalized, &resolved}) {
       for (const fs::path& ignored : ignored_) {
-        if (!is_within(*candidate, ignored)) {
+        if (!is_inside(*candidate, ignored)) {
           continue;
         }
         matched_ignored = true;
         bool covered_by_specific_allowed = false;
         for (const std::vector<fs::path>* list : {&allowed_, &tools_, &sdks_}) {
           for (const fs::path& allowed : *list) {
-            if (is_within(*candidate, allowed) && is_within(allowed, ignored) &&
+            if (is_inside(*candidate, allowed) && is_inside(allowed, ignored) &&
                 allowed != ignored) {
               covered_by_specific_allowed = true;
               break;
@@ -262,7 +241,7 @@ public:
   bool resolves_into_platform(const fs::path& path) const {
     const fs::path resolved = resolve_path(path);
     const auto under = [&](const std::vector<fs::path>& list) {
-      return std::ranges::any_of(list, [&](const fs::path& root) { return is_within(resolved, root); });
+      return std::ranges::any_of(list, [&](const fs::path& root) { return is_inside(resolved, root); });
     };
     return under(platform_) && !under(allowed_) && !under(ignored_);
   }
@@ -346,33 +325,16 @@ template <typename Patterns> bool matches_name(std::string_view name, const Patt
   return false;
 }
 
-// The name `-l` takes for a library file name: "libbrotlidec.so.1" gives "brotlidec",
-// "ld-linux-x86-64.so.2" gives "ld-linux-x86-64", "libclang_rt.asan-x86_64.a" gives
-// "clang_rt.asan-x86_64".
-std::string library_name(std::string_view filename) {
-  std::string name(filename);
-  if (const std::size_t so = name.find(".so"); so != std::string::npos &&
-                                                (so + 3 == name.size() || name[so + 3] == '.')) {
-    name.resize(so);
-  } else {
-    while (true) {
-      const std::size_t dot = name.rfind('.');
-      if (dot == std::string::npos || !is_all_digits(std::string_view(name).substr(dot + 1))) {
-        break;
-      }
-      name.resize(dot);
-    }
-    for (const std::string_view suffix : {".a", ".so", ".dylib", ".tbd", ".lib", ".dll"}) {
-      if (name.ends_with(suffix)) {
-        name.resize(name.size() - suffix.size());
-        break;
-      }
-    }
-  }
-  if (name.starts_with("lib") && name.size() > 3) {
-    name.erase(0, 3);
-  }
-  return name;
+// The library a file is, and the file's own name for one that has none of a library's (a framework's).
+std::string name_of(const fs::path& file) {
+  return library_name(file).value_or(file.filename().string());
+}
+
+// Whether `-l<name>` means the library file `file`, by the library's name or by the file's own:
+// both `z` and `z.1` for libz.1.dylib.
+bool means(std::string_view name, const fs::path& file) {
+  return file.filename().string().starts_with("lib") && is_library_path(file) &&
+         (name_of(file) == name || link_name(file) == name);
 }
 
 bool is_header_name(std::string_view filename) {
@@ -410,8 +372,8 @@ public:
     if (!contents_) {
       return true;
     }
-    return library_name_allowed(library_name(path.filename().string())) &&
-           library_name_allowed(library_name(resolve_path(path).filename().string()));
+    return library_name_allowed(name_of(path)) &&
+           library_name_allowed(name_of(resolve_path(path)));
   }
 
   // A library file that is the machine's and not the platform's, under a platform root or a link
@@ -427,12 +389,12 @@ public:
     }
     const fs::path normalized = normalize_path(path);
     for (const fs::path& dir : include_dirs_) {
-      if (is_within(normalized, dir)) {
+      if (is_inside(normalized, dir)) {
         return true;
       }
     }
     for (const fs::path& root : matcher_.platform()) {
-      if (!is_within(normalized, root)) {
+      if (!is_inside(normalized, root)) {
         continue;
       }
       std::vector<std::string> parts;
@@ -516,7 +478,7 @@ private:
   bool under_include(const fs::path& path) const {
     const fs::path normalized = normalize_path(path);
     return std::ranges::any_of(matcher_.platform(), [&](const fs::path& root) {
-      return is_within(normalized, root) &&
+      return is_inside(normalized, root) &&
              std::ranges::any_of(normalized.lexically_relative(root),
                                  [](const fs::path& part) { return part == "include"; });
     });
@@ -948,7 +910,7 @@ bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
               const std::vector<fs::path>& prefixes, const PlatformJudge& judge) {
   if (name.starts_with(':')) {
     name.remove_prefix(1); // -l:libfoo.a names the file
-    return linkable(library_name(name), dirs, prefixes, judge);
+    return linkable(name_of(name), dirs, prefixes, judge);
   }
   if (judge.library_name_allowed(name)) {
     return true;
@@ -961,9 +923,7 @@ bool linkable(std::string_view name, const std::vector<fs::path>& dirs,
   for (const fs::path& folder : folders) {
     std::error_code error;
     for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-      const std::string filename = it->path().filename().string();
-      if (is_library_path(it->path()) && filename.starts_with("lib") &&
-          library_name(filename) == name && !judge.machine_library(it->path())) {
+      if (means(name, it->path()) && !judge.machine_library(it->path())) {
         return true;
       }
     }
@@ -999,9 +959,7 @@ std::optional<std::string> library_anywhere(std::string_view name,
     std::error_code error;
     for (fs::recursive_directory_iterator it(prefix, error), end; !error && it != end;
          it.increment(error)) {
-      const std::string filename = it->path().filename().string();
-      if (filename.starts_with("lib") && is_library_path(it->path()) &&
-          library_name(filename) == name && !judge.machine_library(it->path())) {
+      if (means(name, it->path()) && !judge.machine_library(it->path())) {
         return generic_relative(it->path(), prefix);
       }
     }
@@ -1403,8 +1361,7 @@ std::vector<fs::path> build_inputs(std::string_view build_ninja, const fs::path&
   std::set<fs::path> seen;
   for (const std::string& word : written) {
     fs::path file = (base / word).lexically_normal(); // `word` itself when it is absolute
-    const fs::path below = file.lexically_relative(base);
-    if ((below.empty() || *below.begin() == "..") && seen.insert(file).second) {
+    if (!is_inside(file, base) && seen.insert(file).second) {
       files.push_back(std::move(file));
     }
   }
@@ -1672,14 +1629,12 @@ namespace {
 bool platform_has_library(std::string_view given, const Roots& roots) {
   std::string name(given);
   if (name.starts_with(':')) {
-    name = library_name(name.substr(1)); // -l:libfoo.a names the file
+    name = name_of(name.substr(1)); // -l:libfoo.a names the file
   }
   const auto holds = [&](const fs::path& folder) {
     std::error_code error;
     for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-      const std::string filename = it->path().filename().string();
-      if (filename.starts_with("lib") && is_library_path(it->path()) &&
-          library_name(filename) == name) {
+      if (means(name, it->path())) {
         return true;
       }
     }
@@ -1753,7 +1708,7 @@ std::vector<Leak> check_links(const std::vector<LinkItem>& links, const Roots& r
     } else if (judge.restricted() && item->find("::") == std::string::npos &&
                item->find('/') == std::string::npos) {
       // `A::B` is a target the probe could not resolve, reported elsewhere.
-      if (name_refused(is_library_path(path) ? library_name(*item) : *item)) {
+      if (name_refused(is_library_path(path) ? name_of(*item) : *item)) {
         refuse(link.target, *item);
       }
     }
@@ -1924,7 +1879,7 @@ Result<std::vector<Leak>> check_shared_libraries(const fs::path& prefix,
       return std::unexpected(bytes.error());
     }
     for (const std::string& name : needed_libraries(*bytes)) {
-      if (!linkable(library_name(name), beside, library_prefixes, judge)) {
+      if (!linkable(name_of(name), beside, library_prefixes, judge)) {
         leaks.push_back(Leak{file, name});
       }
     }

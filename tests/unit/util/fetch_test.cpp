@@ -997,6 +997,7 @@ TEST_CASE("a network that cannot be reached is told from other failures of curl 
   // A container image without ca-certificates (debian:stable with curl alone).
   for (const char* reason :
        {"curl: (77) error setting certificate file: /etc/ssl/certs/ca-certificates.crt",
+        "curl: (77) error adding trust anchors from file: /etc/ssl/certs/ca-certificates.crt",
         "unable to access 'https://x/': server certificate verification failed. CAfile: none "
         "CRLfile: none"}) {
     CHECK(mud::network_help(reason).find("ca-certificates") != std::string::npos);

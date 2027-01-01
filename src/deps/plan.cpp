@@ -15,6 +15,7 @@
 
 #include "util/credentials.hpp"
 #include "util/names.hpp"
+#include "util/signs.hpp"
 
 namespace mud::deps {
 namespace {
@@ -36,9 +37,6 @@ bool is_hex(std::string_view text, std::size_t length) {
 }
 
 std::string table_of(bool dev) { return dev ? "dev-dependencies" : "dependencies"; }
-
-constexpr std::string_view denials[] = {"Permission denied", "Read-only file system",
-                                        "Access is denied"};
 
 // The [dependencies] or [dev-dependencies] entry of `name`, or null: an [overrides] entry is not
 // a dependency.
@@ -808,10 +806,7 @@ std::optional<std::set<std::string>> needed_packages(const std::vector<ManifestD
 }
 
 bool denied_write(std::string_view output) {
-  // EACCES and EROFS as the C library spells them, and ERROR_ACCESS_DENIED on Windows.
-  return std::any_of(std::begin(denials), std::end(denials), [&](std::string_view denial) {
-    return output.find(denial) != std::string_view::npos;
-  });
+  return signs::says(output, signs::no_permission);
 }
 
 // ---------------------------------------------------------------------------- declarations

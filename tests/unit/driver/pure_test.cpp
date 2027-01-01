@@ -167,6 +167,7 @@ TEST_CASE("pure: flags, standards and versions") {
   CHECK(mud::linked_name("/usr/lib/x86_64-linux-gnu/libssl.so.3") == "ssl");
   CHECK(mud::linked_name("-lz") == "z");
   CHECK(mud::linked_name("ws2_32.lib") == "ws2_32");
+  CHECK(mud::linked_name("libcurl.lib") == mud::linked_name("/store/curl/lib/libcurl.lib"));
   CHECK(mud::linked_name("-framework Cocoa") == "-framework Cocoa");
 }
 
@@ -303,6 +304,10 @@ TEST_CASE("pure: libraries by name or by package") {
   mud::CompareHelp help;
   help.package = [](const std::string&) { return std::string("lib"); };
   CHECK(pair.differences(help).empty());
+  // One library whose name ends in numbers.
+  pair.cmake.targets[1].linked = {item("/m/lib/liblua5.4.dylib"), item("-lusb-1.0")};
+  pair.pure.targets[1].linked = {item("/store/lua/lib/liblua5.4.a"), item("/store/usb/lib/libusb-1.0.a")};
+  CHECK(pair.differences() == Words{});
 }
 
 TEST_CASE("pure: generated headers, by name and by what they say") {

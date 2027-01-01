@@ -25,6 +25,7 @@
 #include "util/cmake_reader.hpp"
 #include "util/fs.hpp"
 #include "util/process.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -85,20 +86,6 @@ fs::path resolve_path(const fs::path& path) {
     }
   }
   return normalize_path(resolved);
-}
-
-bool is_within(const fs::path& path, const fs::path& root) {
-  if (path.empty() || root.empty()) {
-    return false;
-  }
-  auto pit = path.begin();
-  auto rit = root.begin();
-  for (; rit != root.end(); ++rit, ++pit) {
-    if (pit == path.end() || *pit != *rit) {
-      return false;
-    }
-  }
-  return true;
 }
 
 bool is_valid_target_candidate(std::string_view name) {
@@ -896,7 +883,7 @@ std::optional<fs::path> extract_target_path(std::string_view raw) {
 
 bool is_within_any(const fs::path& path, const std::vector<fs::path>& prefixes) {
   for (const fs::path& prefix : prefixes) {
-    if (is_within(path, prefix)) {
+    if (is_inside(path, prefix)) {
       return true;
     }
   }
@@ -942,7 +929,7 @@ std::map<std::string, AliasInfo> parse_aliases_tsv(std::string_view text) {
 std::string extract_cmake_error(std::string_view stderr_text, std::string_view stdout_text,
                                 int exit_code) {
   const auto take_excerpt = [](std::string_view text) -> std::string {
-    const std::size_t marker = text.find("CMake Error");
+    const std::size_t marker = text.find(signs::cmake_error);
     if (marker != std::string_view::npos) {
       text.remove_prefix(marker);
     }
@@ -973,10 +960,10 @@ std::string extract_cmake_error(std::string_view stderr_text, std::string_view s
     return out;
   };
 
-  if (stderr_text.find("CMake Error") != std::string_view::npos) {
+  if (stderr_text.find(signs::cmake_error) != std::string_view::npos) {
     return take_excerpt(stderr_text);
   }
-  if (stdout_text.find("CMake Error") != std::string_view::npos) {
+  if (stdout_text.find(signs::cmake_error) != std::string_view::npos) {
     return take_excerpt(stdout_text);
   }
   if (std::string err = take_excerpt(stderr_text); !err.empty()) {
@@ -1428,7 +1415,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
     result.python_development = std::ranges::any_of(*requests, python_development);
     // One that ends with no error of CMake's (it was killed, or the machine had no memory left)
     // says nothing of the package, and what is said of it here is kept with the entry.
-    if (requests->empty() || (ran->err + ran->out).find("CMake Error") == std::string::npos) {
+    if (requests->empty() || (ran->err + ran->out).find(signs::cmake_error) == std::string::npos) {
       return fail("probe configure failed: " + excerpt);
     }
     result.error_excerpt = excerpt;
@@ -1581,7 +1568,7 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
       const fs::path own_dir = resolve_path(lk.config_dir_abs);
       for (const Request& req : *requests) {
         if (req.kind == Request::Kind::find_package && !req.from.empty() &&
-            is_within(resolve_path(fs::path(req.from).parent_path()), own_dir)) {
+            is_inside(resolve_path(fs::path(req.from).parent_path()), own_dir)) {
           loaded.insert(ascii_lower(req.name));
         }
       }
@@ -1800,8 +1787,8 @@ Result<PassResult> run_probe_pass(const ProbeRequest& request, const fs::path& a
           continue;
         }
         const fs::path resolved = resolve_path(dir);
-        if (is_within(resolved, root)) {
-          const std::string rel = resolved.lexically_relative(root).generic_string();
+        if (const auto inside = path_inside(resolved, root)) {
+          const std::string rel = inside->generic_string();
           if (std::find(dirs.begin(), dirs.end(), rel) == dirs.end()) {
             dirs.push_back(rel);
           }

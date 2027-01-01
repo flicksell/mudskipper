@@ -700,6 +700,36 @@ TEST_CASE("damaged_file finds the first file of a list that is gone or has anoth
   CHECK(mud::damaged_file(root, *list) == "a.h");
 }
 
+TEST_CASE("whether a path is inside a folder, by what the two say") {
+  const auto inside = [](const char* path, const char* folder) {
+    const auto found = mud::path_inside(path, folder);
+    return found ? found->generic_string() : std::string("no");
+  };
+  CHECK(inside("/p/a/b", "/p") == "a/b");
+  CHECK(inside("/p/a/b", "/p/") == "a/b");
+  CHECK(inside("/p/a/", "/p/./a") == ".");
+  CHECK(inside("/p/..data/x", "/p") == "..data/x");
+  CHECK(inside("/p", "/") == "p");
+  CHECK(inside("/pq", "/p") == "no");
+  CHECK(inside("/", "/p") == "no");
+  CHECK(inside("/p/../q", "/p") == "no");
+  CHECK(inside("a/../b", ".") == "b");
+  CHECK(inside(".", ".") == ".");
+  CHECK(inside("../b", ".") == "no");
+  CHECK(inside("..", ".") == "no");
+  CHECK(inside("/a", ".") == "no");
+  CHECK(inside("a", "/p") == "no");
+  CHECK(inside("../../b", "..") == "no");
+  CHECK(inside("", "/p") == "no");
+  CHECK(inside("/p", "") == "no");
+#ifdef _WIN32
+  CHECK(inside("C:\\P\\Sub\\a.h", "c:/p") == "Sub/a.h");
+  CHECK(inside("D:/p/a", "C:/p") == "no");
+#else
+  CHECK(inside("/P/a", "/p") == "no");
+#endif
+}
+
 TEST_CASE("disk_help says what to do about a full disk and a per-user folder that is not writable") {
   test::TempDir temp;
   const test::ScopedEnv home("MUD_HOME", (temp.path / "home").string());
@@ -709,6 +739,7 @@ TEST_CASE("disk_help says what to do about a full disk and a per-user folder tha
             .find("MUD_HOME") != std::string::npos);
   CHECK(mud::disk_help("cannot open lock file " + inside + "/locks/x: Read-only file system") != "");
   CHECK(mud::disk_help("cannot create folder " + inside + "/projects: Not a directory") != "");
+  CHECK(mud::disk_help("cannot remove " + inside + "/x: access is denied") != ""); // Windows
   CHECK(mud::disk_help("cannot write /elsewhere/x: Permission denied") == "");
   CHECK(mud::disk_help("configuring failed, see " + inside + "/build/x.log") == "");
   CHECK(mud::disk_help("cannot read " + inside + "/x: it is a folder") == "");

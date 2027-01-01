@@ -506,6 +506,7 @@ TEST_CASE("platform_file judges a library and a header by their names") {
   CHECK(mud::platform_file("/usr/lib/libm.so.6", platform));
   CHECK(mud::platform_file("/usr/lib/libxcb-shm.a", platform));
   CHECK_FALSE(mud::platform_file("/usr/lib/libfmt.a", platform));
+  CHECK_FALSE(mud::platform_file("/usr/lib/libm.sort.a", platform)); // no libm
   CHECK(mud::platform_file("/usr/include/X11/Xlib.h", platform));
   CHECK(mud::platform_file("/usr/include/x86_64-linux-gnu/math.h", platform));
   CHECK_FALSE(mud::platform_file("/usr/include/fmt/core.h", platform));

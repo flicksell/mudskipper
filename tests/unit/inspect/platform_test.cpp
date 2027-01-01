@@ -410,6 +410,11 @@ TEST_CASE("a .pc file cannot bring a library or headers of the machine through w
   CHECK(refused("Libs: -L${prefix}/lib -L${machine} -lfoo -lbrotlidec") == Paths{"-lbrotlidec"});
   CHECK(refused("Libs: -L${prefix}/lib -lfoo -lzstd") == Paths{"-lzstd"});
   CHECK(refused("Libs: -L${machine} -lX11 -lm") == Paths{});
+  // A library with its version before the extension, by either name.
+  test::put(prefix / "lib/libtern.1.dylib", "library");
+  CHECK(refused("Libs: -L${prefix}/lib -ltern") == Paths{});
+  CHECK(refused("Libs: -L${prefix}/lib -ltern.1") == Paths{});
+  CHECK(refused("Libs: -L${prefix}/lib -ltern.2") == Paths{});
   // Other spellings of `-l`.
   CHECK(refused("Libs: -l brotlidec") == Paths{"-lbrotlidec"});
   CHECK(refused("Libs: -Wl,-Bstatic,-lbrotlidec,-Bdynamic") == Paths{"-lbrotlidec"});

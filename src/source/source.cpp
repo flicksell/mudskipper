@@ -29,6 +29,7 @@
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/process.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -238,16 +239,10 @@ std::vector<LsRemoteEntry> parse_ls_remote(std::string_view output) {
 // True when a git fetch error clearly indicates the remote cannot be reached or opened, so
 // retrying with a broader refspec would only repeat the same failure.
 bool is_unreachable_git_error(std::string_view stderr_text) {
-  for (const std::string_view marker :
-       {"does not appear to be a git repository", "Could not resolve host", "Failed to connect",
-        "Repository not found", "Authentication failed", "Permission denied"}) {
-    if (stderr_text.find(marker) != std::string_view::npos) {
-      return true;
-    }
-  }
   // Nor does another way of asking help where the network or the server fails, and each would wait
   // as long again.
-  return !network_help(stderr_text).empty();
+  return signs::says(stderr_text, signs::no_repository) ||
+         signs::says(stderr_text, signs::no_permission) || !network_help(stderr_text).empty();
 }
 
 // Makes the repository at `dir` check out the same bytes on every machine: the committed ones, but

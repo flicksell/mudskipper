@@ -60,11 +60,8 @@ fs::path canonical_or_self(const fs::path& path) {
 }
 
 std::optional<std::string> relative_inside(const fs::path& path, const fs::path& root) {
-  const fs::path rel = canonical_or_self(path).lexically_relative(root);
-  if (rel.empty() || *rel.begin() == "..") {
-    return std::nullopt;
-  }
-  return rel.generic_string();
+  const auto inside = path_inside(canonical_or_self(path), root);
+  return inside ? std::optional(inside->generic_string()) : std::nullopt;
 }
 
 bool is_static_library(const fs::path& path) {

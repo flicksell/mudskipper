@@ -102,6 +102,12 @@ class Profiles(MudTestCase):
         self.assertExit(res, 1)
         self.assertIn("mud.toml has `basic-leaf` in the dev profile only", res.err, msg=repr(res))
         self.assertIn("if(TARGET", res.err)
+        # CMake has other words for it where a command changes the target.
+        (proj / "build.cmake").write_text(
+            "target_compile_definitions(basic-leaf::basic-leaf INTERFACE X)\n", encoding="utf-8")
+        res = self.mud("build", "--release", cwd=proj)
+        self.assertExit(res, 1)
+        self.assertIn("use its targets inside `if(TARGET <name>)`", res.err, msg=repr(res))
 
     def test_a_release_build_needs_no_source_and_no_network_for_it(self):
         url, _ = self.lib_repo("basic-leaf")

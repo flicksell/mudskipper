@@ -35,6 +35,7 @@ const char* const cross_report = "named-system=Linux\n"
                                  "shared=TRUE\n"
                                  "CXX-FLAGS=-mcpu=cortex-a72\n"
                                  "roots=;/usr/aarch64-linux-gnu;/usr/include;/usr/lib/../lib;/;"
+                                 "/opt/homebrew;/home/linuxbrew/.linuxbrew/;"
                                  "/usr/lib/gcc-cross/aarch64-linux-gnu/13/include\n";
 
 mud::Compiler compiler_of(const char* id, const char* version, const char* frontend = "gnu",

@@ -16,6 +16,7 @@
 
 #include "nlohmann/json.hpp"
 #include "util/names.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 
@@ -136,7 +137,7 @@ BrokenConfig named_config(const std::vector<BrokenConfig>& configs, std::string_
 
 std::string config_error(const BrokenConfig& config) {
   std::string_view text = config.error;
-  if (text.starts_with("CMake Error")) {
+  if (text.starts_with(signs::cmake_error)) {
     const std::size_t end = text.find('\n');
     if (end != std::string_view::npos && text.find_first_not_of(" \r\n", end) !=
                                              std::string_view::npos) {

@@ -491,8 +491,7 @@ Result<void> adopt_stage(const Layout& layout, std::string_view name, std::strin
   const std::vector<fs::path> files = files_under(stage);
   for (const fs::path& file : files) {
     const fs::path clean_file = normalize_absolute(file);
-    const fs::path inside = clean_file.lexically_relative(installed);
-    if (inside.empty() || *inside.begin() == "..") {
+    if (!is_inside(clean_file, installed)) {
       const fs::path on_machine = fs::path("/") / clean_file.lexically_relative(stage);
       return failed("`" + std::string(name) + "` installs " + on_machine.generic_string() +
                         ", outside its prefix " + entry.string(),
@@ -531,17 +530,7 @@ Result<void> check_install(const Layout& layout, std::string_view name, std::str
   };
 
   // One installed file per line; a missing manifest lists nothing. CMake writes the paths
-  // from the prefix it was given, but Windows paths compare without regard to case.
-  const auto folded = [](const fs::path& path) {
-    std::string text = path.generic_string();
-#ifdef _WIN32
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
-      return static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-    });
-#endif
-    return fs::path(text);
-  };
-  const fs::path inside_root = folded(entry);
+  // from the prefix it was given.
   std::string listed;
   if (present(manifest)) {
     auto text = read_file(manifest);
@@ -565,8 +554,7 @@ Result<void> check_install(const Layout& layout, std::string_view name, std::str
       continue;
     }
     const fs::path file = normalize_absolute(fs::path(line));
-    const fs::path inside = folded(file).lexically_relative(inside_root);
-    if (inside.empty() || *inside.begin() == "..") {
+    if (!is_inside(file, entry)) {
       return failed("`" + std::string(name) + "` installs " + file.generic_string() +
                         ", outside its prefix " + entry.string(),
                     "an install rule of the library uses an absolute destination; the file "

@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -26,6 +27,7 @@
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
 #include "util/cmake_text.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/git.hpp"
 #include "util/hash.hpp"
@@ -109,16 +111,9 @@ fs::path resolve_path(const fs::path& path) {
 // Platform base folders and ignored prefixes (toolchain.md, "Roots" and "Search restrictions").
 // Never returned as compiler roots on any platform: on macOS /usr/bin/clang++ is a real binary
 // whose grandparent is /usr, and on Linux CXX=/usr/local/bin/g++ would otherwise allow /usr/local.
-constexpr std::array<std::string_view, 8> kDisallowedCompilerRoots = {
-    "/usr",
-    "/lib",
-    "/lib32",
-    "/lib64",
-    "/usr/local",
-    "/opt/homebrew",
-    "/opt/local",
-    "/home/linuxbrew/.linuxbrew",
-};
+// With package_manager_folders.
+constexpr std::array<std::string_view, 4> kDisallowedCompilerRoots = {"/usr", "/lib", "/lib32",
+                                                                      "/lib64"};
 
 bool is_disallowed_compiler_root(const fs::path& candidate,
                                  const std::vector<fs::path>& platform) {
@@ -126,9 +121,13 @@ bool is_disallowed_compiler_root(const fs::path& candidate,
   // search, and on macOS a look into /home alone takes milliseconds.
   static const std::vector<fs::path> disallowed = [] {
     std::vector<fs::path> folders;
-    for (const std::string_view raw : kDisallowedCompilerRoots) {
-      folders.emplace_back(raw);
-      folders.push_back(resolve_path(folders.back()));
+    for (const std::span<const std::string_view> list :
+         {std::span<const std::string_view>(kDisallowedCompilerRoots),
+          std::span<const std::string_view>(package_manager_folders)}) {
+      for (const std::string_view raw : list) {
+        folders.emplace_back(raw);
+        folders.push_back(resolve_path(folders.back()));
+      }
     }
     return folders;
   }();
@@ -849,8 +848,11 @@ std::string toolchain_file(const Profile& profile, bool cxx_standard,
   text += "set(CMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY OFF)\n";
   text += "set(CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH OFF)\n";
   text += "set(CMAKE_FIND_USE_CMAKE_ENVIRONMENT_PATH OFF)\n";
-  text += "set(CMAKE_IGNORE_PREFIX_PATH "
-          "\"/usr/local;/opt/homebrew;/opt/local;/home/linuxbrew/.linuxbrew\")\n";
+  text += "set(CMAKE_IGNORE_PREFIX_PATH \"";
+  for (const std::string_view folder : package_manager_folders) {
+    text += (folder == package_manager_folders.front() ? "" : ";") + std::string(folder);
+  }
+  text += "\")\n";
   if (profile.os != Os::windows) {
     // CMake looks for the archiver and the other binary tools beside the compiler only, and a
     // compiler whose folder has none (a wrapper script, Homebrew's LLVM and GCC, GCC in
@@ -1023,10 +1025,8 @@ void add_root(std::vector<fs::path>& roots, const fs::path& path) {
 }
 
 bool under_any(const fs::path& path, const std::vector<fs::path>& roots) {
-  return std::any_of(roots.begin(), roots.end(), [&](const fs::path& root) {
-    const fs::path inside = path.lexically_relative(root);
-    return !inside.empty() && *inside.begin() != "..";
-  });
+  return std::any_of(roots.begin(), roots.end(),
+                     [&](const fs::path& root) { return is_inside(path, root); });
 }
 
 } // namespace
