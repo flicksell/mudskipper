@@ -10,7 +10,7 @@ target_sources(bin_julius PRIVATE "${CMAKE_BINARY_DIR}/version/version.c")
 target_include_directories(bin_julius PRIVATE "${CMAKE_BINARY_DIR}/version")
 
 if(MSVC)
-  foreach(target IN LISTS MUD_TARGETS)
+  foreach(target IN LISTS MUD_BINS)
     target_include_directories(${target} PRIVATE "${MUD_PROJECT_DIR}/ext/dirent")
   endforeach()
 endif()

@@ -10,11 +10,8 @@ sources = [
   "src/ftxui/**/*.cpp",
   "!src/ftxui/**/*_fuzzer.cpp",
   "!src/ftxui/component/app_piped_input_test.cpp",
+  "!src/ftxui/dom/benchmark_test.cpp",
 ]
-
-[[bin]]
-name = "ftxui-benchmark"
-main = "src/ftxui/dom/benchmark_test.cpp"
 
 [[test]]
 name = "ftxui-tests"
@@ -24,9 +21,6 @@ sources = [
   "!src/ftxui/dom/benchmark_test.cpp",
   "!src/ftxui/component/app_piped_input_test.cpp",
 ]
-
-[dependencies]
-benchmark = { version = "1", targets = ["benchmark::benchmark_main"] }
 
 [dev-dependencies]
 googletest = "1"

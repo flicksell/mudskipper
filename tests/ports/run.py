@@ -122,11 +122,11 @@ def project(name):
         if code == 0:
             code, text = run(name, bare, "port-test", "test", "--release")
             r["port: tests"] = f"exit {code}, {told(tests(text))}"
-            for program in sorted((bare / ".mud/build/release/bin").glob("test_*")) if name in ("FTXUI", "btop", "cppcheck") else []:
+            for program in sorted([*(bare / ".mud/build/release/bin").glob("test_*"), *(folder / ".mud/pure/build/release/bin").glob("test_*")]) if name in ("FTXUI", "btop", "cppcheck") else []:
                 if program.suffix in ("", ".exe"):  # how many cases it holds
                     done = subprocess.run([str(program)], cwd=bare, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                     lines = done.stdout.decode("utf-8", "replace").splitlines()
-                    r["port: cases of " + program.stem] = [x for x in lines if re.search(r"^\[=+\] .* ran|PASSED|FAILED|^Number of tests|^Tests failed", x)]
+                    r[("draft" if "pure" in program.parts else "port") + ": cases of " + program.stem] = [x for x in lines if re.search(r"^\[=+\] .* ran|PASSED|FAILED|^Number of tests|^Tests failed", x)]
             code, text = run(name, bare, "port-install", "install", "--prefix", "dist")
             r["port: install"] = code
             if code: tail(text)
