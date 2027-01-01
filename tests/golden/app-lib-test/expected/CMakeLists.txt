@@ -88,6 +88,10 @@ foreach(_mud_target IN LISTS MUD_TARGETS)
   endif()
 endforeach()
 
+if(MUD_INSTALL)
+  include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake")
 _mud_note_sources()
 include("${MUD_PROJECT_DIR}/build.cmake")

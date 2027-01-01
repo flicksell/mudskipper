@@ -16,6 +16,7 @@ These files are the seams between workstreams. Work on the modules happens in pa
 | [workspace.md](workspace.md) | `[workspace]`: several packages as one build, its members, one graph, `-p` | Implemented (first version) |
 | [generated-cmake.md](generated-cmake.md) | What `mud` writes into `.mud/`, and how dependencies reach the project | Implemented (M1, native mode); wrapped mode in [wrapped.md](wrapped.md) |
 | [toolchain.md](toolchain.md) | Compiler detection, build profile, toolchain file, search restrictions, build environment, managed tools | Implemented (M1; the Windows parts in M2) |
+| [install.md](install.md) | `mud install`: what goes where, the CMake package and `.pc` file of a library, shared libraries of the store | Implemented (first step) |
 | [cli.md](cli.md) | Commands, flags, output, exit codes, environment variables | Implemented (M1) |
 | [testing.md](testing.md) | Test layers, harness, fixture libraries, corpus runner, merge gate | Implemented (M1) |
 | [store.md](store.md) | `~/.mud` layout, sources, locks, build key, building an entry | Implemented (M1; the Windows parts in M2) |

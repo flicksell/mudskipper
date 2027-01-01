@@ -117,10 +117,7 @@ All your libraries are then compiled once more, for debugging. They run slower a
 
 [Use a shared library](dependencies.md#use-a-shared-library) shows how to ask for one. Your program starts as before, on your machine.
 
-To give the program to someone else, give them the library too:
-
-- **Windows:** `mud` copies the DLLs beside your program. Copy that folder.
-- **Linux and macOS:** copy the library beside the program, then tell the program to look there, with `patchelf --set-rpath '$ORIGIN'` on Linux or `install_name_tool` on macOS.
+To give the program to someone else, use [`mud install`](ship.md). It copies the library along.
 
 Not every library can be a shared one. `mud` stops and tells you when it can't. On Windows, some build a DLL that exports nothing: add `CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS = true` to the `options`.
 

@@ -15,6 +15,7 @@
 - [Use a library that is already on your machine](from-machine.md)
 - [Change how a library is built](library-settings.md)
 - [Do what `mud.toml` can't, with `build.cmake`](build-cmake.md)
+- [Give your program or library to others](ship.md)
 - [Set up your editor](editors.md)
 - [Keep several packages in one repository](workspaces.md)
 - [Use different settings on Windows, macOS and Linux](cross-platform.md)

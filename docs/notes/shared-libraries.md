@@ -54,6 +54,8 @@ Every DLL of the build goes beside every program, needed or not. That is more fi
 
 ## Leaving the machine
 
+*Since then there is `mud install` ([install.md](../contracts/install.md)), which copies the libraries and sets the run paths. What follows is what was so before.*
+
 Nothing is promised, as for a static build: `mud` has no install or packaging command. What a user has to know is more, though. A program with a shared library is not one file any more.
 
 - **Windows:** the folder of the program holds its DLLs, so copying the folder is enough, with the MSVC runtime as before.

@@ -33,7 +33,7 @@ class CliTest(MudTestCase):
         self.assertErrorFormat(res)
         self.assertIn("frobnicate", res.err, msg=repr(res))
         self.assertIn("did you mean `status`? ", self.mud("list").err)
-        self.assertIn("did you mean `add`? ", self.mud("install", "fmt").err)
+        self.assertIn("to add a library to the project, run `mud add fmt`", self.mud("install", "fmt").err)
 
     def test_unknown_flag_exits_2(self):
         proj = self.project("exe-only")
