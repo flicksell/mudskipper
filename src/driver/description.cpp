@@ -464,7 +464,8 @@ private:
           if (c == '$' && i + 1 < line.size()) {
             word += line[++i];
           } else if (c == ' ' || c == ':' || c == '|') {
-            if (!word.empty()) outputs_->insert(std::move(word));
+            // On Windows Ninja's files have a backslash in paths.
+            if (!word.empty()) outputs_->insert(fs::path(word).generic_string());
             word.clear();
             if (c == ':') break;
           } else {
