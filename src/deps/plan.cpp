@@ -540,7 +540,7 @@ std::optional<Kept> already_there(const AddEntry& request, const std::filesystem
   } else if (is_library_version(dep->version)) {
     text += " " + dep->version;
   }
-  return Kept{name, std::move(text), table_of(dep->dev)};
+  return Kept{name, std::move(text), table_of(dep->dev), dep->profiles};
 }
 
 Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::path& folder,

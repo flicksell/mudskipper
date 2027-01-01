@@ -1408,6 +1408,11 @@ Result<int> execute(const Args& args) {
         warning(ticked(one.name) + " is for tests only: to use it elsewhere, move its entry in " +
                 manifest_name + " from [dev-dependencies] to [dependencies]");
       }
+      if (!one.profiles.empty() && args.profiles.empty()) {
+        warning(ticked(one.name) + " is in the " + profiles_text(one.profiles) +
+                " profile only: to have it in every build, remove `profiles` from its entry in " +
+                manifest_name);
+      }
     }
     return 0;
   }

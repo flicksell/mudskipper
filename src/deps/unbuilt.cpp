@@ -337,6 +337,12 @@ Error unbuilt_error(std::string_view text, const std::string& buildable, Os os,
   if (!missing) {
     const std::vector<std::string> made = words("made", '|');
     const std::string package = listed(words("package", ' '));
+    const std::vector<std::string> asked = words("asked", '|'); // of its `targets`, those not there
+    if (!asked.empty() && !asked.front().empty()) {
+      return Error{ticked(name) + ": the CMake package " + package + " has no target " + listed(asked),
+                   made.empty() ? "correct `targets` in its entry in mud.toml"
+                                : "correct `targets` in its entry in mud.toml: it has " + listed(made)};
+    }
     if (made.empty()) {
       return Error{ticked(name) + ": the CMake package " + package + " gives nothing to link",
                    "it may need `components`; or name the library itself with `libs`, or its files "

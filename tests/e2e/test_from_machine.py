@@ -227,8 +227,8 @@ class FromMachine(MudTestCase):
         (proj / "mud.toml").write_text(manifest(f"kit = {{ {kit} }}"), "utf-8")
         self.fails(proj, "which targets of the CMake package `Kit` to link is not known",
                    "`Kit::widget` and `Kit::other`")
-        (proj / "mud.toml").write_text(manifest(f"kit = {{ {kit}, targets = [\"Kit::none\"] }}"), "utf-8")
-        self.fails(proj, "`Kit::widget` and `Kit::other`")
+        (proj / "mud.toml").write_text(manifest(f"kit = {{ {kit}, targets = [\"Kit::widget\", \"Kit::none\"] }}"), "utf-8")
+        self.fails(proj, "the CMake package `Kit` has no target `Kit::none`", "`Kit::widget` and `Kit::other`")
         (proj / "mud.toml").write_text(
             manifest('kit = { from-machine = true, find = ["NoKit", "Kit"], targets = ["Kit::widget"] }'),
             "utf-8")

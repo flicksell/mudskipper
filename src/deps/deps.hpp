@@ -296,6 +296,7 @@ struct Kept {
   std::string name;
   std::string label; // "fmt 12.2.1": what mud.lock pins, else what mud.toml says
   std::string table; // "dependencies" | "dev-dependencies"
+  std::vector<std::string> profiles = {}; // the only ones that have it
 
   bool operator==(const Kept&) const = default;
 };
