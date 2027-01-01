@@ -223,6 +223,14 @@ By value. None was done here. Items 1, 2 and 7 touch what every branch touches: 
 | 9 | One header for the copied text helpers | 330 lines | Small, touches 30 files |
 | 10 | Delete the dead lines, and point the tests of `lock_changes` at what `mud update` uses | 50 lines, a false sense of cover | Small; `libstdcxx_debug` changes every build key, so with the next `mud_abi` |
 
+**Item 1 is done for `ensure`.** It had 1,109 lines by then and has 60 now, which call 12 steps in order; the list is the comment above it. The longest step, `prepare_configure`, has 104 lines. What the steps share is the struct `Job`, and a second one, `Pass`, holds what belongs to one configure of the loop. For `build_package` and `regenerate`, the same way:
+
+- **Leave the blocks where they are.** The function comes first and its steps follow in their old order, so the diff can be read from top to bottom: with `git diff -w`, three quarters of the old lines are unchanged, and most others only got a prefix (`job.`, `pass.`).
+- **Give a loop a struct of its own,** made again in each round. What one round leaves (a lock, the output of a configure) then ends with it, as the variables in the loop did.
+- **A step says how it ended in what it returns:** nothing, "again" for what was `continue`, or a result for what ended the whole function early. Most steps of `ensure` can stop it; only four can finish it.
+- **Put the variables into the struct first.** Most of what looked shared was used by one step only and stayed there.
+- **Compare by program.** With the new prefixes taken off again, the old and the new function have the same statements and the same texts in the same order; a script shows the exceptions, which are few enough to read.
+
 ## How it was measured
 
 - Coverage: [Linux and the hook](https://github.com/flicksell/mudskipper/actions/runs/53000530547), [Windows](https://github.com/flicksell/mudskipper/actions/runs/53001866578), [by kind of project](https://github.com/flicksell/mudskipper/actions/runs/53004076350). The workflows were temporary and are gone. The suites passed but for a test that refused the temporary workflow, and on Windows unit tests that saw a variable of the coverage runtime. With CMake traced, 16 groups of end-to-end tests failed, so the figure for the hook is a lower bound.

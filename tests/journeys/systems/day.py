@@ -10,7 +10,7 @@ from person import SYSTEM, WINDOWS
 TABLES = """
 [lib.windows]
 sources = ["src/*_win32.cpp"]
-links = ["ws2_32"]
+links = ["ws2_32", "version"]
 
 [lib.unix]
 sources = ["src/*_posix.cpp"]
@@ -30,7 +30,7 @@ defines = ['SIGNPOST_BUILT_FOR="macos"']
 [build.linux]
 defines = ['SIGNPOST_BUILT_FOR="linux"']
 """
-SAYS = {"windows": "on windows, with an icon", "linux": "on linux, says uname",
+SAYS = {"windows": "on windows, with an icon, Signpost for everyone", "linux": "on linux, says uname",
         "macos": "on macos, says Foundation"}[SYSTEM]
 OTHER = {"windows": "linux", "linux": "macos", "macos": "windows"}[SYSTEM]
 CONSUMER = """cmake_minimum_required(VERSION 3.20)
@@ -68,7 +68,7 @@ def play(me):
     me.run("mud test", has=["100% tests passed"])
     me.run("mud run --release", has=[f"built for {SYSTEM}", SAYS])
     if WINDOWS:
-        me.run("(Get-Item .\\.mud\\build\\release\\bin\\signpost.exe).VersionInfo.ProductName", has=["Signpost for everyone"])
+        me.run("Get-Item .\\.mud\\build\\release\\bin\\signpost.exe | Format-List VersionInfo", has=["Signpost for everyone"])
     me.run("mud run", has=[SAYS], lacks=["Configuring", "Building"])
     me.run("mud status")
     me.run("mud tree", has=["signpost v0.1.0"])
@@ -84,7 +84,7 @@ def play(me):
          "linux": 'sources = ["src/*_linux.cpp"]\nlinks = ["nolib"]'}[SYSTEM]))
     me.run("mud build", code=1, has=[{"windows": "ws2_23", "macos": "Fundation", "linux": "nolib"}[SYSTEM]])
     if SYSTEM != "linux":  # what the linker says without the library, and what is said of it
-        me.write("mud.toml", created + TABLES.replace('links = ["ws2_32"]\n', "").replace(
+        me.write("mud.toml", created + TABLES.replace('links = ["ws2_32", "version"]\n', "").replace(
             'links = ["-framework Foundation"]\n', ""))
         me.run("mud build", code=range(0, 2))
     me.write("mud.toml", created + TABLES.replace("*_posix.cpp", "*_posixx.cpp"))
