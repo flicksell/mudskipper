@@ -1145,8 +1145,18 @@ private:
   Result<void> choose_profile(Job& job);
   Result<void> choose_options(Job& job);
   Result<void> start_key(Job& job);
+  Result<void> name_linked(Job& job);
+  Result<void> build_named(Job& job);
+  void write_build(Job& job);
+  Result<const ResolvedPackage*> build_with_commands(Job& job);
+  Result<const ResolvedPackage*> use_record(Job& job);
+  Result<const ResolvedPackage*> resolve(Job& job);
   // The build key with the dependencies, and what the configures found, as they are now.
   std::string key_for(Job& job);
+  // A package only the machine may give `name` (DepsRequest::open).
+  bool of_the_machine(const std::string& name, const std::string& dep) const {
+    return request_.open && declared_.contains(name) && !roots_.contains(dep);
+  }
 
   // What run() does before it pins and builds: chooses the versions, by `lockfile`, and makes the
   // names of the graph known.
@@ -1638,703 +1648,20 @@ Result<const ResolvedPackage*> Engine::ensure(const std::string& name) {
     ~Pop() { stack.pop_back(); }
   } pop{stack_};
 
-  Build& build = job.build;
-  const Settings& settings = build.spec.settings;
-  const std::string& backend = settings.build;
-  // The packages a build is written to link: in its dependency set from the start, built
-  // first, and their closure linked. A `sources` recipe's `deps`, and a mud project's
-  // [dependencies].
-  if (job.sources_layout) {
-    job.linked = settings.sources->deps;
-  } else if (job.project) {
-    for (const Dependency& dependency : job.project->manifest.dependencies) {
-      // Left out here and pinned, as one of the project's own manifest is (index.md, "Systems").
-      auto wanted = spec_for(dependency.name);
-      if (!wanted) {
-        return std::unexpected(wanted.error());
-      }
-      if (const std::string systems = built_elsewhere(*wanted); !systems.empty()) {
-        if (auto pinned_only = pin(*wanted); !pinned_only) {
-          return std::unexpected(pinned_only.error());
-        }
-        if (elsewhere_.insert(dependency.name).second) {
-          status("Skipping", ticked(dependency.name) + " (for " + name +
-                                 "), which the index builds on " + systems + " only");
-        }
-        continue;
-      }
-      job.linked.push_back(dependency.name);
-    }
+  if (auto done = name_linked(job); !done) {
+    return std::unexpected(done.error());
   }
-  // What the entry says its CMake build needs: in the set from the start, linked by nothing here.
-  for (const std::string& dep : settings.deps) {
-    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
-      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
-    }
-    if (auto ensured = ensure(dep); !ensured) {
-      return std::unexpected(ensured.error());
-    }
-    build.deps.insert(dep);
+  if (auto done = build_named(job); !done) {
+    return std::unexpected(done.error());
   }
-  for (const std::string& dep : job.linked) {
-    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
-      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
-    }
-    auto ensured = ensure(dep);
-    if (!ensured) {
-      return std::unexpected(ensured.error());
-    }
-    if ((*ensured)->link_targets.empty()) {
-      auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
-      return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
-                                                 " depends on, has no library to link",
-                                             {}, exit_failure}
-                                     : targets.error());
-    }
-    build.deps.insert(dep);
+  write_build(job);
+  if (job.build.spec.settings.build == "commands") {
+    return build_with_commands(job);
   }
-  LinkPlan plan;
-  if (!job.linked.empty()) {
-    Graph closure;
-    for (const ResolvedPackage* package : closure_of(build.deps)) {
-      closure.packages.push_back(*package);
-    }
-    closure.roots = job.linked;
-    plan = link_plan(closure);
+  if (auto done = use_record(job); !done || *done != nullptr) {
+    return done;
   }
-  if (job.sources_layout) {
-    build.include_folders = job.sources_layout->include;
-    for (const deps::SourcesLayout& library : job.sources_layout->libraries) {
-      build.include_folders.insert(build.include_folders.end(), library.include.begin(),
-                                   library.include.end());
-    }
-    job.sources_layout->finds = plan.finds;
-    job.sources_layout->dep_targets = plan.targets;
-    job.generated["CMakeLists.txt"] = deps::sources_cmakelists(*job.sources_layout);
-    // For the key without the folder of the source, which its identity names.
-    job.sources_layout->root.clear();
-    job.input.generated["CMakeLists.txt"] =
-        sha256_hex(deps::sources_cmakelists(*job.sources_layout));
-  } else if (job.project && job.project->package) {
-    DependencyLinks links;
-    for (const LinkPlan::Find& find : plan.finds) {
-      links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
-    }
-    links.targets = plan.targets;
-    Package package = *job.project->package;
-    build.include_folders = package.library->public_includes;
-    package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
-    job.generated = generate_installable(package, links).files;
-    for (const auto& [file, text] : job.generated) {
-      job.input.generated[file] = sha256_hex(text);
-    }
-  }
-
-  // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
-  if (backend == "commands") {
-    for (const std::string& dep : settings.commands->deps) {
-      if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
-        return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
-      }
-      if (auto ensured = ensure(dep); !ensured) {
-        return std::unexpected(ensured.error());
-      }
-      build.deps.insert(dep);
-    }
-    build.key = key_for(job);
-    auto lock = lock_entry(layout_, name, build.key, [&] {
-      status("Waiting", "for " + build.label + ", which another mud process is building");
-    });
-    if (!lock) {
-      return std::unexpected(lock.error());
-    }
-    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
-    if (!existing) {
-      return std::unexpected(existing.error());
-    }
-    if (*existing) {
-      return finish(build, std::move(**existing));
-    }
-    if (auto reset = reset_entry(layout_, name, build.key); !reset) {
-      return std::unexpected(reset.error());
-    }
-    remove_scratch(build);
-    if (build.private_source) {
-      if (auto copied = use_private_source(build); !copied) {
-        return std::unexpected(copied.error());
-      }
-    }
-    auto meta = build_commands(build);
-    if (!meta && std::exchange(copy_wanted_, false)) {
-      remove_scratch(build);
-      if (auto reset = reset_entry(layout_, name, build.key); !reset) {
-        return std::unexpected(reset.error());
-      }
-      build.private_source = true;
-      if (auto copied = use_private_source(build); !copied) {
-        return std::unexpected(copied.error());
-      }
-      meta = build_commands(build);
-      job.denied = true;
-    }
-    lock->release();
-    if (!meta) {
-      return std::unexpected(meta.error());
-    }
-    if (job.denied) {
-      (void)write_file(writes_marker(build), "");
-    }
-    return finish(build, std::move(*meta));
-  }
-
-  // Step 1 of the discovery loop (interception.md): a valid recorded resolution. One that names a package being resolved is not used:
-  // the loop meets that lookup again and applies the cycle rule to it.
-  job.record_id = name + "-" + short_key(resolution_id(job.input));
-  const fs::path record_path = layout_.resolved() / (job.record_id + ".json");
-  const std::vector<deps::Resolution> records =
-      deps::parse_resolutions(read_file(record_path).value_or(""));
-  const auto in_stack = [&](const std::string& dep) {
-    return std::find(stack_.begin(), stack_.end(), dep) != stack_.end();
-  };
-  // A package only the machine may give this one (DepsRequest::open).
-  const auto of_the_machine = [&](const std::string& dep) {
-    return request_.open && declared_.contains(name) && !roots_.contains(dep);
-  };
-  for (const deps::Resolution& record : records) {
-    // A package is known by mud.toml, a library, a declaration, the index or this record: one
-    // that is not (a record of an older mud) says nothing of where it comes from.
-    const auto known = [&](const std::string& dep) {
-      return entry(dep) != nullptr || library_entries_.contains(dep) ||
-             index_.find(dep) != nullptr ||
-             std::any_of(record.populated.begin(), record.populated.end(),
-                         [&](const deps::Populated& content) {
-                           return deps::populated_package(name, content.name) == dep;
-                         });
-    };
-    if (!deps::resolution_valid(record, names_, roots_) ||
-        std::any_of(record.deps.begin(), record.deps.end(), in_stack) ||
-        !std::all_of(record.deps.begin(), record.deps.end(), known) ||
-        (!record.host_programs.empty() && !builds_for_host())) {
-      continue;
-    }
-    if (const auto left = std::find_if(record.deps.begin(), record.deps.end(), of_the_machine);
-        left != record.deps.end()) {
-      return deps::machine_dependency_error(name, *left);
-    }
-    for (const deps::Populated& content : record.populated) {
-      if (auto package = populate_for(name, content); !package) {
-        return std::unexpected(package.error());
-      }
-    }
-    build.populated = record.populated;
-    for (const std::string& dep : record.deps) {
-      if (auto ensured = ensure(dep); !ensured) {
-        return std::unexpected(ensured.error());
-      }
-      build.deps.insert(dep);
-    }
-    for (const std::string& dep : record.host_programs) {
-      auto entry_here = host_entry(dep, name);
-      if (!entry_here) {
-        return std::unexpected(entry_here.error());
-      }
-      build.host_programs[dep] = (*entry_here)->key;
-    }
-    job.trimmed = record.trimmed;
-    build.machine.insert(record.machine.begin(), record.machine.end());
-    build.key = key_for(job);
-    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
-    if (!existing) {
-      return std::unexpected(existing.error());
-    }
-    if (*existing && !wants_programs_of(name)) {
-      keep_lookups(name, record.lookups, build.deps);
-      return finish(build, std::move(**existing));
-    }
-    job.seen = record.lookups;
-    break; // the loop starts from the recorded set
-  }
-
-  // Without a record, what the library's CMakeLists.txt says of its options saves a pass: a
-  // configure with its tests on, which takes the longest. That pass's cache confirms it.
-  if (job.trim && job.trimmed.empty() && job.seen.empty()) {
-    job.trimmed = deps::trim_guess(build.work_dir, job.options);
-    job.guessed = !job.trimmed.empty();
-  }
-  while (true) {
-    build.key = key_for(job);
-    const fs::path build_dir = layout_.build_dir(name, build.key);
-    const fs::path hook_dir = layout_.hook_dir(name, build.key);
-    const fs::path log = layout_.log_file(name, build.key);
-    auto lock = lock_entry(layout_, name, build.key, [&] {
-      status("Waiting", "for " + build.label + ", which another mud process is building");
-    });
-    if (!lock) {
-      return std::unexpected(lock.error());
-    }
-    if (auto reset = reset_entry(layout_, name, build.key); !reset) {
-      return std::unexpected(reset.error());
-    }
-    if (!job.announced) {
-      status("Resolving", build.label);
-      job.announced = true;
-    }
-    const auto closure = closure_of(build.deps);
-    HookState told = hook_state_for(closure, build.host_programs);
-    if (asks_for_shared(settings)) { // its libraries may load one another
-      told.run_paths.push_back(layout_.entry_dir(name, build.key) / "lib");
-    }
-    if (auto written = write_hook_state(hook_dir, told); !written) {
-      return std::unexpected(written.error());
-    }
-    auto env = environment(closure, build);
-    if (!env) {
-      return std::unexpected(env.error());
-    }
-    std::vector<fs::path> closure_prefixes;
-    for (const ResolvedPackage* package : closure) {
-      if (!package->in_tree) {
-        closure_prefixes.push_back(package->prefix);
-      }
-    }
-    if (build.private_source) {
-      if (auto copied = use_private_source(build); !copied) {
-        return std::unexpected(copied.error());
-      }
-    }
-    Command configure;
-    configure.program = tools_.cmake;
-    configure.base_env = *env;
-    fs::path cmake_source = build.work_dir;
-    if (!job.generated.empty()) {
-      cmake_source = generated_dir(build);
-      for (const auto& [file, text] : job.generated) {
-        if (auto written = write_file(cmake_source / file, text); !written) {
-          return std::unexpected(written.error());
-        }
-      }
-    }
-    configure.args = {"-S", cmake_source.generic_string(), "-B", build_dir.generic_string(),
-                      "-G", "Ninja",
-                      "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.generic_string(),
-                      "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.generic_string(),
-                      "-DCMAKE_BUILD_TYPE=" + build.build_type,
-                      "-DCMAKE_INSTALL_PREFIX=" +
-                          layout_.entry_dir(name, build.key).generic_string()};
-    for (std::string& argument : hook_arguments(hook_file_, hook_dir, closure_prefixes)) {
-      configure.args.push_back(std::move(argument));
-    }
-    if (compiler_.stdlib == "msvc") {
-      // The toolchain file says so too, but it is read by project(), after the library's
-      // cmake_minimum_required: too late for one that asks for a CMake older than the policy.
-      for (const char* policy : {"CMP0091", "CMP0141"}) {
-        configure.args.push_back(std::string("-DCMAKE_POLICY_DEFAULT_") + policy + "=NEW");
-      }
-    }
-    for (const auto& [vendored, dir] : job.vendor_dirs) {
-      std::string upper = vendored;
-      std::transform(upper.begin(), upper.end(), upper.begin(),
-                     [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-      auto given = given_source(build, vendored, dir);
-      if (!given) {
-        return std::unexpected(given.error());
-      }
-      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" +
-                               given->generic_string());
-    }
-    // What it populates with FetchContent_Populate, from the source mud pinned for it.
-    for (const ResolvedPackage* package : closure) {
-      if (!package->populate.empty()) {
-        auto given = given_source(build, package->name,
-                                  layout_.source_dir(package->name, package->pin));
-        if (!given) {
-          return std::unexpected(given.error());
-        }
-        for (const std::string& variable : {source_dir_variable(package->populate),
-                                            cpm_source_variable(package->populate)}) {
-          configure.args.push_back("-D" + variable + "=" + given->generic_string());
-        }
-      }
-    }
-    configure.args.push_back("--no-warn-unused-cli");
-    if (job.short_names) {
-      configure.args.push_back("-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT");
-    }
-    if (job.project) { // as its own configure gives them
-      configure.args.push_back("-DMUD_PROFILE=" + std::string(to_string(request_.profile)));
-      if (job.project->package) {
-        configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
-      }
-    }
-    std::map<std::string, std::string> passed = job.options;
-    passed.insert(job.trimmed.begin(), job.trimmed.end());
-    for (const auto& [key, value] : passed) {
-      configure.args.push_back("-D" + key + "=" + value);
-    }
-    std::vector<Download> given;
-    for (const Download& download : build.downloads) {
-      Download here = download;
-      here.destination = build_dir / download.destination;
-      if (auto placed = provide_download(here, layout_.home, tools_.cmake); !placed) {
-        return std::unexpected(placed.error());
-      }
-      given.push_back(std::move(here));
-    }
-    auto configured = run_logged(configure, log);
-    if (!configured) {
-      return std::unexpected(configured.error());
-    }
-    auto requests = read_requests(hook_dir);
-    if (!requests) {
-      return std::unexpected(requests.error());
-    }
-    build.machine.merge(taken_from_machine(build, *requests));
-    // Trimming comes before the lookups: what the tests or tools looked up is not needed.
-    if (std::exchange(job.guessed, false)) {
-      const std::map<std::string, std::string> declared =
-          deps::trim_declared(read_file(build_dir / "CMakeCache.txt").value_or(""), job.trimmed);
-      if (declared != job.trimmed) {
-        job.trimmed = declared;
-        remove_scratch(build);
-        lock->release();
-        continue;
-      }
-    }
-    if (job.trim) {
-      if (const auto cache = read_file(build_dir / "CMakeCache.txt")) {
-        const std::map<std::string, std::string> more = deps::trim_options(*cache, passed);
-        if (!more.empty()) {
-          job.trimmed.insert(more.begin(), more.end());
-          remove_scratch(build);
-          lock->release();
-          continue;
-        }
-      }
-    }
-    add_reasons(*requests, configured->err);
-
-    deps::PassInput pass;
-    pass.self = name;
-    for (Request& request : *requests) {
-      deps::Lookup lookup;
-      lookup.url_key = request.url.empty() ? std::string() : normalize_url(request.url);
-      lookup.package = deps::package_for(request, lookup.url_key, names_);
-      if (const auto claims = names_.by_url.find(lookup.url_key);
-          !lookup.package && request.kind == Request::Kind::fetch_content &&
-          claims != names_.by_url.end() && claims->second.size() > 1) {
-        lookup.shared = claims->second;
-      }
-      lookup.request = std::move(request);
-      pass.lookups.push_back(std::move(lookup));
-    }
-    std::string newest; // what the index has of a library that `name` requires a higher version of
-    // A lookup it cannot do without, that the version in use is too old for.
-    for (const deps::Lookup& lookup : pass.lookups) {
-      const Request& asked = lookup.request;
-      const std::string wanted = asked.version.substr(0, asked.version.find("..."));
-      const IndexEntry* used = lookup.package ? index_.find(*lookup.package) : nullptr;
-      if (asked.answer != Request::Answer::store_rejected || !asked.required || used == nullptr ||
-          !is_library_version(wanted) || compare_versions(used->version, wanted) >= 0) {
-        continue;
-      }
-      if (!deps::choose_version(available_, used->name, wanted)) {
-        if (!settled(used->name)) {
-          index_lacks_ = true;
-          newest = "the newest version of " + ticked(used->name) + " in the index is " +
-                   available_.find(used->name)->version;
-        }
-        continue;
-      }
-      if (auto raised = ask_for(used->name, wanted, name); !raised) {
-        remove_scratch(build);
-        return std::unexpected(raised.error());
-      }
-    }
-    pass.deps = build.deps;
-    pass.roots = roots_;
-    pass.stack.assign(stack_.begin(), stack_.end() - 1);
-    pass.configure_failed = configured->exit_code != 0;
-    pass.configure_errors = configured->err;
-    pass.names = names_;
-    auto decision = deps::decide_pass(pass);
-    if (!decision) {
-      Error failed = decision.error();
-      // A newer index may have what it cannot do without and nothing here is.
-      index_lacks_ = index_lacks_ || std::ranges::any_of(pass.lookups, [](const deps::Lookup& lookup) {
-        const Request& asked = lookup.request;
-        return asked.kind == Request::Kind::find_package && asked.required && !lookup.package &&
-               asked.answer == Request::Answer::not_found;
-      });
-      if (!newest.empty()) {
-        failed.help = newest + (failed.help.empty() ? "" : "; " + failed.help);
-        failed.index_lacks = true;
-      }
-      return std::unexpected(std::move(failed));
-    }
-    if (decision->missing_system) {
-      return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
-                      ", a system package that is not installed",
-                  deps::system_install_help(*decision->missing_system, host_os_release()));
-    }
-    if (decision->missing_tool) {
-      const std::string program = tool_program(*decision->missing_tool, current_os());
-      return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
-                  deps::dependency_tool_help(program, current_os(), host_os_release()));
-    }
-    // A configure that failed for no lookup it had to have, and that writes into its source, runs
-    // again in a copy of it before anything is guessed from the failure. This pass's lookups
-    // are seen again.
-    const bool unexplained =
-        decision->configure_error ||
-        std::any_of(decision->added.begin(), decision->added.end(),
-                    [](const deps::Addition& addition) { return addition.promoted; });
-    if (unexplained && wants_private_source(build)) {
-      copy_wanted_ = false; // made now, so a later failure is not a reason for another
-      remove_scratch(build);
-      lock->release();
-      build.private_source = true;
-      job.denied = true;
-      continue;
-    }
-    for (const std::string& message : decision->warnings) {
-      warning(message);
-    }
-    job.cut = job.cut || decision->cut;
-    std::erase_if(job.seen, [](const deps::RecordedLookup& lookup) {
-      return lookup.decision == "refused";
-    });
-    job.seen.insert(job.seen.end(), decision->record.begin(), decision->record.end());
-    // What an earlier pass refused and this one did not is not refused: only the final pass's
-    // refusals are kept.
-    job.optional_not_found.assign(decision->optional_not_found.begin(),
-                              decision->optional_not_found.end());
-
-    if (!decision->added.empty()) {
-      // One entry lock at a time: this one goes before anything it needs is built, and only
-      // after this pass's folders are gone, so a process waiting for it starts clean.
-      remove_scratch(build);
-      lock->release();
-      for (const deps::Addition& addition : decision->added) {
-        if (of_the_machine(addition.package)) {
-          return deps::machine_dependency_error(name, addition.package);
-        }
-        if (auto added = spec_for(addition.package); added) {
-          if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
-            return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "
-                            "builds " + ticked(addition.package) + " on " + systems + " only",
-                        "switch off what needs it on " + std::string(target_system()) +
-                            " with `options`");
-          }
-        }
-        auto ensured = ensure(addition.package);
-        if (!ensured) {
-          Error failed = ensured.error();
-          if (addition.fetch_content && failed.message.find("installs no CMake package") !=
-                                            std::string::npos) {
-            failed.help = ticked(name) + " fetches " + ticked(addition.lookup) +
-                          " and needs its option to use the installed copy; set it in `options`";
-          }
-          return std::unexpected(std::move(failed));
-        }
-        build.deps.insert(addition.package);
-      }
-      continue;
-    }
-    // A FetchContent_Populate that found no source is a warning only under an old policy, and
-    // the configure goes on without the content. An entry is used again by every project that
-    // asks for the same key, which says nothing of what it lacks: so that is an error here.
-    const bool unsatisfied = configured->exit_code == 0 &&
-                             populate_unsatisfied(configured->out + configured->err);
-    if (decision->configure_error || unsatisfied) {
-      // A download the configure made itself, stopped by the offline environment: given to it
-      // when it has a hash, else the error.
-      const std::size_t before = given.size();
-      std::set<std::string> given_sources;
-      for (const ResolvedPackage* package : closure) {
-        if (!package->populate.empty()) {
-          std::string lower_name = package->populate;
-          std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(),
-                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-          given_sources.insert(std::move(lower_name));
-        }
-      }
-      // The source the configure read: a private copy, for a build that writes into it.
-      const fs::path configured_source =
-          build.private_source ? private_source_dir(build) : build.source_dir;
-      auto downloads = handle_downloads(
-          name, {configured_source}, build_dir, configured_source, true,
-          configured->out + configured->err, given, given_sources,
-          [&](const std::vector<std::string>& trace) -> Result<int> {
-            Command traced = configure;
-            traced.args.insert(traced.args.end(), trace.begin(), trace.end());
-            auto ran = run_logged(traced, log);
-            if (!ran) {
-              return std::unexpected(ran.error());
-            }
-            return ran->exit_code;
-          },
-          layout_.home, tools_.cmake);
-      if (!downloads) {
-        return std::unexpected(downloads.error());
-      }
-      if (downloads->retry) {
-        for (std::size_t i = before; i < given.size(); ++i) {
-          Download download = given[i];
-          download.destination = fs::weakly_canonical(download.destination)
-                                     .lexically_relative(fs::weakly_canonical(build_dir));
-          build.downloads.push_back(std::move(download));
-        }
-        // Configured again with them; this pass's lookups are seen again.
-        job.seen.resize(job.seen.size() - decision->record.size());
-        remove_scratch(build);
-        lock->release();
-        continue;
-      }
-      if (!downloads->populate.empty()) {
-        // Content it populates: its source is fetched and given to the next pass.
-        job.seen.resize(job.seen.size() - decision->record.size());
-        remove_scratch(build);
-        lock->release();
-        for (const Download& download : downloads->populate) {
-          const deps::Populated content{download.populate, download.url,  download.git,
-                                        download.ref,      download.hash,
-                                        download_place(download, configured_source)};
-          auto package = populate_for(name, content);
-          if (!package) {
-            return std::unexpected(package.error());
-          }
-          if (auto ensured = ensure(*package); !ensured) {
-            return std::unexpected(ensured.error());
-          }
-          build.deps.insert(*package);
-          build.populated.push_back(content);
-        }
-        continue;
-      }
-      if (decision->configure_error) {
-        print_output(*configured);
-      }
-      if (downloads->error) {
-        Error stopped = std::move(*downloads->error);
-        if (!decision->configure_error) {
-          stopped.message = ticked(name) + " is configured without a download mud stopped: " +
-                            downloads->stopped;
-        }
-        stopped.help += "; see " + log.string();
-        return std::unexpected(std::move(stopped));
-      }
-      if (decision->configure_error) {
-        return fail("configuring " + ticked(name) + " failed",
-                    failure_help(log, *configured, job.source.dir, private_source_dir(build),
-                                 build.pin, compiler_) +
-                        asked_by_module(name, configured->out + configured->err) +
-                        needed_first(name));
-      }
-      return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
-                                 "found no source for",
-                  "configures run offline; CMake's warning in " + log.string() +
-                      " says which: pin a source for it with `vendor` in " + ticked(name) +
-                      "'s entry in mud.toml");
-    }
-
-    // Programs of its dependencies that it runs are built for this machine first, and it is
-    // configured again to find those.
-    if (builds_for_host()) {
-      std::vector<const ResolvedPackage*> others;
-      for (const ResolvedPackage* package : closure) {
-        if (!build.host_programs.contains(package->name)) {
-          others.push_back(package);
-        }
-      }
-      if (const auto used = programs_run(tools_, build_dir, others); !used.empty()) {
-        job.seen.resize(job.seen.size() - decision->record.size());
-        remove_scratch(build);
-        lock->release();
-        for (const std::string& dep : used) {
-          auto entry_here = host_entry(dep, name);
-          if (!entry_here) {
-            return std::unexpected(entry_here.error());
-          }
-          build.host_programs[dep] = (*entry_here)->key;
-        }
-        continue;
-      }
-    }
-
-    // The dependency set is final, and what this pass took from the machine is known only now:
-    // built in a pass whose key says so.
-    const std::string configured_for = build.key;
-    if (key_for(job) != configured_for) {
-      job.seen.resize(job.seen.size() - decision->record.size());
-      remove_scratch(build);
-      lock->release();
-      continue;
-    }
-
-    // Step 6 of the discovery loop: nothing more changes the key.
-    if (!job.trimmed.empty() && verbosity() == Verbosity::verbose) {
-      std::string list;
-      for (const auto& [option, value] : job.trimmed) {
-        list += (list.empty() ? "" : ", ") + option + "=" + value;
-      }
-      status("Trimming", build.label + ": " + list);
-    }
-    keep_lookups(name, job.seen, build.deps);
-    if (!job.cut) {
-      std::vector<std::string> host_programs;
-      for (const auto& [dep, key] : build.host_programs) {
-        host_programs.push_back(dep);
-      }
-      record_resolution(job.record_id, deps::Resolution{{build.deps.begin(), build.deps.end()},
-                                                    job.seen,
-                                                    job.trimmed,
-                                                    {build.machine.begin(), build.machine.end()},
-                                                    build.populated,
-                                                    std::move(host_programs)});
-    }
-    build.optional_not_found = job.optional_not_found;
-    build.own_lookups = std::move(decision->own_lookups);
-    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
-    if (!existing) {
-      return std::unexpected(existing.error());
-    }
-    if (*existing && !wants_programs_of(name)) {
-      remove_scratch(build);
-      lock->release();
-      return finish(build, std::move(**existing));
-    }
-    // An object file's path is too long for the compiler (260 characters on Windows), and
-    // CMake says so: configured again with names it makes short. Not always, since those say
-    // nothing of the file a build's output is about.
-    if (!job.short_names && (configured->out + configured->err)
-                                .find("cannot be safely placed under this directory") !=
-                            std::string::npos) {
-      remove_scratch(build);
-      lock->release();
-      job.short_names = true;
-      continue;
-    }
-    auto meta = wants_programs_of(name) ? build_programs(build) : build_entry(build);
-    if (!meta && std::exchange(copy_wanted_, false)) {
-      // Configured and built again in a copy of the source.
-      remove_scratch(build);
-      lock->release();
-      build.private_source = true;
-      job.denied = true;
-      continue;
-    }
-    lock->release();
-    if (!meta) {
-      return std::unexpected(meta.error());
-    }
-    if (job.denied) {
-      (void)write_file(writes_marker(build), "");
-    }
-    if (wants_programs_of(name)) {
-      return &no_entry_;
-    }
-    return finish(build, std::move(*meta));
-  }
+  return resolve(job);
 }
 
 Result<PackageSpec> Engine::asked_for(const std::string& name) {
@@ -2785,6 +2112,727 @@ std::string Engine::key_for(Job& job) {
   }
   job.input.host_programs = build.host_programs;
   return build_key(job.input);
+}
+
+Result<void> Engine::name_linked(Job& job) {
+  const std::string& name = job.build.name;
+  const Settings& settings = job.build.spec.settings;
+  if (job.sources_layout) {
+    job.linked = settings.sources->deps;
+  } else if (job.project) {
+    for (const Dependency& dependency : job.project->manifest.dependencies) {
+      // Left out here and pinned, as one of the project's own manifest is (index.md, "Systems").
+      auto wanted = spec_for(dependency.name);
+      if (!wanted) {
+        return std::unexpected(wanted.error());
+      }
+      if (const std::string systems = built_elsewhere(*wanted); !systems.empty()) {
+        if (auto pinned_only = pin(*wanted); !pinned_only) {
+          return std::unexpected(pinned_only.error());
+        }
+        if (elsewhere_.insert(dependency.name).second) {
+          status("Skipping", ticked(dependency.name) + " (for " + name +
+                                 "), which the index builds on " + systems + " only");
+        }
+        continue;
+      }
+      job.linked.push_back(dependency.name);
+    }
+  }
+  return {};
+}
+
+Result<void> Engine::build_named(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  const Settings& settings = build.spec.settings;
+  // What the entry says its CMake build needs: in the set from the start, linked by nothing here.
+  for (const std::string& dep : settings.deps) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+    }
+    if (auto ensured = ensure(dep); !ensured) {
+      return std::unexpected(ensured.error());
+    }
+    build.deps.insert(dep);
+  }
+  for (const std::string& dep : job.linked) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+    }
+    auto ensured = ensure(dep);
+    if (!ensured) {
+      return std::unexpected(ensured.error());
+    }
+    if ((*ensured)->link_targets.empty()) {
+      auto targets = deps::link_targets(dep, (*ensured)->settings, (*ensured)->meta, true);
+      return std::unexpected(targets ? Error{ticked(dep) + ", which " + ticked(name) +
+                                                 " depends on, has no library to link",
+                                             {}, exit_failure}
+                                     : targets.error());
+    }
+    build.deps.insert(dep);
+  }
+  return {};
+}
+
+void Engine::write_build(Job& job) {
+  Build& build = job.build;
+  const Settings& settings = build.spec.settings;
+  LinkPlan plan;
+  if (!job.linked.empty()) {
+    Graph closure;
+    for (const ResolvedPackage* package : closure_of(build.deps)) {
+      closure.packages.push_back(*package);
+    }
+    closure.roots = job.linked;
+    plan = link_plan(closure);
+  }
+  if (job.sources_layout) {
+    build.include_folders = job.sources_layout->include;
+    for (const deps::SourcesLayout& library : job.sources_layout->libraries) {
+      build.include_folders.insert(build.include_folders.end(), library.include.begin(),
+                                   library.include.end());
+    }
+    job.sources_layout->finds = plan.finds;
+    job.sources_layout->dep_targets = plan.targets;
+    job.generated["CMakeLists.txt"] = deps::sources_cmakelists(*job.sources_layout);
+    // For the key without the folder of the source, which its identity names.
+    job.sources_layout->root.clear();
+    job.input.generated["CMakeLists.txt"] =
+        sha256_hex(deps::sources_cmakelists(*job.sources_layout));
+  } else if (job.project && job.project->package) {
+    DependencyLinks links;
+    for (const LinkPlan::Find& find : plan.finds) {
+      links.finds.push_back(DependencyLinks::Find{find.name, find.module_mode, find.components});
+    }
+    links.targets = plan.targets;
+    Package package = *job.project->package;
+    build.include_folders = package.library->public_includes;
+    package.manifest.cpp = settings.cpp.value_or(package.manifest.cpp);
+    job.generated = generate_installable(package, links).files;
+    for (const auto& [file, text] : job.generated) {
+      job.input.generated[file] = sha256_hex(text);
+    }
+  }
+}
+
+Result<const ResolvedPackage*> Engine::build_with_commands(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  const Settings& settings = build.spec.settings;
+  // `commands`: the dependency set is the recipe's `deps`; there is no discovery loop.
+  for (const std::string& dep : settings.commands->deps) {
+    if (std::find(stack_.begin(), stack_.end(), dep) != stack_.end()) {
+      return fail(ticked(name) + " and " + ticked(dep) + " depend on each other");
+    }
+    if (auto ensured = ensure(dep); !ensured) {
+      return std::unexpected(ensured.error());
+    }
+    build.deps.insert(dep);
+  }
+  build.key = key_for(job);
+  auto lock = lock_entry(layout_, name, build.key, [&] {
+    status("Waiting", "for " + build.label + ", which another mud process is building");
+  });
+  if (!lock) {
+    return std::unexpected(lock.error());
+  }
+  auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
+  if (!existing) {
+    return std::unexpected(existing.error());
+  }
+  if (*existing) {
+    return finish(build, std::move(**existing));
+  }
+  if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+    return std::unexpected(reset.error());
+  }
+  remove_scratch(build);
+  if (build.private_source) {
+    if (auto copied = use_private_source(build); !copied) {
+      return std::unexpected(copied.error());
+    }
+  }
+  auto meta = build_commands(build);
+  if (!meta && std::exchange(copy_wanted_, false)) {
+    remove_scratch(build);
+    if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+      return std::unexpected(reset.error());
+    }
+    build.private_source = true;
+    if (auto copied = use_private_source(build); !copied) {
+      return std::unexpected(copied.error());
+    }
+    meta = build_commands(build);
+    job.denied = true;
+  }
+  lock->release();
+  if (!meta) {
+    return std::unexpected(meta.error());
+  }
+  if (job.denied) {
+    (void)write_file(writes_marker(build), "");
+  }
+  return finish(build, std::move(*meta));
+}
+
+Result<const ResolvedPackage*> Engine::use_record(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  // Step 1 of the discovery loop (interception.md): a valid recorded resolution. One that names a package being resolved is not used:
+  // the loop meets that lookup again and applies the cycle rule to it.
+  job.record_id = name + "-" + short_key(resolution_id(job.input));
+  const fs::path record_path = layout_.resolved() / (job.record_id + ".json");
+  const std::vector<deps::Resolution> records =
+      deps::parse_resolutions(read_file(record_path).value_or(""));
+  const auto in_stack = [&](const std::string& dep) {
+    return std::find(stack_.begin(), stack_.end(), dep) != stack_.end();
+  };
+  for (const deps::Resolution& record : records) {
+    // A package is known by mud.toml, a library, a declaration, the index or this record: one
+    // that is not (a record of an older mud) says nothing of where it comes from.
+    const auto known = [&](const std::string& dep) {
+      return entry(dep) != nullptr || library_entries_.contains(dep) ||
+             index_.find(dep) != nullptr ||
+             std::any_of(record.populated.begin(), record.populated.end(),
+                         [&](const deps::Populated& content) {
+                           return deps::populated_package(name, content.name) == dep;
+                         });
+    };
+    if (!deps::resolution_valid(record, names_, roots_) ||
+        std::any_of(record.deps.begin(), record.deps.end(), in_stack) ||
+        !std::all_of(record.deps.begin(), record.deps.end(), known) ||
+        (!record.host_programs.empty() && !builds_for_host())) {
+      continue;
+    }
+    if (const auto left = std::find_if(
+            record.deps.begin(), record.deps.end(),
+            [&](const std::string& dep) { return of_the_machine(name, dep); });
+        left != record.deps.end()) {
+      return deps::machine_dependency_error(name, *left);
+    }
+    for (const deps::Populated& content : record.populated) {
+      if (auto package = populate_for(name, content); !package) {
+        return std::unexpected(package.error());
+      }
+    }
+    build.populated = record.populated;
+    for (const std::string& dep : record.deps) {
+      if (auto ensured = ensure(dep); !ensured) {
+        return std::unexpected(ensured.error());
+      }
+      build.deps.insert(dep);
+    }
+    for (const std::string& dep : record.host_programs) {
+      auto entry_here = host_entry(dep, name);
+      if (!entry_here) {
+        return std::unexpected(entry_here.error());
+      }
+      build.host_programs[dep] = (*entry_here)->key;
+    }
+    job.trimmed = record.trimmed;
+    build.machine.insert(record.machine.begin(), record.machine.end());
+    build.key = key_for(job);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
+    if (!existing) {
+      return std::unexpected(existing.error());
+    }
+    if (*existing && !wants_programs_of(name)) {
+      keep_lookups(name, record.lookups, build.deps);
+      return finish(build, std::move(**existing));
+    }
+    job.seen = record.lookups;
+    break; // the loop starts from the recorded set
+  }
+  return nullptr;
+}
+
+Result<const ResolvedPackage*> Engine::resolve(Job& job) {
+  Build& build = job.build;
+  const std::string& name = build.name;
+  const Settings& settings = build.spec.settings;
+  // Steps 2 to 6 of the discovery loop (interception.md).
+  // Without a record, what the library's CMakeLists.txt says of its options saves a pass: a
+  // configure with its tests on, which takes the longest. That pass's cache confirms it.
+  if (job.trim && job.trimmed.empty() && job.seen.empty()) {
+    job.trimmed = deps::trim_guess(build.work_dir, job.options);
+    job.guessed = !job.trimmed.empty();
+  }
+  while (true) {
+    build.key = key_for(job);
+    const fs::path build_dir = layout_.build_dir(name, build.key);
+    const fs::path hook_dir = layout_.hook_dir(name, build.key);
+    const fs::path log = layout_.log_file(name, build.key);
+    auto lock = lock_entry(layout_, name, build.key, [&] {
+      status("Waiting", "for " + build.label + ", which another mud process is building");
+    });
+    if (!lock) {
+      return std::unexpected(lock.error());
+    }
+    if (auto reset = reset_entry(layout_, name, build.key); !reset) {
+      return std::unexpected(reset.error());
+    }
+    if (!job.announced) {
+      status("Resolving", build.label);
+      job.announced = true;
+    }
+    const auto closure = closure_of(build.deps);
+    HookState told = hook_state_for(closure, build.host_programs);
+    if (asks_for_shared(settings)) { // its libraries may load one another
+      told.run_paths.push_back(layout_.entry_dir(name, build.key) / "lib");
+    }
+    if (auto written = write_hook_state(hook_dir, told); !written) {
+      return std::unexpected(written.error());
+    }
+    auto env = environment(closure, build);
+    if (!env) {
+      return std::unexpected(env.error());
+    }
+    std::vector<fs::path> closure_prefixes;
+    for (const ResolvedPackage* package : closure) {
+      if (!package->in_tree) {
+        closure_prefixes.push_back(package->prefix);
+      }
+    }
+    if (build.private_source) {
+      if (auto copied = use_private_source(build); !copied) {
+        return std::unexpected(copied.error());
+      }
+    }
+    Command configure;
+    configure.program = tools_.cmake;
+    configure.base_env = *env;
+    fs::path cmake_source = build.work_dir;
+    if (!job.generated.empty()) {
+      cmake_source = generated_dir(build);
+      for (const auto& [file, text] : job.generated) {
+        if (auto written = write_file(cmake_source / file, text); !written) {
+          return std::unexpected(written.error());
+        }
+      }
+    }
+    configure.args = {"-S", cmake_source.generic_string(), "-B", build_dir.generic_string(),
+                      "-G", "Ninja",
+                      "-DCMAKE_MAKE_PROGRAM=" + tools_.ninja.generic_string(),
+                      "-DCMAKE_TOOLCHAIN_FILE=" + build.toolchain.generic_string(),
+                      "-DCMAKE_BUILD_TYPE=" + build.build_type,
+                      "-DCMAKE_INSTALL_PREFIX=" +
+                          layout_.entry_dir(name, build.key).generic_string()};
+    for (std::string& argument : hook_arguments(hook_file_, hook_dir, closure_prefixes)) {
+      configure.args.push_back(std::move(argument));
+    }
+    if (compiler_.stdlib == "msvc") {
+      // The toolchain file says so too, but it is read by project(), after the library's
+      // cmake_minimum_required: too late for one that asks for a CMake older than the policy.
+      for (const char* policy : {"CMP0091", "CMP0141"}) {
+        configure.args.push_back(std::string("-DCMAKE_POLICY_DEFAULT_") + policy + "=NEW");
+      }
+    }
+    for (const auto& [vendored, dir] : job.vendor_dirs) {
+      std::string upper = vendored;
+      std::transform(upper.begin(), upper.end(), upper.begin(),
+                     [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+      auto given = given_source(build, vendored, dir);
+      if (!given) {
+        return std::unexpected(given.error());
+      }
+      configure.args.push_back("-DFETCHCONTENT_SOURCE_DIR_" + upper + "=" +
+                               given->generic_string());
+    }
+    // What it populates with FetchContent_Populate, from the source mud pinned for it.
+    for (const ResolvedPackage* package : closure) {
+      if (!package->populate.empty()) {
+        auto given = given_source(build, package->name,
+                                  layout_.source_dir(package->name, package->pin));
+        if (!given) {
+          return std::unexpected(given.error());
+        }
+        for (const std::string& variable : {source_dir_variable(package->populate),
+                                            cpm_source_variable(package->populate)}) {
+          configure.args.push_back("-D" + variable + "=" + given->generic_string());
+        }
+      }
+    }
+    configure.args.push_back("--no-warn-unused-cli");
+    if (job.short_names) {
+      configure.args.push_back("-DCMAKE_INTERMEDIATE_DIR_STRATEGY=SHORT");
+    }
+    if (job.project) { // as its own configure gives them
+      configure.args.push_back("-DMUD_PROFILE=" + std::string(to_string(request_.profile)));
+      if (job.project->package) {
+        configure.args.push_back("-DMUD_PROJECT_DIR=" + build.work_dir.generic_string());
+      }
+    }
+    std::map<std::string, std::string> passed = job.options;
+    passed.insert(job.trimmed.begin(), job.trimmed.end());
+    for (const auto& [key, value] : passed) {
+      configure.args.push_back("-D" + key + "=" + value);
+    }
+    std::vector<Download> given;
+    for (const Download& download : build.downloads) {
+      Download here = download;
+      here.destination = build_dir / download.destination;
+      if (auto placed = provide_download(here, layout_.home, tools_.cmake); !placed) {
+        return std::unexpected(placed.error());
+      }
+      given.push_back(std::move(here));
+    }
+    auto configured = run_logged(configure, log);
+    if (!configured) {
+      return std::unexpected(configured.error());
+    }
+    auto requests = read_requests(hook_dir);
+    if (!requests) {
+      return std::unexpected(requests.error());
+    }
+    build.machine.merge(taken_from_machine(build, *requests));
+    // Trimming comes before the lookups: what the tests or tools looked up is not needed.
+    if (std::exchange(job.guessed, false)) {
+      const std::map<std::string, std::string> declared =
+          deps::trim_declared(read_file(build_dir / "CMakeCache.txt").value_or(""), job.trimmed);
+      if (declared != job.trimmed) {
+        job.trimmed = declared;
+        remove_scratch(build);
+        lock->release();
+        continue;
+      }
+    }
+    if (job.trim) {
+      if (const auto cache = read_file(build_dir / "CMakeCache.txt")) {
+        const std::map<std::string, std::string> more = deps::trim_options(*cache, passed);
+        if (!more.empty()) {
+          job.trimmed.insert(more.begin(), more.end());
+          remove_scratch(build);
+          lock->release();
+          continue;
+        }
+      }
+    }
+    add_reasons(*requests, configured->err);
+
+    deps::PassInput pass;
+    pass.self = name;
+    for (Request& request : *requests) {
+      deps::Lookup lookup;
+      lookup.url_key = request.url.empty() ? std::string() : normalize_url(request.url);
+      lookup.package = deps::package_for(request, lookup.url_key, names_);
+      if (const auto claims = names_.by_url.find(lookup.url_key);
+          !lookup.package && request.kind == Request::Kind::fetch_content &&
+          claims != names_.by_url.end() && claims->second.size() > 1) {
+        lookup.shared = claims->second;
+      }
+      lookup.request = std::move(request);
+      pass.lookups.push_back(std::move(lookup));
+    }
+    std::string newest; // what the index has of a library that `name` requires a higher version of
+    // A lookup it cannot do without, that the version in use is too old for.
+    for (const deps::Lookup& lookup : pass.lookups) {
+      const Request& asked = lookup.request;
+      const std::string wanted = asked.version.substr(0, asked.version.find("..."));
+      const IndexEntry* used = lookup.package ? index_.find(*lookup.package) : nullptr;
+      if (asked.answer != Request::Answer::store_rejected || !asked.required || used == nullptr ||
+          !is_library_version(wanted) || compare_versions(used->version, wanted) >= 0) {
+        continue;
+      }
+      if (!deps::choose_version(available_, used->name, wanted)) {
+        if (!settled(used->name)) {
+          index_lacks_ = true;
+          newest = "the newest version of " + ticked(used->name) + " in the index is " +
+                   available_.find(used->name)->version;
+        }
+        continue;
+      }
+      if (auto raised = ask_for(used->name, wanted, name); !raised) {
+        remove_scratch(build);
+        return std::unexpected(raised.error());
+      }
+    }
+    pass.deps = build.deps;
+    pass.roots = roots_;
+    pass.stack.assign(stack_.begin(), stack_.end() - 1);
+    pass.configure_failed = configured->exit_code != 0;
+    pass.configure_errors = configured->err;
+    pass.names = names_;
+    auto decision = deps::decide_pass(pass);
+    if (!decision) {
+      Error failed = decision.error();
+      // A newer index may have what it cannot do without and nothing here is.
+      index_lacks_ = index_lacks_ || std::ranges::any_of(pass.lookups, [](const deps::Lookup& lookup) {
+        const Request& asked = lookup.request;
+        return asked.kind == Request::Kind::find_package && asked.required && !lookup.package &&
+               asked.answer == Request::Answer::not_found;
+      });
+      if (!newest.empty()) {
+        failed.help = newest + (failed.help.empty() ? "" : "; " + failed.help);
+        failed.index_lacks = true;
+      }
+      return std::unexpected(std::move(failed));
+    }
+    if (decision->missing_system) {
+      return fail(ticked(name) + " requires " + ticked(*decision->missing_system) +
+                      ", a system package that is not installed",
+                  deps::system_install_help(*decision->missing_system, host_os_release()));
+    }
+    if (decision->missing_tool) {
+      const std::string program = tool_program(*decision->missing_tool, current_os());
+      return fail(ticked(name) + " needs " + ticked(program) + ", which is not installed",
+                  deps::dependency_tool_help(program, current_os(), host_os_release()));
+    }
+    // A configure that failed for no lookup it had to have, and that writes into its source, runs
+    // again in a copy of it before anything is guessed from the failure. This pass's lookups
+    // are seen again.
+    const bool unexplained =
+        decision->configure_error ||
+        std::any_of(decision->added.begin(), decision->added.end(),
+                    [](const deps::Addition& addition) { return addition.promoted; });
+    if (unexplained && wants_private_source(build)) {
+      copy_wanted_ = false; // made now, so a later failure is not a reason for another
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      job.denied = true;
+      continue;
+    }
+    for (const std::string& message : decision->warnings) {
+      warning(message);
+    }
+    job.cut = job.cut || decision->cut;
+    std::erase_if(job.seen, [](const deps::RecordedLookup& lookup) {
+      return lookup.decision == "refused";
+    });
+    job.seen.insert(job.seen.end(), decision->record.begin(), decision->record.end());
+    // What an earlier pass refused and this one did not is not refused: only the final pass's
+    // refusals are kept.
+    job.optional_not_found.assign(decision->optional_not_found.begin(),
+                              decision->optional_not_found.end());
+
+    if (!decision->added.empty()) {
+      // One entry lock at a time: this one goes before anything it needs is built, and only
+      // after this pass's folders are gone, so a process waiting for it starts clean.
+      remove_scratch(build);
+      lock->release();
+      for (const deps::Addition& addition : decision->added) {
+        if (of_the_machine(name, addition.package)) {
+          return deps::machine_dependency_error(name, addition.package);
+        }
+        if (auto added = spec_for(addition.package); added) {
+          if (const std::string systems = built_elsewhere(*added); !systems.empty()) {
+            return fail(ticked(name) + " requires " + ticked(addition.lookup) + ", and the index "
+                            "builds " + ticked(addition.package) + " on " + systems + " only",
+                        "switch off what needs it on " + std::string(target_system()) +
+                            " with `options`");
+          }
+        }
+        auto ensured = ensure(addition.package);
+        if (!ensured) {
+          Error failed = ensured.error();
+          if (addition.fetch_content && failed.message.find("installs no CMake package") !=
+                                            std::string::npos) {
+            failed.help = ticked(name) + " fetches " + ticked(addition.lookup) +
+                          " and needs its option to use the installed copy; set it in `options`";
+          }
+          return std::unexpected(std::move(failed));
+        }
+        build.deps.insert(addition.package);
+      }
+      continue;
+    }
+    // A FetchContent_Populate that found no source is a warning only under an old policy, and
+    // the configure goes on without the content. An entry is used again by every project that
+    // asks for the same key, which says nothing of what it lacks: so that is an error here.
+    const bool unsatisfied = configured->exit_code == 0 &&
+                             populate_unsatisfied(configured->out + configured->err);
+    if (decision->configure_error || unsatisfied) {
+      // A download the configure made itself, stopped by the offline environment: given to it
+      // when it has a hash, else the error.
+      const std::size_t before = given.size();
+      std::set<std::string> given_sources;
+      for (const ResolvedPackage* package : closure) {
+        if (!package->populate.empty()) {
+          std::string lower_name = package->populate;
+          std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(),
+                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+          given_sources.insert(std::move(lower_name));
+        }
+      }
+      // The source the configure read: a private copy, for a build that writes into it.
+      const fs::path configured_source =
+          build.private_source ? private_source_dir(build) : build.source_dir;
+      auto downloads = handle_downloads(
+          name, {configured_source}, build_dir, configured_source, true,
+          configured->out + configured->err, given, given_sources,
+          [&](const std::vector<std::string>& trace) -> Result<int> {
+            Command traced = configure;
+            traced.args.insert(traced.args.end(), trace.begin(), trace.end());
+            auto ran = run_logged(traced, log);
+            if (!ran) {
+              return std::unexpected(ran.error());
+            }
+            return ran->exit_code;
+          },
+          layout_.home, tools_.cmake);
+      if (!downloads) {
+        return std::unexpected(downloads.error());
+      }
+      if (downloads->retry) {
+        for (std::size_t i = before; i < given.size(); ++i) {
+          Download download = given[i];
+          download.destination = fs::weakly_canonical(download.destination)
+                                     .lexically_relative(fs::weakly_canonical(build_dir));
+          build.downloads.push_back(std::move(download));
+        }
+        // Configured again with them; this pass's lookups are seen again.
+        job.seen.resize(job.seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        continue;
+      }
+      if (!downloads->populate.empty()) {
+        // Content it populates: its source is fetched and given to the next pass.
+        job.seen.resize(job.seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        for (const Download& download : downloads->populate) {
+          const deps::Populated content{download.populate, download.url,  download.git,
+                                        download.ref,      download.hash,
+                                        download_place(download, configured_source)};
+          auto package = populate_for(name, content);
+          if (!package) {
+            return std::unexpected(package.error());
+          }
+          if (auto ensured = ensure(*package); !ensured) {
+            return std::unexpected(ensured.error());
+          }
+          build.deps.insert(*package);
+          build.populated.push_back(content);
+        }
+        continue;
+      }
+      if (decision->configure_error) {
+        print_output(*configured);
+      }
+      if (downloads->error) {
+        Error stopped = std::move(*downloads->error);
+        if (!decision->configure_error) {
+          stopped.message = ticked(name) + " is configured without a download mud stopped: " +
+                            downloads->stopped;
+        }
+        stopped.help += "; see " + log.string();
+        return std::unexpected(std::move(stopped));
+      }
+      if (decision->configure_error) {
+        return fail("configuring " + ticked(name) + " failed",
+                    failure_help(log, *configured, job.source.dir, private_source_dir(build),
+                                 build.pin, compiler_) +
+                        asked_by_module(name, configured->out + configured->err) +
+                        needed_first(name));
+      }
+      return fail(ticked(name) + " is configured without content that its FetchContent_Populate "
+                                 "found no source for",
+                  "configures run offline; CMake's warning in " + log.string() +
+                      " says which: pin a source for it with `vendor` in " + ticked(name) +
+                      "'s entry in mud.toml");
+    }
+
+    // Programs of its dependencies that it runs are built for this machine first, and it is
+    // configured again to find those.
+    if (builds_for_host()) {
+      std::vector<const ResolvedPackage*> others;
+      for (const ResolvedPackage* package : closure) {
+        if (!build.host_programs.contains(package->name)) {
+          others.push_back(package);
+        }
+      }
+      if (const auto used = programs_run(tools_, build_dir, others); !used.empty()) {
+        job.seen.resize(job.seen.size() - decision->record.size());
+        remove_scratch(build);
+        lock->release();
+        for (const std::string& dep : used) {
+          auto entry_here = host_entry(dep, name);
+          if (!entry_here) {
+            return std::unexpected(entry_here.error());
+          }
+          build.host_programs[dep] = (*entry_here)->key;
+        }
+        continue;
+      }
+    }
+
+    // The dependency set is final, and what this pass took from the machine is known only now:
+    // built in a pass whose key says so.
+    const std::string configured_for = build.key;
+    if (key_for(job) != configured_for) {
+      job.seen.resize(job.seen.size() - decision->record.size());
+      remove_scratch(build);
+      lock->release();
+      continue;
+    }
+
+    // Step 6 of the discovery loop: nothing more changes the key.
+    if (!job.trimmed.empty() && verbosity() == Verbosity::verbose) {
+      std::string list;
+      for (const auto& [option, value] : job.trimmed) {
+        list += (list.empty() ? "" : ", ") + option + "=" + value;
+      }
+      status("Trimming", build.label + ": " + list);
+    }
+    keep_lookups(name, job.seen, build.deps);
+    if (!job.cut) {
+      std::vector<std::string> host_programs;
+      for (const auto& [dep, key] : build.host_programs) {
+        host_programs.push_back(dep);
+      }
+      record_resolution(job.record_id, deps::Resolution{{build.deps.begin(), build.deps.end()},
+                                                    job.seen,
+                                                    job.trimmed,
+                                                    {build.machine.begin(), build.machine.end()},
+                                                    build.populated,
+                                                    std::move(host_programs)});
+    }
+    build.optional_not_found = job.optional_not_found;
+    build.own_lookups = std::move(decision->own_lookups);
+    auto existing = read_entry(layout_, name, build.key, source_identity(build.pin));
+    if (!existing) {
+      return std::unexpected(existing.error());
+    }
+    if (*existing && !wants_programs_of(name)) {
+      remove_scratch(build);
+      lock->release();
+      return finish(build, std::move(**existing));
+    }
+    // An object file's path is too long for the compiler (260 characters on Windows), and
+    // CMake says so: configured again with names it makes short. Not always, since those say
+    // nothing of the file a build's output is about.
+    if (!job.short_names && (configured->out + configured->err)
+                                .find("cannot be safely placed under this directory") !=
+                            std::string::npos) {
+      remove_scratch(build);
+      lock->release();
+      job.short_names = true;
+      continue;
+    }
+    auto meta = wants_programs_of(name) ? build_programs(build) : build_entry(build);
+    if (!meta && std::exchange(copy_wanted_, false)) {
+      // Configured and built again in a copy of the source.
+      remove_scratch(build);
+      lock->release();
+      build.private_source = true;
+      job.denied = true;
+      continue;
+    }
+    lock->release();
+    if (!meta) {
+      return std::unexpected(meta.error());
+    }
+    if (job.denied) {
+      (void)write_file(writes_marker(build), "");
+    }
+    if (wants_programs_of(name)) {
+      return &no_entry_;
+    }
+    return finish(build, std::move(*meta));
+  }
 }
 
 Result<const ResolvedPackage*> Engine::ensure_on_host(const std::string& name,
