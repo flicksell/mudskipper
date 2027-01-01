@@ -322,6 +322,31 @@ TEST_CASE("pure: a test that is not called as the program it starts") {
   CHECK(pair.differences() == Words{"`viewer-test`: the CMake build defines `ONLY_HERE`, the mud.pure.toml build does not"});
 }
 
+TEST_CASE("pure: a test is no program in the count, however it is run") {
+  Pair pair;
+  mud::BuildTest test;
+  test.name = "reads";
+  test.target = "reads";
+  test.args = {"a.txt"};
+  pair.cmake.targets.push_back(target("reads", Kind::program, {"tests/reads.cpp"}, group("CXX", "17")));
+  pair.cmake.tests = {test};
+  pair.pure.targets.push_back(target("test_reads", Kind::program, {"tests/reads.cpp"}, group("CXX", "17")));
+  pair.pure.targets[2].from = pair.pure.targets[1].from;
+  test.target = "test_reads";
+  pair.pure.tests = {test};
+  auto result = mud::compare_builds(pair.cmake, pair.pure);
+  CHECK(result.differences.empty());
+  CHECK(result.programs == 1);
+  CHECK(result.tests == 1);
+  // The same program as a [[bin]] that a test starts is both, also when it is called like a test.
+  pair.cmake.targets[2].output = pair.pure.targets[2].output = "test_reads";
+  pair.pure.targets[2].name = pair.pure.tests[0].target = "bin_test_reads";
+  result = mud::compare_builds(pair.cmake, pair.pure);
+  CHECK(result.differences.empty());
+  CHECK(result.programs == 2);
+  CHECK(result.tests == 1);
+}
+
 TEST_CASE("pure: generated headers, by name and by what they say") {
   Pair pair;
   pair.cmake.headers["version.h"] = {"version.h", "/* made */\n#define V  \"1.2\"  // note\n"};

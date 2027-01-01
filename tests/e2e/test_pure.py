@@ -338,7 +338,7 @@ class Pure(MudTestCase):
             self.assertIn(part, manifest)
         compared = self.mud("compare", cwd=project)
         self.assertOk(compared)
-        self.assertEqual(compared.out, f"No difference in the dev build on {SYSTEM}: 4 programs, 8 source files, 4 tests\n")
+        self.assertEqual(compared.out, f"No difference in the dev build on {SYSTEM}: 1 program, 8 source files, 4 tests\n")
         self.assertNotIn("Building", compared.err)
         self.assertEqual(len(self.entries("basic-leaf")), 1)
         env = self.env()

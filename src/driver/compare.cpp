@@ -99,6 +99,13 @@ std::map<std::string, std::string> definitions(const BuildDescription& build, co
   return out;
 }
 
+// Whether it is the program of a [[test]], which mud calls test_<name>: a [[bin]] is bin_<name>, whatever
+// its file is called.
+bool is_test_program(const BuildTarget& target) {
+  return !target.from.empty() && target.from.front().file.starts_with(names::project_dir) &&
+         target.name.starts_with("test_");
+}
+
 class Comparing {
 public:
   Comparing(const BuildDescription& cmake, const BuildDescription& pure, const CompareHelp& help)
@@ -114,7 +121,8 @@ public:
         say(ticked(target.output) + ": " + cmake_build + " makes this program, " + pure_build + " does not");
         missing_.insert(target.id);
       }
-      ++out_.programs;
+      // What is a test in mud.pure.toml is counted with the tests.
+      out_.programs += other == nullptr || !is_test_program(*other) ? 1 : 0;
     }
     for (const BuildTarget& target : pure_.targets) {
       if (!target.is_library() && program(cmake_, paired_key(target)) == nullptr) {
@@ -144,7 +152,7 @@ private:
   void pair_tests() {
     for (const BuildTest& test : pure_.tests) {
       const BuildTarget* made = program_of(pure_, test);
-      if (made == nullptr || !made->output.starts_with("test_")) continue;
+      if (made == nullptr || !is_test_program(*made)) continue;
       const auto named = std::ranges::find_if(cmake_.tests, [&](const BuildTest& other) {
         return key_name(other.name) == key_name(test.name) && !other.target.empty();
       });
@@ -152,7 +160,7 @@ private:
       const BuildTarget* meant = program_of(cmake_, *named);
       if (meant == nullptr) continue;
       const bool program_too = std::ranges::any_of(pure_.targets, [&](const BuildTarget& other) {
-        return !other.is_library() && !other.output.starts_with("test_") && program_key(other) == program_key(*meant);
+        return !other.is_library() && !is_test_program(other) && program_key(other) == program_key(*meant);
       });
       if (!program_too) paired_[made] = program_key(*meant);
     }
@@ -533,11 +541,9 @@ private:
 
   void compare_tests() {
     std::set<std::string> counted;
-    std::set<std::string> tests; // the programs that are tests, as `mud init --pure` takes them
     for (const BuildTest& test : cmake_.tests) {
       const bool whole = test.discovered || is_one_case(test);
       const BuildTarget* target = program_of(cmake_, test);
-      if (target != nullptr && (whole || test.args.empty())) tests.insert(target->id);
       if (target != nullptr && missing_.contains(target->id)) continue;
       if (whole && !test.target.empty()) {
         if (!counted.insert("program " + test.target).second) continue;
@@ -573,7 +579,6 @@ private:
       }
     }
     out_.tests = counted.size();
-    out_.programs -= tests.size();
   }
 
   // The folder of the project that a test asks to start in, when it is not the top one.
@@ -664,9 +669,8 @@ int standard_rank(const std::string& standard) {
 }
 
 std::string program_key(const BuildTarget& target) {
-  // mud's own targets are bin_<name>, whose file is <name>, and test_<name>, whose file is that.
-  const bool ours = !target.from.empty() && target.from.front().file.starts_with(names::project_dir);
-  return key_name(ours && target.output.starts_with("test_") ? target.output.substr(5) : target.output);
+  // The file of bin_<name> is <name>, and that of test_<name> is test_<name>.
+  return key_name(is_test_program(target) ? target.name.substr(5) : target.output);
 }
 
 std::string linked_name(const std::string& linked) {
