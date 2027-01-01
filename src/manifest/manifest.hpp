@@ -145,6 +145,9 @@ struct Manifest {
   std::string version;
   int cpp = 20;
   bool cpp_set = false; // whether [package] names `cpp`; else `cpp` is the default above
+  // The C++ standard of the libraries where it is not `cpp`: a build from mud.pure.toml has those of
+  // the build from the CMake files (pure.md). No key says it.
+  std::optional<int> libraries_cpp = {};
   std::optional<int> c;
 
   // [build]

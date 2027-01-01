@@ -1,6 +1,7 @@
 #include "driver/compare.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <utility>
@@ -468,8 +469,9 @@ private:
   }
 
   // What a test runs: the program's key, or the name of another program's file, and its arguments,
-  // in which the programs of the project are named alike.
-  static std::vector<std::string> command(const BuildDescription& build, const BuildTest& test) {
+  // in which the programs of the project are named alike, and its files as they are from `folder`.
+  static std::vector<std::string> command(const BuildDescription& build, const BuildTest& test,
+                                          const std::string& folder) {
     std::vector<std::string> out;
     if (const BuildTarget* target = program_of(build, test)) {
       out.push_back("program " + program_key(*target));
@@ -490,7 +492,7 @@ private:
         if (file.ends_with(".exe")) file.resize(file.size() - 4);
         if (file == target.output) text.replace(at, end - at, "<program " + program_key(target) + ">");
       }
-      out.push_back(std::move(text));
+      out.push_back(seen_from(std::move(text), folder));
     }
     return out;
   }
@@ -513,23 +515,26 @@ private:
       } else {
         counted.insert("test " + test.name);
       }
-      std::vector<std::string> wanted = command(cmake_, test);
-      if (whole) wanted.resize(std::min<std::size_t>(wanted.size(), 1));
+      const auto wanted_from = [&](const std::string& folder) {
+        std::vector<std::string> wanted = command(cmake_, test, folder);
+        if (whole) wanted.resize(std::min<std::size_t>(wanted.size(), 1));
+        return wanted;
+      };
       const BuildTest* other = nullptr;
       const BuildTest* named = nullptr;
       for (const BuildTest& there : pure_.tests) {
         if (key_name(there.name) == key_name(test.name)) named = &there;
-        std::vector<std::string> has = command(pure_, there);
+        std::vector<std::string> has = command(pure_, there, start_folder(there));
         if (is_one_case(there)) has.resize(1);
-        if (has == wanted && (other == nullptr || named == &there)) other = &there;
+        if (has == wanted_from(start_folder(there)) && (other == nullptr || named == &there)) other = &there;
       }
       if (other == nullptr && named == nullptr) {
         say("the test " + ticked(test.name) + " is only in " + cmake_build);
         continue;
       }
       if (other == nullptr) {
-        say("the test " + ticked(test.name) + " runs " + ticked(joined(wanted)) + " in " + cmake_build +
-            ", " + ticked(joined(command(pure_, *named))) + " in " + pure_build);
+        say("the test " + ticked(test.name) + " runs " + ticked(joined(wanted_from(start_folder(*named)))) + " in " + cmake_build +
+            ", " + ticked(joined(command(pure_, *named, start_folder(*named)))) + " in " + pure_build);
         continue;
       }
       const std::string folder = start_folder(test);
@@ -597,6 +602,28 @@ bool is_system_header(std::string_view name) {
       "queue.h", "stab.h", "sysexits.h", "term.h", "io.h", "process.h", "direct.h", "conio.h", "windows.h",
       "winsock2.h", "intrin.h", "tchar.h", "version", "new", "memory", "string", "span", "ranges"};
   return names.contains(name);
+}
+
+std::string seen_from(std::string word, const std::string& folder) {
+  constexpr std::string_view own = "<project>";
+  const std::filesystem::path from(folder.empty() ? "." : folder);
+  for (std::size_t at = word.find(own); at != std::string::npos; at = word.find(own, at)) {
+    const std::size_t end = std::min(word.find_first_of(" \"';:,", at), word.size());
+    std::string path = word.substr(at + own.size(), end - at - own.size());
+    if (!path.empty() && path.front() != '/') { // another folder, whose name begins as the project's
+      at = end;
+      continue;
+    }
+    path.erase(0, 1);
+    std::string seen = std::filesystem::path(path).lexically_relative(from).generic_string();
+    if (path.empty()) { // the project's folder itself: one `..` for each part
+      seen = folder.empty() ? "." : "..";
+      for (const char c : folder) seen += c == '/' ? "/.." : "";
+    }
+    word.replace(at, end - at, seen);
+    at += seen.size();
+  }
+  return word;
 }
 
 int standard_rank(const std::string& standard) {

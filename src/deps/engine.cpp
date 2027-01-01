@@ -5103,7 +5103,8 @@ Result<Graph> built_dependencies(const Manifest& manifest, const DepsRequest& re
   std::map<std::string, std::string> asked_by;
   std::set<std::string> said;
   while (true) {
-    Engine engine(entries, *index, compiler, tools, request, manifest.cpp, manifest.name, minimums,
+    Engine engine(entries, *index, compiler, tools, request,
+                  manifest.libraries_cpp.value_or(manifest.cpp), manifest.name, minimums,
                   asked_by, said);
     engine.keep_apart(manifest.unbuilt);
     auto graph = engine.run();
