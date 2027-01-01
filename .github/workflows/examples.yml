@@ -37,7 +37,7 @@ jobs:
         # As few jobs as will do: the repository's workflows share the machines. The examples with
         # large dependencies are a job of their own, but on macOS, whose machines are fewest. A run
         # for some examples only has one job for each system.
-        system: [macOS]
+        system: [Linux, Windows, macOS]
         part: ${{ fromJSON(inputs.only && '["Chosen"]' || '["Small", "Large", "All"]') }}
         exclude:
           - { system: Linux, part: All }
@@ -97,11 +97,6 @@ jobs:
           # it for an argument encoder, as MoltenVK does by default. A Mac with a graphics card has them.
           MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS: 0
         run: python3 tests/examples/run.py --mud build/mud --out results ${CHOOSE}
-
-      - name: Crash reports
-        if: failure() && runner.os == 'macOS'
-        shell: bash
-        run: sleep 10; for f in ~/Library/Logs/DiagnosticReports/*.ips; do echo "== $f"; python3 -c 'import json,sys;r=json.loads(open(sys.argv[1]).read().split("\n",1)[1]);print(r.get("asi"),r.get("termination"));[print(" ",r["usedImages"][f["imageIndex"]].get("name"),f.get("symbol")) for t in r["threads"] if t.get("triggered") for f in t["frames"][:40]]' "$f"; done
 
       # In PowerShell, whose PATH is the machine's: Git's bash puts its own programs first.
       - name: Build and run the examples (Windows)
