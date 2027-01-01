@@ -400,7 +400,8 @@ private:
           }
           if (role == "libraries" && !(word.starts_with("-") && !word.starts_with("-l") &&
                                        !word.starts_with("-framework "))) {
-            target.linked.push_back({word, from});
+            // As made_here() has the files of the build: with `/`, which CMake does not write on Windows.
+            target.linked.push_back({word.starts_with("-") ? word : fs::path(word).generic_string(), from});
           } else if (!is_idle_flag(word) && !word.starts_with("-l")) {
             target.link_flags.push_back({plain(word), from});
           }
