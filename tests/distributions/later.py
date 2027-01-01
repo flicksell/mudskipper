@@ -266,7 +266,7 @@ class Later(Machine):
 
     def cross(self):
         """The toolchain file of docs/cross-compile.md, for the processor that this one is not."""
-        page = (run.REPO / "docs" / "cross-platform.md").read_text(encoding="utf-8")
+        page = (run.REPO / "docs" / "cross-compile.md").read_text(encoding="utf-8")
         text = page.split("# cmake/arm64.cmake\n", 1)[1].split("```", 1)[0]
         self.step("for arm64", "mud new far && cd far && mud add fmt zlib && mkdir cmake && " + put("cmake/arm64.cmake", text) +
                   put("src/main.cpp", FMT) + "mud build --toolchain cmake/arm64.cmake && od -An -tx1 -j18 -N2 .mud/targets/arm64/build/dev/bin/far",
