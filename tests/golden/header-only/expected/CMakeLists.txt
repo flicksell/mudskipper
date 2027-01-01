@@ -16,6 +16,21 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(vec INTERFACE)
 add_library(vec::vec ALIAS vec)
 target_include_directories(vec
@@ -26,13 +41,13 @@ target_compile_definitions(vec INTERFACE "VEC_DIM=3")
 add_executable(test_dim
   "${MUD_PROJECT_DIR}/tests/dim.cpp"
 )
-target_include_directories(test_dim PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_dim "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_dim PRIVATE vec)
 
 add_executable(test_dot
   "${MUD_PROJECT_DIR}/tests/dot.cpp"
 )
-target_include_directories(test_dot PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_dot "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_dot PRIVATE vec)
 
 enable_testing()

@@ -27,6 +27,7 @@
 #include "deps/downloads.hpp"
 #include "driver/install.hpp"
 #include "driver/modules.hpp"
+#include "driver/own_headers.hpp"
 #include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "deps/unbuilt.hpp"
@@ -141,6 +142,7 @@ Result<Project> load_workspace_project(const BuildOptions& options) {
     std::vector<Target>& tests = project.package.tests;
     executables.insert(executables.end(), member.executables.begin(), member.executables.end());
     tests.insert(tests.end(), member.tests.begin(), member.tests.end());
+    std::ranges::copy(member.script_tests, std::back_inserter(project.package.script_tests));
   }
   std::ranges::sort(project.package.executables, {}, &Target::name);
   std::ranges::sort(project.package.tests, {}, &Target::name);
@@ -787,6 +789,7 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
     std::for_each(one.executables.begin(), one.executables.end(), add_target);
     std::for_each(one.tests.begin(), one.tests.end(), add_target);
     add(one.script ? "script" : "");
+    add(read_from_files(one));
   };
   if (project.workspace) {
     // Every member, whichever are selected: they are configured together.
@@ -1699,8 +1702,20 @@ std::string left_out_configure_help(const std::string& output, const std::vector
 // that mud.toml has in other builds only; for a native package, one of the index too. Else empty.
 std::string missing_dependency_help(const std::string& output, const Project& project,
                                     const fs::path& project_root, ProfileName profile) {
-  if (missing_files(output).empty()) {
+  const std::vector<MissingFile> missing = missing_files(output);
+  if (missing.empty()) {
     return {};
+  }
+  if (!is_wrapped(project.package)) {
+    std::vector<fs::path> folders = {project_root};
+    if (project.workspace) {
+      for (const Member& member : project.workspace->members) {
+        folders.push_back(member_folder(project_root, member.dir));
+      }
+    }
+    if (std::string help = own_header_help(missing, folders); !help.empty()) {
+      return help;
+    }
   }
   const PackageNamer namer;
   std::vector<StoreLibrary> others;
@@ -4646,15 +4661,14 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
   // The tests of a project's own CMake, or that a script adds, are what CTest lists, known only
   // once they are built (wrapped.md, "Commands").
   bool listed_by_ctest = is_wrapped(package) || package.script;
-  const auto names_in = [](const std::vector<Target>& tests) {
+  const auto names_in = [](const Package& one) {
     std::vector<std::string> out;
-    for (const Target& test : tests) {
-      out.push_back(test.name);
-    }
+    std::ranges::transform(one.tests, std::back_inserter(out), &Target::name);
+    std::ranges::transform(one.script_tests, std::back_inserter(out), &ScriptTest::name);
     return out;
   };
   if (project->selected.empty()) {
-    folders.push_back({"", names_in(package.tests)});
+    folders.push_back({"", names_in(package)});
   }
   for (const Package& member : project->members) {
     const std::string& name = member.manifest.name;
@@ -4662,7 +4676,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
       if (std::ranges::find(project->selected, name) == project->selected.end()) {
         continue;
       }
-      folders.push_back({member_part(name), names_in(member.tests)});
+      folders.push_back({member_part(name), names_in(member)});
     }
     listed_by_ctest = listed_by_ctest || member.script;
   }

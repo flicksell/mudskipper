@@ -18,6 +18,21 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(grid INTERFACE)
 add_library(grid::grid ALIAS grid)
 target_include_directories(grid
@@ -28,7 +43,7 @@ target_link_libraries(grid INTERFACE ${MUD_DEP_TARGETS})
 add_executable(test_cells
   "${MUD_PROJECT_DIR}/tests/cells.cpp"
 )
-target_include_directories(test_cells PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_cells "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_cells PRIVATE grid ${MUD_DEP_TARGETS} ${MUD_DEV_DEP_TARGETS})
 
 enable_testing()

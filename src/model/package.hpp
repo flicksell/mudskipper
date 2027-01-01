@@ -9,6 +9,7 @@
 
 #include "manifest/manifest.hpp"
 #include "manifest/workspace.hpp"
+#include "model/templates.hpp"
 #include "util/result.hpp"
 
 namespace mud {
@@ -26,10 +27,25 @@ struct Target {
   std::vector<std::string> sources;
   std::vector<std::string> public_includes;
   std::vector<std::string> private_includes;
+  // src/, and of a test tests/: for `#include "x.h"` only, where the compiler can tell it from <x.h>.
+  std::vector<std::string> quote_includes;
   std::vector<std::string> public_defines;  // of a library
   std::vector<std::string> private_defines; // of an executable or a test, besides [build]'s
   // System libraries besides [build]'s (util/links.hpp): a library's users link them too.
   std::vector<std::string> links;
+
+  // Of a test: the words after its program, and the folder it runs in; empty: the package's.
+  std::vector<std::string> args = {};
+  std::string folder = {};
+  // Whether all of a static library goes into the program, or what the linker sees a use of.
+  bool links_whole = true;
+};
+
+// A test that is a command: `script` in [[test]].
+struct ScriptTest {
+  std::string name;
+  std::vector<std::string> command; // the first with a `/` is a file of the package
+  std::string folder;
 };
 
 struct Package {
@@ -37,6 +53,9 @@ struct Package {
   std::optional<Target> library;
   std::vector<Target> executables; // sorted by name
   std::vector<Target> tests;       // sorted by name
+  std::vector<ScriptTest> script_tests = {}; // sorted by name
+  // Sorted by file. The targets name what is filled in (`src/version.cpp`) as if it were there.
+  std::vector<Template> templates = {};
   std::optional<std::string> script; // the escape-hatch script, when the file exists
 };
 
@@ -45,9 +64,22 @@ bool is_reserved_library_name(std::string_view name);
 
 // Pure: `files` is every file in the project as returned by list_files(project_root).
 // Nothing is read from disk, so this is testable with plain lists. The targets hold the sources of
-// `system`, which must be the one that `manifest` was read for.
+// `system`, which must be the one that `manifest` was read for. `templates`: those of `files`, of
+// which the package gets the ones that it uses.
 Result<Package> resolve_package(const Manifest& manifest, const std::vector<std::string>& files,
-                                std::string_view system = target_system());
+                                std::string_view system = target_system(),
+                                const std::vector<Template>& templates = {});
+
+// The words of a test's command in pieces: text, and the program that `{bin.<name>}` names.
+struct CommandPiece {
+  std::string text;
+  bool is_program = false;
+};
+std::vector<CommandPiece> command_pieces(std::string_view word);
+
+// What of the package comes from the text of its files, not from their names and mud.toml: for the
+// hash that tells whether the build has to be written again.
+std::string read_from_files(const Package& package);
 
 // For macOS and Windows: an error for two sources of one target whose names differ only in case.
 // CMake takes them for one file there and compiles one of them, without a word, also in a folder

@@ -19,6 +19,21 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(odd-paths STATIC
   "${MUD_PROJECT_DIR}/src/\${NOT_A_VAR}.cpp"
   "${MUD_PROJECT_DIR}/src/dollar\$sign.cpp"
@@ -28,8 +43,8 @@ add_library(odd-paths STATIC
 add_library(odd-paths::odd-paths ALIAS odd-paths)
 target_include_directories(odd-paths
   PUBLIC "$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/public headers>" "$<INSTALL_INTERFACE:include>"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(odd-paths "${MUD_PROJECT_DIR}/src")
 target_compile_features(odd-paths PUBLIC cxx_std_20)
 
 set(MUD_LIB odd-paths)

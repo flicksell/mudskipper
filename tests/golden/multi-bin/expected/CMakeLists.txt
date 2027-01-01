@@ -16,34 +16,49 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(tools STATIC
   "${MUD_PROJECT_DIR}/src/common.cpp"
 )
 add_library(tools::tools ALIAS tools)
 target_include_directories(tools
   PUBLIC "${MUD_PROJECT_DIR}/include"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(tools "${MUD_PROJECT_DIR}/src")
 
 add_executable(bin_alpha
   "${MUD_PROJECT_DIR}/src/bin/alpha.cpp"
 )
 set_target_properties(bin_alpha PROPERTIES OUTPUT_NAME "alpha")
-target_include_directories(bin_alpha PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_alpha "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_alpha PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,tools>")
 
 add_executable(bin_beta
   "${MUD_PROJECT_DIR}/src/bin/beta.cpp"
 )
 set_target_properties(bin_beta PROPERTIES OUTPUT_NAME "beta")
-target_include_directories(bin_beta PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_beta "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_beta PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,tools>")
 
 add_executable(bin_tools
   "${MUD_PROJECT_DIR}/src/main.cpp"
 )
 set_target_properties(bin_tools PROPERTIES OUTPUT_NAME "tools")
-target_include_directories(bin_tools PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_tools "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_tools PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,tools>")
 
 set(MUD_LIB tools)

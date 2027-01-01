@@ -16,26 +16,41 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(calc STATIC
   "${MUD_PROJECT_DIR}/src/calc.cpp"
 )
 add_library(calc::calc ALIAS calc)
 target_include_directories(calc
   PUBLIC "${MUD_PROJECT_DIR}/include"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(calc "${MUD_PROJECT_DIR}/src")
 
 add_executable(test_add
   "${MUD_PROJECT_DIR}/tests/add.cpp"
 )
-target_include_directories(test_add PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_add "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_add PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,calc>")
 
 add_executable(test_mul
   "${MUD_PROJECT_DIR}/tests/mul.cpp"
   "${MUD_PROJECT_DIR}/tests/support/expected.cpp"
 )
-target_include_directories(test_mul PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_mul "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_mul PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,calc>")
 
 enable_testing()

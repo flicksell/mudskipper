@@ -676,6 +676,8 @@ std::vector<MissingFile> missing_files(std::string_view output) {
       add(false, *name);
     } else if (auto clang = between(line, "fatal error: '", "' file not found")) {
       add(false, *clang);
+    } else if (auto angled = between(line, "error: '", "' file not found with <angled>")) {
+      add(false, *angled); // Clang, of one that `#include "..."` would find
     } else if (auto gcc = between(line, "fatal error: ", ": No such file or directory")) {
       add(false, *gcc);
     }

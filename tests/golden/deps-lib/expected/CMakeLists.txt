@@ -18,27 +18,42 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
 include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_library(viewer STATIC
   "${MUD_PROJECT_DIR}/src/image.cpp"
 )
 add_library(viewer::viewer ALIAS viewer)
 target_include_directories(viewer
   PUBLIC "${MUD_PROJECT_DIR}/include"
-  PRIVATE "${MUD_PROJECT_DIR}/src"
 )
+_mud_own_headers(viewer "${MUD_PROJECT_DIR}/src")
 target_link_libraries(viewer PUBLIC ${MUD_DEP_TARGETS})
 
 add_executable(bin_viewer
   "${MUD_PROJECT_DIR}/src/main.cpp"
 )
 set_target_properties(bin_viewer PROPERTIES OUTPUT_NAME "viewer")
-target_include_directories(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_viewer "${MUD_PROJECT_DIR}/src")
 target_link_libraries(bin_viewer PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,viewer>" ${MUD_DEP_TARGETS})
 
 add_executable(test_image
   "${MUD_PROJECT_DIR}/tests/image.cpp"
 )
-target_include_directories(test_image PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_image "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 target_link_libraries(test_image PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,viewer>" ${MUD_DEP_TARGETS} ${MUD_DEV_DEP_TARGETS})
 
 enable_testing()

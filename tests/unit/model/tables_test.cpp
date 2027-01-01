@@ -112,7 +112,7 @@ TEST_CASE("model: every glob matches a source file, and is of a form there is") 
   // The forms there are is said each time.
   for (const auto& [globs, wrong, hint] : std::vector<std::array<std::string, 3>>{
            {"'src/a.cpp', 'src/bb.cpp'", "src/bb.cpp", ""},
-           {"'src/*.cpp', '!src/b.cpp'", "!src/b.cpp", ""},
+           {"'src/*.cpp', '!src/bb.cpp'", "!src/bb.cpp", ""},
            {"'src/{a,b}.cpp'", "src/{a,b}.cpp", ""},
            {"'src/[ab].cpp'", "src/[ab].cpp", ""},
            {"'src'", "src", "`src` is a folder: write `src/**`"},
@@ -123,7 +123,7 @@ TEST_CASE("model: every glob matches a source file, and is of a form there is") 
     CHECK(error(globs).message ==
           "`sources` of library `game` matches no source file: `" + wrong + "`");
     CHECK(error(globs).help.starts_with(hint.empty() ? "a pattern is a path" : hint));
-    CHECK(error(globs).help.find("there is no `!`, `{}` or `[]`") != std::string::npos);
+    CHECK(error(globs).help.find("there is no `{}` or `[]`") != std::string::npos);
   }
   // `**` is a part of its own: beside other characters it would silently be a `*`.
   CHECK(error("'src/**.cpp'").message ==
@@ -165,7 +165,7 @@ TEST_CASE("model: [lib].sources replaces the default source set") {
   p = resolve_ok(manifest("[lib]\nsources = []\n"), files);
   CHECK(p.library->sources.empty());
   CHECK(p.library->lib_type == mud::LibType::header_only);
-  CHECK(p.library->private_includes.empty());
+  CHECK(p.library->quote_includes.empty());
 }
 
 TEST_CASE("model: [lib].include replaces the default include directory") {
@@ -173,7 +173,7 @@ TEST_CASE("model: [lib].include replaces the default include directory") {
   mud::Package p =
       resolve_ok(manifest("[lib]\ninclude = [\"z_api\", \"include\", \"api\", \"api\"]\n"), files);
   CHECK(p.library->public_includes == Strings{"api", "include", "z_api"});
-  CHECK(p.library->private_includes == Strings{"src"});
+  CHECK(p.library->quote_includes == Strings{"src"});
   // Only the include directories changed: the sources are still the default.
   CHECK(p.library->sources == Strings{"src/world.cpp"});
 
@@ -191,7 +191,7 @@ TEST_CASE("model: [lib] makes the library exist") {
   CHECK(p.library->lib_type == mud::LibType::header_only);
   CHECK(p.library->sources.empty());
   CHECK(p.library->public_includes.empty());
-  CHECK(p.library->private_includes.empty());
+  CHECK(p.library->quote_includes.empty());
 
   // Even alone, so the package has something to build.
   CHECK(resolve_ok(manifest("[lib]\n"), {}).library.has_value());
@@ -267,7 +267,7 @@ sources = ["tools/support/*.cpp"]
   CHECK(p.executables[0].cmake_name == "bin_tool");
   CHECK(p.executables[0].sources ==
         Strings{"tools/support/a.cpp", "tools/support/b.cpp", "tools/tool.cpp"});
-  CHECK(p.executables[0].private_includes == Strings{"src"});
+  CHECK(p.executables[0].quote_includes == Strings{"src"});
 
   // Tests and the library are still found by convention. The files in an executable's
   // conventional place stay out of the library even though they are no longer executables.
@@ -292,7 +292,7 @@ sources = ["checks/support/**"]
   CHECK(p.tests[0].cmake_name == "test_parse");
   CHECK(p.tests[0].sources ==
         Strings{"checks/parse.cpp", "checks/support/a.cpp", "checks/support/deep/b.cc"});
-  CHECK(p.tests[0].private_includes == Strings{"src", "tests"});
+  CHECK(p.tests[0].quote_includes == Strings{"src", "tests"});
 
   CHECK(names(p.executables) == Strings{"game"});
   CHECK(p.library->sources == Strings{"src/world.cpp"});

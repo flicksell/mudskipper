@@ -2,11 +2,14 @@
 #include "model/package.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <set>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
+#include "model/included_sources.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
 
@@ -19,7 +22,8 @@ namespace {
 std::set<std::string> target_folders(const Manifest& manifest) {
   std::set<std::string> folders;
   const auto add = [&](const std::string& path) {
-    const std::string first = path.substr(0, path.find('/'));
+    const std::size_t start = path.starts_with('!') ? 1 : 0;
+    const std::string first = path.substr(start, path.find('/') - start);
     if (first != "." && first.find_first_of("*?") == std::string::npos) folders.insert(first);
   };
   if (!manifest.root || manifest.conventions) folders = {"include", "src", "tests"};
@@ -30,15 +34,82 @@ std::set<std::string> target_folders(const Manifest& manifest) {
     add_system_sources(manifest.lib->system_sources);
     std::ranges::for_each(manifest.lib->sources.value_or(std::vector<std::string>{}), add);
     std::ranges::for_each(manifest.lib->include.value_or(std::vector<std::string>{}), add);
+    std::ranges::for_each(manifest.lib->private_include, add);
   }
   for (const std::vector<ExeSpec>* specs : {&manifest.bins, &manifest.tests}) {
     for (const ExeSpec& spec : *specs) {
       add(spec.main);
       std::ranges::for_each(spec.sources, add);
+      std::ranges::for_each(spec.include, add);
       add_system_sources(spec.system_sources);
     }
   }
   return folders;
+}
+
+// The files that mud fills in, without those that build.cmake names: these are its own.
+std::vector<Template> templates_in(const std::filesystem::path& folder, const Manifest& manifest,
+                                   const std::vector<std::string>& files) {
+  std::vector<Template> out;
+  if (manifest.root) return out; // the project's CMake files fill them in
+  std::optional<std::string> script;
+  for (const std::string& file : files) {
+    if (!is_template_name(file)) continue;
+    Template one{file};
+    // One that is there already is the project's.
+    if (std::ranges::find(files, one.output()) != files.end()) continue;
+    one = read_template(file, read_file(folder / file).value_or(""), manifest);
+    if (!is_template(one)) continue;
+    if (!script) {
+      script = read_file(folder / manifest.script.value_or(std::string(names::default_script)))
+                   .value_or("");
+    }
+    if (script->find(std::filesystem::path(file).filename().string()) == std::string::npos) {
+      out.push_back(std::move(one));
+    }
+  }
+  return out;
+}
+
+Result<void> check_folders(const Package& package, const std::filesystem::path& folder) {
+  const auto check = [&](const std::string& key, const std::string& owner, const std::string& table,
+                         const std::vector<std::string>& named) -> Result<void> {
+    for (const std::string& one : named) {
+      std::error_code error;
+      if (one.empty() || std::filesystem::is_directory(folder / one, error)) continue;
+      return fail("`" + key + "` of " + owner + " names a folder that does not exist: `" + one + "`",
+                  "check the " + table + " table in " + std::string(names::manifest), exit_usage);
+    }
+    return {};
+  };
+  if (package.library) {
+    const std::string owner = "library `" + package.manifest.name + "`";
+    if (auto found = check("include", owner, "[lib]", package.library->public_includes); !found) {
+      return found;
+    }
+    if (auto found = check("private-include", owner, "[lib]", package.library->private_includes);
+        !found) {
+      return found;
+    }
+  }
+  for (const Target& program : package.executables) {
+    if (auto found = check("include", "executable `" + program.name + "`", "[[bin]]",
+                           program.private_includes);
+        !found) {
+      return found;
+    }
+  }
+  for (const Target& test : package.tests) {
+    const std::string owner = "test `" + test.name + "`";
+    if (auto found = check("include", owner, "[[test]]", test.private_includes); !found) return found;
+    if (auto found = check("folder", owner, "[[test]]", {test.folder}); !found) return found;
+  }
+  for (const ScriptTest& test : package.script_tests) {
+    if (auto found = check("folder", "test `" + test.name + "`", "[[test]]", {test.folder}); !found) {
+      return found;
+    }
+  }
+  return {};
 }
 
 // The package in `folder`, of the files there less those in `others`, folders below it.
@@ -49,18 +120,20 @@ Result<Package> package_in(const std::filesystem::path& folder, const Manifest& 
     return std::ranges::any_of(
         others, [&](const std::string& other) { return file.starts_with(other + "/"); });
   });
-  auto package = resolve_package(manifest, files);
+  auto package = resolve_package(manifest, files, target_system(), templates_in(folder, manifest, files));
   if (!package) return package;
 #ifndef __linux__
   if (auto apart = check_source_case(*package); !apart) return std::unexpected(apart.error());
 #endif
-  if (!package->library) return package;
-  for (const std::string& include : package->library->public_includes) {
-    std::error_code error;
-    if (std::filesystem::is_directory(folder / include, error)) continue;
-    return fail("`include` of library `" + manifest.name + "` names a folder that does not exist: `" +
-                    include + "`",
-                "check the [lib] table in " + std::string(names::manifest), exit_usage);
+  if (auto checked = check_folders(*package, folder); !checked) {
+    return std::unexpected(checked.error());
+  }
+  if (package->library && package->library->lib_type == LibType::static_lib) {
+    for (Target& test : package->tests) {
+      test.links_whole = !includes_source_of(*package->library, test, files, [&](const std::string& file) {
+        return read_file(folder / file).value_or("");
+      });
+    }
   }
   return package;
 }

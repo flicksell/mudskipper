@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "gen/fill.hpp"
 #include "gen/install.hpp"
 #include "model/source_kind.hpp"
 #include "util/cmake_text.hpp"
@@ -40,11 +41,40 @@ std::string joined(const std::vector<std::string>& items, std::string (*format)(
   return out;
 }
 
-void add_sources(std::string& out, const Target& target) {
+void add_sources(std::string& out, const Package& package, const Target& target) {
   for (const auto& source : target.sources) {
-    out += "  " + project_path(source) + '\n';
+    out += "  " + package_file(package, source) + '\n';
   }
   out += ")\n";
+}
+
+// What gives a target the folders that it has without being told. Visual C++ has no flag for a folder
+// of `#include "x.h"` alone, and clang-cl is kept like it.
+const std::string own_headers_function =
+    "# Folders that #include \"x.h\" looks in, and <x.h>, a library's or the system's, does not.\n"
+    "function(_mud_own_headers target)\n"
+    "  foreach(folder IN LISTS ARGN)\n"
+    "    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL \"MSVC\" OR\n"
+    "       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL \"MSVC\")\n"
+    "      target_include_directories(${target} PRIVATE \"${folder}\")\n"
+    "    else()\n"
+    "      string(REPLACE \">\" \"$<ANGLE-R>\" folder \"${folder}\")\n"
+    "      set(compiled \"$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>\")\n"
+    "      target_compile_options(${target} PRIVATE \"$<${compiled}:-iquote${folder}>\")\n"
+    "      target_include_directories(${target} PRIVATE \"$<$<NOT:${compiled}>:${folder}>\")\n"
+    "    endif()\n"
+    "  endforeach()\n"
+    "endfunction()\n";
+
+// src/, of a test tests/ too, and where a file that mud fills in would be beside the sources.
+std::string own_headers_text(const Package& package, const Target& target) {
+  std::vector<std::string> made = filled_folders(package, target.quote_includes);
+  for (const std::string& folder : filled_beside(package, target)) {
+    if (std::ranges::find(made, folder) == made.end()) made.push_back(folder);
+  }
+  if (target.quote_includes.empty() && made.empty()) return {};
+  return "_mud_own_headers(" + target.cmake_name + joined(target.quote_includes, project_path) +
+         joined(made, filled_path) + ")\n";
 }
 
 struct WarningFlags {
@@ -275,6 +305,11 @@ std::string installable_path(std::string_view relative) {
   return "\"$<BUILD_INTERFACE:${MUD_PROJECT_DIR}/" + cmake_escaped_in_expression(relative) + ">\"";
 }
 
+std::string installable_filled_path(std::string_view relative) {
+  return "\"$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/filled/" +
+         cmake_escaped_in_expression(relative) + ">\"";
+}
+
 // The debug runtime of Visual C++ tells of a failed assert() and of an exception that nothing catches in
 // a window that waits for an answer, which a run of tests or a build server never gives. A source of
 // mud's own in each program and test has it write to the standard error output instead, and end the
@@ -310,6 +345,34 @@ std::string no_window_text(std::string_view extension) {
          "endif()\n";
 }
 
+// A word of a test's command.
+std::string command_word(std::string_view word) {
+  std::string out = "\"";
+  for (const CommandPiece& piece : command_pieces(word)) {
+    out += piece.is_program ? "$<TARGET_FILE:bin_" + piece.text + ">" : cmake_escaped(piece.text);
+  }
+  return out + '"';
+}
+
+// The program of a test that is a command: one of the project's, by its target, so that CMake puts
+// the emulator of a build for another system before it; a file of the project; or one on the PATH.
+std::string script_program(const std::string& word) {
+  const std::vector<CommandPiece> pieces = command_pieces(word);
+  if (pieces.size() == 1 && pieces.front().is_program) return "bin_" + pieces.front().text;
+  const bool is_file = word.find('/') != std::string::npos && !pieces.front().is_program;
+  return is_file ? project_path(word) : command_word(word);
+}
+
+std::string test_text(const std::string& name, const std::string& program,
+                      const std::vector<std::string>& args, const std::string& folder) {
+  std::string out = "add_test(NAME " + name + " COMMAND " + program;
+  for (const std::string& word : args) {
+    out += ' ' + command_word(word);
+  }
+  return out + " WORKING_DIRECTORY \"${MUD_PROJECT_DIR}" +
+         (folder.empty() ? "" : "/" + cmake_escaped(folder)) + "\")\n";
+}
+
 // How the package is built: on its own, as an installed dependency, or as a member of a workspace.
 enum class Form { project, installable, member };
 
@@ -323,6 +386,16 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   const bool header_only = shape.header_only;
   const bool has_deps = shape.has_deps;
 
+  // Where the files are that the build itself runs.
+  const std::string gen_dir = installable              ? ""
+                              : form == Form::member ? "${CMAKE_SOURCE_DIR}"
+                                                     : "${CMAKE_CURRENT_LIST_DIR}";
+  out += fill_text(package, gen_dir);
+  if (std::ranges::any_of(shape.targets,
+                          [](const Target* target) { return !target->quote_includes.empty(); })) {
+    out += '\n' + own_headers_function;
+  }
+
   // How the package's own executables and tests link the library.
   std::string link;
   if (library) {
@@ -333,7 +406,7 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
     } else {
       const char* type = library->lib_type == LibType::shared_lib ? " SHARED\n" : " STATIC\n";
       out += "add_library(" + lib + type;
-      add_sources(out, *library);
+      add_sources(out, package, *library);
     }
     out += "add_library(" + library->name + "::" + library->name + " ALIAS " + lib + ")\n";
 
@@ -344,13 +417,17 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
       if (!library->public_includes.empty()) {
         out += std::string(header_only ? "  INTERFACE" : "  PUBLIC") +
                joined(library->public_includes, installable ? installable_path : project_path) +
+               joined(filled_folders(package, library->public_includes),
+                      installable ? installable_filled_path : filled_path) +
                (installable ? " \"$<INSTALL_INTERFACE:include>\"" : "") + '\n';
       }
       if (has_private) {
-        out += "  PRIVATE" + joined(library->private_includes, project_path) + '\n';
+        out += "  PRIVATE" + joined(library->private_includes, project_path) +
+               joined(filled_folders(package, library->private_includes), filled_path) + '\n';
       }
       out += ")\n";
     }
+    if (!header_only) out += own_headers_text(package, *library);
     out += cmake_definitions(lib, header_only ? "INTERFACE" : "PUBLIC", library->public_defines);
     if (has_deps) {
       out += "target_link_libraries(" + lib + (header_only ? " INTERFACE" : " PUBLIC") +
@@ -387,17 +464,19 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   auto add_executable = [&](const Target& target, bool is_bin) {
     out += '\n';
     out += "add_executable(" + target.cmake_name + '\n';
-    add_sources(out, target);
+    add_sources(out, package, target);
     if (is_bin) {
       out += "set_target_properties(" + target.cmake_name + " PROPERTIES OUTPUT_NAME " +
              cmake_quoted(target.name) + ")\n";
     }
     if (!target.private_includes.empty()) {
       out += "target_include_directories(" + target.cmake_name + " PRIVATE" +
-             joined(target.private_includes, project_path) + ")\n";
+             joined(target.private_includes, project_path) +
+             joined(filled_folders(package, target.private_includes), filled_path) + ")\n";
     }
+    out += own_headers_text(package, target);
     out += cmake_definitions(target.cmake_name, "PRIVATE", target.private_defines);
-    std::string linked = link.empty() ? "" : " " + link;
+    std::string linked = link.empty() ? "" : " " + (target.links_whole ? link : library->cmake_name);
     linked += is_bin ? bin_deps : test_deps;
     linked += link_items(target.links, shape.has_cxx, shape.has_c);
     if (!linked.empty()) {
@@ -412,11 +491,15 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   }
 
   // A script may add tests of its own, which CMake drops without a word when testing is off.
-  if (!package.tests.empty() || (package.script && form != Form::installable)) {
+  if (!package.tests.empty() || !package.script_tests.empty() ||
+      (package.script && form != Form::installable)) {
     out += "\nenable_testing()\n";
     for (const auto& test : package.tests) {
-      out += "add_test(NAME " + test.name + " COMMAND " + test.cmake_name +
-             " WORKING_DIRECTORY \"${MUD_PROJECT_DIR}\")\n";
+      out += test_text(test.name, test.cmake_name, test.args, test.folder);
+    }
+    for (const ScriptTest& test : package.script_tests) {
+      out += test_text(test.name, script_program(test.command.front()),
+                       {test.command.begin() + 1, test.command.end()}, test.folder);
     }
   }
 
@@ -436,6 +519,7 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
   out += "set(MUD_BINS " + names_of(package.executables) + ")\n";
   out += "set(MUD_TESTS " + names_of(package.tests) + ")\n";
   out += "set(MUD_TARGETS " + (all.empty() ? std::string("\"\"") : all) + ")\n";
+  out += fill_order_text(package, gen_dir);
   if (!package.executables.empty() || !package.tests.empty()) {
     out += no_window_text(shape.needs_cxx(package.script.has_value()) ? "cpp" : "c");
   }
@@ -711,6 +795,12 @@ void add_sources_file(Generated& generated) {
       header_line() + std::string(embedded_file("src/gen/mud-sources.cmake").value_or(""));
 }
 
+void add_commit_file(Generated& generated, const Package& package) {
+  if (!has_commit(package)) return;
+  generated.files[std::string(commit_file)] =
+      header_line() + std::string(embedded_file("src/gen/mud-commit.cmake").value_or(""));
+}
+
 // CMake names the object of a source outside its folder, as every source here is, by the source's
 // whole path. A long link command goes into a file, which CMake writes in UTF-8 and the linker of
 // Visual C++ reads in the code page of the machine: it finds no object below a folder with letters
@@ -795,6 +885,9 @@ std::string native_text(const Package& package, const Shape& shape, bool install
       out += "file(REAL_PATH \"${MUD_PROJECT_DIR}/" + cmake_escaped(folder) + "\" _mud_include)\n";
       out += "string(REGEX REPLACE [==[([\\\"$])]==] [==[\\\\\\1]==] _mud_include \"${_mud_include}\")\n";
       out += "install(DIRECTORY \"${_mud_include}/\" DESTINATION include PATTERN \".*\" EXCLUDE)\n";
+    }
+    for (const std::string& folder : filled_folders(package, shape.library->public_includes)) {
+      out += "install(DIRECTORY " + filled_path(folder + "/") + " DESTINATION include)\n";
     }
     out += "install(EXPORT " + manifest.name + "-targets NAMESPACE " + manifest.name +
            ":: DESTINATION " + config_dir + ")\n";
@@ -1162,6 +1255,7 @@ Generated generate(const Package& package, const DependencyLinks& links,
   if (package.script && !(is_wrapped(package) && shape.targets.empty())) {
     add_sources_file(generated);
   }
+  add_commit_file(generated, package);
   if (is_wrapped(package)) {
     generated.files[std::string(wrapped_file)] = wrapped_text(package, shape, work_dir);
     return generated;
@@ -1199,8 +1293,10 @@ Generated generate_workspace(const std::vector<GeneratedMember>& members,
     c = c || shape.needs_c(script);
     more.add(shape.more);
     std::ranges::copy(links_of(shape, member.package.manifest), std::back_inserter(system_links));
-    tests = tests || !member.package.tests.empty() || member.package.script;
+    tests = tests || !member.package.tests.empty() || !member.package.script_tests.empty() ||
+            member.package.script;
     if (script) add_sources_file(generated);
+    add_commit_file(generated, member.package);
     const std::string& name = member.package.manifest.name;
     folders += "set(MUD_MEMBER_DIR_" + name + " \"${MUD_WORKSPACE_DIR}" +
                (member.dir == "." ? "" : "/" + cmake_escaped(member.dir)) + "\")\n";
@@ -1235,6 +1331,7 @@ Generated generate_installable(const Package& package, const DependencyLinks& li
   Package library = package;
   library.executables.clear();
   library.tests.clear();
+  library.script_tests.clear();
   library.manifest.dev_dependencies.clear();
   if (library.library && library.library->lib_type == LibType::shared_lib) {
     library.library->lib_type = LibType::static_lib;

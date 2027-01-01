@@ -16,16 +16,31 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+# Folders that #include "x.h" looks in, and <x.h>, a library's or the system's, does not.
+function(_mud_own_headers target)
+  foreach(folder IN LISTS ARGN)
+    if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" OR
+       CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      target_include_directories(${target} PRIVATE "${folder}")
+    else()
+      string(REPLACE ">" "$<ANGLE-R>" folder "${folder}")
+      set(compiled "$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>")
+      target_compile_options(${target} PRIVATE "$<${compiled}:-iquote${folder}>")
+      target_include_directories(${target} PRIVATE "$<$<NOT:${compiled}>:${folder}>")
+    endif()
+  endforeach()
+endfunction()
+
 add_executable(bin_beta
   "${MUD_PROJECT_DIR}/src/main.cpp"
 )
 set_target_properties(bin_beta PROPERTIES OUTPUT_NAME "beta")
-target_include_directories(bin_beta PRIVATE "${MUD_PROJECT_DIR}/src")
+_mud_own_headers(bin_beta "${MUD_PROJECT_DIR}/src")
 
 add_executable(test_version
   "${MUD_PROJECT_DIR}/tests/version.cpp"
 )
-target_include_directories(test_version PRIVATE "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
+_mud_own_headers(test_version "${MUD_PROJECT_DIR}/src" "${MUD_PROJECT_DIR}/tests")
 
 enable_testing()
 add_test(NAME version COMMAND test_version WORKING_DIRECTORY "${MUD_PROJECT_DIR}")
