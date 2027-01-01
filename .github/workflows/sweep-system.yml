@@ -22,6 +22,11 @@ on:
         required: false
         default: false
         type: boolean
+      moves:
+        description: "Move every library of each project instead: tests/sweep/moved.py --every"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -29,7 +34,7 @@ permissions:
 jobs:
   mud:
     name: Build mud
-    runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || inputs.system == 'macos' && 'macos-15' || 'windows-latest' }}
+    runs-on: ${{ inputs.system == 'linux' && 'ubuntu-24.04' || inputs.system == 'macos' && fromJSON(inputs.matrix).include[0].os || 'windows-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -53,6 +58,8 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
+      # The moves take hours: they leave machines to others.
+      max-parallel: ${{ inputs.moves && (inputs.system == 'macos' && 4 || 7) || 256 }}
       matrix: ${{ fromJSON(inputs.matrix) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -98,6 +105,7 @@ jobs:
           SYSTEM: ${{ matrix.system }}
           FILE: ${{ inputs.file }}
           MODE: ${{ inputs.isolated && '--isolated' || '' }}
+          SCRIPT: ${{ inputs.moves && 'moved.py --every 150 --cap 90' || 'run.py' }}
           # The index built into the mud being swept, so that a branch is swept with its own
           # index entries (on main the same as the one mud would fetch).
           MUD_INDEX: builtin
@@ -108,7 +116,7 @@ jobs:
             # The compiler, git and Python; what the platform provides (the system allowlist of
             # docs/contracts/interception.md) and the tools a developer has. What one project
             # needs is its `setup`. CMake and Ninja are for plain CMake's build: mud has its own.
-            docker run --rm -i -e PROJECTS -e SYSTEM -e FILE -e MODE -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
+            docker run --rm -i -e PROJECTS -e SYSTEM -e FILE -e SCRIPT -e MODE -e MUD_INDEX -e DEBIAN_FRONTEND=noninteractive \
               -v "${PWD}:/w" -w /w ubuntu:24.04 bash -s <<'SH'
           set -euo pipefail
           apt-get update -q
@@ -123,7 +131,7 @@ jobs:
           mkdir -p /s/h /s/w
           export MUD_HOME=/s/h
           mud-bin/mud --version
-          python3 -u tests/sweep/run.py --file "${FILE}" --mud mud-bin/mud --system "${SYSTEM}" \
+          python3 -u tests/sweep/${SCRIPT} --file "${FILE}" --mud mud-bin/mud --system "${SYSTEM}" \
             --work /s/w --out sweep-out ${MODE} ${PROJECTS//,/ }
           df -h /
           chmod -R a+rwX sweep-out
@@ -139,14 +147,14 @@ jobs:
             mkdir -p "${root}/h" "${root}/w"
             export MUD_HOME="${root}/h"
             "${mud}" --version
-            "${python}" -u tests/sweep/run.py --file "${FILE}" --mud "${mud}" --system "${SYSTEM}" \
+            "${python}" -u tests/sweep/${SCRIPT} --file "${FILE}" --mud "${mud}" --system "${SYSTEM}" \
               --work "${root}/w" --out sweep-out ${MODE} ${PROJECTS//,/ }
             df -h . || true
             # mud makes the store's sources read-only.
             chmod -R u+w "${root}" 2>/dev/null || true
             rm -rf "${root}" || true
           fi
-          cat sweep-out/summary/results.md >> "${GITHUB_STEP_SUMMARY}"
+          cat sweep-out/summary/results.md >> "${GITHUB_STEP_SUMMARY}" || true
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}

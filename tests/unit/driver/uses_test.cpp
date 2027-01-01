@@ -234,6 +234,18 @@ TEST_CASE("uses: a machine's package made for the machine's copy of a dependency
   CHECK(mud::mixed_copies_help("CMake Error: something else", namer).empty());
 }
 
+TEST_CASE("uses: a target that a moved library does not have") {
+  const mud::PackageNamer namer;
+  REQUIRE(namer.index);
+  const std::string output = "CMake Error at src/CMakeLists.txt:108 (target_link_libraries):\n"
+                             "  Target \"turncommon\" links to:\n\n    libevent::openssl\n\n"
+                             "  but the target was not found.  Possible reasons include:\n";
+  CHECK(mud::missing_target_help(output, namer, {"libevent"}) ==
+        "the project links `libevent::openssl`, which mud's `libevent` does not have");
+  CHECK(mud::missing_target_help(output, namer, {"zlib"}).empty());
+  CHECK(mud::missing_target_help("CMake Error: something else", namer, {"libevent"}).empty());
+}
+
 TEST_CASE("uses: what the build links decides when no lookup tells") {
   World world;
   const std::string ours = (world.entry / "lib" / "libtern.a").generic_string();
