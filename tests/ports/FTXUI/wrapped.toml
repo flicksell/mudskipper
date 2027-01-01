@@ -7,5 +7,5 @@ root = "CMakeLists.txt"
 options = { FTXUI_BUILD_TESTS = true }
 
 [dependencies]
-benchmark = "1"
+benchmark = { version = "1", targets = ["benchmark::benchmark_main"] }
 googletest = "1"

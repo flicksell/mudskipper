@@ -26,7 +26,7 @@ sources = [
 ]
 
 [dependencies]
-benchmark = "1"
+benchmark = { version = "1", targets = ["benchmark::benchmark_main"] }
 
 [dev-dependencies]
 googletest = "1"

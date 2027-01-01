@@ -17,6 +17,7 @@ main = "src/main.c"
 name = "api_test"
 main = "api_test/main.c"
 sources = ["api_test/cplusplus.cpp", "api_test/harness.c"]
+include = ["api_test"]
 
 [[test]]
 name = "html_normalization"

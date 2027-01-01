@@ -1,5 +1,7 @@
 target_compile_definitions(cppcheck PUBLIC $<$<AND:$<CONFIG:Debug>,$<PLATFORM_ID:Linux>>:_GLIBCXX_DEBUG>
   $<$<AND:$<CONFIG:Debug>,$<PLATFORM_ID:Windows>>:DEBUG>)
+file(GLOB others "${MUD_PROJECT_DIR}/cli/*.cpp" "${MUD_PROJECT_DIR}/frontend/*.cpp" "${MUD_PROJECT_DIR}/externals/*/*.cpp")
+set_source_files_properties(${others} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_precompile_headers(cppcheck PRIVATE "${MUD_PROJECT_DIR}/lib/precompiled.h")
 target_precompile_headers(test_testrunner PRIVATE "${MUD_PROJECT_DIR}/test/precompiled.h")
 if(MSVC)
@@ -25,6 +27,7 @@ endif()
 
 # The libraries of cfg/, each against a file that uses it
 file(GLOB files "${MUD_PROJECT_DIR}/test/cfg/*.c" "${MUD_PROJECT_DIR}/test/cfg/*.cpp")
+list(FILTER files EXCLUDE REGEX microsoft_gsl)
 foreach(file IN LISTS files)
   cmake_path(GET file STEM library)
   cmake_path(GET file FILENAME name)

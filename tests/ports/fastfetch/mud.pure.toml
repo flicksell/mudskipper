@@ -1,0 +1,144 @@
+[package]
+name = "fastfetch"
+version = "2.74.0"
+c = 23
+
+[build]
+defines = ["FF_HAVE_SQLITE3=1", "FF_HAVE_ZLIB=1"]
+
+[build.macos]
+flags = ["-fobjc-arc"]
+
+[lib]
+sources = [
+  "src/**/*.c",
+  "!src/**/*_android.c",
+  "!src/**/*_gnu.c",
+  "!src/**/*_haiku.c",
+  "!src/**/*_ios.c",
+  "!src/**/*_nosupport.c",
+  "!src/**/*_ohos.c",
+  "!src/**/*_sunos.c",
+  "!src/**/*_windows.c",
+  "!src/**/*bsd.c",
+  "!src/common/android/*.c",
+  "!src/common/windows/*.c",
+  "!src/common/impl/tracer.c",
+  "!src/detection/cpucache/cpucache_shared.c",
+  "!src/detection/gpu/gpu_amd.c",
+  "!src/detection/gpu/gpu_bsddrm.c",
+  "!src/detection/gpu/gpu_intel.c",
+  "!src/logo/image/aid.c",
+]
+include = ["src"]
+private-include = ["src/3rdparty/sixel"]
+defines = [
+  "_GNU_SOURCE",
+  "_XOPEN_SOURCE",
+  "_FILE_OFFSET_BITS=64",
+  "__STDC_WANT_LIB_EXT1__",
+  "FF_ENABLE_WCWIDTH=1",
+  "FF_HAVE_GLOB=1",
+  "FF_HAVE_IMAGE_LOGO=1",
+  "FF_HAVE_LIBZFS=1",
+  "FF_HAVE_THREADS=1",
+  "FF_HAVE_UTMPX=1",
+  "FF_HAVE_WORDEXP=1",
+  "FF_PACKAGES_DISABLE_LIST=FF_PACKAGES_FLAG_WINGET_BIT",
+]
+links = ["Threads"]
+
+[lib.linux]
+sources = [
+  "src/**/*_linux.c",
+  "src/common/impl/dbus.c",
+  "src/common/linux/*.c",
+  "src/detection/displayserver/linux/**/*.c",
+  "src/detection/gpu/gpu_drm.c",
+  "src/detection/gpu/gpu_mthreads.c",
+  "src/detection/gpu/gpu_nvidia.c",
+  "src/detection/gpu/gpu_pci.c",
+  "src/detection/gpu/gpu_windows.c",
+  "src/detection/gtk_qt/*.c",
+]
+defines = [
+  "_ATFILE_SOURCE",
+  "_TIME_BITS=64",
+  "FF_HAVE_DBUS=1",
+  "FF_HAVE_DRM_AMDGPU_PCIE_GEN=1",
+  "FF_HAVE_EGL=1",
+  "FF_HAVE_GLX=1",
+  "FF_HAVE_LINUX_VIDEODEV2=1",
+  "FF_HAVE_MALLOC_USABLE_SIZE=1",
+  "FF_HAVE_PIPE2",
+  "FF_HAVE_WAYLAND=1",
+  "FF_HAVE_XRANDR=1",
+]
+links = ["m", "dl"]
+
+[lib.macos]
+sources = [
+  "src/**/*_apple.c",
+  "src/**/*.m",
+  "src/3rdparty/sixel/*.c",
+  "src/common/apple/*.c",
+  "src/common/impl/memrchr.c",
+  "src/common/impl/netif_bsd.c",
+  "src/common/impl/networking_linux.c",
+  "src/common/impl/processing_linux.c",
+  "src/common/impl/sysctl.c",
+  "src/detection/btrfs/btrfs_nosupport.c",
+  "src/detection/de/de_nosupport.c",
+  "src/detection/disk/disk_bsd.c",
+  "src/detection/icons/icons_nosupport.c",
+  "src/detection/initsystem/initsystem_linux.c",
+  "src/detection/loadavg/loadavg_bsd.c",
+  "src/detection/locale/locale_linux.c",
+  "src/detection/localip/localip_linux.c",
+  "src/detection/terminalshell/terminalshell_linux.c",
+  "src/detection/terminalsize/terminalsize_linux.c",
+  "src/detection/uptime/uptime_bsd.c",
+  "src/detection/users/users_linux.c",
+  "src/logo/image/imageio.c",
+]
+defines = ["_DARWIN_C_SOURCE", "FF_APPLE_MEMSIZE_USABLE=0", "FF_HAVE_CUSTOM_MEMRCHR=1", "FF_HAVE_MALLOC_SIZE=1", "FF_HAVE_SIXEL=1"]
+links = [
+  "-framework AVFoundation",
+  "-framework Accelerate",
+  "-framework Cocoa",
+  "-framework CoreAudio",
+  "-framework CoreBluetooth",
+  "-framework CoreFoundation",
+  "-framework CoreMedia",
+  "-framework CoreVideo",
+  "-framework CoreWLAN",
+  "-framework GameController",
+  "-framework IOBluetooth",
+  "-framework IOKit",
+  "-framework ImageIO",
+  "-framework Metal",
+  "-framework OpenCL",
+  "-framework OpenGL",
+  "-framework SystemConfiguration",
+  "-framework VideoToolbox",
+]
+
+[[bin]]
+name = "fastfetch"
+main = "src/fastfetch.c"
+defines = ["FASTFETCH_TARGET_BINARY_NAME=fastfetch"]
+
+[[bin]]
+name = "flashfetch"
+main = "src/flashfetch.c"
+defines = ["FASTFETCH_TARGET_BINARY_NAME=flashfetch"]
+
+[[test]]
+main = "tests/*.c"
+sources = ["!tests/glob.c"]
+
+[dependencies]
+sqlite3 = "3"
+zlib = "1"
+dbus = { from-machine = true, pkg-config = ["dbus-1"], systems = ["linux"] }
+graphics = { from-machine = true, pkg-config = ["egl", "glx", "wayland-client", "xrandr"], systems = ["linux"] }

@@ -3,17 +3,14 @@ name = "cppcheck"
 version = "2.23.99"
 cpp = 11
 
-[build]
-defines = ["FILESDIR=\"/usr/local/share/Cppcheck\""]
-
 [build.unix]
-defines = ["HAVE_EXECINFO_H=1"]
+defines = ["FILESDIR=\"/usr/local/share/Cppcheck\"", "HAVE_EXECINFO_H=1"]
 
 [build.macos]
 defines = ["_LIBCPP_REMOVE_TRANSITIVE_INCLUDES"]
 
 [build.windows]
-defines = ["WIN32_LEAN_MEAN"]
+defines = ["FILESDIR=\"C:/Program Files (x86)/Cppcheck/share/Cppcheck\"", "WIN32_LEAN_MEAN"]
 flags = ["/Zc:rvalueCast", "/Zc:throwingNew", "/bigobj"]
 links = ["shlwapi"]
 
@@ -31,9 +28,20 @@ files = ["addons", "cfg", "platforms"]
 sources = ["cli/version.rc"]
 
 [[bin]]
-main = "test/s*/*.cpp"
+main = "test/signal/*.cpp"
+include = ["test/signal"]
+
+[[bin]]
+name = "test-sehwrapper"
+main = "test/seh/test-sehwrapper.cpp"
+include = ["test/seh"]
+
+[[bin]]
+name = "dmake"
+main = "tools/dmake/dmake.cpp"
 
 [[test]]
 name = "testrunner"
 main = "test/main.cpp"
 sources = ["test/*.cpp"]
+include = ["test"]

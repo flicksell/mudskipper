@@ -19,6 +19,10 @@ defines = [
 ]
 links = ["Threads"]
 
+# src/openslide-source.cc is for an option that is off, and no library
+[lib]
+sources = []
+
 [[bin]]
 name = "timg"
 main = "src/timg.cc"

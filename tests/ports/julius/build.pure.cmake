@@ -9,6 +9,12 @@ configure_file("${MUD_PROJECT_DIR}/gen/version.rc.in" "${CMAKE_BINARY_DIR}/versi
 target_sources(bin_julius PRIVATE "${CMAKE_BINARY_DIR}/version/version.c")
 target_include_directories(bin_julius PRIVATE "${CMAKE_BINARY_DIR}/version")
 
+if(MSVC)
+  foreach(target IN LISTS MUD_TARGETS)
+    target_include_directories(${target} PRIVATE "${MUD_PROJECT_DIR}/ext/dirent")
+  endforeach()
+endif()
+
 # The icon and the description of the Mac application
 if(APPLE)
   set(icons "${CMAKE_BINARY_DIR}/julius.iconset")

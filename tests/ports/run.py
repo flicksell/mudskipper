@@ -62,7 +62,11 @@ def project(name):
     port, folder, bare = HERE / name, WORK / name, WORK / (name + "-bare")
     folder.mkdir(parents=True)
     for c in (["init", "-q"], ["remote", "add", "origin", "https://github.com/" + url], ["fetch", "-q", "--depth", "1", "origin", rev], ["checkout", "-q", "FETCH_HEAD"]):
-        subprocess.run(["git", *c], cwd=folder, check=True)
+        for left in (3, 2, 1, 0):  # the network of a runner is not always there
+            if subprocess.run(["git", *c], cwd=folder).returncode == 0:
+                break
+            assert left, c
+            time.sleep(20)
     for key, tool in (("CC", "gcc-14"), ("CXX", "g++-14")):  # btop needs std::ranges::to
         os.environ.pop(key, None)
         if name == "btop" and platform.system() == "Linux":

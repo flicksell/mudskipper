@@ -44,8 +44,8 @@ sources = [
   "src/input/*.c",
   "src/platform/*.c",
   "src/translation/*.c",
-  "src/widget/*.c",
-  "src/window/*.c",
+  "src/widget/**/*.c",
+  "src/window/**/*.c",
   "ext/tinyfiledialogs/*.c",
   "!src/platform/file_manager.c",
 ]
@@ -58,19 +58,19 @@ sources = ["res/windows/julius.rc"]
 name = "autopilot"
 main = "test/sav/run.c"
 sources = ["test/sav/sav_compare.c", "test/stub/*.c"]
-include = ["test", "ext"]
+include = ["test", "ext", "ext/png"]
 
 [[bin]]
 name = "compare"
 main = "test/sav/compare.c"
 sources = ["test/sav/sav_compare.c", "test/stub/log.c"]
-include = ["test"]
+include = ["test", "ext", "ext/png"]
 
 [[bin]]
 name = "translationcheck"
 main = "test/translation/check.c"
 sources = ["test/stub/log.c", "src/translation/*.c"]
-include = ["test"]
+include = ["test", "ext", "ext/png"]
 
 [dependencies]
 sdl2 = "2"
