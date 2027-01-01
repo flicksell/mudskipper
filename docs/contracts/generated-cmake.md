@@ -12,6 +12,7 @@ Status: Implemented (M1, native mode). Wrapped mode, where the project's own `CM
   gen/CMakeLists.txt        the root CMake file, generated (native mode)
   gen/mud-targets.cmake     the file included after the project's project() (wrapped mode)
   gen/mud-deps.cmake        find_package calls and link targets; only with dependencies
+  gen/mud-sources.cmake     what compiles once a source that build.cmake adds too; only with a build.cmake
   gen/mud-machine.cmake     what mud-deps.cmake calls for libraries mud does not build; only with some
   gen/<profile>/            those files for one profile, when a dependency has `profiles`, and the
                             rules of `mud install` (install.md)
@@ -70,7 +71,7 @@ A file `mud` writes in the project (`compile_commands.json`, `mud.toml`, `mud.lo
    Every source and include path is written as `"${MUD_PROJECT_DIR}/<relative path>"` with `/` separators.
 4. Deterministic order: library, then executables sorted by name, then tests sorted by name. Sources sorted by path.
 5. Every path and every free-form value from the manifest (defines, the script path, output names, the package version) is quoted and escaped for CMake. Package, target and test names are written bare: they are restricted to letters, digits and `_ . + -`, which need no quoting.
-6. `LANGUAGES` lists `CXX` when any target has a C++ source, the package has no sources, it has dependencies or it has an escape-hatch script, and `C` when any target has a C source or there is a script. With both, the order is `CXX C`. A dependency may be written in C++ whatever the package is, and CMake links the C++ runtime only where the language is enabled; a script may add sources of either language.
+6. `LANGUAGES` lists `CXX` when any target has a C++ source, the package has no sources, it has dependencies or it has an escape-hatch script, and `C` when any target has a C source or there is a script. With both, the order is `CXX C`. Objective-C++ counts as C++, and Objective-C and `.S` as C. Those languages of their own follow the `project()` as `enable_language(OBJC)`, `(OBJCXX)` and `(ASM)`, the first two with the C and C++ way to link a library whole, which CMake does not know for them, and for `.asm`, inside `if(MSVC)`, as `ASM_MASM` or, when the compiler is for ARM64, `ASM_MARMASM`. In a workspace they are in the root's file. A dependency may be written in C++ whatever the package is, and CMake links the C++ runtime only where the language is enabled; a script may add sources of either language.
 7. Escaping, in every CMake file `mud` writes, is that of `util/cmake_text.hpp`: `\`, `"` and `$` are backslash-escaped; newline, carriage return and tab become `\n`, `\r`, `\t`. A `;` is escaped as `\;` where the value lands in a CMake list (sources, include directories, defines) and left alone in `include()`. Inside a generator expression a `>` is `$<ANGLE-R>`. A path in `install()` is escaped twice, because CMake writes it as it is into `cmake_install.cmake`.
 8. A definition that holds a `#` is written with `target_compile_options` as `"-D<definition>"`, with the same scope, because CMake drops it from `target_compile_definitions`. `cl` has two rules of its own, which generator expressions on the compiler that uses the definition meet: it reads `%%` as `%` and refuses a single one, so each `%` is written twice for it; and it makes the first `#` of a definition a `=`, one in the value too, so a definition with a `#` is written `-DNAME#VALUE` for it. What no compiler can be given (`$<`, `$(NAME)`, a line break, a `\` at the end) is an error where the definition is read ([manifest.md](manifest.md)).
 
@@ -82,12 +83,12 @@ In this order:
 2. `project(<pkg> VERSION <version without prerelease> LANGUAGES ...)`.
 3. `MUD_PACKAGE_NAME` and `MUD_PACKAGE_VERSION` (the full version, prerelease included). Then settings: `CMAKE_CXX_STANDARD` from `package.cpp`, `CMAKE_CXX_STANDARD_REQUIRED ON`, `CMAKE_CXX_EXTENSIONS OFF`, `CMAKE_CXX_SCAN_FOR_MODULES OFF`; the first three for C when `package.c` is set. Module scanning is off because it needs `clang-scan-deps`, which a plain Clang install lacks; it comes back when modules are supported.
 4. Output directories: executables in `${CMAKE_BINARY_DIR}/bin`, libraries in `${CMAKE_BINARY_DIR}/lib`. A `[cmake] options` entry of a name this file sets (3, 4, 8 and the variables below) would be hidden by it, and is an error ([manifest.md](manifest.md)).
-5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies in either table.
-6. The library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`.
+5. `include("${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake")` when the package has dependencies in either table. Then, below the comment `# links`, `find_package(<name> REQUIRED)` for each platform package that a `links` names ([manifest.md](manifest.md), "System libraries"), once each and sorted. In a workspace these too are in the root's file, because a target of a lookup is known only in the folder of the lookup and below it.
+6. The library, executables and tests, per the target model in [manifest.md](manifest.md). When the package has dependencies: the library links `${MUD_DEP_TARGETS}` (`PUBLIC`, or `INTERFACE` when header-only); every executable links `${MUD_DEP_TARGETS}` `PRIVATE`; every test links `${MUD_DEP_TARGETS}` and `${MUD_DEV_DEP_TARGETS}` `PRIVATE`. `[lib] links` come after them, `PUBLIC` or `INTERFACE`; a program's and a test's own `defines` and `links` are `PRIVATE`.
 7. `enable_testing()`, when there are tests or an escape-hatch script, which may add some, and one `add_test(NAME <name> COMMAND test_<name> WORKING_DIRECTORY "${MUD_PROJECT_DIR}")` per test.
 8. `MUD_LIB`, `MUD_BINS`, `MUD_TESTS` and `MUD_TARGETS`. An empty one is written as `""`. When there are programs or tests, a block for MSVC and `clang-cl` in the `dev` profile follows. It adds a source of `mud`'s own, `mud-no-window.cpp` (`.c` in a package without C++), to each. The debug runtime of Visual C++ tells of a failed `assert()` and of an exception that nothing catches in a window that waits for an answer; with that source it writes to the standard error output, and the program ends with the status a release build has (0xC0000409), by which `mud run` and `mud test` say what ended it. A handler for `SIGABRT` or a report mode that the program sets itself comes after it and counts.
 9. `if(MUD_INSTALL)`, the `include` of `"${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake"`, the install rules ([install.md](install.md)). `-DMUD_INSTALL=ON` is on the configure command line for `mud install` alone, and `OFF` for every other command; the file is written for that command too. Not in the form for a package built as a dependency.
-10. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists.
+10. `include("${MUD_PROJECT_DIR}/<script>")` when the escape-hatch script exists, between the two calls of ["Sources that `build.cmake` adds too"](#sources-that-buildcmake-adds-too).
 11. On Windows, when the project's path has a letter beyond ASCII, `OBJECT_NAME` of each source in the project's folder, its path from there (known to CMake from 4.2 on). CMake names the object of a source outside its own folder by the whole path. A link command that is too long for a command line goes into a file, which CMake writes in UTF-8 and the linker of Visual C++ reads in the machine's code page, so it found no such object (`LNK1104`). Not in the form for a package built as a dependency. A library in a store below such a folder still has its whole path in that file: `MUD_HOME` is then to name another folder ([troubleshooting.md](../troubleshooting.md)).
 
 A package without dependencies gets no `mud-deps.cmake`, no `include` of it and none of those link lines: its generated text is what milestone 0 wrote.
@@ -152,6 +153,16 @@ mud_prebuilt("fmod" INCLUDE "include" LIBS "lib/libfmod.so")
 - What was found is written to `machine.txt` in the hook folder, a line for each library: its name, whether it is the platform's, its version and its files. What was not found, or gives no target to link, is written to `machine-error.txt`, and the configure stops; `mud` makes its error of that.
 - The files found are in `.mud/state.json` with what each was: where its links lead, its size and its time. When one is changed or gone, the project is configured again from an empty cache.
 
+## Sources that `build.cmake` adds too
+
+A file that a target has from `mud.toml` or its folder may also be named in `build.cmake`. It is then compiled once, and the build goes on. `gen/mud-sources.cmake` sees to it: `_mud_note_sources()` keeps what each target has before the script, and `_mud_keep_one()` looks at what the script added.
+
+- **Added to the same target**: CMake itself compiles it once.
+- **Of a kind that mud 0.1.1 did not compile** (`.m`, `.mm`, `.S`, `.asm`, `.rc`, `.manifest`), added to any target: the script's stays, and `mud`'s own targets give the file up. The documents of 0.1.1 said to add such a file to the program, with its frameworks, and a test, which links the library whole, would now lack those. A library left without a file gets an empty one. A program or test whose only file it was is not built, for the script makes that program itself.
+- **C and C++ in another target** is as it always was: compiled in both.
+- **What is said**, once for each configure, `mud`'s or Ninja's: ``warning: build.cmake adds `src/window.mm`, which mud compiles without it: remove that from build.cmake``. A member's begins with its name. The functions leave the files in `mud-sources-twice.txt` in the folder of the package's build.
+- A target that the script makes in a folder of its own (`add_subdirectory()`) is not looked at. Nor is anything in the form for a package built as a dependency.
+
 ## Variables available to `build.cmake`
 
 | Variable | Value |
@@ -191,7 +202,7 @@ In a workspace, which is configured once, the lists of all members count togethe
 
 Applied as `PRIVATE` to every target in `MUD_TARGETS` that compiles something. They are private to the package: a header-only library compiles nothing, so it gets none of them, and they are never passed on to packages that use the library. `[lib].defines` is the way to give users of a library a definition.
 
-`[build].defines` are written in the same loop as the warnings.
+`[build]`'s `flags`, `defines` and `links` are written in the same loop as the warnings, the flags after them. Warnings and flags are given to C, C++ and Objective-C files only (`$<COMPILE_LANGUAGE:...>`): `rc` and `ml64` refuse them.
 
 | Setting | GCC, Clang, Apple Clang | MSVC, clang-cl |
 |---|---|---|
@@ -201,6 +212,21 @@ Applied as `PRIVATE` to every target in `MUD_TARGETS` that compiles something. T
 | `warnings-as-errors = true` | `-Werror` | `/WX` |
 
 The choice between the two columns is made in CMake with `CMAKE_CXX_COMPILER_FRONTEND_VARIANT` (`CMAKE_C_COMPILER_FRONTEND_VARIANT` in a package with only C sources), so the generated file is identical for every compiler.
+
+### Visual C++
+
+What other compilers do without being told, the loop tells `cl` and `clang-cl`, inside `if(MSVC)`. Many of the sixty projects of a study ([no-cmake.md](../notes/no-cmake.md)) set each by hand:
+
+| | Projects | What it changes | A project that wants the old way writes |
+|---|---:|---|---|
+| `/utf-8`, C and C++ | 19 | Sources are read, and strings written, as UTF-8 and not in the code page of the machine that compiles. So the same source is the same program on a Japanese Windows | `[build.windows] flags = ["/source-charset:.1252", "/execution-charset:.1252"]`, with the code page of its files |
+| `/Zc:__cplusplus`, C++ with `cl` | 13 | `__cplusplus` says the standard in use and not `199711L`. (`clang-cl` always did) | `flags = ["/Zc:__cplusplus-"]` |
+| `_CRT_SECURE_NO_WARNINGS`, C and C++ | 31 | No warning that `fopen` and `strcpy` of the C standard are deprecated | `flags = ["/U_CRT_SECURE_NO_WARNINGS"]` |
+
+- Each is left out when the project's `flags` or `[build] defines` say something about it, so that no two contradict each other.
+- The definition has no value, as in the `#define _CRT_SECURE_NO_WARNINGS` that sources have: a second definition of the same text is no warning.
+- `NOMINMAX` (16 projects) is not among them: it takes macros away that code may use.
+- **They are for the package's own code.** No library that is built by its CMake files or by a recipe gets them, and no build key of one changes. A dependency that is a `mud` project is built as it is in its own project ([manifest.md](manifest.md), "A mud project as a dependency"), so it has them; its generated files are in its key as ever.
 
 ## Example
 
@@ -289,7 +315,11 @@ else()
   set(_mud_warnings -Wall -Wextra)
 endif()
 foreach(_mud_target IN LISTS MUD_TARGETS)
-  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})
+  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
+  if(MSVC)
+    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
+    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
+  endif()
 endforeach()
 
 if(MUD_INSTALL)
@@ -324,7 +354,7 @@ When a project depends on a native `mud` project ([manifest.md](manifest.md), "A
 |---|---|
 | `CMakeLists.txt` | The native file above, with the differences below |
 | `mud-deps.cmake` | As above, when the package has `[dependencies]` |
-| `<name>-config.cmake` | `include(CMakeFindDependencyMacro)`, one `find_dependency("<find>" CONFIG|MODULE [COMPONENTS ...])` per entry of `finds` in the same order, then `include("${CMAKE_CURRENT_LIST_DIR}/<name>-targets.cmake")` |
+| `<name>-config.cmake` | `include(CMakeFindDependencyMacro)`, one `find_dependency("<find>" CONFIG|MODULE [COMPONENTS ...])` per entry of `finds` in the same order, then one `find_dependency(<name>)` per platform package that the library links, then `include("${CMAKE_CURRENT_LIST_DIR}/<name>-targets.cmake")` |
 
 Differences from the native file:
 

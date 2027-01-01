@@ -62,8 +62,9 @@ TEST_CASE("wrapped gen: targets, their languages and standards, dependencies and
   links.finds = {{"fmt", false}};
   links.targets = {"fmt::fmt"};
   const mud::Generated generated = mud::generate(package, links);
-  REQUIRE(generated.files.size() == 2);
+  REQUIRE(generated.files.size() == 3);
   CHECK(generated.files.contains("mud-deps.cmake"));
+  CHECK(generated.files.contains("mud-sources.cmake"));
   const std::string& text = generated.files.at(std::string(mud::wrapped_file));
   CHECK(contains(text, "enable_language(CXX)\nenable_language(C)\n"));
   CHECK(contains(text, "include(\"${CMAKE_CURRENT_LIST_DIR}/mud-deps.cmake\")\n"));
@@ -78,8 +79,12 @@ TEST_CASE("wrapped gen: targets, their languages and standards, dependencies and
                        "\"${CMAKE_BINARY_DIR}/bin\" LIBRARY_OUTPUT_DIRECTORY "
                        "\"${CMAKE_BINARY_DIR}/lib\" ARCHIVE_OUTPUT_DIRECTORY "
                        "\"${CMAKE_BINARY_DIR}/lib\")\n"
-                       "  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})\n"));
+                       "  target_compile_options(${_mud_target} PRIVATE "
+                       "\"$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>\")\n"));
   CHECK(text.ends_with(
-      "\ncmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/build.cmake\")\n"));
+      "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake\")\n"
+      "cmake_language(DEFER CALL _mud_note_sources)\n"
+      "cmake_language(DEFER CALL include \"${MUD_PROJECT_DIR}/build.cmake\")\n"
+      "cmake_language(DEFER CALL _mud_keep_one)\n"));
   CHECK(mud::generate(package, links).files == generated.files);
 }

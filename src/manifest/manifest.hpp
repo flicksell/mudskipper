@@ -37,6 +37,16 @@ struct PathSource {
   bool operator==(const PathSource&) const = default;
 };
 
+// The builds that have a dependency (manifest.md, "Dependencies of some profiles" and
+// "Dependencies of some systems"). A build needs both to say yes.
+struct Limits {
+  std::vector<std::string> profiles = {}; // in the order of names::profiles; empty: every one
+  std::vector<std::string> systems = {};  // in the order of system_words; empty: every one
+
+  bool empty() const { return profiles.empty() && systems.empty(); }
+  bool operator==(const Limits&) const = default;
+};
+
 struct Dependency {
   std::string name;
   // Unset: the package comes from the index.
@@ -49,8 +59,7 @@ struct Dependency {
   // There also: each member that asks for a version of the index, and which. `version` is the
   // highest of them.
   std::vector<std::pair<std::string, std::string>> asked = {};
-  // The profiles that have it, in the order of names::profiles; empty for every one.
-  std::vector<std::string> profiles = {};
+  Limits only = {};
 };
 
 // An entry of [dependencies] or [dev-dependencies] for a library that mud does not build
@@ -74,9 +83,9 @@ struct Unbuilt {
   // The systems whose tables alone say where it is, when this one is not among them: the entry is
   // then not used here.
   std::vector<std::string> only_on = {};
-  // As a Dependency's. choose_profile leaves an entry that the profile does not have where it is and
-  // says so here: that mud does not build the library holds in every profile.
-  std::vector<std::string> profiles = {};
+  // As a Dependency's. choose_build leaves an entry that the build does not have where it is and says
+  // so here: that mud does not build the library holds in every profile.
+  Limits only = {};
   bool left_out = false;
   bool used_here() const { return only_on.empty() && !left_out; }
   bool operator==(const Unbuilt&) const = default;
@@ -85,12 +94,22 @@ struct Unbuilt {
 enum class LibType { static_lib, shared_lib, header_only };
 enum class Warnings { none, standard, all }; // "none" | "default" | "all"
 
-// [lib]. An unset optional means "use the convention".
+// The `sources` of a table for one system, such as [lib.windows]: files of that system, added to the
+// target there and left out of every target on the others.
+struct SystemSources {
+  std::string system; // one of system_words
+  std::vector<std::string> sources; // globs
+};
+
+// [lib]. An unset optional means "use the convention". The other lists hold what the tables for the
+// system built for say as well, here and in ExeSpec and Manifest.
 struct LibSpec {
   std::optional<LibType> type;
   std::optional<std::vector<std::string>> sources; // globs
   std::optional<std::vector<std::string>> include;
   std::vector<std::string> defines; // public
+  std::vector<std::string> links = {}; // public: util/links.hpp
+  std::vector<SystemSources> system_sources = {};
 };
 
 // [[bin]] and [[test]].
@@ -98,6 +117,9 @@ struct ExeSpec {
   std::string name;
   std::string main;
   std::vector<std::string> sources; // globs
+  std::vector<std::string> defines = {};
+  std::vector<std::string> links = {};
+  std::vector<SystemSources> system_sources = {};
 };
 
 // [workspace]: which folders are its members (docs/contracts/workspace.md). Normalised paths below
@@ -121,6 +143,8 @@ struct Manifest {
 
   // [build]
   std::vector<std::string> defines;
+  std::vector<std::string> flags; // for the compiler, after mud's own
+  std::vector<std::string> links; // of every target: util/links.hpp
   Warnings warnings = Warnings::standard;
   bool warnings_as_errors = false;
   // `msvc-runtime = "static"`: the project and its dependencies link MSVC's static runtime
@@ -138,7 +162,7 @@ struct Manifest {
   // needs it, without making it a dependency. Sorted by name; no name is also in the two above.
   std::vector<Dependency> overrides;
   std::vector<Unbuilt> unbuilt; // of both dependency tables, sorted by name
-  // Once choose_profile was called: the entries of the two tables that the profile does not have.
+  // Once choose_build was called: the entries of the two tables that the build does not have.
   std::vector<Dependency> left_out = {};
   bool by_profile = false; // some entry has `profiles`, whether this profile has it or not
 
@@ -167,11 +191,24 @@ struct Manifest {
   std::optional<std::string> toolchain;
 };
 
-// Leaves in the two tables of dependencies what `profile` has, and moves the rest to `left_out`
-// (manifest.md, "Dependencies of some profiles").
-void choose_profile(Manifest& manifest, std::string_view profile);
-// "dev": Dependency::profiles, for messages.
-std::string profiles_text(const std::vector<std::string>& profiles);
+// Leaves in the two tables of dependencies what a build of `profile` for `system` has, and moves the
+// rest to `left_out`.
+void choose_build(Manifest& manifest, std::string_view profile,
+                  std::string_view system = target_system());
+// Whether a build for `system` has it as far as `systems` goes.
+bool has_system(const Limits& only, std::string_view system = target_system());
+// And as far as both go.
+bool allows(const Limits& only, std::string_view profile,
+            std::string_view system = target_system());
+// For messages, empty without any limit: "in the dev profile only", "on linux only", "on linux and in
+// the dev profile only".
+std::string only_text(const Limits& only);
+// The same for a table: "dev profile only", "linux only". `short_form`: "dev only", in a tree.
+std::string only_mark(const Limits& only, bool short_form = false);
+// As mud.toml has it: `profiles = ["dev"], systems = ["linux"]`.
+std::string limits_toml(const Limits& only);
+// The key that leaves the dependency out of the build at hand: `systems` or `profiles`.
+std::string_view limiting_key(const Limits& only);
 
 // Whether the project's own CMake is built as CMake builds it on this machine, less what
 // [dependencies] answers: from-machine has "*", or there is no mud.toml (wrapped.md, "Open and

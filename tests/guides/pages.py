@@ -153,6 +153,11 @@ def new_project(guide):
             guide.play()
             guide.write("tests/fails.cpp", '#include <cassert>\n#include <cstdio>\nint main() { std::puts("said so"); std::fflush(stdout); assert(1 == 2); }\n')
             guide.expect("mud test fails", code=1, has=["said so", "1 == 2"])
+        elif block.heading == "C++ version and warnings" and "flags" in block.text:
+            guide.append("mud.toml", "\n" + block.text)
+            guide.played()
+            guide.write("src/main.cpp", "#if defined(__GXX_RTTI) || defined(_CPPRTTI)\n#error rtti\n#endif\nint main() { return GAME_TRACE - 1; }\n")
+            guide.expect("mud run")
         elif block.heading == "C++ version and warnings":
             guide.new("mud new game")
             guide.write("mud.toml")
@@ -186,7 +191,13 @@ def build_cmake(guide):
     main = "int main() {}\n"
     for block in guide:
         heading = block.heading
-        if heading == "Set a flag":
+        if heading == "Set a flag" and "SYSTEM_PROCESSOR" in block.text:
+            guide.new("mud new packer")
+            guide.write("src/crc_sse42.cpp", "#ifdef __SSE4_2__\nint crc() { return 0; }\n#elif defined(__x86_64__)\n#error no SSE 4.2\n#else\nint crc() { return 0; }\n#endif\n")
+            guide.write("src/main.cpp", "int crc();\nint main() { return crc(); }\n")
+            guide.write("build.cmake")
+            guide.expect("mud run")
+        elif heading == "Set a flag":
             guide.new()
             guide.write("build.cmake")
             guide.expect("mud run", has="Hello from hello!")
@@ -196,17 +207,25 @@ def build_cmake(guide):
             guide.write("src/main.cpp", '#include <cstdio>\nconst char* version();\nint main() { std::puts(version()); }\n')
             guide.write("build.cmake")
             guide.expect("mud run", has="0.1.0")
-        elif heading == "Use Objective-C":
+        elif heading == "Use a C++20 module":
+            if not WINDOWS:
+                guide.leave("needs Visual C++ or GCC 14: tests/e2e/test_systems.py builds it on Windows")
+                continue
+            guide.new("mud new tool")
+            guide.write("src/shapes.cppm", "export module shapes;\nexport int sides() { return 3; }\n")
+            guide.write("src/main.cpp", "import shapes;\nint main() { return sides() - 3; }\n")
+            guide.write("build.cmake")
+            guide.expect("mud run")
+        elif heading == "Files that `mud` compiles already":
             if not MACOS:
-                guide.leave("for macOS")
-            elif block.lang == "cmake":
-                guide.new("mud new viewer")
-                guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
-                guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
-                guide.write("build.cmake")
-            else:
-                guide.append("mud.toml")
-                guide.expect("mud run", has=", isolated")
+                guide.leave("for macOS: tests/e2e/test_systems.py has a file of each system")
+                continue
+            guide.new("mud new viewer")
+            guide.write("src/window.mm", "#import <Cocoa/Cocoa.h>\nint window() { return NSApp == nil ? 0 : 1; }\n")
+            guide.write("src/main.cpp", "int window();\nint main() { return window(); }\n")
+            guide.append("mud.toml", '[build.macos]\nlinks = ["-framework Cocoa"]\n')
+            guide.write("build.cmake", 'enable_language(OBJCXX)\ntarget_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")\n')
+            guide.shows(guide.expect("mud run", has=", isolated"))
         elif heading == "Look something up on your machine":
             guide.new()
             guide.append("mud.toml")
@@ -318,12 +337,7 @@ def dependencies(guide):
 @page("docs/from-machine.md", network=False)
 def from_machine(guide):
     for block in guide:
-        if block.heading == "A library of the system":
-            guide.new()
-            guide.append("mud.toml")
-            guide.expect("mud run", has=", isolated")
-        else:
-            guide.leave("what a machine has installed: tests/e2e/test_from_machine.py makes one of each")
+        guide.leave("what a machine has installed: tests/e2e/test_from_machine.py makes one of each")
 
 
 @page("docs/library-settings.md")
@@ -1166,7 +1180,37 @@ def cross_compiler():
 def cross_platform(guide):
     for block in guide:
         heading = block.heading
-        if heading == "Different library settings":
+        if heading == "Your own code" and "[lib.windows]" in block.text:
+            guide.new("mud new tool")
+            guide.append("mud.toml")
+            guide.write("src/pipe_win32.cpp", "#include <winsock2.h>\nint pipe_id() { return (int)htonl(0); }\n")
+            guide.write("src/pipe_posix.cpp", "#include <unistd.h>\nint pipe_id() { return getpid() == 0; }\n")
+            guide.write("src/main.cpp", "int pipe_id();\nint main() { return pipe_id(); }\n")
+            guide.expect("mud run")
+        elif heading == "Your own code":
+            guide.append("mud.toml")
+            guide.write("src/main.cpp", "#if defined(__GXX_RTTI) || defined(_WIN32) != defined(NOMINMAX)\n#error not for this system\n#endif\nint pipe_id();\nint main() { return pipe_id(); }\n")
+            guide.expect("mud run")
+        elif heading == "Libraries of the system":
+            guide.new("mud new viewer")
+            guide.append("mud.toml")
+            guide.write("src/main.cpp", "#include <thread>\n#ifdef __APPLE__\n#include <CoreGraphics/CoreGraphics.h>\nextern \"C\" void* MTLCreateSystemDefaultDevice();\n"
+                        "int part() { return MTLCreateSystemDefaultDevice == nullptr; }\n#elif defined(_WIN32)\n#include <winsock2.h>\n"
+                        "int part() { return (int)htonl(0); }\n#else\nint part() { return 0; }\n#endif\n"
+                        "int main() { int got = 1; std::thread([&] { got = part(); }).join(); return got; }\n")
+            guide.expect("mud run", has=", isolated")
+        elif heading == "A library on one system only":
+            if block.lang == "mud":
+                guide.new("mud new crashes")
+                guide.play()
+            elif block.lang == "toml":
+                guide.wrote()
+            elif LINUX:
+                guide.expect("mud build")
+                guide.leave("shows a system that is not Linux")
+            else:
+                guide.shows(guide.expect("mud build"))
+        elif heading == "Different library settings":
             using(guide, "fmt", block.text)
             guide.played()
             guide.expect("mud build")

@@ -20,6 +20,7 @@
 #include "spec/spec.hpp"
 #include "tomlplusplus/toml.hpp"
 #include "util/credentials.hpp"
+#include "util/links.hpp"
 #include "util/names.hpp"
 #include "util/suggest.hpp"
 
@@ -150,6 +151,27 @@ std::vector<std::string_view> split(std::string_view text, char separator) {
     if (end == std::string_view::npos) return parts;
     text.remove_prefix(end + 1);
   }
+}
+
+// What to write instead of a compiler flag that mud passes for a key of mud.toml, and whose value
+// the libraries have to agree with or CMake has to know; else empty.
+std::string flag_help(std::string_view flag) {
+  if (flag.starts_with("-std=") || flag.starts_with("/std:") || flag.starts_with("-std:")) {
+    return std::string("set `cpp` or `c` in [package]") +
+           (flag.find("gnu") == std::string_view::npos
+                ? ""
+                : ", and for the compiler's extensions write `set_target_properties(${MUD_TARGETS} "
+                  "PROPERTIES CXX_EXTENSIONS ON C_EXTENSIONS ON)` in " +
+                      std::string(names::default_script));
+  }
+  for (const std::string_view runtime : {"/MD", "/MDd", "/MT", "/MTd", "-MT", "-MTd", "-MDd"}) {
+    if (flag == runtime) return "set `msvc-runtime` in [build]";
+  }
+  if (flag.starts_with("-l") || flag.starts_with("-framework")) {
+    return "a library is linked with `links = [\"" +
+           std::string(flag.starts_with("-l") ? flag.substr(2) : flag) + "\"]`";
+  }
+  return {};
 }
 
 // ^[a-z][a-z0-9_-]{0,63}$
@@ -467,6 +489,31 @@ struct Section {
     return found.value_or(std::vector<std::string>{});
   }
 
+  // System libraries.
+  std::vector<std::string> links(std::string_view key) const {
+    auto found = strings(key, [&](const Region& where, std::string& item) {
+      if (const std::string_view problem = link_problem(item); !problem.empty()) {
+        ctx.fail(where, name_of(key) + ": " + ticked(one_line(item)) + " " + std::string(problem),
+                 std::string(link_help));
+      }
+    });
+    return found.value_or(std::vector<std::string>{});
+  }
+
+  // Compiler flags, each one argument.
+  std::vector<std::string> flags(std::string_view key) const {
+    auto found = strings(key, [&](const Region& where, std::string& item) {
+      const std::string shown = name_of(key) + ": " + ticked(one_line(item));
+      if (item.empty() || item.find_first_of("\r\n") != std::string::npos ||
+          item.find("$<") != std::string::npos) {
+        ctx.fail(where, shown + " is not a flag", "write each flag as the compiler takes it");
+      } else if (const std::string help = flag_help(item); !help.empty()) {
+        ctx.fail(where, shown + " has a key of its own", help);
+      }
+    });
+    return found.value_or(std::vector<std::string>{});
+  }
+
   // `options = { KEY = value }`: CMake cache variables.
   std::map<std::string, OptionValue> options(std::string_view key) const {
     std::map<std::string, OptionValue> out;
@@ -599,10 +646,49 @@ void read_package(const Section& package, Manifest& manifest) {
   package.string("repository");
 }
 
+// The lists that a table of the project's own code has and its tables for one system add to: [build]
+// has `flags`, the others `sources`.
+struct CodeLists {
+  std::vector<std::string>* defines;
+  std::vector<std::string>* links;
+  std::vector<std::string>* flags = nullptr;
+  std::vector<SystemSources>* system_sources = nullptr;
+};
+
+// `defines`, `links` and `flags` of `table`, and with them what [<table>.windows], .macos, .linux and
+// .unix say, for the system built for. Those of every system are checked, and their `sources` kept.
+void read_code(const Section& table, const CodeLists& lists) {
+  const auto read = [&](const Section& from, bool here) {
+    const auto add = [&](std::vector<std::string>* to, const std::vector<std::string>& found) {
+      if (here) to->insert(to->end(), found.begin(), found.end());
+    };
+    add(lists.defines, from.defines("defines"));
+    add(lists.links, from.links("links"));
+    if (lists.flags != nullptr) add(lists.flags, from.flags("flags"));
+  };
+  read(table, true);
+  // `unix` first, so that a flag of the system itself has the last word.
+  for (const std::string_view system : {"unix", "windows", "macos", "linux"}) {
+    const auto own = table.child(system);
+    if (!own) continue;
+    if (lists.flags != nullptr) {
+      own->check_keys({"defines", "links", "flags"});
+    } else {
+      own->check_keys({"sources", "defines", "links"});
+    }
+    read(*own, means_system(system, table.ctx.system));
+    if (lists.system_sources != nullptr) {
+      if (auto sources = own->paths("sources")) {
+        lists.system_sources->push_back({std::string(system), std::move(*sources)});
+      }
+    }
+  }
+}
+
 void read_build(const Section& build, Manifest& manifest) {
-  build.check_keys({"defines", "warnings", "warnings-as-errors", "msvc-runtime",
-                    "debug-dependencies"});
-  manifest.defines = build.defines("defines");
+  build.check_keys({"defines", "links", "flags", "warnings", "warnings-as-errors", "msvc-runtime",
+                    "debug-dependencies", "windows", "macos", "linux", "unix"});
+  read_code(build, {&manifest.defines, &manifest.links, &manifest.flags});
   const auto warnings = build.choice<Warnings>(
       "warnings",
       {{"none", Warnings::none}, {"default", Warnings::standard}, {"all", Warnings::all}});
@@ -615,14 +701,15 @@ void read_build(const Section& build, Manifest& manifest) {
 }
 
 LibSpec read_lib(const Section& lib) {
-  lib.check_keys({"type", "sources", "include", "defines"});
+  lib.check_keys({"type", "sources", "include", "defines", "links", "windows", "macos", "linux",
+                  "unix"});
   LibSpec spec;
   spec.type = lib.choice<LibType>("type", {{"static", LibType::static_lib},
                                            {"shared", LibType::shared_lib},
                                            {"header-only", LibType::header_only}});
   spec.sources = lib.paths("sources");
   spec.include = lib.paths("include");
-  spec.defines = lib.defines("defines");
+  read_code(lib, {&spec.defines, &spec.links, nullptr, &spec.system_sources});
   return spec;
 }
 
@@ -647,13 +734,15 @@ std::vector<ExeSpec> read_exes(const Section& top, std::string_view key) {
   }
   for (const toml::node& element : *node->as_array()) {
     const Section exe{top.ctx, *element.as_table(), std::string(key), header};
-    exe.check_keys({"name", "main", "sources"});
+    exe.check_keys({"name", "main", "sources", "defines", "links", "windows", "macos", "linux",
+                    "unix"});
     exe.require("name");
     exe.require("main");
     ExeSpec spec;
     if (auto name = exe.name("name")) spec.name = *name;
     if (auto main = exe.file_path("main")) spec.main = *main;
     if (auto sources = exe.paths("sources")) spec.sources = *sources;
+    read_code(exe, {&spec.defines, &spec.links, nullptr, &spec.system_sources});
     specs.push_back(std::move(spec));
   }
   return specs;
@@ -801,10 +890,11 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
   Context& ctx = parent.ctx;
   Settings settings;
   if (top != nullptr) {
-    if (spec.has("profiles")) {
-      ctx.fail(spec.at("profiles"), "unknown key " + spec.name_of("profiles") + " in " + spec.header,
-               "`profiles` holds on every system: write it in the entry of " + ticked(dep.name) +
-                   " itself");
+    for (const std::string_view key : {"profiles", "systems"}) {
+      if (!spec.has(key)) continue;
+      ctx.fail(spec.at(key), "unknown key " + spec.name_of(key) + " in " + spec.header,
+               ticked(key) + " is said once for all systems: write it in the entry of " +
+                   ticked(dep.name) + " itself");
     }
     for (auto&& [key, value] : spec.table) {
       (void)value;
@@ -928,37 +1018,50 @@ Settings read_dep_settings(const Section& parent, const Section& spec, const Dep
   return settings;
 }
 
-// `profiles` of a dependency (manifest.md, "Dependencies of some profiles").
-void read_profiles(const Section& parent, const Section& spec, std::string_view name,
-                   std::vector<std::string>& out) {
-  if (parent.path == "overrides" && spec.has("profiles")) {
-    spec.ctx.fail(spec.at("profiles"), spec.name_of("profiles") + " has no meaning in [overrides]",
-                  "an override adds no dependency: write `profiles` in the entry of the dependency "
-                  "that needs " + ticked(name));
-    return;
+// `profiles` or `systems` of a dependency: those of `known` it names, in that order. `noun` is one.
+std::vector<std::string> read_limit(const Section& parent, const Section& spec,
+                                    std::string_view dependency, std::string_view key,
+                                    std::string_view noun,
+                                    std::span<const std::string_view> known) {
+  std::vector<std::string> named;
+  if (parent.path == "overrides" && spec.has(key)) {
+    spec.ctx.fail(spec.at(key), spec.name_of(key) + " has no meaning in [overrides]",
+                  "an override adds no dependency: write " + ticked(key) +
+                      " in the entry of the dependency that needs " + ticked(dependency));
+    return named;
   }
-  std::string known;
-  for (const std::string_view profile : names::profiles) {
-    known += (known.empty() ? "" : ", ") + std::string(profile);
+  std::string all;
+  for (const std::string_view name : known) {
+    all += (all.empty() ? "" : ", ") + std::string(name);
   }
-  const auto written = spec.strings("profiles", [&](const Region& where, std::string& item) {
-    if (std::ranges::find(names::profiles, item) == std::end(names::profiles)) {
-      spec.ctx.fail(where, spec.name_of("profiles") + " names a profile that does not exist: " +
-                               ticked(one_line(item)),
-                    "the profiles are: " + known);
+  const auto written = spec.strings(key, [&](const Region& where, std::string& item) {
+    if (std::ranges::find(known, item) == known.end()) {
+      spec.ctx.fail(where, spec.name_of(key) + " names a " + std::string(noun) +
+                               " that does not exist: " + ticked(one_line(item)),
+                    "the " + std::string(key) + " are: " + all);
     }
   });
-  if (!written) return;
+  if (!written) return named;
   if (written->empty()) {
-    spec.ctx.fail(spec.at("profiles"), spec.name_of("profiles") + " is empty",
-                  "name the profiles that have " + ticked(name) + " (" + known +
-                      "), or remove `profiles` to have it in all");
-    return;
+    spec.ctx.fail(spec.at(key), spec.name_of(key) + " is empty",
+                  "name the " + std::string(key) + " that have " + ticked(dependency) + " (" + all +
+                      "), or remove " + ticked(key) + " to have it in all");
   }
-  for (const std::string_view profile : names::profiles) {
-    if (std::ranges::find(*written, profile) != written->end()) out.emplace_back(profile);
+  for (const std::string_view name : known) {
+    if (std::ranges::find(*written, name) != written->end()) named.emplace_back(name);
   }
-  if (out.size() == std::size(names::profiles)) out.clear();
+  return named;
+}
+
+// Which builds have a dependency (manifest.md, "Dependencies of some profiles" and "... of some
+// systems"). A list that leaves nothing out is as none.
+Limits read_limits(const Section& parent, const Section& spec, std::string_view dependency) {
+  Limits only;
+  only.profiles = read_limit(parent, spec, dependency, "profiles", "profile", names::profiles);
+  if (only.profiles.size() == std::size(names::profiles)) only.profiles.clear();
+  only.systems = read_limit(parent, spec, dependency, "systems", "system", system_words);
+  if (has_system(only, "windows") && has_system(only, "unix")) only.systems.clear();
+  return only;
 }
 
 Dependency read_dependency(const Section& parent, const toml::key& key, const toml::node& value) {
@@ -989,9 +1092,9 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                    "cpp", "subdir", "find", "module-only", "components", "aliases",
                    "find-variables", "vendor",
                    "build", "deps", "sources", "commands", "submodules", "trim", "path", "linux",
-                   "macos", "windows", "profiles"},
+                   "macos", "windows", "unix", "profiles", "systems"},
                   {"features", "default-features"});
-  read_profiles(parent, spec, dep.name, dep.profiles);
+  dep.only = read_limits(parent, spec, dep.name);
 
   const bool has_git = spec.has("git");
   const bool has_url = spec.has("url");
@@ -1066,7 +1169,7 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
 
   dep.settings = read_dep_settings(parent, spec, dep, has_git, has_url, nullptr);
   std::map<std::string, Settings> systems;
-  for (const std::string_view name : system_names) {
+  for (const std::string_view name : system_words) {
     if (const auto table = spec.child(name)) {
       systems[std::string(name)] =
           read_dep_settings(parent, *table, dep, has_git, has_url, &dep.settings, name);
@@ -1083,9 +1186,12 @@ Dependency read_dependency(const Section& parent, const toml::key& key, const to
                "see docs/contracts/backends.md");
     }
   }
-  for (const auto& each : systems) {
-    const std::string& name = each.first;
-    const Settings on = settings_on_system(dep.settings, systems, name);
+  for (const std::string_view word : system_words) {
+    const std::string system(word);
+    // Of the two that may hold there, the one to name.
+    const std::string name = systems.contains(system) || word == "windows" ? system : "unix";
+    if (!systems.contains(name)) continue;
+    const Settings on = settings_on_system(dep.settings, systems, system);
     if (!on.submodules.empty() && has_url) {
       ctx.fail(spec.at(name), spec.name_of(name + ".submodules") + " needs a `git` source");
     } else if (!on.build.empty()) {
@@ -1140,7 +1246,7 @@ bool is_unbuilt(const toml::table& table) {
                                [&](std::string_view key) { return keys.contains(key); });
   };
   return table.contains("from-machine") || has(table) ||
-         std::ranges::any_of(system_names, [&](std::string_view system) {
+         std::ranges::any_of(system_words, [&](std::string_view system) {
            const toml::node* node = table.get(system);
            return node != nullptr && node->is_table() && has(*node->as_table());
          });
@@ -1208,12 +1314,13 @@ void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
     const bool of_machine = name == "pkg-config" || name == "components" || name == "targets" ||
                             (!of_system && (name == "find" || name == "find-variables"));
     if (either || (files ? of_files : of_machine)) continue;
-    if (of_system && name == "profiles") {
-      refuse(name, "cannot be set for one system", "`profiles` holds on every system: write it in the "
-                                                   "entry itself");
+    if (of_system && (name == "profiles" || name == "systems")) {
+      refuse(name, "cannot be set for one system",
+             ticked(name) + " is said once for all systems: write it in the entry itself");
     }
     if (!of_system && (name == "from-machine" || name == "path" || name == "profiles" ||
-                       std::ranges::find(system_names, name) != std::end(system_names))) {
+                       name == "systems" ||
+                       std::ranges::find(system_words, name) != std::end(system_words))) {
       continue;
     }
     if (of_files || of_machine) {
@@ -1236,7 +1343,8 @@ void read_unbuilt_keys(const Section& spec, bool of_system, Unbuilt& out) {
     }
   }
   spec.check_keys({"from-machine", "path", "find", "find-variables", "components", "targets",
-                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows", "profiles"},
+                   "pkg-config", "libs", "debug-libs", "include", "linux", "macos", "windows", "unix", "profiles",
+                   "systems"},
                   {"features", "default-features"});
   if (ctx.error) return;
 
@@ -1335,7 +1443,7 @@ Unbuilt read_unbuilt(const Section& parent, const toml::key& key) {
              "give the folder of its files as `path`, or write `from-machine = true` for one that is "
              "installed on this machine");
   }
-  read_profiles(parent, spec, out.name, out.profiles);
+  out.only = read_limits(parent, spec, out.name);
   if (ctx.error) return out;
   read_unbuilt_keys(spec, false, out);
 
@@ -1348,16 +1456,18 @@ Unbuilt read_unbuilt(const Section& parent, const toml::key& key) {
   const bool anywhere = placed(top, spec);
   std::vector<std::string> systems;
   bool here = false;
-  for (const std::string_view system : system_names) {
+  Unbuilt unix = top; // what the others but Windows' are laid over
+  for (const std::string_view system : {"unix", "linux", "macos", "windows"}) {
     const auto table = spec.child(system);
     if (!table) continue;
-    Unbuilt on = top;
+    Unbuilt on = system == "windows" ? top : unix;
     read_unbuilt_keys(*table, true, on);
     if (placed(on, *table) || table->has("include")) {
       systems.emplace_back(system);
-      here = here || system == ctx.system;
+      here = here || means_system(system, ctx.system);
     }
-    if (system == ctx.system) out = std::move(on);
+    if (means_system(system, ctx.system)) out = on;
+    if (system == "unix") unix = std::move(on);
   }
   if (!anywhere && !systems.empty() && !here) out.only_on = std::move(systems);
   if (ctx.error || !out.only_on.empty()) return out;
@@ -1736,11 +1846,23 @@ std::string generated_variable_help(const Manifest& manifest, std::string_view n
   return {};
 }
 
-void choose_profile(Manifest& manifest, std::string_view profile) {
+bool has_system(const Limits& only, std::string_view system) {
+  return only.systems.empty() || std::ranges::any_of(only.systems, [&](const std::string& word) {
+           return means_system(word, system);
+         });
+}
+
+bool allows(const Limits& only, std::string_view profile, std::string_view system) {
+  return has_system(only, system) &&
+         (only.profiles.empty() ||
+          std::ranges::find(only.profiles, profile) != only.profiles.end());
+}
+
+void choose_build(Manifest& manifest, std::string_view profile, std::string_view system) {
   for (auto* deps : {&manifest.dependencies, &manifest.dev_dependencies}) {
     for (auto dep = deps->begin(); dep != deps->end();) {
-      manifest.by_profile = manifest.by_profile || !dep->profiles.empty();
-      if (dep->profiles.empty() || std::ranges::find(dep->profiles, profile) != dep->profiles.end()) {
+      manifest.by_profile = manifest.by_profile || !dep->only.profiles.empty();
+      if (allows(dep->only, profile, system)) {
         ++dep;
       } else {
         manifest.left_out.push_back(std::move(*dep));
@@ -1750,18 +1872,53 @@ void choose_profile(Manifest& manifest, std::string_view profile) {
   }
   std::ranges::sort(manifest.left_out, {}, &Dependency::name);
   for (Unbuilt& library : manifest.unbuilt) {
-    manifest.by_profile = manifest.by_profile || !library.profiles.empty();
-    library.left_out = !library.profiles.empty() &&
-                       std::ranges::find(library.profiles, profile) == library.profiles.end();
+    manifest.by_profile = manifest.by_profile || !library.only.profiles.empty();
+    library.left_out = !allows(library.only, profile, system);
   }
 }
 
-std::string profiles_text(const std::vector<std::string>& profiles) {
+namespace {
+std::string joined(const std::vector<std::string>& names, std::string_view between) {
   std::string text;
-  for (const std::string& profile : profiles) {
-    text += (text.empty() ? "" : " and ") + profile;
+  for (const std::string& name : names) {
+    text += (text.empty() ? "" : std::string(between)) + name;
   }
   return text;
+}
+} // namespace
+
+std::string only_text(const Limits& only) {
+  if (only.empty()) return {};
+  std::string text = only.systems.empty() ? "" : "on " + joined(only.systems, " and ");
+  if (!only.profiles.empty()) {
+    text += (text.empty() ? "" : " and ") + ("in the " + joined(only.profiles, " and ")) + " profile";
+  }
+  return text + " only";
+}
+
+std::string only_mark(const Limits& only, bool short_form) {
+  if (only.empty()) return {};
+  std::string text = joined(only.systems, " and ");
+  if (!only.profiles.empty()) {
+    text += (text.empty() ? "" : ", ") + joined(only.profiles, " and ") +
+            (short_form ? "" : " profile");
+  }
+  return text + " only";
+}
+
+std::string limits_toml(const Limits& only) {
+  std::string text;
+  for (const auto& [key, names] :
+       {std::pair{"profiles", &only.profiles}, std::pair{"systems", &only.systems}}) {
+    if (names->empty()) continue;
+    text += (text.empty() ? "" : ", ") + std::string(key) + " = [\"" + joined(*names, "\", \"") +
+            "\"]";
+  }
+  return text;
+}
+
+std::string_view limiting_key(const Limits& only) {
+  return has_system(only) ? "profiles" : "systems";
 }
 
 bool is_open(const Manifest& manifest) {

@@ -97,12 +97,9 @@ std::string format_key(std::string_view key) {
 }
 
 // The end of an entry's table: its `profiles`, when it has any, and the brace.
-std::string entry_end(const std::vector<std::string>& profiles) {
-  std::string out;
-  for (const std::string& profile : profiles) {
-    out += (out.empty() ? ", profiles = [" : ", ") + quote_toml_string(profile);
-  }
-  return out.empty() ? " }" : out + "] }";
+std::string entry_end(const Limits& only) {
+  const std::string limits = limits_toml(only);
+  return (limits.empty() ? "" : ", " + limits) + " }";
 }
 
 Result<std::string> format_dependency(const Dependency& dependency) {
@@ -114,7 +111,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
   }
 
   const std::string key = format_key(dependency.name);
-  const std::string end = entry_end(dependency.profiles);
+  const std::string end = entry_end(dependency.only);
   if (!dependency.source) {
     std::string version = dependency.version.empty() ? "*" : dependency.version;
     if (version != "*" && !is_library_version(version)) {
@@ -124,7 +121,7 @@ Result<std::string> format_dependency(const Dependency& dependency) {
                   exit_usage);
     }
     return key + " = " +
-           (dependency.profiles.empty() ? quote_toml_string(version)
+           (dependency.only.empty() ? quote_toml_string(version)
                              : "{ version = " + quote_toml_string(version) + end);
   }
 
@@ -554,7 +551,7 @@ Result<std::string> with_machine_library(std::string_view toml_text, const Unbui
     }
     line += "]";
   }
-  return with_entry(toml_text, library.dev, library.name, line + entry_end(library.profiles));
+  return with_entry(toml_text, library.dev, library.name, line + entry_end(library.only));
 }
 
 Result<std::string> without_dependency(std::string_view toml_text, std::string_view name) {

@@ -1,6 +1,8 @@
 #include "spec/build_toml.hpp"
 
+#include <algorithm>
 #include <initializer_list>
+#include <iterator>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -77,7 +79,7 @@ struct Reader {
       } else if (!found) {
         const std::string name = prefix + std::string(path) + "." + std::string(key.str());
         const bool nested = !prefix.empty() && path == "sources" &&
-                            (key.str() == "linux" || key.str() == "macos" || key.str() == "windows");
+                            std::ranges::find(system_words, key.str()) != std::end(system_words);
         fail(value, "unknown key " + ticked(name),
              nested ? "a recipe in " + ticked(prefix.substr(0, prefix.size() - 1)) +
                           " applies on that system only: put these files, defines and links in " +
@@ -183,7 +185,7 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
     if (system.empty()) {
       reader.check_keys(*sources, "sources",
                         {"files", "include", "headers", "defines", "links", "deps", "linux",
-                         "macos", "windows", "libraries"});
+                         "macos", "windows", "unix", "libraries"});
     } else {
       reader.check_keys(*sources, "sources",
                         {"files", "include", "headers", "defines", "links", "deps", "libraries"});
@@ -193,7 +195,7 @@ std::optional<TomlProblem> read_build_settings(const toml::table& table, Setting
     recipe.include = reader.strings(*sources, "include", "sources");
     recipe.headers = reader.strings(*sources, "headers", "sources");
     recipe.deps = reader.strings(*sources, "deps", "sources");
-    for (const std::string_view os : {"linux", "macos", "windows"}) {
+    for (const std::string_view os : system_words) {
       const std::string path = "sources." + std::string(os);
       if (const toml::table* part = reader.table_at(*sources, os, path)) {
         reader.check_keys(*part, path, {"files", "defines", "links"});
@@ -267,7 +269,7 @@ std::string system_table_refusal(std::string_view key) {
   if (key == "find") {
     return "`find` says what a CMake package name means, which is the same on every system";
   }
-  if (key == "linux" || key == "macos" || key == "windows") {
+  if (std::ranges::find(system_words, key) != std::end(system_words)) {
     return "system tables do not nest";
   }
   return {};

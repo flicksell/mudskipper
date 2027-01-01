@@ -17,6 +17,16 @@ endif()
 
 A program called `hello` is the CMake target `bin_hello`. [Names you can use](#names-you-can-use) has the others.
 
+A flag that only the compiler needs can go into [`flags` in `mud.toml`](new-project.md#c-version-and-warnings) instead.
+
+This flag is for one file and one kind of processor:
+
+```cmake
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
+  set_source_files_properties("${MUD_PROJECT_DIR}/src/crc_sse42.cpp" PROPERTIES COMPILE_OPTIONS -msse4.2)
+endif()
+```
+
 ## Generate a source file
 
 This fills in a template and compiles the result into the program `tool`:
@@ -32,24 +42,26 @@ To run a script or a program during the build, use CMake's `add_custom_command`.
 
 Some libraries come with a program that generates code, such as a shader compiler. `mud` builds it with the library, and you can run it from `add_custom_command` by its target name. The library's page in the [index](../index/libraries/) has the lines to copy.
 
-## Use Objective-C
+## Use a C++20 module
 
-`mud` doesn't pick up `.m` and `.mm` files by itself. Add them here, for a program called `viewer`:
+`mud` doesn't pick up `.cppm` and `.ixx` files by itself. Add them here, for a program called `tool`:
 
 ```cmake
-if(APPLE)
-  enable_language(OBJCXX)
-  target_sources(bin_viewer PRIVATE "${MUD_PROJECT_DIR}/src/window.mm")
-endif()
+set_target_properties(bin_tool PROPERTIES CXX_SCAN_FOR_MODULES ON)
+target_sources(bin_tool PRIVATE FILE_SET CXX_MODULES BASE_DIRS "${MUD_PROJECT_DIR}" FILES "${MUD_PROJECT_DIR}/src/shapes.cppm")
 ```
 
-Apple's frameworks go into `mud.toml`:
+You need Visual Studio 2022, or GCC 14 on Linux. It doesn't work with Apple's compiler.
 
-```toml
-[dependencies.apple]
-from-machine = true
-macos = { libs = ["Cocoa", "Metal"] }
+## Files that `mud` compiles already
+
+You don't have to add a file from `src/`, not even an Objective-C or a resource file: `mud` [compiles it by itself](manifest.md#source-files). If you do, it is compiled once, and `mud` tells you which line you can remove:
+
 ```
+warning: build.cmake adds `src/window.mm`, which mud compiles without it: remove that from build.cmake
+```
+
+Apple's frameworks go into [`links` in `mud.toml`](cross-platform.md#libraries-of-the-system). Write them there before you remove the line.
 
 ## Install more files
 

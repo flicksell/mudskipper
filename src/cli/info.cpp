@@ -134,7 +134,7 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
     return {};
   }
   std::string table;
-  std::string profiles;
+  std::string only;
   if (auto manifest = load_manifest(*root / names::manifest)) {
     for (const auto& [list, label] :
          {std::pair{&manifest->dependencies, "dependencies"},
@@ -143,7 +143,7 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
       for (const Dependency& dep : *list) {
         if (dep.name == name) {
           table = label;
-          profiles = profiles_text(dep.profiles);
+          only = only_text(dep.only);
         }
       }
     }
@@ -161,7 +161,7 @@ std::string project_lines(const std::filesystem::path& cwd, std::string_view nam
   std::string out = "\nIn this project (" + root->string() + "):\n";
   if (!table.empty()) {
     line(out, "table", "[" + table + "] of " + std::string(names::manifest) +
-                           (profiles.empty() ? "" : ", in the " + profiles + " profile only"));
+                           (only.empty() ? "" : ", " + only));
   }
   if (locked == nullptr) {
     line(out, "pinned", "not yet: the next build pins it");

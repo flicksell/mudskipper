@@ -529,7 +529,7 @@ std::optional<Kept> already_there(const AddEntry& request, const std::filesystem
       return std::nullopt;
     }
   }
-  if (!request.profiles.empty() && request.profiles != dep->profiles) {
+  if (!request.only.empty() && request.only != dep->only) {
     return std::nullopt; // plan_add says what to write instead
   }
   std::string text = name;
@@ -597,8 +597,8 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
                   exit_usage);
     }
     std::string help = "edit its entry in mud.toml";
-    if (!request.profiles.empty() && request.profiles != existing->profiles) {
-      help = "write `profiles = [\"" + request.profiles.front() + "\"]` in its entry in mud.toml";
+    if (!request.only.empty() && request.only != existing->only) {
+      help = "write `" + limits_toml(request.only) + "` in its entry in mud.toml";
     }
     if (from_index && !existing->source && request.name.find('@') != std::string::npos) {
       const auto entry = named_version(index, name, version);
@@ -616,7 +616,7 @@ Result<ManifestDep> plan_add(const AddEntry& request, const std::filesystem::pat
   ManifestDep dep;
   dep.name = name;
   dep.dev = request.dev;
-  dep.profiles = request.profiles;
+  dep.only = request.only;
   if (!request.path.empty()) {
     // Written relative to the project when it can be, as `mud.toml` should hold it.
     const std::filesystem::path relative = request.path.lexically_relative(folder);

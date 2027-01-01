@@ -6,6 +6,7 @@
 #include <array>
 #include <cctype>
 
+#include "model/source_kind.hpp"
 #include "util/cmake_text.hpp"
 #include "util/embedded.hpp"
 #include "util/names.hpp"
@@ -183,7 +184,9 @@ std::string install_text(const Package& package, const InstallData& data) {
   bool cxx = false;
   if (library) {
     for (const std::string& source : library->sources) {
-      (source.ends_with(".c") ? c : cxx) = true;
+      const SourceKind kind = source_kind(source);
+      cxx = cxx || kind == SourceKind::cxx || kind == SourceKind::objcxx;
+      c = c || kind == SourceKind::c || kind == SourceKind::objc || kind == SourceKind::assembly;
     }
   }
   std::vector<std::string> features;

@@ -144,6 +144,7 @@ mud add <name>... --from-machine
 |---|---|
 | `--dev` | For your tests only |
 | `--profile <name>` | For [`dev` or `release` builds](library-settings.md#only-in-dev-builds) only |
+| `--system <name>` | For [one system](cross-platform.md#a-library-on-one-system-only) only: `windows`, `macos`, `linux` or `unix`. Repeat it for more than one |
 | `--git <url>` | From a git repository |
 | `--tag`, `--branch`, `--rev` | Which version of the repository. `--rev` is a full 40-character commit. Default: its default branch |
 | `--url <url>` | From an archive |

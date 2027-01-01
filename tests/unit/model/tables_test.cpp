@@ -104,7 +104,7 @@ TEST_CASE("model: globs pick source files only, each once") {
 }
 
 TEST_CASE("model: every glob matches a source file, and is of a form there is") {
-  const Strings files = {"src/a.cpp", "src/b.cpp", "src/x.mm", "tools/t.cpp"};
+  const Strings files = {"src/a.cpp", "src/b.cpp", "src/x.swift", "tools/t.cpp"};
   const auto error = [&](const std::string& globs) {
     return resolve_error(manifest("[lib]\nsources = [" + globs + "]\n"), files);
   };
@@ -116,8 +116,8 @@ TEST_CASE("model: every glob matches a source file, and is of a form there is") 
            {"'src/{a,b}.cpp'", "src/{a,b}.cpp", ""},
            {"'src/[ab].cpp'", "src/[ab].cpp", ""},
            {"'src'", "src", "`src` is a folder: write `src/**`"},
-           {"'src/a.cpp', 'src/x.mm'", "src/x.mm", "`src/x.mm` is not one: source files end in"},
-           {"'src/*.mm'", "src/*.mm", "`src/x.mm` is not one: source files end in"},
+           {"'src/a.cpp', 'src/x.swift'", "src/x.swift", "`src/x.swift` is not one: source files end in"},
+           {"'src/*.swift'", "src/*.swift", "`src/x.swift` is not one: source files end in"},
            {"'SRC/*.cpp'", "SRC/*.cpp", "`src/a.cpp` differs from it in upper and lower case"}}) {
     CAPTURE(globs);
     CHECK(error(globs).message ==

@@ -538,7 +538,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   out.asked = dep.asked;
   out.settings = dep.settings;
   out.settles = dep.from_overrides;
-  out.profiles = dep.profiles;
+  out.only = dep.only;
   if (!dep.source) {
     return out;
   }
@@ -569,7 +569,7 @@ ManifestDep to_manifest_dep(const Dependency& dep, bool dev) {
   return out;
 }
 
-// The three tables, and what the profile leaves out of the first two, sorted by name.
+// The three tables, and what this build leaves out of the first two, sorted by name.
 std::vector<ManifestDep> manifest_deps(const Manifest& manifest) {
   std::vector<ManifestDep> out;
   for (const Dependency& dep : manifest.dependencies) {
@@ -760,7 +760,7 @@ Result<MudProject> load_mud_project(std::string_view name, const fs::path& dir,
   if (!manifest) {
     return as_failure(manifest.error());
   }
-  choose_profile(*manifest, to_string(profile));
+  choose_build(*manifest, to_string(profile));
   if (manifest->name.empty()) {
     return fail(ticked(name) + " is a workspace of several mud packages, not a package",
                 "name the folder of the one to use in the entry of " + ticked(name) +
@@ -812,7 +812,7 @@ public:
   // The libraries of the project's mud.toml that mud does not build: nothing is built against one.
   void keep_apart(const std::vector<Unbuilt>& libraries) {
     for (const Unbuilt& library : libraries) {
-      if (library.only_on.empty()) {
+      if (library.only_on.empty() && has_system(library.only)) {
         apart_from_.emplace(library.name, library.path.empty() ? "takes from this machine"
                                                                : "has as prebuilt files");
       }
@@ -1156,7 +1156,7 @@ private:
   // Entries of the manifest, and of those of libraries that are mud projects, that the index
   // builds on other systems only: pinned, never built here.
   std::set<std::string> elsewhere_;
-  std::vector<LeftOut> left_out_; // by the profile; some may turn out to be needed all the same
+  std::vector<LeftOut> left_out_; // of this build; some may turn out to be needed all the same
   Lockfile lockfile_;
   fs::path lock_path_;
   // Packages whose pin is so far only the lockfile's word (LockAnswer::proven).
@@ -1204,7 +1204,7 @@ private:
   ResolvedPackage no_entry_; // what ensure() then gives
 };
 
-// Every profile agrees on one mud.lock, so what this one leaves out is pinned too, as far as that
+// Every build agrees on one mud.lock, so what this one leaves out is pinned too, as far as that
 // takes no network and says nothing: the build that uses it does the rest (lockfile.md).
 void Engine::pin_left_out(const std::string& name) {
   const auto spec = spec_for(name);
@@ -4303,13 +4303,12 @@ Result<void> Engine::prepare(Lockfile lockfile) {
   for (const ManifestDep& dep : entries_) {
     auto spec = spec_for(dep.name);
     if (dep.left_out) {
-      const std::string profiles = profiles_text(dep.profiles);
       const std::string skipped = ticked(dep.name) + ", which " + std::string(names::manifest) +
-                                  " has in the " + profiles + " profile only";
+                                  " has " + only_text(dep.only);
       if (!on_host_ && said_.insert(skipped).second) {
         status("Skipping", skipped);
       }
-      left_out_.push_back(LeftOut{dep.name, profiles,
+      left_out_.push_back(LeftOut{dep.name, dep.only,
                                   spec ? spec->settings.find : dep.settings.find,
                                   dep.source ? dep.source->url : std::string()});
       if (!spec) {
@@ -4324,8 +4323,8 @@ Result<void> Engine::prepare(Lockfile lockfile) {
       source.urls.push_back(dep.source->url);
     }
     sources.push_back(std::move(source));
-    // A package the index builds on other systems only is left out here: the manifest has no
-    // dependencies by system, so a project that needs it on one names it on all.
+    // A package the index builds on other systems only is left out here, also where the manifest
+    // does not say so with `systems`.
     if (const std::string systems = built_elsewhere(*spec); !systems.empty()) {
       elsewhere_.insert(dep.name);
       if (!dep.is_override && !on_host_) { // for the target it was said
@@ -4805,15 +4804,14 @@ Result<Graph> ensure_dependencies(const Manifest& manifest, const DepsRequest& r
       return std::unexpected(checked.error());
     }
     graph->unbuilt = std::move(*unbuilt);
-    // As a dependency that the profile leaves out: no answer to a lookup of the project's CMake.
+    // As a dependency that the build leaves out: no answer to a lookup of the project's CMake.
     for (const Unbuilt& library : manifest.unbuilt) {
       if (library.left_out) {
-        const std::string profiles = profiles_text(library.profiles);
         if (!request.on_host) {
           status("Skipping", ticked(library.name) + ", which " + std::string(names::manifest) +
-                                 " has in the " + profiles + " profile only");
+                                 " has " + only_text(library.only));
         }
-        graph->left_out.push_back(LeftOut{library.name, profiles, library.find, {}});
+        graph->left_out.push_back(LeftOut{library.name, library.only, library.find, {}});
       }
     }
     std::ranges::sort(graph->left_out, {}, &LeftOut::name);
@@ -5103,7 +5101,7 @@ Result<Added> add_from_machine(const AddEntry& asked, const std::vector<Manifest
   Unbuilt library;
   library.name = asked.name;
   library.dev = asked.dev;
-  library.profiles = asked.profiles;
+  library.only = asked.only;
   if (const ManifestDep* there = deps::manifest_entry(entries, asked.name);
       there != nullptr || std::ranges::find(unbuilt, asked.name, &Unbuilt::name) != unbuilt.end()) {
     return fail(ticked(asked.name) + " is already in " + std::string(names::manifest),
@@ -5282,7 +5280,7 @@ Result<AddResult> add_dependencies(const AddRequest& request) {
       }
       edits.text = std::move(*without);
       dep.dev = unbuilt->dev;
-      if (dep.profiles.empty()) dep.profiles = unbuilt->profiles;
+      if (dep.only.empty()) dep.only = unbuilt->only;
       in_place_of[dep.name] = unbuilt->path.empty() ? "this machine's" : "the prebuilt one";
     }
     auto added = add_entry(request, *entry, std::move(dep), folder_edited, *index, edits);

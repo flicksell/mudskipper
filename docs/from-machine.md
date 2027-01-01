@@ -8,6 +8,8 @@ To change your mind, run `mud add openssl`: `mud` then builds the library for yo
 
 You need a `mud` newer than 0.1.1.
 
+A part of the system itself, such as Windows' sockets or one of Apple's frameworks, is simpler: name it in [`links`](cross-platform.md#libraries-of-the-system).
+
 ## An installed library
 
 ```toml
@@ -35,22 +37,6 @@ If you leave out `targets` and `mud` can't tell which one you mean, the error li
 [dependencies]
 gtk = { from-machine = true, pkg-config = ["gtk4"] }
 ```
-
-## A library of the system
-
-Some libraries have only a name, such as Windows' sockets or Apple's frameworks. List the names for the system that has them:
-
-```toml
-[dependencies.sockets]
-from-machine = true
-windows = { libs = ["ws2_32"] }
-
-[dependencies.graphics]
-from-machine = true
-macos = { libs = ["Metal", "QuartzCore"] }
-```
-
-On the other systems, `mud` leaves the entry out. These libraries are on every machine with that system, so your build is still `isolated`.
 
 ## Compiled files from a vendor
 

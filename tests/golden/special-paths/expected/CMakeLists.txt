@@ -83,7 +83,11 @@ else()
   set(_mud_warnings -Wall -Wextra)
 endif()
 foreach(_mud_target IN LISTS MUD_TARGETS)
-  target_compile_options(${_mud_target} PRIVATE ${_mud_warnings})
+  target_compile_options(${_mud_target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX,OBJC,OBJCXX>:${_mud_warnings}>")
+  if(MSVC)
+    target_compile_options(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:/utf-8> $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/Zc:__cplusplus>)
+    target_compile_definitions(${_mud_target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:_CRT_SECURE_NO_WARNINGS=>)
+  endif()
   target_compile_definitions(${_mud_target} PRIVATE "ODD_TEXT=\"say \\\"hi\\\"\; pay \$5 (or so) \\\\ done \${HOME}\"")
 endforeach()
 
@@ -91,7 +95,10 @@ if(MUD_INSTALL)
   include("${CMAKE_CURRENT_LIST_DIR}/${MUD_PROFILE}/mud-install.cmake")
 endif()
 
+include("${CMAKE_CURRENT_LIST_DIR}/mud-sources.cmake")
+_mud_note_sources()
 include("${MUD_PROJECT_DIR}/cmake (extra)/odd;script \$x.cmake")
+_mud_keep_one()
 
 if(CMAKE_HOST_WIN32 AND MUD_PROJECT_DIR MATCHES "[^ -~]")
   # The linker cannot read every letter of this folder's path: objects are named without it.

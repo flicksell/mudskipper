@@ -58,8 +58,8 @@ and one that does not asks `pkg-config --cflags --libs greet`.
 | Is taken from this machine (`from-machine = true`) | `find_dependency` of the package that was found, `pkg_check_modules` of its modules, or the names in `libs`. The export links the real targets, not `mud::<name>` | Its `pkg-config` modules, or `-l<name>`; else a warning |
 | Is prebuilt (`path` with `libs`) | Nothing, and a warning: nobody else can find it | Nothing |
 | Another `mud` project | `find_dependency` of it: it is installed the same way | Its name |
-| A package of the platform that `build.cmake` links (`Threads::Threads`, `OpenGL::GL`) | `find_dependency` of the part before the `::`, when `build.cmake` found a package of that name | `-pthread` for `Threads::Threads`; else a warning |
-| A bare name or a flag (`m`, `ws2_32`, `-framework Cocoa`) | As it is | `-l<name>`, or as it is |
+| A package of the platform that `links` names, or `build.cmake` (`Threads::Threads`, `OpenGL::GL`) | `find_dependency` of the part before the `::`, when a package of that name was found | `-pthread` for `Threads::Threads`; else a warning |
+| A bare name or a flag (`m`, `ws2_32`, `-framework Cocoa`) | As it is | `-l<name>`, or as it is; a framework as `-Wl,-framework,Cocoa` |
 
 A dependency that is not there leaves the package not found, with a message that names it. A library links everything in `[dependencies]` for its users too, since `mud` cannot know which of it the headers use. One whose headers use none of it says so in `build.cmake`, and the package then asks for nothing. For a static library that works only for libraries of headers alone:
 

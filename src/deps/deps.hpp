@@ -126,11 +126,11 @@ struct ResolvedPackage {
   std::vector<std::filesystem::path> shared = {};
 };
 
-// A dependency of mud.toml that the profile of the build does not have, and that nothing else in
-// the graph needs (manifest.md, "Dependencies of some profiles").
+// A dependency of mud.toml that the build does not have by its Limits, and that nothing else in the
+// graph needs.
 struct LeftOut {
   std::string name;
-  std::string profiles;           // profiles_text of its entry
+  Limits only;                    // of its entry
   std::vector<std::string> find;  // its CMake package names besides its own
   std::string url;                // of its own source; empty for a package of the index
 };
@@ -243,7 +243,7 @@ std::vector<std::filesystem::path> pkgconfig_dirs(const Graph& graph);
 struct AddEntry {
   std::string name; // with `@<version>`, that version of the index
   bool dev = false;
-  std::vector<std::string> profiles = {}; // Dependency::profiles
+  Limits only = {};
   // At most one of `git`, `url` and `path` is set. With none, the package comes from the index.
   std::string git;
   std::string ref_kind; // "tag" | "branch" | "rev" | ""; only with `git`
