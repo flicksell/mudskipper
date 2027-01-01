@@ -280,6 +280,21 @@ class Pure(MudTestCase):
         self.same(project, "--release")
         self.assertOk(self.mud("build", "--pure", cwd=project))
 
+    @unittest.skipUnless(sys.platform == "darwin", "frameworks are Apple's")
+    def test_a_framework_that_is_named_in_cmakes_newer_way(self):
+        project = self.make_project("sky", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.24)\nproject(sky LANGUAGES CXX)\n"
+                              "add_library(air OBJECT air.cpp)\n"
+                              "target_link_libraries(air PUBLIC $<LINK_LIBRARY:FRAMEWORK,CoreFoundation>)\n"
+                              "add_executable(sky main.cpp)\ntarget_link_libraries(sky PRIVATE air)\n",
+            "air.cpp": "#include <CoreFoundation/CoreFoundation.h>\n"
+                       "double now() { return CFAbsoluteTimeGetCurrent(); }\n",
+            "main.cpp": "double now();\nint main() { return now() > 0 ? 0 : 1; }\n"})
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        self.assertIn('links = ["-framework CoreFoundation"]\n', (project / "mud.pure.toml").read_text(encoding="utf-8"))
+        self.same(project)
+        self.assertOk(self.mud("run", "--pure", cwd=project))
+
     def test_a_header_made_at_the_top_of_the_build_folder_is_one(self):
         """Ninja's file names it twice, the second time with the path of the folder."""
         project = self.make_project("planets", {

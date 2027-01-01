@@ -165,6 +165,20 @@ private:
       });
       if (!program_too) paired_[made] = program_key(*meant);
     }
+    // Under no name that the CMake build knows, `main = "tests/*.c"` say: the program of the same files.
+    for (const BuildTarget& made : pure_.targets) {
+      if (made.is_library() || !is_test_program(made) || program(cmake_, paired_key(made)) != nullptr) continue;
+      const std::set<std::string> files = files_of(made);
+      const auto same = std::ranges::find_if(cmake_.targets, [&](const BuildTarget& other) {
+        return !other.is_library() && files_of(other) == files && program(pure_, program_key(other)) == nullptr;
+      });
+      if (same != cmake_.targets.end()) paired_[&made] = program_key(*same);
+    }
+  }
+  static std::set<std::string> files_of(const BuildTarget& target) {
+    std::set<std::string> out;
+    for (const BuildSource& source : target.sources) out.insert(source_key(source));
+    return out;
   }
 
   // The name that the programs of both builds are compared by.

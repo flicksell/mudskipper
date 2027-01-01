@@ -327,6 +327,28 @@ TEST_CASE("pure: a test that is not called as the program it starts") {
   CHECK(pair.differences() == Words{"`viewer-test`: the CMake build defines `ONLY_HERE`, the mud.pure.toml build does not"});
 }
 
+TEST_CASE("pure: a test that has the name of its file is the program of the same files") {
+  Pair pair;
+  // `main = "tests/*.cpp"`: the test `size`, which add_executable(viewer-test-size) and add_test(test-size) make.
+  for (const char* name : {"size", "list"}) {
+    const std::string file = "tests/" + std::string(name) + ".cpp";
+    pair.cmake.targets.push_back(target("viewer-test-" + std::string(name), Kind::program, {file}, group("CXX", "17")));
+    pair.pure.targets.push_back(target("test_" + std::string(name), Kind::program, {file}, group("CXX", "17")));
+    pair.pure.targets.back().from = pair.pure.targets[1].from;
+    mud::BuildTest test;
+    test.name = "test-" + std::string(name);
+    test.target = pair.cmake.targets.back().name;
+    pair.cmake.tests.push_back(test);
+    test.name = name;
+    test.target = pair.pure.targets.back().name;
+    pair.pure.tests.push_back(test);
+  }
+  CHECK(pair.differences().empty());
+  // Of other files it is another.
+  pair.pure.targets.back().sources[0].path = "tests/other.cpp";
+  CHECK(pair.differences().size() == 2);
+}
+
 TEST_CASE("pure: a test is no program in the count, however it is run") {
   Pair pair;
   mud::BuildTest test;

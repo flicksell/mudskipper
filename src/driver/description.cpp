@@ -440,6 +440,13 @@ private:
   void finish_links(BuildTarget& target) {
     std::vector<BuildItem> links;
     for (BuildItem& item : target.links) {
+      // $<LINK_LIBRARY:FRAMEWORK,Cocoa> is here by its name alone, and whole where a program links.
+      const std::string framework = "-framework " + item.text;
+      if (std::ranges::any_of(out_.targets, [&](const BuildTarget& each) {
+            return std::ranges::find(each.linked, framework, &BuildItem::text) != each.linked.end();
+          })) {
+        item.text = framework;
+      }
       if (out_.find(item.text) != nullptr) {
         target.uses.push_back(item.text);
         continue;
