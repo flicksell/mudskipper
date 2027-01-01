@@ -332,6 +332,10 @@ void complete_description(BuildDescription& build, const std::vector<ScriptComma
         continue;
       }
       if (command.name == "target_link_libraries" && !build.has_links) {
+        constexpr std::string_view framework = "$<LINK_LIBRARY:FRAMEWORK,";
+        if (word.starts_with(framework) && word.ends_with(">") && word.find(',', framework.size()) == std::string::npos) {
+          word = "-framework " + word.substr(framework.size(), word.size() - framework.size() - 1);
+        }
         if (word.find('$') != std::string::npos || named(word) != nullptr ||
             std::ranges::find(target->links, word, &BuildItem::text) != target->links.end()) {
           continue;
