@@ -181,6 +181,16 @@ class Programs(InstallCase):
         self.assertLessEqual({STATIC.format("hello"), "include/word.hpp", "lib/cmake/hello/helloConfig.cmake"},
                              self.installed())
 
+    @unittest.skipUnless(WINDOWS, "a prefix has a drive there")
+    def test_destdir_with_a_drive(self):
+        project = self.make_project("greet", GREET)
+        ran = self.mud("install", "--prefix", "C:/opt/greet", cwd=project,
+                       env={**self.env(), "DESTDIR": str(self.tmp / "stage")})
+        self.assertOk(ran)
+        self.assertIn("in $DESTDIR\\opt\\greet\n", ran.err)
+        self.assertIn("Installing lib/greet.lib\n", ran.err)
+        self.assertTrue((self.tmp / "stage/opt/greet/lib/greet.lib").is_file())
+
     @unittest.skipIf(WINDOWS, "DESTDIR is for packages of Linux and macOS")
     def test_destdir(self):
         project = self.make_project("greet", GREET)

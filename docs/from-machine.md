@@ -4,7 +4,7 @@ Normally `mud` builds each library for your project, and it is the same on every
 
 Two things are different then. Your build depends on this machine: another one may have another version of the library, or none. And the library was not compiled with your compiler and your settings.
 
-To change your mind, run `mud add openssl`: `mud` then builds the library for you.
+To change your mind, run `mud add openssl`: `mud` then builds the library for you. To go back to the one on your machine, run `mud remove openssl`, then `mud add openssl --from-machine`.
 
 You need a `mud` newer than 0.1.1.
 
@@ -16,6 +16,8 @@ openssl = { from-machine = true }
 ```
 
 `mud add openssl --from-machine` writes this line. It works for every library in the [index](../index/libraries/).
+
+On Windows, `mud run` and `mud test` find the library's `.dll`. To start the program yourself, add the folder of the `.dll` to your `PATH`.
 
 ## A CMake package
 
@@ -73,6 +75,8 @@ libs = ["lib/x86_64/libfmod.so"]
 ```
 
 `$env{FMOD_SDK}` is an environment variable. A dev build uses `debug-libs` if there are any. On Windows, `mud` copies the `.dll` beside your programs.
+
+When you get a new version of the SDK, put it in the place of the old one. The next build compiles your code again.
 
 ## Everything
 

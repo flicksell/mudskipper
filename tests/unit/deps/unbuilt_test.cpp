@@ -1,11 +1,14 @@
 // How the libraries that mud does not build are asked for, and what is said when one is not there.
 #include "deps/unbuilt.hpp"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
 #include "doctest/doctest.h"
 #include "helpers.hpp"
+#include "../util/test_support.hpp"
+#include "util/fs.hpp"
 
 namespace {
 
@@ -108,4 +111,27 @@ TEST_CASE("unbuilt: targets that nothing names") {
   CHECK(has(error.help, "it has `Kit::a` and `Kit::b`"));
   error = mud::unbuilt_error("kit\ntargets\npackage Kit\nmade \nsearched \n", "", mud::Os::linux_os, "");
   CHECK(has(error.message, "gives nothing to link"));
+}
+
+TEST_CASE("unbuilt: where the DLLs of a library of this machine are") {
+  namespace fs = std::filesystem;
+  test::TempDir temp;
+  const auto file = [&](const char* name) {
+    REQUIRE(mud::write_file(temp.path / name, ""));
+    return (temp.path / name).generic_string();
+  };
+  using Origin = mud::FoundUnbuilt::Origin;
+  const std::string ssl = file("OpenSSL/lib/VC/x64/MD/libssl.lib");
+  const fs::path ssl_dll = file("OpenSSL/bin/libssl-3-x64.dll");
+  const std::string python = file("Python/libs/python3.lib");
+  const fs::path python_dll = file("Python/python3.DLL");
+  const std::string alone = file("a/b/c/d/e/f/static.lib");
+  const auto found = [&](Origin origin, std::string one) {
+    return mud::FoundUnbuilt{"x", origin, "", "", {std::move(one)}};
+  };
+  CHECK(mud::machine_dlls({found(Origin::machine, ssl)}) == std::vector<fs::path>{ssl_dll});
+  CHECK(mud::machine_dlls({found(Origin::machine, python), found(Origin::machine, python)}) ==
+        std::vector<fs::path>{python_dll});
+  CHECK(mud::machine_dlls({found(Origin::machine, alone)}).empty());
+  CHECK(mud::machine_dlls({found(Origin::prebuilt, ssl), found(Origin::platform, ssl)}).empty());
 }

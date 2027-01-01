@@ -315,6 +315,38 @@ std::vector<FoundUnbuilt> read_found_unbuilt(const fs::path& hook_dir) {
   return out;
 }
 
+std::vector<fs::path> machine_dlls(const std::vector<FoundUnbuilt>& found) {
+  const auto dll_in = [](const fs::path& folder) {
+    std::error_code error;
+    for (const fs::directory_entry& entry : fs::directory_iterator(folder, error)) {
+      if (lowered(entry.path().extension().string()) == ".dll") return entry.path();
+    }
+    return fs::path();
+  };
+  std::vector<fs::path> out;
+  const auto add_one = [&](const fs::path& dll) {
+    if (std::ranges::find(out, dll) == out.end()) out.push_back(dll);
+  };
+  for (const FoundUnbuilt& library : found) {
+    if (library.origin != FoundUnbuilt::Origin::machine) continue;
+    for (const fs::path file : library.files) {
+      const std::string extension = lowered(file.extension().string());
+      if (extension == ".dll") add_one(file);
+      if (extension != ".lib") continue;
+      fs::path folder = file.parent_path();
+      for (int i = 0; i < 5 && folder != folder.root_path(); ++i, folder = folder.parent_path()) {
+        fs::path dll = dll_in(folder / "bin");
+        if (dll.empty()) dll = dll_in(folder);
+        if (!dll.empty()) {
+          add_one(dll);
+          break;
+        }
+      }
+    }
+  }
+  return out;
+}
+
 Error unbuilt_error(std::string_view text, const std::string& buildable, Os os,
                     std::string_view os_release) {
   const std::vector<std::string_view> lines = lines_of(text);

@@ -266,6 +266,19 @@ class FromMachine(MudTestCase):
         self.assertExit(unknown, 2)
         self.assertIn('pkg-config = ["..."]', unknown.err)
 
+    @unittest.skipUnless(WINDOWS, "elsewhere the program has the library's folder in it")
+    def test_a_program_finds_the_dll_of_a_library_of_this_machine(self):
+        """As installers lay them out: the import library in lib, the DLL in bin, on no PATH."""
+        (self.machine / "bin").mkdir()
+        made = Path(FromMachine.made.name)
+        shutil.copy(made / "vendor.dll", self.machine / "bin")
+        shutil.copy(made / "vendor.lib", self.machine / "lib")
+        (self.machine / "include/vendor.hpp").write_text("#pragma once\nint vendor_value();\n", "utf-8")
+        proj = self.app('vendor = { from-machine = true, libs = ["vendor"] }', "vendor.hpp", files={
+            "tests/value.cpp": "#include <vendor.hpp>\nint main() { return vendor_value() == 19 ? 0 : 1; }\n"})
+        self.runs(proj, 19, ending=", isolated but for 1")
+        self.assertOk(self.mud("test", cwd=proj))
+
     def test_a_library_of_the_platform_is_isolated_and_one_of_other_systems_is_left_out(self):
         name = {"windows": "ws2_32", "macos": "CoreFoundation", "linux": "m"}[SYSTEM]
         other = "macos" if SYSTEM != "macos" else "windows"

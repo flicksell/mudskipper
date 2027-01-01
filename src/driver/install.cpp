@@ -457,7 +457,9 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
     return std::unexpected(written.error());
   }
   const std::string destdir = get_env("DESTDIR").value_or("");
-  const std::string place = (destdir.empty() ? "" : "$DESTDIR") + prefix.string();
+  // CMake puts what is below `C:/` into DESTDIR without the drive, and lists it so.
+  const fs::path below = destdir.empty() ? prefix : (fs::path("/") / prefix.relative_path()).make_preferred();
+  const std::string place = (destdir.empty() ? "" : "$DESTDIR") + below.string();
   Command command;
   command.program = tools->cmake;
   command.args = {"-DCMAKE_INSTALL_PREFIX=" + prefix.generic_string(), "-P", script.generic_string()};
@@ -479,7 +481,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
   }
   std::vector<std::string> files;
   for (const std::string& file : lines_of(manifest)) {
-    const std::string inside = fs::path(file).lexically_relative(prefix).generic_string();
+    const std::string inside = fs::path(file).lexically_relative(below).generic_string();
     files.push_back(inside.empty() || inside.starts_with("..") ? file : inside);
   }
   if (files.empty()) {

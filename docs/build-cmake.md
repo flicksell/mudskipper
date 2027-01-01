@@ -74,15 +74,17 @@ options = { LARGE_PLANET_KM = 25000 }
 
 You don't need this for a library. One that is [already on your machine](from-machine.md) goes into `mud.toml`, too.
 
-If `build.cmake` looks for something else, such as a program that writes your documentation, name it in `mud.toml`. Otherwise it isn't found, so that your project doesn't come to depend on it by accident:
+If `build.cmake` looks for something else, name it in `mud.toml`. Otherwise it isn't found, so that your project doesn't come to depend on it by accident:
 
 ```toml
 [cmake]
-from-machine = ["Doxygen", "CUDAToolkit"]   # find_package
+from-machine = ["CUDAToolkit"]              # find_package
 variables-from-machine = ["NVCC"]           # find_program(NVCC nvcc), find_library, find_path
 pkg-config-from-machine = ["gtk4"]          # pkg_check_modules
 environment = ["BUILD_NUMBER"]              # $ENV{BUILD_NUMBER}
 ```
+
+Ordinary tools, such as git or Doxygen, are found without this. On Linux and macOS, that is every program in `/usr/bin`; on Windows, every one on your `PATH`.
 
 To open everything at once:
 
@@ -91,7 +93,7 @@ To open everything at once:
 from-machine = ["*"]
 ```
 
-`build.cmake` then finds whatever CMake finds, sees all your environment variables and can download. Your libraries still come from `mud`. If the build used something from your machine, its last line says `not isolated`: another machine may give another result.
+`build.cmake` then finds whatever CMake finds, sees all your environment variables and can download. Your libraries still come from `mud`. If the build used a library from your machine, its last line says `not isolated`: another machine may give another result.
 
 ## What stays fixed
 

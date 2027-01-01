@@ -59,6 +59,13 @@ This writes:
 tracy = { version = "0.15.1", profiles = ["dev"] }
 ```
 
+Tracy records nothing until you turn it on. So give it that option, too:
+
+```toml
+[dependencies]
+tracy = { version = "0.15.1", profiles = ["dev"], options = { TRACY_ENABLE = true } }
+```
+
 `mud build --release` leaves the library out:
 
 ```
@@ -97,6 +104,8 @@ if(TARGET Tracy::TracyClient)
   target_compile_definitions(bin_game PRIVATE GAME_PROFILER)
 endif()
 ```
+
+Your tests are part of a release build, too, so the same goes for them.
 
 If another library needs it too, it is in your release build all the same.
 

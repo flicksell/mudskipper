@@ -4391,6 +4391,19 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   return {};
 }
 
+// Windows: `command` starts a program of `build_dir`, which finds the DLLs of this machine's libraries
+// along PATH alone: they are not copied beside it.
+void reach_machine_dlls([[maybe_unused]] Command& command, [[maybe_unused]] const fs::path& build_dir) {
+#ifdef _WIN32
+  const auto dlls = machine_dlls(read_found_unbuilt(build_dir / names::project_hook_dir));
+  if (!dlls.empty()) {
+    std::map<std::string, std::string> env = {{"PATH", get_env("PATH").value_or("")}};
+    add_dll_folders(env, dlls);
+    command.env["PATH"] = env["PATH"];
+  }
+#endif
+}
+
 // Says what runs, and runs it: a program of the build, for a target through the emulator its toolchain file names, as
 // CTest does.
 Result<int> run_built(Command program, const BuildOptions& options) {
@@ -4405,6 +4418,7 @@ Result<int> run_built(Command program, const BuildOptions& options) {
   }
   const std::string name = generic_relative(file, options.project_root);
   status("Running", name);
+  reach_machine_dlls(program, work_dir(options) / "build" / to_string(options.profile));
   // The shell says what ended a program that it starts itself, and nobody that of one mud starts.
   const auto run_and_say = [&]() -> Result<int> {
     Ended ended;
@@ -4714,6 +4728,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     // CTest is installed beside CMake.
     ctest.program = tools->cmake.parent_path() / "ctest";
     ctest.args = {"--test-dir", path_of(folder).generic_string(), "--output-on-failure"};
+    reach_machine_dlls(ctest, work_dir(options) / "build" / to_string(options.profile));
     // Its results once more, for what mud says of them on Windows.
     const fs::path results = path_of(folder) / "mud-tests.xml";
     if (this_os() == Os::windows) {
