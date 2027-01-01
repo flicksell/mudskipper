@@ -262,6 +262,16 @@ TEST_CASE("pure: definitions that come with a library of another are not the pro
   CHECK(pair.differences() == Words{"`image` and `viewer`: the CMake build defines `FMT_SHARED`, the mud.pure.toml build does not"});
 }
 
+TEST_CASE("pure: a program that links all the libraries now gets their definitions") {
+  Pair pair;
+  pair.cmake.targets[0].groups[0].defines = {item("IMAGE_API")};
+  pair.pure.targets[0].groups[0].defines = {item("IMAGE_API")};
+  pair.pure.targets[1].groups[0].defines = {item("IMAGE_API", 9, "target_link_libraries")};
+  CHECK(pair.differences() == Words{"`viewer`: the mud.pure.toml build defines `IMAGE_API`, the CMake build does not"});
+  pair.cmake.targets[1].uses.clear();
+  CHECK(pair.differences().empty());
+}
+
 TEST_CASE("pure: sources, programs and libraries that one build lacks") {
   Pair pair;
   pair.cmake.targets[0].sources.push_back({"src/c.cpp", false, 0, {}});

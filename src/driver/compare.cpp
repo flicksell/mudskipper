@@ -287,7 +287,7 @@ private:
       }
     }
     for (const auto& [name, value] : definitions(pure_, b, true)) {
-      if (!defined.contains(name)) {
+      if (!defined.contains(name) && !only_linked_now(*here.target, b, name)) {
         out.push_back(pure_build + " defines " + as_text(name, value) + ", " + cmake_build + " does not");
       }
     }
@@ -308,6 +308,20 @@ private:
     add_flags(out, a.flags, b.flags, cmake_build + " passes ", ", " + pure_build + " does not");
     add_flags(out, b.flags, a.flags, pure_build + " passes ", ", " + cmake_build + " does not");
     return out;
+  }
+
+  // Whether a program has the definition because mud links it with all of the project's libraries: it
+  // comes along, and from a library that the program did not link.
+  bool only_linked_now(const BuildTarget& program, const CompileGroup& compiled, const std::string& name) const {
+    const auto defines = [&](const BuildItem& one) { return definition(one.text).first == name; };
+    const auto there = std::ranges::find_if(compiled.defines, defines);
+    if (there == compiled.defines.end() || !there->inherited()) return false;
+    return std::ranges::any_of(cmake_.targets, [&](const BuildTarget& library) {
+      return library.is_library() && std::ranges::find(program.uses, library.id) == program.uses.end() &&
+             std::ranges::any_of(library.groups, [&](const CompileGroup& group) {
+               return std::ranges::any_of(group.defines, defines);
+             });
+    });
   }
 
   static void add_flags(std::vector<std::string>& out, const std::vector<BuildItem>& these,

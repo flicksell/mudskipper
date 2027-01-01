@@ -42,7 +42,7 @@ Each build is read from what CMake itself reports: its File API reply (`codemode
 | Programs | By the name of the file, without regard to case. One that only one build makes is one difference |
 | Source files | For each program what it is made of, with the libraries of the project that it links. So several libraries may become one, and a file may move from a program into the library. A file compiled by one build alone is a difference, and so is one compiled as C in one and as C++ in the other. Behind a unity build its real sources are read |
 | Generated sources and headers | By name. The text of a header made by the configure is compared as well, without comments; the first line that differs is shown |
-| Definitions | For each file, both ways. Not those that come with a library from outside the project |
+| Definitions | For each file, both ways. Not those that come with a library from outside the project, nor one that a program has only because it links all of the project's libraries now that they are one |
 | Include folders of the project | Only one that the CMake build has and the other lacks. `mud` adds `src/` and `include/` by itself, and a folder too many is seldom a fault, except when it holds a header that is called as one of the system's (`src/getopt.h`): that is said |
 | Language standard | The number. Where the project names none, a newer one than its compiler's own is no difference |
 | The compiler's extensions | For C, where `-std=c11` hides functions that `-std=gnu11` has. Not for C++, where nearly every CMake project has them on without asking |
@@ -55,7 +55,7 @@ One line names the program or library, and the files where not all of them diffe
 ```
 `viewer`: the CMake build defines `USE_SSL`, the mud.pure.toml build does not
 `image`, in src/scale.cpp: the CMake build passes `-mavx2`, the mud.pure.toml build does not
-3 differences in the dev build on macos
+2 differences in the dev build on macos
 ```
 
 Without any:
