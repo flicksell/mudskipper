@@ -35,12 +35,12 @@ std::string ending(std::string_view file) {
   return dot == std::string_view::npos ? std::string() : std::string(file.substr(dot));
 }
 
-// `key = [...]`, on one line when it is short.
-std::string toml_list(const std::string& key, const std::vector<std::string>& items) {
+// `key = [...]`, on one line when it has no more than `width` characters.
+std::string toml_list(const std::string& key, const std::vector<std::string>& items, std::size_t width = 100) {
   std::string line = key + " = [";
   for (std::size_t i = 0; i < items.size(); ++i) line += (i == 0 ? "" : ", ") + toml_text(items[i]);
   line += "]\n";
-  if (line.size() <= 100) return line;
+  if (line.size() <= width) return line;
   line = key + " = [\n";
   for (const std::string& item : items) line += "  " + toml_text(item) + ",\n";
   return line + "]\n";
@@ -1818,7 +1818,7 @@ private:
     if (Part* part = library()) out += library_text(*part);
     for (const Part::Is is : {Part::Is::program, Part::Is::test}) out += programs_text(is);
     for (const Script& test : scripts_) {
-      out += "\n[[test]]\nname = " + toml_text(test.name) + "\n" + toml_list("script", test.words) +
+      out += "\n[[test]]\nname = " + toml_text(test.name) + "\n" + toml_list("script", test.words, 140) + // a command is read as one
              (test.folder.empty() ? "" : "folder = " + toml_text(test.folder) + "\n");
     }
     if (!switches_.empty()) {
