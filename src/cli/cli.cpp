@@ -448,9 +448,9 @@ std::string usage(std::string_view command) {
   }
   if (command == "compare") {
     return "Usage: " + tool + " compare [--release] [-j <n>]\n\n"
-           "For a CMake project with a " + std::string(names::pure_manifest) + ", which `" + tool + " init --pure` writes: says what\n"
-           "the build from that file has otherwise than the one from the CMake files, a line for\n"
-           "each difference. Compiles nothing of the project. Exits with 1 when they differ.\n\n"
+           "For a CMake project with a " + std::string(names::pure_manifest) + ", which `" + tool + " init --pure` writes: lists\n"
+           "what differs between the build from that file and the one from the CMake files, a\n"
+           "line for each. Compiles nothing of the project. Exits with 1 when they differ.\n\n"
            "Options:\n"
            "      --release      Compare the release builds\n"
            "  -j, --jobs <n>     Parallel build jobs for libraries, 1 or more\n";
