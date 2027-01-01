@@ -1,6 +1,8 @@
 // The words of other programs that mud knows: src/util/signs.hpp.
 #include "doctest/doctest.h"
 
+#include <ostream>
+
 #include "util/signs.hpp"
 
 namespace signs = mud::signs;

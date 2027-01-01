@@ -253,6 +253,8 @@ class Pure(MudTestCase):
                          "the CMake build generates the header `planets.inc`, the mud.pure.toml build does not")
 
     def test_a_library_of_the_machine_keeps_the_name_of_its_file(self):
+        if self.cmake_version() < (4, 1):
+            self.skipTest("an older CMake does not log its find commands")
         sdk = self.tmp / "sdk"
         sdk.mkdir()
         (sdk / ("TernKit-1.2.lib" if WINDOWS else "libTernKit-1.2.a")).write_bytes(b"!<arch>\n")

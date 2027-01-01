@@ -1,6 +1,8 @@
 // What a library file is called: src/util/library_names.cpp.
 #include "doctest/doctest.h"
 
+#include <ostream>
+
 #include "util/library_names.hpp"
 
 using mud::library_name;
