@@ -12,6 +12,7 @@ import shutil
 import tarfile
 import traceback
 import zipfile
+from pathlib import Path
 
 import libs
 from guide import LINUX, MACOS, REPO, WINDOWS, Problem, plain
@@ -622,6 +623,17 @@ def cmake_projects(guide):
             guide.expect("mud run", has="hello from fmt")
             guide.told("mud add fmt")
             guide.expect("mud run", has="hello from fmt")
+        elif heading == "Homebrew":
+            brew = shutil.which("brew")
+            prefix = Path(brew).parents[1] if brew else Path("/nowhere")
+            if not all((prefix / "opt" / name).exists() for name in ("libpng", "zstd", "pkgconf")):
+                guide.leave("needs Homebrew with libpng, zstd and pkgconf")
+                continue
+            guide.new(None, "brewed")
+            guide.write("CMakeLists.txt", libs.BREWED)
+            guide.write("main.c", libs.BREWED_MAIN)
+            guide.expect("mud build")
+            guide.play()
         elif heading == "Options and other settings":
             guide.leave("one of each key: tests/e2e/test_wrapped_manifest.py")
 
@@ -1092,6 +1104,23 @@ def required(guide, block):
     if not guide.offline:
         guide.expect(f"mud add {package.lower()}")
         guide.expect("mud build")
+
+
+@entry("`mud add` refuses a version")
+def refused_version(guide, block):
+    machine = guide.root / "old-sfml"
+    config = machine / "lib" / "cmake" / "SFML"
+    config.mkdir(parents=True)
+    (config / "SFMLConfig.cmake").write_text("set(SFML_FOUND TRUE)\n", encoding="utf-8")
+    (config / "SFMLConfigVersion.cmake").write_text(  # as CMake writes it for SameMajorVersion
+        'set(PACKAGE_VERSION "2.6.2")\nif(PACKAGE_FIND_VERSION_MAJOR STREQUAL "2")\n'
+        "  set(PACKAGE_VERSION_COMPATIBLE TRUE)\nendif()\n", encoding="utf-8")
+    guide.env["CMAKE_PREFIX_PATH"] = str(machine)
+    cmake_project(guide, "game", "cmake_minimum_required(VERSION 3.20)\nproject(NAME CXX)\nfind_package(SFML 2 REQUIRED)\nadd_executable(NAME main.cpp)\n", False)
+    guide.expect("mud build")
+    guide.shows(guide.expect("mud add sfml", code=True))
+    if (guide.cwd / "mud.toml").exists():
+        guide.problem("nothing was changed", "there is a mud.toml")
 
 
 @entry("`Missing` lines")

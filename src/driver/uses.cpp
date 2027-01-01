@@ -73,6 +73,20 @@ std::vector<std::string> candidates(std::string_view name) {
   return out;
 }
 
+std::string variable_base(std::string_view variable) {
+  const std::string name = lowered(variable);
+  for (const std::string_view suffix :
+       {"_library_release", "_library_debug", "_libraries", "_library", "_libs", "_lib",
+        "_include_directories", "_include_directory", "_include_dirs", "_include_dir",
+        "_include_path", "_includes", "_include", "_incdir", "_inc", "_headers", "_header",
+        "_root_dir", "_root", "_dir", "_path"}) {
+    if (name.ends_with(suffix) && name.size() > suffix.size()) {
+      return name.substr(0, name.size() - suffix.size());
+    }
+  }
+  return name;
+}
+
 namespace {
 
 // The one index package of `packages`, else nothing.
@@ -342,22 +356,6 @@ std::vector<StoreLibrary> store_libraries(const fs::path& project_root, const fs
 
 namespace {
 
-// `foo` of FOO_LIBRARY, FOO_INCLUDE_DIR and the like, the result variables Find modules use; the
-// whole name in lower case otherwise.
-std::string variable_base(const std::string& variable) {
-  const std::string name = lowered(variable);
-  for (const std::string_view suffix :
-       {"_library_release", "_library_debug", "_libraries", "_library", "_libs", "_lib",
-        "_include_directories", "_include_directory", "_include_dirs", "_include_dir",
-        "_include_path", "_includes", "_include", "_incdir", "_inc", "_headers", "_header",
-        "_root_dir", "_root", "_dir", "_path"}) {
-    if (name.ends_with(suffix) && name.size() > suffix.size()) {
-      return name.substr(0, name.size() - suffix.size());
-    }
-  }
-  return name;
-}
-
 // Libraries of the C library and the compiler: a store library of the same name is another.
 bool of_the_system(const std::string& stem) {
   static constexpr std::array<std::string_view, 8> names = {"c",    "m",       "dl",     "rt",
@@ -454,7 +452,10 @@ public:
     for (const std::string& folder : files) {
       // One that ends in `/.` mud put there itself (search_first_text): whether anything is read
       // from it, add_read tells.
-      if (!fs::path(folder).is_absolute() || folder.ends_with("/.")) continue;
+      if (!fs::path(folder).is_absolute() || folder.ends_with("/.") ||
+          folder.ends_with("\\.")) {
+        continue;
+      }
       if (const StoreLibrary* library = library_at(folder)) {
         row(library->meta.name, library->meta.name).store.push_back({Way::Kind::include, folder, {}});
       }
@@ -775,6 +776,84 @@ std::vector<MovesAlong> packages_along(const fs::path& project_root,
   return moves_along(last->requests, *namer.map, added, known);
 }
 
+namespace {
+
+// Whether the CMake package of this machine in the folder or file `where` takes no other first
+// number of its version than its own: the version file compares it (CMake writes that for
+// SameMajorVersion and SameMinorVersion, and nothing of the kind for AnyNewerVersion).
+bool strict_about_major(const fs::path& where) {
+  std::error_code error;
+  const fs::path folder = fs::is_directory(where, error) ? where : where.parent_path();
+  for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
+    const std::string name = lowered(it->path().filename().string());
+    if ((name.ends_with("configversion.cmake") || name.ends_with("config-version.cmake")) &&
+        read_file(it->path()).value_or("").find("PACKAGE_FIND_VERSION_MAJOR") !=
+            std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+} // namespace
+
+VersionAsked version_asked(const fs::path& project_root, const std::vector<std::string>& names) {
+  VersionAsked out;
+  if (const auto own = own_project_dir(project_root); !own || !*own) return out;
+  const PackageNamer namer;
+  const auto last = last_configure(project_root, namer);
+  if (!last || !namer.map) return out;
+  const auto first = [](std::string_view version) {
+    return std::string(version.substr(0, version.find_first_of(".-+")));
+  };
+  for (const Request& request : last->requests) {
+    if (request.kind != Request::Kind::find_package || !own_lookup(request) || !request.found ||
+        request.answer != Request::Answer::machine || request.version.empty()) {
+      continue;
+    }
+    const auto package = namer.map->package_for_find(request.name, request.names);
+    if (!package || std::ranges::find(names, *package) == names.end()) continue;
+    const auto known = namer.map->versions.find(*package);
+    const std::string asked = first(request.version);
+    if (known == namer.map->versions.end() || known->second.empty() ||
+        first(known->second.back()) == asked) {
+      continue;
+    }
+    const std::string tool(names::tool);
+    const std::string module = "Find" + request.name + ".cmake";
+    if (std::ranges::any_of(project_cmake_files(project_root), [&](const fs::path& file) {
+          return file.filename() == module;
+        })) {
+      out.doubts.push_back("the project asks CMake for " + ticked(request.name) + " " +
+                           request.version + ", and " + tool + " has " + *package + " " +
+                           known->second.back() + ": whether its own " + module +
+                           " takes that shows only when all is built; " +
+                           ticked(tool + " remove " + *package) + " undoes the add");
+      continue;
+    }
+    if (request.where.empty() || !strict_about_major(request.where)) continue;
+    const std::string& newest = known->second.back();
+    const std::string asks = "the project asks CMake for " + ticked(request.name) + " " +
+                             request.version;
+    std::string fits;
+    for (const std::string& version : known->second) { // oldest first
+      if (first(version) == asked) fits = version;
+    }
+    if (!fits.empty()) {
+      out.refused = Error{asks + ", which " + ticked(*package) + " " + newest + " is not",
+                   tool + " add " + *package + "@" + fits};
+      return out;
+    }
+    out.refused = Error{asks + ", and the index has no version " + asked + " of " + ticked(*package),
+                 "it can stay on this machine, and other libraries still move to " + tool + "; " +
+                     ticked(tool + " add " + *package + "@" + newest) + " adds " + newest +
+                     " all the same",
+                 exit_failure, /*index_lacks=*/true};
+    return out;
+  }
+  return out;
+}
+
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer) {
   const std::size_t at = output.find("The INTERFACE_");
   if (at == std::string_view::npos) return {};
@@ -800,6 +879,52 @@ std::string mixed_copies_help(std::string_view output, const PackageNamer& namer
     help += ": " + std::string(names::tool) + " add " + *package;
   }
   return help;
+}
+
+std::string made_for_help(std::string_view output, const std::vector<Request>& requests,
+                          const std::vector<StoreLibrary>& store,
+                          const std::set<std::string>& moved,
+                          const std::set<std::string>& dependencies, const PackageNamer& namer) {
+  if (!namer.map) return {};
+  const std::string said = lowered(output);
+  for (const Request& request : requests) {
+    if (request.kind != Request::Kind::find_package || !own_lookup(request) || !request.found ||
+        request.answer != Request::Answer::machine || request.where.empty() ||
+        !said.contains(lowered(request.name))) {
+      continue;
+    }
+    const auto package = namer.map->package_for_find(request.name, request.names);
+    if (!package || dependencies.contains(*package)) continue;
+    for (const StoreLibrary& library : store) {
+      if (!moved.contains(library.meta.name)) continue;
+      for (const ExportedPackage& exported : library.meta.packages) {
+        if (!made_for(request.where, exported.find)) continue;
+        return ticked(request.name) + " of this machine was made for this machine's " +
+               ticked(library.meta.name) + ", and may not go with " + std::string(names::tool) +
+               "'s: " + std::string(names::tool) + " add " + *package;
+      }
+    }
+  }
+  return {};
+}
+
+std::string missing_target_help(std::string_view output, const PackageNamer& namer,
+                                const std::set<std::string>& dependencies) {
+  // "Target "app" links to:", an empty line, the target, an empty line, "but the target was not
+  // found." The lines are indented.
+  const std::size_t end = output.find("but the target was not found");
+  if (end == std::string_view::npos || !namer.map) return {};
+  std::string_view before = output.substr(0, end);
+  while (!before.empty() && std::isspace(static_cast<unsigned char>(before.back()))) {
+    before.remove_suffix(1);
+  }
+  const std::string_view target = before.substr(before.find_last_of(" \t\n") + 1);
+  const std::size_t colons = target.find("::");
+  if (colons == std::string_view::npos) return {};
+  const auto package = namer.package_for(target.substr(0, colons), MissingLookup::Kind::find_package);
+  if (!package || !dependencies.contains(*package)) return {};
+  return "the project links " + ticked(target) + ", which " + std::string(names::tool) + "'s " +
+         ticked(*package) + " does not have";
 }
 
 std::string machine_use_text(std::size_t packages, std::size_t downloads) {

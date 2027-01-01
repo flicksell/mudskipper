@@ -1,0 +1,400 @@
+# Projects whose libraries are moved from the machine to mud one at a time (moved.py --every,
+# docs/notes/moves-everywhere.md): twenty on Windows and twenty on macOS that build with plain
+# CMake there, small enough to be built again after every step. The keys are those of
+# projects.toml. The setup installs what the project's own instructions name, in the way they name
+# it: vcpkg (a manifest of the project's or ports), Homebrew, archives of a library's publisher, a
+# system-wide Boost; the rest comes from FetchContent and submodules.
+
+[[project]]
+name = "coturn"
+repo = "https://github.com/coturn/coturn"
+tag = "4.19.2"
+systems = ["windows", "macos"]
+size = "small"
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q openssl@3 libevent libmicrohttpd sqlite hiredis libpq",
+] }
+from = "server"
+
+[[project]]
+name = "fheroes2"
+repo = "https://github.com/ihhub/fheroes2"
+tag = "1.1.18"
+systems = ["windows", "macos"]
+size = "medium"
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "C:/vcpkg/vcpkg install --triplet x64-windows sdl2 sdl2-image sdl2-mixer zlib",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q gettext sdl2 sdl2_mixer sdl2_image",
+] }
+from = "game"
+
+[[project]]
+name = "libheif"
+repo = "https://github.com/strukturag/libheif"
+tag = "v1.23.7"
+systems = ["windows"]
+size = "medium"
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows libde265 aom dav1d libjpeg-turbo libpng tiff",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "openvdb"
+repo = "https://github.com/AcademySoftwareFoundation/openvdb"
+tag = "v14.0.0"
+systems = ["windows"]
+size = "large"
+tests = false
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib tbb blosc boost-iostreams",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "stlink"
+repo = "https://github.com/stlink-org/stlink"
+tag = "v1.9.0"
+systems = ["windows", "macos"]
+size = "small"
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q libusb gtk+3",
+  "echo LIBRARY_PATH=$(brew --prefix)/lib >> \"$SWEEP_ENV\"",
+] }
+from = "embedded"
+
+[[project]]
+name = "projectm"
+repo = "https://github.com/projectM-visualizer/projectm"
+tag = "v4.1.8"
+systems = ["windows"]
+size = "medium"
+tests = false
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "library"
+
+[[project]]
+name = "supertux"
+repo = "https://github.com/SuperTux/supertux"
+tag = "v0.7.0.1"
+systems = ["windows", "macos"]
+size = "large"
+tests = false
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q libogg libvorbis openal-soft sdl2 sdl2_image sdl2_ttf freetype libraqm curl glew harfbuzz fribidi glm fmt physfs",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openal-soft)\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+name = "exiv2"
+repo = "https://github.com/Exiv2/exiv2"
+tag = "v0.28.9"
+systems = ["windows", "macos"]
+size = "medium"
+run = ["--bin", "exiv2", "--", "--version"]
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib brotli expat inih",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q brotli expat inih gettext",
+] }
+from = "sweep-2"
+
+[[project]]
+name = "dhewm3"
+repo = "https://github.com/dhewm/dhewm3"
+tag = "1.5.5"
+systems = ["windows", "macos"]
+size = "medium"
+root = "neo"
+tests = false
+setup = { windows = [
+  "git clone -q --depth 1 https://github.com/dhewm/dhewm3-libs C:/dhewm3-libs",
+  "echo CMAKE_PREFIX_PATH=C:/dhewm3-libs/x86_64-w64-mingw32 >> \"$SWEEP_ENV\"",
+  "printf '%s\n' OPENALDIR=C:/dhewm3-libs/x86_64-w64-mingw32 SDL2DIR=C:/dhewm3-libs/x86_64-w64-mingw32 >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q sdl2 openal-soft",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openal-soft)\" \"CPATH=$(brew --prefix openal-soft)/include\" >> \"$SWEEP_ENV\"",
+] }
+from = "new"
+
+[[project]]
+name = "i2pd"
+repo = "https://github.com/PurpleI2P/i2pd"
+tag = "3.0.0"
+systems = ["windows", "macos"]
+size = "medium"
+root = "build"
+run = ["--bin", "i2pd", "--", "--version"]
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows boost-beast boost-dynamic-bitset boost-algorithm boost-lexical-cast boost-logic boost-json boost-url boost-atomic boost-filesystem boost-program-options boost-asio boost-property-tree boost-date-time boost-foreach openssl zlib",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q boost openssl@3 miniupnpc",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openssl@3)\" >> \"$SWEEP_ENV\"",
+] }
+from = "sweep-2"
+
+[[project]]
+name = "thrift"
+repo = "https://github.com/apache/thrift"
+tag = "v0.25.0"
+systems = ["windows", "macos"]
+size = "medium"
+# Its tests do not compile with the newest Boost and compilers, and those of its JavaScript need a browser.
+options = { BUILD_TESTING = false, BUILD_PYTHON = false, BUILD_JAVASCRIPT = false, BUILD_NODEJS = false }
+setup = { windows = [
+  "choco install -y --no-progress winflexbison3",
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "C:/vcpkg/vcpkg install --triplet x64-windows openssl zlib libevent boost-algorithm boost-chrono boost-date-time boost-filesystem boost-locale boost-numeric-conversion boost-program-options boost-random boost-scope-exit boost-smart-ptr boost-test boost-thread boost-tokenizer boost-uuid boost-format boost-foreach",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q boost libevent openssl@3 bison",
+  'echo "PATH+=$(brew --prefix bison)/bin" >> "$SWEEP_ENV"',
+] }
+from = "library"
+
+[[project]]
+name = "numcpp"
+repo = "https://github.com/dpilger26/NumCpp"
+tag = "Version_2.18.0"
+systems = ["windows", "macos"]
+size = "small"
+setup = { windows = [
+  "choco install -y --no-progress boost-msvc-14.3 --version=1.87.0",
+  "printf '%s\\n' \"BOOST_ROOT=C:/local/boost_1_87_0\" \"Boost_ROOT=C:/local/boost_1_87_0\" \"CMAKE_PREFIX_PATH=C:/local/boost_1_87_0/lib64-msvc-14.3/cmake\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q boost",
+] }
+from = "scientific"
+
+[[project]]
+name = "simplenes"
+repo = "https://github.com/amhndu/SimpleNES"
+tag = "v2"
+systems = ["windows", "macos"]
+size = "small"
+tests = false
+setup = { windows = [
+  "cd /c && curl -sfLO https://github.com/SFML/SFML/releases/download/2.6.2/SFML-2.6.2-windows-vc17-64-bit.zip && 7z x -y SFML-2.6.2-windows-vc17-64-bit.zip > /dev/null",
+  "printf '%s\\n' \"SFML_ROOT=C:/SFML-2.6.2\" \"PATH+=C:/SFML-2.6.2/bin\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q sfml@2 && brew link sfml@2",
+] }
+from = "emulator"
+
+[[project]]
+name = "pcsx2"
+repo = "https://github.com/PCSX2/pcsx2"
+tag = "v2.8.2"
+systems = ["windows"]
+size = "large"
+tests = false
+setup = { windows = [
+  "curl -sfL -o C:/pcsx2-deps.7z https://github.com/PCSX2/pcsx2-windows-dependencies/releases/download/latest-windows-dependencies/pcsx2-windows-dependencies.7z && 7z x -y -oC:/pcsx2-deps C:/pcsx2-deps.7z > /dev/null && rm C:/pcsx2-deps.7z && ls C:/pcsx2-deps",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/pcsx2-deps;C:/pcsx2-deps/deps\" \"PATH+=C:/pcsx2-deps/bin\" \"PATH+=C:/pcsx2-deps/deps/bin\" >> \"$SWEEP_ENV\"",
+] }
+from = "emulator"
+
+[[project]]
+name = "ccache"
+repo = "https://github.com/ccache/ccache"
+tag = "v4.14.4"
+systems = ["windows", "macos"]
+size = "medium"
+run = ["--bin", "ccache", "--", "--version"]
+setup = { macos = [
+  "brew install -q zstd hiredis xxhash fmt doctest",
+] }
+from = "sweep-2"
+
+[[project]]
+name = "libdatachannel"
+repo = "https://github.com/paullouisageneau/libdatachannel"
+tag = "v0.25.0"
+systems = ["windows"]
+size = "medium"
+options = { USE_GNUTLS = false, USE_NICE = false }
+from = "library"
+
+[[project]]
+name = "melonds"
+repo = "https://github.com/melonDS-emu/melonDS"
+tag = "1.1"
+systems = ["macos"]
+size = "medium"
+tests = false
+setup = { macos = [
+  "brew install -q pkg-config sdl2 qt@6 libarchive enet zstd faad2",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix qt@6);$(brew --prefix libarchive)\" >> \"$SWEEP_ENV\"",
+] }
+from = "emulator"
+
+[[project]]
+name = "nemo-speech"
+repo = "https://github.com/NVIDIA/NeMo-Speech.cpp"
+tag = "v0.3.1"
+systems = ["windows", "macos"]
+size = "large"
+tests = false
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --triplet x64-windows-static-md sentencepiece",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/vcpkg/installed/x64-windows-static-md/debug;C:/vcpkg/installed/x64-windows-static-md\" >> \"$SWEEP_ENV\"",
+], macos = [
+  "brew install -q sentencepiece abseil",
+] }
+from = "server"
+
+[[project]]
+name = "librecad"
+repo = "https://github.com/LibreCAD/LibreCAD"
+tag = "v2.2.1.6"
+systems = ["macos"]
+size = "large"
+tests = false
+setup = { macos = [
+  "brew install -q boost qt5",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix qt5)\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+name = "mosquitto"
+repo = "https://github.com/eclipse-mosquitto/mosquitto"
+tag = "v2.1.4"
+systems = ["macos"]
+size = "medium"
+run = ["--bin", "mosquitto", "--", "-h"]
+run_ok = [0, 3]
+setup = { macos = [
+  "brew install -q cjson googletest libedit libmicrohttpd openssl@3 argon2 sqlite docbook-xsl cunit",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=$(brew --prefix openssl@3)\" >> \"$SWEEP_ENV\"",
+  'echo "XML_CATALOG_FILES=$(brew --prefix)/etc/xml/catalog" >> "$SWEEP_ENV"',
+] }
+from = "sweep-2"
+
+[[project]]
+name = "weechat"
+repo = "https://github.com/weechat/weechat"
+tag = "v4.10.6"
+systems = ["macos"]
+size = "medium"
+options = { ENABLE_PHP = false }
+run = ["--bin", "weechat", "--", "--version"]
+setup = { macos = [
+  "brew install -q pkg-config aspell cjson guile lua ruby gnutls libgcrypt zstd",
+] }
+from = "sweep-2"
+
+[[project]]
+name = "timg"
+repo = "https://github.com/hzeller/timg"
+tag = "v1.6.3"
+systems = ["macos"]
+size = "small"
+run = ["--bin", "timg", "--", "--help"]
+setup = { macos = [
+  "brew install -q pkg-config graphicsmagick webp libdeflate libsixel ffmpeg jpeg-turbo libexif libpng librsvg cairo poppler",
+] }
+from = "sweep-2"
+
+[[project]]
+name = "transmission"
+repo = "https://github.com/transmission/transmission"
+tag = "4.1.5"
+systems = ["macos"]
+size = "medium"
+tests = false
+options = { RUN_CLANG_TIDY = false }
+run = ["--bin", "transmission-daemon", "--", "--version"]
+setup = { macos = [
+  "brew install -q gettext libdeflate libevent libpsl miniupnpc pkgconf",
+] }
+from = "sweep-2"
+
+[[project]]
+name = "endless-sky"
+repo = "https://github.com/endless-sky/endless-sky"
+tag = "v0.11.4"
+systems = ["macos"]
+size = "medium"
+tests = false
+setup = { macos = [
+  "brew install -q mad libpng jpeg-turbo sdl2 minizip libavif catch2 flac",
+  'echo "CMAKE_POLICY_VERSION_MINIMUM=3.5" >> "$SWEEP_ENV"',
+] }
+from = "sweep-2"
+
+[[project]]
+name = "openttd"
+repo = "https://github.com/OpenTTD/OpenTTD"
+tag = "16.0"
+systems = ["macos"]
+size = "large"
+tests = false
+setup = { macos = [
+  "brew install -q xz lzo libpng",
+] }
+from = "game"
+
+[[project]]
+name = "luanti"
+repo = "https://github.com/luanti-org/luanti"
+tag = "5.18.1"
+systems = ["windows"]
+size = "large"
+tests = false
+setup = { windows = [
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "cd C:/vcpkg && ./vcpkg install --disable-metrics --triplet x64-windows zlib zstd curl[ssl] openal-soft libvorbis libogg libjpeg-turbo sqlite3 freetype luajit gmp jsoncpp gettext[tools] sdl2",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "game"
+
+[[project]]
+name = "zeal"
+repo = "https://github.com/zealdocs/zeal"
+tag = "v0.9.2"
+systems = ["windows"]
+size = "large"
+tests = false
+setup = { windows = [
+  "python -m pip install -q aqtinstall",
+  "python -m aqt install-qt windows desktop 6.9.3 win64_msvc2022_64 -m qtpositioning qtwebchannel qtwebengine -O C:/Qt",
+  "printf '%s\\n' \"CMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64\" \"PATH+=C:/Qt/6.9.3/msvc2022_64/bin\" >> \"$SWEEP_ENV\"",
+  "cd C:/vcpkg && { git fetch -q --unshallow origin master || git fetch -q origin master; } && git checkout -q -f FETCH_HEAD && ./bootstrap-vcpkg.bat -disableMetrics > /dev/null",
+  "printf '%s\\n' \"VCPKG_ROOT=C:/vcpkg\" \"CMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake\" >> \"$SWEEP_ENV\"",
+] }
+from = "gui"
+
+[[project]]
+name = "clipboard"
+repo = "https://github.com/Slackadays/Clipboard"
+tag = "0.10.0"
+systems = ["windows"]
+size = "medium"
+run = ["--bin", "cb", "--", "--help"]
+from = "cli"

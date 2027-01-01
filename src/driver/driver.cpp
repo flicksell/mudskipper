@@ -2317,7 +2317,13 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
   // own that includes it. Each profile has other builds of the libraries, and a shared file that
   // names them would configure the project again at every step from one profile to the other.
   fs::path project_include = dir / "gen" / wrapped_file;
-  std::string first_text = wrapped ? search_first_text(searched_first) : std::string();
+  std::vector<fs::path> needed;
+  for (const ResolvedPackage& dep : graph.packages) {
+    if (!dep.in_tree && std::ranges::find(searched_first, dep.prefix) == searched_first.end()) {
+      needed.push_back(dep.prefix);
+    }
+  }
+  std::string first_text = wrapped ? search_first_text(searched_first, needed) : std::string();
   if (!first_text.empty()) {
     first_text += "\ninclude(\"${CMAKE_CURRENT_LIST_DIR}/../gen/" + std::string(wrapped_file) + "\")\n";
     project_include = dir / "toolchain" / (profile_name + "-first.cmake");
@@ -2818,6 +2824,10 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
       }
       if (help.empty() && open && !graph.packages.empty()) {
         help = mixed_copies_help(result->out + result->err, PackageNamer{});
+      }
+      if (help.empty() && !graph.packages.empty()) {
+        help = missing_target_help(result->out + result->err, PackageNamer{},
+                                   dependency_names(package.manifest));
       }
       if (help.empty()) {
         help = refused_version_help(configured_requests(build_dir), graph);
@@ -4036,6 +4046,15 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
               lacking_help(files, state.prefixes[profile_name], host_os_release());
           !lacking.empty()) {
         help += (help.empty() ? "" : "; ") + lacking;
+      }
+      if (help.empty() && open) {
+        std::set<std::string> added = dependency_names(package.manifest);
+        if (const auto last = state.built_with.find(profile_name); last != state.built_with.end()) {
+          for (const std::string& name : last->second) added.erase(name);
+        }
+        help = made_for_help(built->out + built->err, configured_requests(build_dir),
+                             store_libraries(options.project_root, build_dir), added,
+                             dependency_names(package.manifest), PackageNamer{});
       }
       if (help.empty()) {
         help = in_use_help(built->out + built->err);

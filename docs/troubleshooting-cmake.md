@@ -36,6 +36,17 @@ The copy that `mud` built is another version than the one on your machine, or yo
 - If you need another version, name it: `mud add fmt@11.2.0`.
 - If you need a shared library, [ask for one](dependencies.md#use-a-shared-library).
 - If CMake says that a `_SHARED` property doesn't agree, another library on your machine uses this one. Move that library to `mud` as well.
+- If `help` says that another library `was made for this machine's` copy, run the `mud add` it names. The two have to come from the same place.
+- If `help` says that your project links a target which the library from `mud` `does not have`, that part was left out of it. Leave the library on your machine.
+
+### `mud add` refuses a version
+
+```text
+error: the project asks CMake for `SFML` 2, and the index has no version 2 of `sfml`
+  help: it can stay on this machine, and other libraries still move to mud; `mud add sfml@3.1.0` adds 3.1.0 all the same
+```
+
+Your `find_package` names a version that `mud` can't give you, and nothing was changed. Leave the library on your machine, or change your code for the newer version first. If it is only a warning, build and see: your project's own CMake code decides.
 
 ## Your CMake files
 
