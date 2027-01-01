@@ -287,6 +287,10 @@ int main() {
         self.assertOk(res)
         self.assertIn("build.cmake adds `src/main.mm`, `tests/gui.mm`, which mud compiles without it", res.err)
         self.assertTrue((proj / ".mud/build/dev/bin/viewer").exists())
+        with open(proj / "build.cmake", "a", encoding="utf-8") as script:
+            script.write("install(TARGETS viewer RUNTIME DESTINATION bin)\n")
+        self.assertOk(self.mud("install", "--prefix", self.tmp / "out", cwd=proj))
+        self.assertEqual([file.name for file in (self.tmp / "out/bin").iterdir()], ["viewer"])
 
     @unittest.skipUnless(HOST == "macos", "Objective-C is for macOS")
     def test_a_project_of_0_1_1_that_adds_its_objective_c_itself(self):

@@ -26,9 +26,11 @@ function(_mud_install_licence file folder)
 endfunction()
 
 if(MUD_BINS)
+  # Optional for a program that build.cmake makes of the same file, so that mud does not build its
+  # own (mud-sources.cmake). The others were built just before.
   install(TARGETS ${MUD_BINS}
-    RUNTIME DESTINATION bin COMPONENT mud-programs
-    BUNDLE DESTINATION bin COMPONENT mud-programs
+    RUNTIME DESTINATION bin COMPONENT mud-programs OPTIONAL
+    BUNDLE DESTINATION bin COMPONENT mud-programs OPTIONAL
   )
 endif()
 
