@@ -12,16 +12,17 @@ WINDOWS = sys.platform == "win32"
 
 class IncludeFolders(MudTestCase):
     def test_a_quoted_include_finds_src_from_everywhere(self):
+        """Although the system of the two that have one has its own <getopt.h>."""
         proj = self.make_project("app", {
             "mud.toml": PACKAGE.format("app"),
-            "src/signal.h": "#define OWN 1\n", "src/net/net.hpp": "#define NET 2\n",
-            "src/net/http.cpp": '#include "net/net.hpp"\n#include "signal.h"\n'
+            "src/getopt.h": "#define OWN 1\n", "src/net/net.hpp": "#define NET 2\n",
+            "src/net/http.cpp": '#include "net/net.hpp"\n#include "getopt.h"\n'
                                 "int http() { return OWN + NET; }\n",
             "src/main.cpp": '#include "net/net.hpp"\nint http();\nint main() { return http() - NET - 1; }\n',
             "tests/support/check.hpp": "#define CHECK(x) if (!(x)) return 1\n",
-            "tests/http.cpp": '#include "signal.h"\n#include "support/check.hpp"\nint http();\n'
+            "tests/http.cpp": '#include "getopt.h"\n#include "support/check.hpp"\nint http();\n'
                               "int main() { CHECK(http() == OWN + 2); }\n",
-            "src/c.c": '#include "signal.h"\nint c_file(void) { return OWN; }\n'})
+            "src/c.c": '#include "getopt.h"\nint c_file(void) { return OWN; }\n'})
         self.assertOk(self.mud("run", cwd=proj))
         self.assertOk(self.mud("test", cwd=proj))
 

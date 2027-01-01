@@ -30,7 +30,7 @@ defines = ["NAME=VALUE"]        public, as links: for users of the library too
 
 [[bin]]                         repeatable; disables finding executables
 name = "tool"
-main = "src/tool.cpp"           has main(); "tools/*.cpp": one each, without name
+main = "src/tool.cpp"           has main(); "tools/*.cpp": one each, unnamed
 sources = ["tools/*.cpp"]       of this one only, as include, defines and links
 
 [[test]]                        repeatable; same keys as [[bin]], and
