@@ -1451,10 +1451,19 @@ Result<int> execute(const Args& args) {
     if (updated->changed.empty()) {
       status("Updating", "nothing: " + lockfile_name + " is up to date");
     }
+    // Those of mud.toml that mud does not build; without a mud.toml, none.
+    std::vector<Unbuilt> unbuilt;
+    if (workspace != nullptr) {
+      unbuilt = workspace->manifest.unbuilt;
+    } else if (const auto manifest = load_manifest(*root / manifest_name)) {
+      unbuilt = manifest->unbuilt;
+    }
     for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
+        const bool elsewhere =
+            std::ranges::find(unbuilt, entry.name, &Unbuilt::name) != unbuilt.end();
         status("Removing", entry.name + " from " + lockfile_name +
-                               (entry.unbuilt ? ": " + manifest_name + " has it as one that " + tool + " does not build"
+                               (elsewhere ? ": " + manifest_name + " has it as one that " + tool + " does not build"
                                               : ": no library of the project needs it any more"));
       } else if (entry.before.empty()) {
         const std::string_view now = label_detail(entry.name, entry.after);

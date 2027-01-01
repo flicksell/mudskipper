@@ -335,7 +335,6 @@ struct Updated {
   std::string name;
   std::string before; // label before; empty when the lockfile had no such entry
   std::string after;  // label now; empty when the entry went: nothing needs it any more
-  bool unbuilt = false; // it went, and mud.toml has it as one that mud does not build
 };
 
 struct UpdateResult {
