@@ -1,8 +1,11 @@
 // Rules of generated-cmake.md that the golden cases do not pin down on their own.
 #include <string>
 
+#include "../util/test_support.hpp"
 #include "doctest/doctest.h"
 #include "gen/gen.hpp"
+#include "util/library_names.hpp"
+#include "util/process.hpp"
 
 namespace {
 
@@ -326,4 +329,26 @@ TEST_CASE("with dependencies of one profile, each profile has a file of its own"
                  "include(\"${CMAKE_SOURCE_DIR}/${MUD_PROFILE}/member-hdr.cmake\")\n"));
   CHECK(contains(space.at("dev/member-hdr.cmake"), "Tracy::TracyClient"));
   CHECK_FALSE(contains(shipped.at("release/member-hdr.cmake"), "Tracy"));
+}
+
+TEST_CASE("mud-deps.cmake and mud call a library file by the same name") {
+  test::TempDir temp;
+  test::put(temp.path / "dep" / "include" / "dep.h", "");
+  const std::string text = mud::search_first_text({temp.path / "dep"}, {});
+  const std::size_t begin = text.find("function(_mud_library_stem");
+  REQUIRE(begin != std::string::npos);
+  std::string script = text.substr(begin, text.find("endfunction()\n", begin) + 14 - begin);
+  std::string expected;
+  for (const char* file : {"libz.a", "/usr/lib/libz.so.1.3", "libz.1.dylib", "libz.dll.a", "libSDL2.so",
+                           "z.lib", "libc++.a", "libssl-3.dll.a"}) {
+    script += std::string("_mud_library_stem(stem \"") + file + "\")\nmessage(\"${stem}\")\n";
+    expected += mud::library_name(file).value_or("") + "\n";
+  }
+  test::put(temp.path / "names.cmake", script);
+  mud::Command command;
+  command.program = MUD_TEST_CMAKE;
+  command.args = {"-P", (temp.path / "names.cmake").generic_string()};
+  const auto ran = mud::capture(command);
+  REQUIRE(ran.has_value());
+  CHECK(ran->err == expected);
 }

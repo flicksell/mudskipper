@@ -51,17 +51,6 @@ fs::path real_path(const fs::path& path) {
   return (error ? path : result).lexically_normal();
 }
 
-// `path` relative to `root` when inside it, with '/'; else nothing.
-std::optional<std::string> inside(const fs::path& root, const fs::path& path) {
-  const std::string text = path.lexically_relative(root).generic_string();
-  if (text.empty() || text == "." || text.starts_with("..")) return std::nullopt;
-  return text;
-}
-
-bool under(const fs::path& root, const fs::path& path) {
-  return path == root || inside(root, path).has_value();
-}
-
 bool has_component(const fs::path& path, std::string_view name) {
   return std::ranges::any_of(path, [&](const fs::path& part) { return part == name; });
 }
@@ -207,8 +196,8 @@ namespace {
 // Whether `file` is one of the CMake files of the project in `root` itself: mud's own, and what is
 // built there, are in its .mud.
 bool own_file(const fs::path& root, const fs::path& file) {
-  const auto relative = root.empty() ? std::nullopt : inside(root, real_path(file));
-  return relative && !relative->starts_with(std::string(names::project_dir) + "/");
+  const auto relative = path_inside(real_path(file), root);
+  return relative && *relative->begin() != names::project_dir;
 }
 
 } // namespace
@@ -241,7 +230,7 @@ std::vector<LoggedFind> logged_finds(std::string_view configure_log, const fs::p
       const bool nested = std::ranges::any_of(
           frames, [](const std::string& f) { return f.ends_with(" (find_package)"); });
       if (!nested && (fs::path(own).has_root_directory() ? own_file(project, own)
-                                                         : !own.starts_with(".."))) {
+                                                         : is_inside(own, "."))) {
         const auto same = std::ranges::find(finds, find.variable, &LoggedFind::variable);
         if (same == finds.end()) {
           finds.push_back(find);
@@ -290,7 +279,7 @@ std::vector<LoggedFind> logged_finds(std::string_view configure_log, const fs::p
 Place place_of(const fs::path& root, const std::string& where) {
   const fs::path path = real_path(where);
   const std::string text = path.generic_string();
-  const auto relative = inside(root, path);
+  const auto relative = path_inside(path, root);
   if (text.find("/vcpkg_installed/") != std::string::npos ||
       text.find("/vcpkg/installed/") != std::string::npos) {
     return {true, "vcpkg"};
@@ -300,18 +289,18 @@ Place place_of(const fs::path& root, const std::string& where) {
     return {true, "Conan"};
   }
   if (!relative) return {true, "this machine: " + prefix_of(path)};
-  bool built = has_component(fs::path(*relative), names::project_dir);
+  bool built = has_component(*relative, names::project_dir);
   std::error_code error;
   for (fs::path folder = path; !built && folder != root && folder.has_relative_path();
        folder = folder.parent_path()) {
     if (fs::is_regular_file(folder / "conan_toolchain.cmake", error)) {
-      return {true, "Conan: " + *relative};
+      return {true, "Conan: " + relative->generic_string()};
     }
     built = fs::is_regular_file(folder / "CMakeCache.txt", error);
     if (folder == folder.parent_path()) break;
   }
-  if (built) return {true, "a build folder: " + *relative};
-  return {false, "the project: " + *relative};
+  if (built) return {true, "a build folder: " + relative->generic_string()};
+  return {false, "the project: " + relative->generic_string()};
 }
 
 namespace {
@@ -417,7 +406,7 @@ std::vector<Request> configured_requests(const fs::path& build_dir) {
     const fs::path from(request.from);
     if (!source.empty()) {
       request.depth = from.filename() == "vcpkg-cmake-wrapper.cmake" ||
-                              under(source, real_path(from))
+                              is_inside(real_path(from), source)
                           ? 0
                           : 1;
     }
@@ -449,7 +438,7 @@ bool platform_result(const LoggedFind& find, const HookState& platform,
   }
   const fs::path given = fs::path(find.found).lexically_normal();
   if (std::ranges::none_of(roots, [&](const fs::path& root) {
-        return under(root, value) || under(root, given);
+        return is_inside(value, root) || is_inside(given, root);
       })) {
     return false;
   }

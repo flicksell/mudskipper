@@ -50,6 +50,7 @@
 #include "util/names.hpp"
 #include "util/process.hpp"
 #include "util/project_dir.hpp"
+#include "util/signs.hpp"
 #include "util/text.hpp"
 
 namespace mud {
@@ -1722,7 +1723,7 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
     return std::ranges::any_of(others, [&](const StoreLibrary& library) {
       std::error_code error;
       return library.meta.name == dep.name &&
-             (file.library ? library.stems.contains(file.name)
+             (file.library ? library.stems.contains(library_stem(file.name + ".lib").value_or(""))
                            : fs::is_regular_file(library.prefix / "include" / file.name, error));
     });
   };
@@ -1775,8 +1776,7 @@ std::string left_out_configure_help(const std::string& output, const std::vector
     return text;
   };
   const std::string said = lowered(output);
-  const bool target = said.find("target was not found") != std::string::npos ||
-                      said.find("no target \"") != std::string::npos;
+  const bool target = signs::says_absent_target(output);
   for (const LeftOut& dep : left_out) {
     std::vector<std::string> names = dep.find;
     names.push_back(dep.name);
@@ -3555,7 +3555,7 @@ bool ninja_configured(const fs::path& build_dir) {
 // What a project hears of itself, once for each configure: headers of its own that it includes as the
 // system's, and the sources that build.cmake adds although a target has them, which the last
 // configure compiles once (gen.hpp, twice_file).
-void warn_sources_twice(const Project& project, const fs::path& build_dir) {
+void warn_own_files(const Project& project, const fs::path& build_dir) {
   std::vector<std::pair<std::string, const Package*>> packages;
   for (std::size_t i = 0; project.workspace && i < project.members.size(); ++i) {
     packages.emplace_back(project.workspace->members[i].dir, &project.members[i]);
@@ -3590,9 +3590,7 @@ void warn_sources_twice(const Project& project, const fs::path& build_dir) {
 // under src/ that no target has and the script does not name. Else empty.
 std::string left_out_source_help(std::string_view output, const fs::path& project_root,
                                  const Package& package) {
-  if (output.find("Undefined symbols") == std::string_view::npos &&
-      output.find("undefined reference") == std::string_view::npos &&
-      output.find("undefined symbol") == std::string_view::npos) {
+  if (!signs::says(output, signs::undefined_symbol)) {
     return {};
   }
   if (output.find("_OBJC_CLASS_$_") != std::string_view::npos) {
@@ -3632,12 +3630,7 @@ std::string left_out_source_help(std::string_view output, const fs::path& projec
 std::string missing_main_help(const std::string& output, const Project& project) {
   std::string target;
   for (const std::string& step : failed_steps(output)) {
-    const bool lacks_main = step.find("undefined reference to `main'") != std::string::npos || // GNU
-                            step.find("undefined symbol: main\n") != std::string::npos ||      // LLVM
-                            step.find("unresolved external symbol main ") != std::string::npos ||
-                            (step.find("Undefined symbols") != std::string::npos &&            // Apple
-                             step.find("\"_main\", referenced from:") != std::string::npos);
-    if (lacks_main) {
+    if (signs::says(step, signs::undefined_main)) {
       const std::string_view line = std::string_view(step).substr(0, step.find_first_of("\r\n"));
       target = fs::path(line.substr(0, line.find_last_not_of(' ') + 1)).stem().string();
       break;
@@ -3682,10 +3675,7 @@ std::string unlinked_library_help(const std::string& output, const Project& proj
   }
   const bool several = project.workspace.has_value();
   for (const std::string& step : failed_steps(output)) {
-    if (step.find("undefined reference") == std::string::npos &&
-        step.find("undefined symbol") == std::string::npos &&
-        step.find("Undefined symbols") == std::string::npos &&
-        step.find("unresolved external symbol") == std::string::npos) {
+    if (!signs::says(step, signs::undefined_symbol)) {
       continue;
     }
     for (std::size_t i = 0; i < (several ? project.members.size() : 1); ++i) {
@@ -4840,7 +4830,7 @@ Result<bool> answer_for_project(BuildJob& job, BuildRound& round) {
   // Ninja ran the configure again, and it failed: mud's own says why and what to do about it,
   // or gives it what it lacks.
   if (!job.configured_for_ninja && (built->out + built->err)
-                                           .find("rebuilding 'build.ninja': subcommand failed") !=
+                                           .find(signs::configure_failed) !=
                                    std::string::npos) {
     job.configured_for_ninja = true;
     job.shown_for_ninja = without_colour(built->out + built->err);
@@ -5014,7 +5004,7 @@ Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
   end.configure = configure_id(job.build_dir, hook_dir);
   end.unseen = !job.current || recorded_for(state.seen, profile_name) != end.configure;
   if (end.unseen) {
-    warn_sources_twice(job.project, job.build_dir);
+    warn_own_files(job.project, job.build_dir);
   }
   if (end.unseen && has_requests(hook_dir)) {
     std::set<std::string> made;

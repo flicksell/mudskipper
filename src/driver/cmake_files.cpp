@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "util/cmake_reader.hpp"
+#include "util/fs.hpp"
 #include "util/glob.hpp"
 
 namespace mud {
@@ -154,7 +155,7 @@ std::string folder_of(std::string_view file) {
 std::string below(const std::string& folder, std::string_view path) {
   std::string whole =
       (std::filesystem::path(folder) / std::filesystem::path(path)).lexically_normal().generic_string();
-  return whole.starts_with("..") || whole.starts_with("/") ? std::string() : whole;
+  return is_inside(whole, ".") ? whole : std::string();
 }
 
 // An argument without a variable for the folder it is in, and whether what is left starts at the

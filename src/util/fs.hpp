@@ -52,6 +52,14 @@ enum class PathKind { folder, file };
 Result<void> check_no_links(const std::filesystem::path& root,
                             const std::filesystem::path& relative, PathKind kind);
 
+// `path` from `folder` when it is in it, `.` when it is that folder, by what the two say: no link is
+// followed. `/p/..data` is in `/p`, `/p/../q` is not, and `/p/` is `/p`. On Windows small and capital
+// letters are the same. Nothing for a path that is not inside, nor for an empty one. A relative path
+// that does not lead out is inside `.`.
+std::optional<std::filesystem::path> path_inside(const std::filesystem::path& path,
+                                                 const std::filesystem::path& folder);
+bool is_inside(const std::filesystem::path& path, const std::filesystem::path& folder);
+
 // Whether `path`, symbolic links followed, is `folder` or inside it (links in `folder` followed
 // too). A path that cannot be resolved is not inside.
 bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder);

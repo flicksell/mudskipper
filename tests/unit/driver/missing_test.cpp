@@ -92,6 +92,7 @@ TEST_CASE("missing: the headers and libraries a failed build could not find") {
       "ld: library 'lzma' not found\n"
       "ld: library not found for -lzstd\n"
       "LINK : fatal error LNK1104: cannot open file 'sqlite3.lib'\n"
+      "LINK : fatal error LNK1181: cannot open input file 'IxTern.lib'\n"
       "/s/d.c:3: error: expected ';' before '}' token\n";
   const std::vector<MissingFile> files = mud::missing_files(output);
   std::vector<std::string> names;
@@ -100,7 +101,7 @@ TEST_CASE("missing: the headers and libraries a failed build could not find") {
   }
   CHECK(names == std::vector<std::string>{"header openssl/ssl.h", "header zlib.h", "header png.h",
                                           "lib crypto", "lib bz2", "lib lzma", "lib zstd",
-                                          "lib sqlite3"});
+                                          "lib sqlite3", "lib IxTern"});
   CHECK(mud::missing_files("ninja: build stopped: subcommand failed.\n").empty());
 
   // GCC with a German and a French locale, the second in colour.

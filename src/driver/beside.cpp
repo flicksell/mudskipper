@@ -98,7 +98,7 @@ Result<void> place_link(const std::string& target, const fs::path& at) {
 void take_away(const std::string& place, const fs::path& build_dir) {
   std::error_code error;
   fs::remove(build_dir / place, error);
-  if (place.starts_with("..")) return; // where build.cmake has put the program
+  if (!is_inside(place, ".")) return; // where build.cmake has put the program
   for (fs::path folder = (build_dir / place).parent_path();
        !error && folder != build_dir && fs::is_empty(folder, error) && !error;
        folder = folder.parent_path()) {

@@ -120,18 +120,13 @@ std::vector<std::string> requires_of(std::string_view text) {
   return names;
 }
 
-bool under(const fs::path& path, const fs::path& root) {
-  const fs::path relative = path.lexically_normal().lexically_relative(root);
-  return !relative.empty() && *relative.begin() != "..";
-}
-
 // The folders of `candidates` that are the platform's, each once.
 std::vector<fs::path> platform_folders(const std::vector<fs::path>& candidates) {
   std::vector<fs::path> folders;
   for (const fs::path& candidate : candidates) {
-    const bool platform = under(candidate, "/usr") || under(candidate, "/lib") ||
-                          under(candidate, "/lib64");
-    if (candidate.is_absolute() && platform && !under(candidate, "/usr/local") &&
+    const bool platform = is_inside(candidate, "/usr") || is_inside(candidate, "/lib") ||
+                          is_inside(candidate, "/lib64");
+    if (candidate.is_absolute() && platform && !is_inside(candidate, "/usr/local") &&
         std::ranges::find(folders, candidate) == folders.end()) {
       folders.push_back(candidate);
     }

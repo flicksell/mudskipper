@@ -16,6 +16,7 @@
 #include "util/credentials.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
+#include "util/signs.hpp"
 
 namespace mud::wrapped {
 namespace {
@@ -390,53 +391,6 @@ std::vector<Declaration> written_declarations(std::string_view cmake_text) {
   return out;
 }
 
-namespace {
-
-// The target an error message of CMake's says there is none of, or empty.
-std::string absent_target(std::string_view text) {
-  // Each message from its first words, the name between two of them.
-  struct Words {
-    std::string_view start;  // what the message begins with
-    std::string_view before; // what the name follows
-    std::string_view after;  // what follows the name; empty: the name is the last word
-  };
-  static constexpr Words messages[] = {
-      // target_compile_options and its kin
-      {"Cannot specify ", " for target \"", "\" which is not built by this project"},
-      {"set_target_properties Can not find target", "properties to: ", ""},
-      {"set_property could not find TARGET ", "could not find TARGET ", ". Perhaps"},
-      {"get_target_property() called with non-existent target", "target \"", "\""},
-      {"The dependency target \"", "target \"", "\" of target"},
-      {"Target \"", "links to: ", " but the target was not found"},
-      {"Error evaluating generator expression:", "No target \"", "\""},
-      {"Error evaluating generator expression:", "Objects of target \"",
-       "\" referenced but no such target exists"},
-      {"add_library cannot create ALIAS target", "because target \"",
-       "\" does not already exist"},
-      {"add_executable cannot create ALIAS target", "because target \"",
-       "\" does not already exist"},
-  };
-  for (const Words& words : messages) {
-    const std::size_t before = text.starts_with(words.start) ? text.find(words.before)
-                                                             : std::string_view::npos;
-    if (before == std::string_view::npos) {
-      continue;
-    }
-    std::string_view name = text.substr(before + words.before.size());
-    const std::size_t end = words.after.empty() ? name.size() : name.find(words.after);
-    if (end == std::string_view::npos) {
-      continue;
-    }
-    name = name.substr(0, end);
-    if (!name.empty() && name.find(' ') == std::string_view::npos) {
-      return std::string(name);
-    }
-  }
-  return {};
-}
-
-} // namespace
-
 std::vector<ImportedTargetChange> imported_target_changes(std::string_view output) {
   std::vector<ImportedTargetChange> out;
   std::vector<std::string_view> lines;
@@ -513,7 +467,7 @@ std::vector<ImportedTargetChange> imported_target_changes(std::string_view outpu
                 text.find("\" which is not built by this project") != std::string_view::npos)) {
       change.target = quoted(text, "given target \"");
       change.absent = true;
-    } else if (std::string absent = absent_target(text); !absent.empty()) {
+    } else if (std::string absent = signs::absent_target(text); !absent.empty()) {
       change.target = std::move(absent);
       change.absent = true;
     } else {
@@ -808,7 +762,7 @@ Result<std::vector<Subproject>> subprojects(const fs::path& build_dir) {
     const fs::path folder(string_at((*directories)[index], "source"));
     const std::string text = folder.generic_string();
     if (text.empty() || folder.is_absolute() || folder.has_root_name() || text == "." ||
-        text.starts_with("..")) {
+        !is_inside(folder, ".")) {
       continue;
     }
     const auto targets = project.find("targetIndexes");

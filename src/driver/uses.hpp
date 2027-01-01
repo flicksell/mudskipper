@@ -40,8 +40,7 @@ std::vector<std::string> candidates(std::string_view name);
 // whole name in lower case otherwise.
 std::string variable_base(std::string_view variable);
 
-// The name a linker takes for a library file: libz.so.1, libz.a, libz.1.dylib and z.lib give `z`.
-// Nothing for a file that is no library.
+// library_name() in lower case, for comparing.
 std::optional<std::string> library_stem(const std::filesystem::path& file);
 
 // What one statement of a `build.ninja` passes to the compiler or the linker, as written there.
@@ -70,7 +69,7 @@ std::vector<std::string> linked_by_name(std::string_view ninja);
 struct StoreLibrary {
   std::filesystem::path prefix;
   EntryMeta meta;
-  std::set<std::string> stems; // library_stem of each library it installs
+  std::set<std::string> stems; // library_stem of each library it installs, with and without numbers at the end
 };
 // Those the last build into `build_dir` used, as `.mud/state.json` records them. Reads only.
 std::vector<StoreLibrary> store_libraries(const std::filesystem::path& project_root,

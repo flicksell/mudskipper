@@ -12,8 +12,10 @@
 #include "driver/driver.hpp"
 #include "intercept/intercept.hpp"
 #include "util/fs.hpp"
+#include "util/library_names.hpp"
 #include "util/names.hpp"
 #include "util/project_dir.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -32,11 +34,6 @@ fs::path real_path(const fs::path& path) {
   std::error_code error;
   fs::path result = fs::weakly_canonical(path, error);
   return (error ? path : result).lexically_normal();
-}
-
-bool under(const fs::path& root, const fs::path& path) {
-  const std::string text = path.lexically_relative(root).generic_string();
-  return !text.empty() && !text.starts_with("..");
 }
 
 } // namespace
@@ -136,32 +133,8 @@ std::optional<std::string> PackageNamer::package_for(std::string_view name,
 }
 
 std::optional<std::string> library_stem(const fs::path& file) {
-  std::string name = file.filename().string();
-  if (const std::size_t so = name.find(".so"); so != std::string::npos && so > 0 &&
-                                               (so + 3 == name.size() || name[so + 3] == '.')) {
-    name.resize(so);
-  } else {
-    bool library = false;
-    for (const std::string_view extension : {".a", ".lib", ".dylib", ".tbd"}) {
-      if (name.ends_with(extension) && name.size() > extension.size()) {
-        name.resize(name.size() - extension.size());
-        library = true;
-        break;
-      }
-    }
-    if (!library) return std::nullopt;
-    // libz.1.dylib, libz.dll.a
-    if (name.ends_with(".dll")) name.resize(name.size() - 4);
-    for (std::size_t dot = name.rfind('.');
-         dot != std::string::npos && dot + 1 < name.size() &&
-         std::ranges::all_of(name.substr(dot + 1),
-                             [](unsigned char c) { return std::isdigit(c) != 0; });
-         dot = name.rfind('.')) {
-      name.resize(dot);
-    }
-  }
-  if (name.starts_with("lib") && name.size() > 3) name.erase(0, 3);
-  return lowered(name);
+  const auto name = library_name(file);
+  return name ? std::optional(lowered(*name)) : std::nullopt;
 }
 
 // --- build.ninja -------------------------------------------------------------------------------
@@ -344,7 +317,10 @@ std::vector<StoreLibrary> store_libraries(const fs::path& project_root, const fs
       std::error_code error;
       for (fs::directory_iterator it(prefix / folder, error), end; !error && it != end;
            it.increment(error)) {
-        if (auto stem = library_stem(it->path())) library.stems.insert(std::move(*stem));
+        if (auto stem = library_stem(it->path())) {
+          library.stems.insert(without_version(*stem)); // what a .dylib of the machine gives
+          library.stems.insert(std::move(*stem));
+        }
       }
     }
     out.push_back(std::move(library));
@@ -377,7 +353,7 @@ public:
     if (request.depth == 0) {
       // <folder>/build/<profile> and <folder>/gen.
       const fs::path generated = build.parent_path().parent_path() / "gen";
-      outer = under(generated, real_path(request.from)) ? nullptr : &request;
+      outer = is_inside(real_path(request.from), generated) ? nullptr : &request;
       if (!outer) return;
     }
     if ((!own_lookup(request) && !part_of_outer(request)) || tool_from_platform(request)) return;
@@ -529,7 +505,7 @@ private:
   const StoreLibrary* library_at(const fs::path& path) const {
     const fs::path real = real_path(path);
     const auto it = std::ranges::find_if(
-        store, [&](const StoreLibrary& library) { return under(library.prefix, real); });
+        store, [&](const StoreLibrary& library) { return is_inside(real, library.prefix); });
     return it == store.end() ? nullptr : &*it;
   }
 
@@ -579,7 +555,7 @@ private:
       const Place place = place_of(root, where);
       // What this build itself makes is the project's (ITK's lookup of the zlib it brings along).
       if (!place.machine ||
-          (place.source.starts_with("a build folder") && under(build, real_path(where)))) {
+          (place.source.starts_with("a build folder") && is_inside(real_path(where), build))) {
         return;
       }
       way.place = way.kind == Way::Kind::variable && place.source.starts_with("this machine")
@@ -912,7 +888,7 @@ std::string missing_target_help(std::string_view output, const PackageNamer& nam
                                 const std::set<std::string>& dependencies) {
   // "Target "app" links to:", an empty line, the target, an empty line, "but the target was not
   // found." The lines are indented.
-  const std::size_t end = output.find("but the target was not found");
+  const std::size_t end = output.find(signs::target_not_found);
   if (end == std::string_view::npos || !namer.map) return {};
   std::string_view before = output.substr(0, end);
   while (!before.empty() && std::isspace(static_cast<unsigned char>(before.back()))) {

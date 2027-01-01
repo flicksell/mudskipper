@@ -38,6 +38,7 @@
 #endif
 
 #include "util/names.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -90,9 +91,7 @@ std::string long_path_help(const std::filesystem::path& path, std::size_t most) 
 std::filesystem::path as_named(const std::filesystem::path& path) {
   std::error_code error;
   const std::filesystem::path here = std::filesystem::current_path(error);
-  const std::filesystem::path relative = error ? std::filesystem::path() : path.lexically_relative(here);
-  const bool below = !relative.empty() && *relative.begin() != "..";
-  return below ? relative : path;
+  return error ? path : path_inside(path, here).value_or(path);
 }
 
 Result<std::string> read_file(const std::filesystem::path& path) {
@@ -252,6 +251,109 @@ Result<void> check_no_links(const std::filesystem::path& root,
   return {};
 }
 
+namespace {
+
+using PathText = std::basic_string_view<std::filesystem::path::value_type>;
+
+bool is_separator(std::filesystem::path::value_type c) {
+#ifdef _WIN32
+  return c == L'/' || c == L'\\';
+#else
+  return c == '/';
+#endif
+}
+
+// Whether `text` is normal: no part of it is empty, `.` or `..`. Most paths are, and is_inside() is
+// asked for each file of a build: seeing it costs little, lexically_normal() twenty times as much.
+bool is_normal(PathText text) {
+  for (std::size_t start = 0;;) {
+    std::size_t end = start;
+    while (end < text.size() && !is_separator(text[end])) {
+      ++end;
+    }
+    const PathText part = text.substr(start, end - start);
+    if (part.empty() ? start != 0 && end != text.size()
+                     : part[0] == '.' && (part.size() == 1 || (part.size() == 2 && part[1] == '.'))) {
+      return false;
+    }
+    if (end == text.size()) {
+      return true;
+    }
+    start = end + 1;
+  }
+}
+
+// What `path` has after `folder`, without a separator around it; nothing when it is not inside.
+// `normal` holds the text when `path` itself does not have it.
+std::optional<PathText> rest_inside(const std::filesystem::path& path,
+                                    const std::filesystem::path& folder,
+                                    std::filesystem::path& normal) {
+  if (path.empty() || folder.empty()) {
+    return std::nullopt;
+  }
+  PathText whole = path.native();
+  if (!is_normal(whole)) {
+    normal = path.lexically_normal();
+    whole = normal.native();
+  }
+  std::filesystem::path normal_folder;
+  PathText root = folder.native();
+  if (!is_normal(root)) {
+    normal_folder = folder.lexically_normal();
+    root = normal_folder.native();
+  }
+  const auto trim = [](PathText& text) {
+    while (!text.empty() && is_separator(text.back())) {
+      text.remove_suffix(1);
+    }
+  };
+  trim(root); // of `/` nothing is left: what starts with a separator is inside
+  if (root.size() == 1 && root[0] == '.') {
+    if (path.has_root_path()) {
+      return std::nullopt;
+    }
+  } else {
+    const auto same = [](auto a, auto b) {
+#ifdef _WIN32
+      const auto small = [](wchar_t c) {
+        return c == L'/' ? L'\\' : c >= L'A' && c <= L'Z' ? static_cast<wchar_t>(c - L'A' + L'a') : c;
+      };
+      return small(a) == small(b);
+#else
+      return a == b;
+#endif
+    };
+    if (whole.size() < root.size() || !std::equal(root.begin(), root.end(), whole.begin(), same) ||
+        (whole.size() > root.size() && !is_separator(whole[root.size()]))) {
+      return std::nullopt;
+    }
+    whole.remove_prefix(std::min(root.size() + 1, whole.size()));
+  }
+  trim(whole);
+  if (whole.size() >= 2 && whole[0] == '.' && whole[1] == '.' &&
+      (whole.size() == 2 || is_separator(whole[2]))) {
+    return std::nullopt;
+  }
+  return whole;
+}
+
+} // namespace
+
+std::optional<std::filesystem::path> path_inside(const std::filesystem::path& path,
+                                                 const std::filesystem::path& folder) {
+  std::filesystem::path normal;
+  const auto rest = rest_inside(path, folder, normal);
+  if (!rest) {
+    return std::nullopt;
+  }
+  return rest->empty() ? std::filesystem::path(".") : std::filesystem::path(*rest).make_preferred();
+}
+
+bool is_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {
+  std::filesystem::path normal;
+  return rest_inside(path, folder, normal).has_value();
+}
+
 bool resolves_inside(const std::filesystem::path& path, const std::filesystem::path& folder) {
   std::error_code error;
   const std::filesystem::path resolved = std::filesystem::weakly_canonical(path, error);
@@ -262,8 +364,7 @@ bool resolves_inside(const std::filesystem::path& path, const std::filesystem::p
   if (error) {
     return false;
   }
-  const std::filesystem::path relative = resolved.lexically_relative(base);
-  return !relative.empty() && *relative.begin() != "..";
+  return is_inside(resolved, base);
 }
 
 std::filesystem::path case_on_disk(const std::filesystem::path& path) {
@@ -470,12 +571,6 @@ std::optional<std::filesystem::path> find_project_root(const std::filesystem::pa
 
 namespace {
 
-// Whether `path` is `folder` or below it. Both are absolute, without links.
-bool is_within(const std::filesystem::path& path, const std::filesystem::path& folder) {
-  const std::filesystem::path relative = path.lexically_relative(folder);
-  return !relative.empty() && *relative.begin() != "..";
-}
-
 // The files below `folder`, which is `root` or below it, into `files`, and the links to folders
 // found there, which are not followed, into `links`. Folders that `skip` answers true for are
 // passed over with what is in them.
@@ -518,16 +613,16 @@ std::vector<std::string> list_files(const std::filesystem::path& root,
   for (const std::string& top : linked) {
     std::vector<std::filesystem::path> pending;
     std::ranges::copy_if(links, std::back_inserter(pending), [&](const auto& link) {
-      return is_within(link, root / top);
+      return is_inside(link, root / top);
     });
     // The real folders whose files are listed below `top`, but for the hidden ones in them.
     std::vector<std::filesystem::path> listed = {real_root / top};
     const auto is_listed = [&](const std::filesystem::path& real) {
       return std::ranges::any_of(listed, [&](const std::filesystem::path& folder) {
-        if (!is_within(real, folder)) return false;
-        const std::filesystem::path below = real.lexically_relative(folder);
-        return below == "." ||
-               std::none_of(below.begin(), below.end(), [](const std::filesystem::path& part) {
+        const auto below = path_inside(real, folder);
+        if (!below) return false;
+        return *below == "." ||
+               std::none_of(below->begin(), below->end(), [](const std::filesystem::path& part) {
                  return part.string().starts_with('.');
                });
       });
@@ -535,7 +630,7 @@ std::vector<std::string> list_files(const std::filesystem::path& root,
     for (std::size_t i = 0; i < pending.size(); ++i) { // links found on the way are added
       const std::filesystem::path link = pending[i];
       const std::filesystem::path real = std::filesystem::canonical(link, error);
-      if (error || is_within(real_root, real) || is_listed(real)) continue;
+      if (error || is_inside(real_root, real) || is_listed(real)) continue;
       std::vector<std::filesystem::path> found;
       list_tree(root, link,
                 [&](const std::filesystem::path& folder) {
@@ -810,12 +905,7 @@ std::error_code remove_tree(const std::filesystem::path& path, std::filesystem::
 }
 
 bool disk_full(std::string_view output) {
-  constexpr std::string_view signs[] = {"No space left on device",
-                                        "not enough space on the disk", // ERROR_DISK_FULL
-                                        "insufficient disk space"};     // link.exe's LNK1180
-  return std::ranges::any_of(signs, [&](std::string_view sign) {
-    return output.find(sign) != std::string_view::npos;
-  });
+  return signs::says(output, signs::disk_full);
 }
 
 std::string disk_help(std::string_view reason) {
@@ -825,14 +915,10 @@ std::string disk_help(std::string_view reason) {
   const auto home = home_dir();
   // The system's refusals, and what mud says when it cannot make or write a file at all: a home
   // under something that is not a folder is refused in other words.
-  const bool refused =
-      std::ranges::any_of(std::initializer_list<std::string_view>{
-                              "Permission denied", "Read-only file system", "Access is denied",
-                              "Operation not permitted", "cannot create", "cannot write",
-                              "cannot open lock file"},
-                          [&](std::string_view sign) {
-                            return reason.find(sign) != std::string_view::npos;
-                          });
+  constexpr std::string_view other_refusals[] = {"Operation not permitted", "cannot create",
+                                                 "cannot write", "cannot open lock file"};
+  const bool denied = signs::says(reason, signs::no_permission);
+  const bool refused = denied || signs::says(reason, other_refusals);
   // `/home/ann/.mud` and what is in it, not `/home/ann/.mudx`.
   const auto names = [&](const std::string& folder) {
     for (std::size_t at = reason.find(folder); at != std::string_view::npos;
@@ -851,7 +937,7 @@ std::string disk_help(std::string_view reason) {
     const auto has = [&](std::string_view sign) { return reason.find(sign) != std::string_view::npos; };
     // Below it, what cannot be written for its rights: a part that a mud with sudo made. Not a
     // program there that cannot be run.
-    const bool below = has(own + "/") && (has("Permission denied") || has("Read-only file system")) &&
+    const bool below = has(own + "/") && denied &&
                        (has("cannot write ") || has("cannot create ") || has("cannot remove "));
     return refused && (below || reason.find(own + "/lock: ") != std::string_view::npos ||
                        reason.find(own + ": ") != std::string_view::npos)
