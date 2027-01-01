@@ -49,6 +49,7 @@
 #include "util/names.hpp"
 #include "util/process.hpp"
 #include "util/project_dir.hpp"
+#include "util/text.hpp"
 
 namespace mud {
 namespace {
@@ -1235,13 +1236,23 @@ std::string file_stamp(const fs::path& path) {
   return stamp;
 }
 
+// The same for every file below `folder`.
+std::string folder_stamp(const fs::path& folder) {
+  std::string stamps;
+  for (const std::string& file : list_files(folder)) {
+    stamps += file + " " + file_stamp(folder / fs::path(file)) + "\n";
+  }
+  return sha256_hex(stamps);
+}
+
 // Whether each library that mud does not build, and that the last configure of `profile` found, is
-// still what it was.
+// still what it was. A name that ends in `/` is a folder of headers.
 bool found_unchanged(const State& state, const std::string& profile) {
   const auto found = state.found_unbuilt.find(profile);
   return found == state.found_unbuilt.end() ||
          std::ranges::all_of(found->second, [](const auto& file) {
-           return file_stamp(file.first) == file.second;
+           return (file.first.ends_with('/') ? folder_stamp(file.first) : file_stamp(file.first)) ==
+                  file.second;
          });
 }
 
@@ -1721,6 +1732,24 @@ const Dependency* left_out_with(const std::vector<Dependency>& left_out, const M
   return nullptr;
 }
 
+// The prebuilt library the profile does not have whose folder holds the header `file`; else null.
+const Unbuilt* prebuilt_left_out_with(const Manifest& manifest, const fs::path& project_root,
+                                      const MissingFile& file) {
+  for (const Unbuilt& library : manifest.unbuilt) {
+    if (!library.left_out || library.path.empty() || file.library) {
+      continue;
+    }
+    const fs::path folder = project_root / fs::path(expand_env_path(library.path).text);
+    for (const std::string& include : library.include.value_or(std::vector<std::string>{"include"})) {
+      std::error_code error;
+      if (fs::is_regular_file(folder / fs::path(include) / file.name, error)) {
+        return &library;
+      }
+    }
+  }
+  return nullptr;
+}
+
 // The help for a configure that failed with `output` where a dependency the build does not have
 // is missed: `output` names a target of it, or the package an optional lookup did not find. Else
 // empty.
@@ -1753,6 +1782,29 @@ std::string left_out_configure_help(const std::string& output, const std::vector
         return limited + "find_package(" + name + ") finds nothing here. Use it only when it is "
                          "found, or " + remove;
       }
+    }
+  }
+  return {};
+}
+
+// For a source of another system: its first header that is missing is that system's. Else empty.
+std::string other_system_help(std::string_view output) {
+  constexpr std::array<std::string_view, 4> windows = {"windows.h", "winsock2.h", "ws2tcpip.h", "windowsx.h"};
+  constexpr std::array<std::string_view, 6> unix = {"unistd.h", "sys/socket.h", "sys/utsname.h",
+                                                    "pthread.h", "dlfcn.h",      "sys/mman.h"};
+  const bool here = this_os() == Os::windows;
+  for (const MissingFile& file : missing_files(output)) {
+    const bool found = !file.library && (here ? std::ranges::find(unix, file.name) != unix.end()
+                                              : std::ranges::any_of(windows, [&](std::string_view name) {
+                                                  return std::ranges::equal(name, file.name, {}, {}, [](unsigned char c) {
+                                                    return static_cast<char>(std::tolower(c));
+                                                  });
+                                                }));
+    if (found) {
+      return ticked(file.name) + " is a header of " + (here ? "other systems than Windows" : "Windows") +
+             ": name a source file that is for " + (here ? "those" : "Windows") +
+             " only in " + std::string(names::manifest) + ", as in `sources = [\"src/*_" +
+             (here ? "posix" : "win32") + ".cpp\"]` under [lib." + (here ? "unix" : "windows") + "]";
     }
   }
   return {};
@@ -1801,13 +1853,19 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
           }
         }
       }
-      if (const Dependency* out = left_out_with(left_out, file, package, others)) {
-        return ticked(file.name) + " belongs to " + ticked(out->name) + ", which " +
-               std::string(names::manifest) + " has " + only_text(out->only) + ": " +
+      const auto elsewhere = [&](const std::string& name, const Limits& only) {
+        return ticked(file.name) + " belongs to " + ticked(name) + ", which " +
+               std::string(names::manifest) + " has " + only_text(only) + ": " +
                (file.library ? "link it only when its target is there"
                              : "put the code that needs it inside `#if __has_include(<" + file.name +
                                    ">)`") +
-               ", or remove " + ticked(limiting_key(out->only)) + " from its entry";
+               ", or remove " + ticked(limiting_key(only)) + " from its entry";
+      };
+      if (const Dependency* out = left_out_with(left_out, file, package, others)) {
+        return elsewhere(out->name, out->only);
+      }
+      if (const Unbuilt* out = prebuilt_left_out_with(project.package.manifest, project_root, file)) {
+        return elsewhere(out->name, out->only);
       }
       if (package && !dependencies.contains(*package) && !is_wrapped(project.package)) {
         return ticked(file.name) + " belongs to " + ticked(*package) + ": " +
@@ -1818,7 +1876,7 @@ std::string missing_dependency_help(const std::string& output, const Project& pr
       }
     }
   }
-  return {};
+  return is_wrapped(project.package) ? std::string() : other_system_help(output);
 }
 
 // Windows: an error when another program holds a file that Ninja or CMake has to replace. CMake says
@@ -2723,7 +2781,11 @@ void judge_build_dir(ConfigureJob& job) {
   // A cache that names another toolchain file is no longer one mud made.
   const bool replaced_toolchain =
       !job.open && build_exists && foreign_toolchain(build_dir, job.toolchain_path).has_value();
-  job.reset_build = new_toolchain || moved || reset_for_options || replaced_toolchain;
+  // Another version of a library that mud does not build, in the place of the last: its files have the
+  // times their maker gave them, which may be before the last build. Ninja would compile nothing.
+  const bool replaced_library = build_exists && !found_unchanged(state, profile_name);
+  job.reset_build =
+      new_toolchain || moved || reset_for_options || replaced_toolchain || replaced_library;
   // CMake caches what it found (ZLIB_INCLUDE_DIR and the like). When the store entries behind
   // the dependencies change, or there is no completed configure on record, those cached paths
   // may still name old entries and would be used again; so may what pkg-config said, when the
@@ -2747,7 +2809,7 @@ void judge_build_dir(ConfigureJob& job) {
        recorded_for(state.modules, profile_name) != job.modules_stamp ||
        (old_host == state.host_prefixes.end() ? !job.host_prefixes.empty()
                                               : old_host->second != job.host_prefixes) ||
-       machine_entry_gone || !found_unchanged(state, profile_name));
+       machine_entry_gone);
   job.needs_configure = job.reset_build || job.stale_cache || !job.removed_options.empty() ||
                         !fs::is_regular_file(build_dir / "build.ninja", error) ||
                         configured == state.configured.end() ||
@@ -3202,6 +3264,16 @@ Result<void> record_configure(ConfigureJob& job) {
       state.found_unbuilt[profile_name][file] = file_stamp(file);
     }
   }
+  for (const UnbuiltLink& library : job.graph.unbuilt) {
+    // Not where the project itself is in that folder (`path = "."`): its headers are edited here.
+    if (library.folder.empty() || resolves_inside(job.options.project_root, library.folder)) {
+      continue;
+    }
+    for (const std::string& include : library.include) {
+      const std::string folder = (library.folder / fs::path(include)).generic_string() + "/";
+      state.found_unbuilt[profile_name][folder] = folder_stamp(folder);
+    }
+  }
   state.modules[profile_name] = job.modules_stamp;
   if (!job.host_prefixes.empty()) {
     state.host_prefixes[profile_name] = job.host_prefixes;
@@ -3570,6 +3642,74 @@ std::string missing_main_help(const std::string& output, const Project& project)
   }
   return help + ": every file directly in src/bin/ and in tests/ is a program of its own; one that "
                 "several of them share belongs elsewhere under src/";
+}
+
+// What `text`, a source, includes as `#include <x.h>`.
+std::vector<std::string> angled_includes(std::string_view text) {
+  std::vector<std::string> out;
+  for (std::string_view line : lines_of(text)) {
+    const std::size_t hash = line.find_first_not_of(" \t");
+    const std::size_t open = line.find('<');
+    const std::size_t close = line.find('>', open == std::string_view::npos ? 0 : open);
+    if (close != std::string_view::npos && line[hash] == '#' &&
+        line.substr(0, open).find("include") != std::string_view::npos) {
+      out.emplace_back(line.substr(open + 1, close - open - 1));
+    }
+  }
+  return out;
+}
+
+// For a link of a native package that lacks symbols: a header of a library of the index that the
+// source in the error includes, when nothing in mud.toml brings that library. The header is then this
+// machine's own, which has no library beside it that the build would take. Else empty.
+std::string unlinked_library_help(const std::string& output, const Project& project,
+                                  const fs::path& project_root) {
+  const PackageNamer namer;
+  if (!namer.index) {
+    return {};
+  }
+  const bool several = project.workspace.has_value();
+  for (const std::string& step : failed_steps(output)) {
+    if (step.find("undefined reference") == std::string::npos &&
+        step.find("undefined symbol") == std::string::npos &&
+        step.find("Undefined symbols") == std::string::npos &&
+        step.find("unresolved external symbol") == std::string::npos) {
+      continue;
+    }
+    for (std::size_t i = 0; i < (several ? project.members.size() : 1); ++i) {
+      const Package& package = several ? project.members[i] : project.package;
+      const std::string& name = package.manifest.name;
+      const fs::path folder =
+          several ? member_folder(project_root, project.workspace->members[i].dir) : project_root;
+      const std::set<std::string> dependencies =
+          linked_names(project, several ? std::vector<std::string>{name} : std::vector<std::string>());
+      std::vector<const Target*> targets;
+      if (package.library) targets.push_back(&*package.library);
+      for (const auto* list : {&package.executables, &package.tests}) {
+        for (const Target& target : *list) targets.push_back(&target);
+      }
+      for (const Target* target : targets) {
+        for (const std::string& source : target->sources) {
+          if (step.find(fs::path(source).filename().string()) == std::string::npos) {
+            continue;
+          }
+          for (const std::string& header : angled_includes(read_file(folder / source).value_or(""))) {
+            if (header.find('.') == std::string::npos && header.find('/') == std::string::npos) {
+              continue; // of the C++ library
+            }
+            const auto owner = namer.package_for(header, MissingLookup::Kind::include_file);
+            if (owner && !dependencies.contains(*owner) &&
+                !version_to_build(*namer.index, *owner, target_system()).empty()) {
+              return ticked(header) + ", which " + ticked(source) + " includes, belongs to " +
+                     ticked(*owner) + ", and the build does not link that: " + std::string(names::tool) +
+                     " add " + *owner + (several ? " -p " + name : "");
+            }
+          }
+        }
+      }
+    }
+  }
+  return {};
 }
 
 // Says whose the folder `dir` of the build is, and that it is the one built last.
@@ -4772,6 +4912,9 @@ std::unexpected<Error> explain_failed_build(BuildJob& job, BuildRound& round) {
     if (help.empty()) {
       help = missing_main_help(built->out + built->err, job.project);
     }
+    if (help.empty() && !is_wrapped(package)) {
+      help = unlinked_library_help(built->out + built->err, job.project, options.project_root);
+    }
   }
   job.failure.output = built->out + built->err;
   if (job.failure.packages.empty()) { // configured by an earlier run
@@ -5197,6 +5340,19 @@ Result<void> build_target(const BuildResult& built, const Tools& tools, const st
   return {};
 }
 
+// Windows: `command` starts a program of `build_dir`, which finds the DLLs of this machine's libraries
+// along PATH alone: they are not copied beside it.
+void reach_machine_dlls([[maybe_unused]] Command& command, [[maybe_unused]] const fs::path& build_dir) {
+#ifdef _WIN32
+  const auto dlls = machine_dlls(read_found_unbuilt(build_dir / names::project_hook_dir));
+  if (!dlls.empty()) {
+    std::map<std::string, std::string> env = {{"PATH", get_env("PATH").value_or("")}};
+    add_dll_folders(env, dlls);
+    command.env["PATH"] = env["PATH"];
+  }
+#endif
+}
+
 // Says what runs, and runs it: a program of the build, for a target through the emulator its toolchain file names, as
 // CTest does.
 Result<int> run_built(Command program, const BuildOptions& options) {
@@ -5211,6 +5367,7 @@ Result<int> run_built(Command program, const BuildOptions& options) {
   }
   const std::string name = generic_relative(file, options.project_root);
   status("Running", name);
+  reach_machine_dlls(program, work_dir(options) / "build" / to_string(options.profile));
   // The shell says what ended a program that it starts itself, and nobody that of one mud starts.
   const auto run_and_say = [&]() -> Result<int> {
     Ended ended;
@@ -5519,6 +5676,7 @@ Result<int> test(const BuildOptions& options, const std::vector<std::string>& na
     // CTest is installed beside CMake.
     ctest.program = tools->cmake.parent_path() / "ctest";
     ctest.args = {"--test-dir", path_of(folder).generic_string(), "--output-on-failure"};
+    reach_machine_dlls(ctest, work_dir(options) / "build" / to_string(options.profile));
     // Its results once more, for what mud says of them on Windows.
     const fs::path results = path_of(folder) / "mud-tests.xml";
     if (this_os() == Os::windows) {

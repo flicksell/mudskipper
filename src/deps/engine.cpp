@@ -5309,6 +5309,36 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
     dep.source->sha256 = archive->sha256;
   }
   auto edited = deps::edit_with_dependency(edits.text, dep);
+  // Members have the same settings for a library, so those of another one that has it are this one's.
+  std::string settings_of;
+  const auto before = request.member.empty() ? Result<Workspace>(fail("no workspace"))
+                                             : load_workspace(request.project_root);
+  for (const Member& member : before && !dep.source ? before->members : std::vector<Member>()) {
+    const auto has = [&](const std::vector<Dependency>& deps) {
+      const auto found = std::ranges::find(deps, dep.name, &Dependency::name);
+      return found != deps.end() && !found->source;
+    };
+    if (!settings_of.empty() ||
+        !(has(member.manifest.dependencies) || has(member.manifest.dev_dependencies))) {
+      continue;
+    }
+    const auto theirs = read_file(member_folder(request.project_root, member.dir) / names::manifest);
+    if (!theirs) {
+      return std::unexpected(theirs.error());
+    }
+    Dependency entry;
+    entry.name = dep.name;
+    entry.version = dep.version;
+    entry.only = dep.only;
+    auto with = with_settings_of(edits.text, entry, dep.dev, *theirs);
+    if (!with) {
+      return std::unexpected(with.error());
+    }
+    if (*with) {
+      edited = std::move(**with);
+      settings_of = member.manifest.name;
+    }
+  }
   if (!edited) {
     return std::unexpected(edited.error());
   }
@@ -5318,7 +5348,7 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
   std::optional<ManifestDep> pinned_entry = dep;
   bool shared = false; // another member has it already
   if (!request.member.empty()) {
-    if (const auto before = load_workspace(request.project_root); before) {
+    if (before) {
       const std::vector<ManifestDep> others = manifest_deps(before->manifest);
       const ManifestDep* other = deps::manifest_entry(others, dep.name);
       shared = other != nullptr && !other->is_override;
@@ -5426,8 +5456,10 @@ Result<Added> add_entry(const AddRequest& request, const AddEntry& asked, Manife
     }
   }
   edits.text = std::move(text);
-  return Added{dep.name, std::move(label), dep.dev ? "dev-dependencies" : "dependencies",
-               std::move(moved), std::move(held)};
+  Added added{dep.name, std::move(label), dep.dev ? "dev-dependencies" : "dependencies",
+              std::move(moved), std::move(held)};
+  added.settings_of = std::move(settings_of);
+  return added;
 }
 
 } // namespace

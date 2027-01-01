@@ -1,0 +1,4 @@
+Mercury 58
+Venus 108
+Earth 150
+Mars 228

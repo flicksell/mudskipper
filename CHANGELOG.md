@@ -50,6 +50,19 @@ Fixed:
 - The documents were followed step by step on Linux, macOS and Windows, and corrected where something else happened.
 - A test or a program that does not link because it has no `main` gets an error that says so, and where doctest has one ([Tests](docs/new-project.md#tests)). Tests written with GoogleTest have one without a word in `mud.toml`; a project that has `googletest` already gets it with `mud update googletest`.
 - **`mud update` keeps the versions of the libraries that your libraries bring.** It took them out of `mud.lock`, and the next build chose again. Now they move as the others do, one that nothing needs any more is taken out with a line that says so, and with nothing new it says `mud.lock is up to date`.
+- **A new version of a vendor's SDK, unpacked over the last one, could go unnoticed:** the program kept what it had from the old header, or the old library, when the new files were older than the last build. The same could happen after the system's package manager updated a library that the project takes from the machine. Your code is compiled again now.
+- **Windows: `mud run` and `mud test` find the DLLs** of a library that is taken from this machine, such as OpenSSL in `C:\Program Files`. The program ended with "a DLL that was not found".
+- `mud install` no longer puts the code that only your programs share, in `src/` without public headers, into the folder as a library with a CMake package.
+- `mud install` says how to go on when a folder cannot be made without an administrator. With `-p` it names the member, not `workspace`, and it no longer says that `mud` built a shared library that came as a compiled file. With `DESTDIR` on Windows it names the place without the drive. For `--release` the error says that this is what it does already.
+- When the release build lacks a header of compiled files with `profiles = ["dev"]`, the error says so, as it does for other libraries.
+- A name in `targets` that a CMake package does not have is named in the error.
+- **Linux:** a program was linked again in every build when compiled files that it uses are in a folder with a space in its name.
+- `mud add <name>` warns when the library is there in some builds only. In a workspace it takes the settings that another member has for the library. It was refused, because the two entries differed.
+- After `mud remove zlib` on a system with a `zlib.h` of its own only the link failed, and nothing said why. The error now says which library to add.
+- `mud status` lists the system libraries that `links` names, and `mud compare` counts a test as a test, and not as a program too.
+- `mud update` says that `mud.toml` has a library from elsewhere when it takes one out of `mud.lock` for that. It said that nothing needs it any more.
+- When a source file for Windows is compiled on another system, or the reverse, the error says where to name it in `mud.toml`. `[lib.win32]` and the like are told how the four tables are called.
+- `mud compare` and `mud init --pure` no longer name a header twice, once with `{cmake_ninja_workdir}` in front, when the build makes it at the top of its folder.
 - `mud search http` lists the libraries for HTTP. It listed the whole index, because every address has `https` in it. `mud search http server` finds what has both words, and is no longer an error.
 
 New:

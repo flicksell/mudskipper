@@ -504,9 +504,11 @@ private:
 
   void compare_tests() {
     std::set<std::string> counted;
+    std::set<std::string> tests; // the programs that are tests, as `mud init --pure` takes them
     for (const BuildTest& test : cmake_.tests) {
       const bool whole = test.discovered || is_one_case(test);
       const BuildTarget* target = program_of(cmake_, test);
+      if (target != nullptr && (whole || test.args.empty())) tests.insert(target->id);
       if (target != nullptr && missing_.contains(target->id)) continue;
       if (whole && !test.target.empty()) {
         if (!counted.insert("program " + test.target).second) continue;
@@ -539,6 +541,7 @@ private:
       }
     }
     out_.tests = counted.size();
+    out_.programs -= tests.size();
   }
 
   // The folder of the project that a test asks to start in, when it is not the top one.

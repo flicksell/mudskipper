@@ -162,7 +162,8 @@ class Pure(MudTestCase):
                      "# install(FILES README.txt DESTINATION share/viewer)\n"):
             self.assertIn(part, script)
 
-        self.same(project)
+        # One of the two tests has a program of its own, which is counted as a test alone.
+        self.assertRegex(self.same(project), r": 1 program, \d+ source files, 2 tests$")
         self.same(project, "--release")
         tested = self.mud("test", "--pure", cwd=project)
         self.assertOk(tested)
@@ -235,6 +236,21 @@ class Pure(MudTestCase):
         self.same(project, "--release")
         self.assertOk(self.mud("test", "--pure", cwd=project))
         self.same(project)  # with what the build made there
+
+    def test_a_header_made_at_the_top_of_the_build_folder_is_one(self):
+        """Ninja's file names it twice, the second time with the path of the folder."""
+        project = self.make_project("planets", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(planets LANGUAGES CXX)\n"
+                              "add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/planets.inc\n"
+                              "  COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/planets.txt\n"
+                              "    ${CMAKE_CURRENT_BINARY_DIR}/planets.inc DEPENDS planets.txt)\n"
+                              "add_executable(planets main.cpp ${CMAKE_CURRENT_BINARY_DIR}/planets.inc)\n"
+                              "target_include_directories(planets PRIVATE ${CMAKE_CURRENT_BINARY_DIR})\n",
+            "planets.txt": "4\n", "main.cpp": 'int main() {\n  return 4 -\n#include "planets.inc"\n  ;\n}\n'})
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        self.assertNotIn("workdir", (project / "build.pure.cmake").read_text(encoding="utf-8"))
+        self.assertEqual(self.compared(project, 1)[0],
+                         "the CMake build generates the header `planets.inc`, the mud.pure.toml build does not")
 
     def test_libraries_in_the_tree_and_declared_ones(self):
         project = self.make_project("tree", {
