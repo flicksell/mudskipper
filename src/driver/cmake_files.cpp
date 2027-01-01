@@ -222,7 +222,7 @@ Systems Systems::operator!() const {
   for (std::size_t i = 0; i < on.size(); ++i) out.on[i] = negated(on[i]);
   return out;
 }
-Systems Systems::operator|(const Systems& other) const { return !(!*this & !other); }
+Systems Systems::operator|(const Systems& other) const { return !((!*this) & (!other)); }
 
 Systems systems_of(const std::vector<std::string>& condition, bool parentheses, const KnownOptions& known) {
   const Systems value = Condition(condition, known).value();

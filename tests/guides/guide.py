@@ -47,6 +47,8 @@ RULES = [
     (re.compile(r"\b(?:lib/lib|bin/(?:lib)?)([\w-]+)\.(?:dylib|so|dll)\b"), r"<\1, shared>"),
     # A folder of a machine, up to its last part when that part is a file with an ending.
     (re.compile(r"(?:\.\.\.(?=/)|(?<![\w.:/<>~$}-])/|\b[A-Za-z]:/|~/)[\w.+@~;-]*(?:/[\w.+@~;-]+)*(?<![;.])/?"), "<path>"),
+    # `mud compare` names the system it is on.
+    (re.compile(r"(?<= build on )(?:macos|windows|linux)\b"), "<system>"),
     # The index grows.
     (re.compile(r"\b\d+(?= libraries, as old as)"), "<count>"),
     # Hashes and commits.
@@ -245,7 +247,7 @@ class Guide:
         for command, shown in transcript(block.text):
             out, code = self.run(command)
             shown = "\n".join(line for line in shown.split("\n") if only(line))
-            if (code != 0) != bool(re.search(r"^error: |did not", shown, re.M) or "expected a number" in shown):
+            if (code != 0) != bool(re.search(r"^error: |did not", shown, re.M) or "expected a number" in shown or re.search(r"^\d+ differences? in the ", shown, re.M) is not None):
                 self.problem(f"`{command}`", f"exit {code}:\n{tail(out)}")
             elif shown.strip() and not matches(shown, "\n".join(line for line in out.split("\n") if only(line))):
                 self.problem(f"`{command}` prints\n{shown.rstrip()}", difference(shown, out))

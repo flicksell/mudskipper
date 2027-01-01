@@ -4,51 +4,92 @@ You don't have to. A CMake project [builds with `mud` as it is](adopting.md), an
 
 `mud init --pure` writes that file for you, as `mud.pure.toml`. Your CMake files still work, so you can build both ways until you're satisfied.
 
+The example is the [`viewer`](adopting.md), with zlib already [moved to `mud`](adopting.md#2-move-one-library). It has grown a little:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+project(viewer VERSION 1.0 LANGUAGES CXX)
+
+find_package(ZLIB REQUIRED)
+configure_file(version.h.in version.h)
+
+add_library(image STATIC src/image.cpp src/scale.cpp)
+target_include_directories(image PUBLIC include)
+
+add_executable(viewer main.cpp)
+target_compile_definitions(viewer PRIVATE USE_SSL)
+target_include_directories(viewer PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(viewer PRIVATE image ZLIB::ZLIB)
+```
+
 ## 1. Let `mud` write a first version
 
 In the folder of your `CMakeLists.txt`:
 
 ```mud
 $ mud init --pure
- Configuring viewer (dev) as CMake does on this machine
-    Creating mud.pure.toml for `viewer`: a library, 1 program, 1 test, 1 dependency
-    Creating build.pure.cmake, with what mud.pure.toml has no key for
-$ mud build --pure
+    Creating mud.pure.toml: a library, 1 program
+    Creating build.pure.cmake: what mud.pure.toml has no key for
+        Note your CMake files still build as before; `mud compare` says what is different
 ```
 
-`mud` asks CMake what it builds, and writes that down:
+`mud` asks CMake what it builds, and writes that into `mud.pure.toml`:
 
-| File | Holds |
-|---|---|
-| `mud.pure.toml` | Your programs, tests, library and dependencies |
-| `build.pure.cmake` | What `mud.toml` has no key for. Some of it is CMake code that works, and the rest are comments with your original lines |
+```toml
+[package]
+name = "viewer"
+version = "1.0.0"
+cpp = 17
 
-It changes none of your files. `mud build` still builds from your CMake files, and `mud build --pure` from the new ones. `mud run` and `mud test` take `--pure` too.
+[lib]
+sources = ["src/*.cpp"]
+include = ["include"]
+
+[[bin]]
+name = "viewer"
+main = "main.cpp"
+defines = ["USE_SSL"]
+
+[dependencies]
+zlib = "1.4"
+```
+
+What `mud.toml` has no key for goes into `build.pure.cmake`. Some of it is CMake code that works, such as the version header here. The rest are comments with your original lines.
+
+`mud build` still builds from your CMake files. `mud build --pure` builds from the new ones, and `mud run` and `mud test` take `--pure` too. If you add a library later, add it to both files.
 
 ## 2. See what is different
 
-A project can compile and pass its tests although a definition or a file is missing. `mud compare` shows it:
+A project can compile and pass its tests although a definition or a file is missing. `mud compare` shows it. It compiles nothing of your project, only libraries that aren't there yet:
 
 ```mud
 $ mud compare
+   Resolving zlib 1.4
+    Building zlib 1.4
+ Configuring viewer v1.0.0 (dev) from mud.pure.toml
+No difference in the dev build on macos: 1 program, 3 source files
+```
+
+If you delete the line `defines = ["USE_SSL"]` from `mud.pure.toml`, it says:
+
+```mud
+$ mud compare
+ Configuring viewer v1.0.0 (dev) from mud.pure.toml
 `viewer`: the CMake build defines `USE_SSL`, the mud.pure.toml build does not
 1 difference in the dev build on macos
 ```
 
-It compares the source files, definitions, include folders, language versions, flags, libraries and tests, and compiles nothing. Edit the two files until it says:
+It looks at source files, definitions, include folders, C and C++ versions, flags, libraries, generated headers and tests. Edit the two files until nothing is left, and run `mud compare --release` as well. Then build and test:
 
-```mud
-$ mud compare
-No difference in the dev build on macos: 1 program, 4 source files, 2 tests
+```sh
+mud test --pure
 ```
-
-Also run `mud compare --release`, and then `mud test --pure`.
 
 ## 3. Go through what is left in `build.pure.cmake`
 
 | You find | What to do |
 |---|---|
-| A command that makes a file | Write it again below the comment. [`build.cmake`](build-cmake.md#generate-a-source-file) shows how |
+| A command that makes a file | Write it again below the comment, with `${MUD_PROJECT_DIR}/` in front of your own files. [`build.cmake`](build-cmake.md#generate-a-source-file) shows how |
 | Options | Decide on one value. An option that you still need goes into [`[cmake] options`](build-cmake.md#pass-a-setting-from-mudtoml) |
 | Install rules | [`mud install`](ship.md) takes your programs, library and headers along. Keep the line for anything else |
 | A check of the compiler or the system | Keep it, or use `__has_include` or `#ifdef` in your code |

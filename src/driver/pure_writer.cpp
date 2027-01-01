@@ -968,6 +968,7 @@ private:
   void place_standards() {
     std::map<const Part*, std::map<std::string, std::string>> standards; // part -> language -> highest
     std::map<std::string, std::string> highest;
+    bool cxx_named = false;
     bool c_named = false;
     bool c_extensions = false;
     for (const Part& part : parts_) {
@@ -975,6 +976,7 @@ private:
         for (const BuildSource& source : target->sources) {
           const CompileGroup& group = target->groups[source.group];
           if (group.language != "C" && group.language != "CXX") continue;
+          cxx_named = cxx_named || (group.language == "CXX" && group.named_standard);
           if (group.language == "C" && group.named_standard) {
             c_named = true;
             c_extensions = c_extensions || group.extensions;
@@ -989,6 +991,8 @@ private:
     static const std::set<std::string_view> c = {"99", "11", "17", "23"};
     if (const auto known = highest.find("CXX"); known != highest.end()) {
       cpp_ = cpp.contains(known->second) ? known->second : "11";
+      // The default of this compiler says nothing of the project: 17 is what most have.
+      if (!cxx_named && standard_rank(cpp_) < standard_rank("17")) cpp_ = "17";
     }
     if (const auto known = highest.find("C"); known != highest.end() && c_named && c.contains(known->second)) {
       c_ = known->second;
@@ -996,7 +1000,7 @@ private:
     for (const auto& [part, languages] : standards) {
       for (const auto& [language, standard] : languages) {
         const std::string& whole = language == "C" ? c_ : cpp_;
-        if (standard.empty() || standard == whole || (language == "C" && !c_named)) continue;
+        if (standard.empty() || standard == whole || (language == "C" ? !c_named : !cxx_named)) continue;
         add(settings, "set_target_properties(" + part->target + " PROPERTIES " + language + "_STANDARD " +
                           standard + ")\n");
       }
