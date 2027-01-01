@@ -42,3 +42,4 @@ On Linux and Windows `mud` leaves it out, so a project for all three needs no co
 ## Warnings
 
 - **The path in the example is one of this machine.** For others, put `libMoltenVK.dylib` and its manifest into the application's bundle: the loader looks in `Contents/Resources/vulkan/icd.d`.
+- **On a virtual Intel Mac**, such as GitHub's `macos-15-intel`, the program ends with SIGABRT and no message at the first `vkCreateInstance`. Apple's Metal driver for such machines lacks a part that MoltenVK asks for. Set `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0` in the environment there, and only there: it lowers how many resources a shader can use.
