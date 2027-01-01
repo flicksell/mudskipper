@@ -253,11 +253,32 @@ class Pure(MudTestCase):
         manifest = (project / "mud.pure.toml").read_text(encoding="utf-8")
         self.assertIn('[[test]]\nname = "sums"\nmain = "tests/sums.cpp"\n', manifest)
         self.assertNotIn("[[bin]]", manifest)
-        # A flag of the compiler that CMake also gives the linker, where it says nothing.
+        # A flag of CMAKE_CXX_FLAGS, which CMake gives the linker as well. It says nothing there.
         self.assertFalse((project / "build.pure.cmake").exists() and
                          "target_link_options" in (project / "build.pure.cmake").read_text(encoding="utf-8"))
         self.same(project)
         self.assertOk(self.mud("test", "--pure", cwd=project))
+
+    def test_a_draft_takes_in_what_the_cmake_files_leave_out_and_no_more(self):
+        """A file in src/ that nothing compiles is no library, `.` is the folder, and the profile is mud's."""
+        project = self.make_project("drafts", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(drafts LANGUAGES CXX)\n"
+                              "if(NOT CMAKE_BUILD_TYPE)\n  set(CMAKE_BUILD_TYPE Custom)\nendif()\n"
+                              "configure_file(kind.h.in kind.h)\nadd_subdirectory(src)\n"
+                              "target_include_directories(drafts PRIVATE ${CMAKE_CURRENT_BINARY_DIR})\n",
+            "kind.h.in": '#define KIND "@CMAKE_BUILD_TYPE@"\n',
+            "src/CMakeLists.txt": "add_executable(drafts main.cpp)\ntarget_include_directories(drafts PRIVATE ../tools/.)\n",
+            "src/main.cpp": '#include <tool.h>\n#include "kind.h"\nint main() { return TOOL + sizeof(KIND) == 0; }\n',
+            "src/console.cpp": "#include <no_such_console.h>\n",
+            "tools/tool.h": "#define TOOL 1\n"})
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        manifest = (project / "mud.pure.toml").read_text(encoding="utf-8")
+        self.assertIn("[lib]\n# Nothing compiles the other files in src/ here.\nsources = []\n", manifest)
+        self.assertIn('include = ["tools"]\n', manifest)
+        self.assertNotIn("CMAKE_BUILD_TYPE", (project / "build.pure.cmake").read_text(encoding="utf-8"))
+        self.same(project)
+        self.same(project, "--release")
+        self.assertOk(self.mud("build", "--pure", cwd=project))
 
     def test_a_header_made_at_the_top_of_the_build_folder_is_one(self):
         """Ninja's file names it twice, the second time with the path of the folder."""

@@ -90,6 +90,17 @@ bool takes_word(const std::string& flag) {
   return pairs.contains(flag);
 }
 
+// A flag of the compiler that means nothing when the same program links.
+bool is_compile_only(std::string_view flag) {
+  if (flag.starts_with("-std=")) return true;
+  if (!flag.starts_with("-f")) return false;
+  for (const std::string_view linked : {"-fsanitize", "-fno-sanitize", "-flto", "-fno-lto", "-fprofile", "-fopenmp", "-fuse-ld",
+                                        "-fobjc-arc", "-fPI", "-fpi", "-fwhole-program", "-fsplit-stack", "-framework"}) {
+    if (flag.starts_with(linked)) return false;
+  }
+  return true;
+}
+
 // What CMake makes for itself in a build folder.
 bool is_cmakes_own(std::string_view relative) {
   return relative.starts_with("CMakeFiles/") || relative.find("/CMakeFiles/") != std::string::npos ||
@@ -157,7 +168,10 @@ private:
 
   std::string absolute(const std::string& path) const {
     const fs::path given(path);
-    return (given.is_absolute() ? given : fs::path(source_) / given).lexically_normal().generic_string();
+    std::string out = (given.is_absolute() ? given : fs::path(source_) / given).lexically_normal().generic_string();
+    // `lib/.` is `lib/`, and the folder that is called `lib` elsewhere.
+    if (out.size() > 1 && out.ends_with('/') && !out.ends_with(":/")) out.pop_back();
+    return out;
   }
 
   // The path as a description has it: of the project, or in the build folder as <build>/...
@@ -399,8 +413,8 @@ private:
               word.starts_with("-isystem") || word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
             continue;
           }
-          // Of CMAKE_C_FLAGS, which CMake passes to the linker too. It says nothing there.
-          if (word.starts_with("-fvisibility")) continue;
+          // CMAKE_C_FLAGS, which CMake passes to the linker too. Most of them say nothing there.
+          if (is_compile_only(word)) continue;
           // Visual C++'s linker is given the compiler's flags as well, and passes over them.
           if (word.starts_with("/D") || word.starts_with("-D") || word.starts_with("/MD") ||
               word.starts_with("-MD") || word.starts_with("/MT") || word.starts_with("-MT")) {
@@ -689,6 +703,7 @@ bool is_idle_flag(std::string_view flag) {
       "-nologo", "/FS", "-FS", "/bigobj", "-bigobj", "/utf-8", "-utf-8", "/TP", "-TP", "/TC", "-TC",
       "/MP", "-MP", "/EHsc", "-EHsc", "/Gm-", "-pedantic", "-pedantic-errors", "/Gd", "/Oy-", "-MP",
       "/Zc:__cplusplus", "-Zc:__cplusplus", "/c", "-rdynamic", "/debug", "-debug", "/errorReport:queue",
+      "/NOLOGO", "/LARGEADDRESSAWARE", "/GS",
       "-dynamiclib", "-bundle", "-shared", "/dll", "-Winvalid-pch", "/GR", "-GR"};
   if (whole.contains(flag)) return true;
   // -Wl, and -Wa, are for the linker and the assembler.

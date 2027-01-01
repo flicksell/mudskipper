@@ -1117,17 +1117,34 @@ private:
         add_settings(uses, "compile_options", "COMPILE_OPTIONS", value, table, place_text(first->from));
       }
     }
+    // Who links with a flag, by its table and its line: what all programs and tests have is written once.
+    std::vector<std::pair<std::pair<std::string, std::string>, std::set<std::string>>> linked;
     for (const Part& part : parts_) {
       for (const BuildTarget* target : part.of) {
         for (const BuildItem& flag : target->link_flags) {
           if (flag.inherited() || is_switched(flag.text)) continue;
-          const std::vector<std::string> where = tables_for(systems_at(flag.from));
-          for (const std::string& table : where) {
-            add(settings, guarded(table.empty() ? in_.system == "windows" ? "msvc" : "gnu" : table,
-                                  "target_link_options(" + part.target + " PRIVATE " + cmake_value(flag.text) +
-                                      ")" + (flag.from.empty() ? "" : "  # " + place_text(flag.from)) + "\n"));
+          for (const std::string& table : tables_for(systems_at(flag.from))) {
+            const std::pair<std::string, std::string> line = {
+                table.empty() ? in_.system == "windows" ? "msvc" : "gnu" : table,
+                " PRIVATE " + cmake_value(flag.text) + ")" + (flag.from.empty() ? "" : "  # " + place_text(flag.from)) + "\n"};
+            auto one = std::ranges::find(linked, line, [](const auto& each) { return each.first; });
+            if (one == linked.end()) one = linked.insert(linked.end(), {line, {}});
+            one->second.insert(part.target);
           }
         }
+      }
+    }
+    const auto programs = std::ranges::count_if(parts_, [](const Part& part) { return part.is != Part::Is::library; });
+    for (const auto& [line, targets] : linked) {
+      const bool everyone = programs > 1 && std::cmp_equal(targets.size(), programs) &&
+                       (library() == nullptr || !targets.contains(library()->target));
+      if (everyone) {
+        add(settings, guarded(line.first, "foreach(target IN LISTS MUD_BINS MUD_TESTS)\n  target_link_options(${target}" +
+                                              line.second + "endforeach()\n"));
+        continue;
+      }
+      for (const std::string& target : targets) {
+        add(settings, guarded(line.first, "target_link_options(" + target + line.second));
       }
     }
   }
@@ -1467,6 +1484,8 @@ private:
       if (has == value && (prefix != project || project == in_.name)) return {};
       return "set(" + name + " " + cmake_quoted(value) + ")\n";
     }
+    // mud has chosen it. The template asks what it is, and `set(CMAKE_BUILD_TYPE Release)` is for who chose none.
+    if (name == "CMAKE_BUILD_TYPE") return {};
     static const std::map<std::string_view, std::string_view> modules = {
         {"check_symbol_exists", "CheckSymbolExists"}, {"check_cxx_symbol_exists", "CheckCXXSymbolExists"},
         {"check_include_file", "CheckIncludeFile"}, {"check_include_file_cxx", "CheckIncludeFileCXX"},
@@ -1831,7 +1850,15 @@ private:
       out += "\n" + table_text("[build]", build, static_runtime_ ? "msvc-runtime = \"static\"\n" : "");
     }
     add_system_tables(out, "build", build_tables_);
-    if (Part* part = library()) out += library_text(*part);
+    if (Part* part = library()) {
+      out += library_text(*part);
+    } else if (std::ranges::any_of(in_.files, [&](const std::string& file) {
+                 return file.starts_with("src/") && can_be_program(source_kind(file)) && !compiled_.contains(file) &&
+                        !elsewhere_.contains(file);
+               })) {
+      // Without this table, what no program names in src/ would be the library.
+      out += "\n[lib]\n# Nothing compiles the other files in src/ here.\nsources = []\n";
+    }
     for (const Part::Is is : {Part::Is::program, Part::Is::test}) out += programs_text(is);
     for (const Script& test : scripts_) {
       out += "\n[[test]]\nname = " + toml_text(test.name) + "\n" + toml_list("script", test.words, 140) + // a command is read as one
