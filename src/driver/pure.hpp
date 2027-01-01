@@ -22,6 +22,11 @@ Result<PureFiles> draft_pure(const std::filesystem::path& project_root, const st
 Result<Comparison> compare_pure(const std::filesystem::path& project_root, ProfileName profile,
                                 std::optional<int> jobs = {});
 
+// What the reply of a CMake before 4.2 leaves out of `build` (BuildDescription::has_links), as far as
+// the commands of the CMake files say it: what each target links, and the include folders that a
+// library gives to its users.
+void complete_description(BuildDescription& build, const std::vector<ScriptCommand>& commands);
+
 // The tables of dependencies in the text of a mud.toml, word for word.
 std::string dependency_tables(std::string_view manifest);
 // "1.2" as a package has it: "1.2.0". Empty when it is none.

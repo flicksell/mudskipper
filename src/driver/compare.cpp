@@ -389,7 +389,7 @@ private:
         } else if (line.substr(i).starts_with("/*")) {
           comment = true;
           ++i;
-        } else if (line.substr(i).starts_with("//") && kept.find('"') == std::string::npos) {
+        } else if (line.substr(i).starts_with("//") && std::ranges::count(kept, '"') % 2 == 0) {
           break;
         } else if (line[i] == ' ' || line[i] == '\t') {
           if (!kept.empty() && kept.back() != ' ') kept += ' ';

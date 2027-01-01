@@ -1450,7 +1450,11 @@ private:
         text += (text.empty() || text.ends_with("\n\n") ? "" : "\n") + head + "\n" + lines;
         continue;
       }
+      // At the end of that table, before the empty line or the head that ends it.
       at = text.find('\n', at + 1);
+      while (at != std::string::npos && at + 1 < text.size() && text[at + 1] != '\n' && text[at + 1] != '[') {
+        at = text.find('\n', at + 1);
+      }
       if (at == std::string::npos) {
         text += "\n" + lines;
       } else {

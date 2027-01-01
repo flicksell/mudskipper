@@ -284,6 +284,71 @@ Result<void> check_cmake_project(const fs::path& root) {
 
 } // namespace
 
+void complete_description(BuildDescription& build, const std::vector<ScriptCommand>& commands) {
+  static const std::set<std::string_view> scopes = {"PUBLIC", "PRIVATE", "INTERFACE", "LINK_PUBLIC",
+                                                    "LINK_PRIVATE", "debug", "optimized", "general",
+                                                    "SYSTEM", "BEFORE", "AFTER"};
+  const auto named = [&](std::string name) -> BuildTarget* {
+    if (name == "${PROJECT_NAME}" && build.cache.contains("CMAKE_PROJECT_NAME")) {
+      name = build.cache.at("CMAKE_PROJECT_NAME");
+    }
+    const auto found = std::ranges::find(build.targets, name, &BuildTarget::name);
+    return found == build.targets.end() ? nullptr : &*found;
+  };
+  for (const ScriptCommand& command : commands) {
+    if (command.args.size() < 2 || command.systems.holds(target_system()) == Systems::Holds::no) continue;
+    BuildTarget* target = named(command.args[0]);
+    if (target == nullptr) continue;
+    const std::vector<CMakePlace> from = {{command.file, command.line, command.name}};
+    bool open = false; // to the users of the target
+    for (std::size_t i = 1; i < command.args.size(); ++i) {
+      std::string word = command.args[i];
+      if (scopes.contains(word)) {
+        if (word == "PUBLIC" || word == "INTERFACE") open = true;
+        if (word == "PRIVATE") open = false;
+        continue;
+      }
+      if (command.name == "target_link_libraries" && !build.has_links) {
+        if (word.find('$') != std::string::npos || named(word) != nullptr ||
+            std::ranges::find(target->links, word, &BuildItem::text) != target->links.end()) {
+          continue;
+        }
+        if (word.find("::") != std::string::npos &&
+            std::ranges::find(build.imported, word, &ImportedTarget::name) == build.imported.end()) {
+          build.imported.push_back({word, from});
+        }
+        target->links.push_back({word, from});
+      } else if (command.name == "target_include_directories" && !build.has_interfaces && open) {
+        constexpr std::string_view while_built = "$<BUILD_INTERFACE:";
+        if (word.starts_with(while_built) && word.ends_with(">")) {
+          word = word.substr(while_built.size(), word.size() - while_built.size() - 1);
+        }
+        const fs::path here = fs::path(command.file).parent_path();
+        fs::path folder;
+        for (const auto& [variable, base] :
+             {std::pair{std::string_view("${CMAKE_CURRENT_SOURCE_DIR}"), here},
+              std::pair{std::string_view("${CMAKE_CURRENT_LIST_DIR}"), here},
+              std::pair{std::string_view("${PROJECT_SOURCE_DIR}"), fs::path()},
+              std::pair{std::string_view("${CMAKE_SOURCE_DIR}"), fs::path()},
+              std::pair{std::string_view("${CMAKE_CURRENT_BINARY_DIR}"), fs::path("<build>") / here},
+              std::pair{std::string_view("${CMAKE_BINARY_DIR}"), fs::path("<build>")}}) {
+          if (word != variable && !word.starts_with(std::string(variable) + "/")) continue;
+          folder = base / fs::path(word.substr(std::min(variable.size() + 1, word.size())));
+        }
+        if (folder.empty() && word.find('$') == std::string::npos && !fs::path(word).is_absolute()) folder = here / word;
+        std::string text = folder.lexically_normal().generic_string();
+        while (text.ends_with('/')) text.pop_back();
+        if (folder.empty() && word.find("SOURCE_DIR}") == std::string::npos) continue;
+        if (text.empty()) text = ".";
+        if (text.starts_with("..")) continue;
+        if (std::ranges::find(target->interface_includes, text) == target->interface_includes.end()) {
+          target->interface_includes.push_back(text);
+        }
+      }
+    }
+  }
+}
+
 std::string dependency_tables(std::string_view manifest) {
   std::string out;
   bool inside = false;
@@ -356,6 +421,8 @@ Result<PureFiles> draft_pure(const fs::path& root, const std::string& name) {
   }
   auto build = configured(root, ProfileName::dev, {}, false);
   if (!build) return std::unexpected(build.error());
+  input.commands = commands_of(*build);
+  complete_description(*build, input.commands);
   const auto version = build->cache.find("CMAKE_PROJECT_VERSION");
   if (const std::string own = version == build->cache.end() ? "" : package_version(version->second); !own.empty()) {
     input.version = own;
@@ -367,7 +434,6 @@ Result<PureFiles> draft_pure(const fs::path& root, const std::string& name) {
   input.build = &*build;
   input.system = target_system();
   input.files = list_files(root);
-  input.commands = commands_of(*build);
   input.libraries = libraries.out;
   input.vendored = libraries.vendored;
   input.is_dependency = [&](const std::string& linked) { return libraries.is_dependency(linked); };

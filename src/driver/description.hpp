@@ -99,6 +99,10 @@ struct BuildDescription {
   std::vector<std::pair<std::string, std::string>> subprojects;
   // The generated headers a target can include, by file name.
   std::map<std::string, GeneratedHeader> headers;
+  // Whether the reply has BuildTarget::links and the imported targets, and interface_includes: those
+  // of CMake 4.2, and of a newer one, do.
+  bool has_links = false;
+  bool has_interfaces = false;
   std::map<std::string, std::string> cache;  // CMakeCache.txt
   std::map<std::string, std::string> cache_types;
 

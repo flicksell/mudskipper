@@ -81,6 +81,15 @@ bool is_header(std::string_view file) {
   return has_ending(file, {".h", ".hpp", ".hh", ".hxx", ".h++", ".inc", ".inl", ".ipp"});
 }
 
+// Whether a flag's value is the next word.
+bool takes_word(const std::string& flag) {
+  static const std::set<std::string_view> pairs = {
+      "-arch", "-isysroot", "-Xclang", "-include", "-isystem", "-iquote", "-idirafter", "-I", "-D",
+      "-U", "-x", "-target", "-framework", "-Xpreprocessor", "/FI", "-Xarch_arm64", "-Xarch_x86_64",
+      "-imacros", "-L", "-F", "-install_name", "-compatibility_version", "-current_version"};
+  return pairs.contains(flag);
+}
+
 // What CMake makes for itself in a build folder.
 bool is_cmakes_own(std::string_view relative) {
   return relative.starts_with("CMakeFiles/") || relative.find("/CMakeFiles/") != std::string::npos ||
@@ -103,6 +112,11 @@ public:
     if (!model) return std::unexpected(model.error());
     if (const auto paths = model->find("paths"); paths != model->end()) {
       source_ = text_at(*paths, "source");
+    }
+    if (const auto version = model->find("version"); version != model->end()) {
+      const std::size_t minor = number_at(*version, "minor").value_or(0);
+      out_.has_links = minor >= 9;
+      out_.has_interfaces = minor >= 12;
     }
     read_cache();
     const json& configurations = list_at(*model, "configurations");
@@ -256,11 +270,7 @@ private:
       const std::vector<CMakePlace> from = place(target, fragment);
       for (std::size_t i = 0; i < words.size(); ++i) {
         std::string word = words[i];
-        static const std::set<std::string_view> pairs = {
-            "-arch", "-isysroot", "-Xclang", "-include", "-isystem", "-iquote", "-idirafter",
-            "-I", "-D", "-U", "-x", "-target", "-framework", "-Xpreprocessor", "/FI", "-Xarch_arm64",
-            "-Xarch_x86_64", "-imacros"};
-        if (pairs.contains(word) && i + 1 < words.size()) word += ' ' + words[++i];
+        if (takes_word(word) && i + 1 < words.size()) word += ' ' + words[++i];
         for (const std::string_view sign : {"-D ", "-D", "/D"}) {
           if (!word.starts_with(sign)) continue;
           group.defines.push_back({plain(word.substr(sign.size())), from});
@@ -373,7 +383,12 @@ private:
         std::vector<std::string> words = command_words(text_at(fragment, "fragment"));
         for (std::size_t i = 0; i < words.size(); ++i) {
           std::string word = words[i];
-          if (word == "-framework" && i + 1 < words.size()) word += ' ' + words[++i];
+          if (takes_word(word) && i + 1 < words.size()) word += ' ' + words[++i];
+          // Where to search says nothing of what is found there.
+          if (word.starts_with("-L") || word.starts_with("-F") || word.starts_with("-I") ||
+              word.starts_with("-isystem") || word.starts_with("-LIBPATH:") || word.starts_with("/LIBPATH:")) {
+            continue;
+          }
           if (role == "libraries" && !(word.starts_with("-") && !word.starts_with("-l") &&
                                        !word.starts_with("-framework "))) {
             target.linked.push_back({word, from});
