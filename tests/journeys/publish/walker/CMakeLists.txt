@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.20)
+project(walker CXX)
+find_package(trail 0.1 REQUIRED)
+add_executable(walker main.cpp)
+target_link_libraries(walker PRIVATE trail::trail)

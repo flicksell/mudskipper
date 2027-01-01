@@ -262,7 +262,10 @@ Result<Args> parse(int argc, char** argv) {
           flag->commands.end()) {
         return usage_error(ticked(name) + " cannot be used with " +
                                ticked(tool + " " + args.command),
-                           "run " + ticked(tool + " help " + args.command) +
+                           (args.command == "install" && name == "--release"
+                                ? "it installs the release build unless you say `--profile dev`; "
+                                : std::string()) +
+                               "run " + ticked(tool + " help " + args.command) +
                                " to see what it accepts");
       }
     }
@@ -1495,6 +1498,7 @@ Result<int> execute(const Args& args) {
       status("Adding", one.label + (one.from_machine ? " from this machine" : "") + " to " + one.table +
                            (args.only.empty() ? "" : ", " + only_text(args.only)) +
                            (one.in_place_of.empty() ? "" : ", in place of " + one.in_place_of) +
+                           (one.settings_of.empty() ? "" : ", with the settings that " + ticked(one.settings_of) + " has") +
                            (reason == why.end() ? "" : ": " + reason->second));
       if (!one.buildable.empty()) {
         status("Note", ticked(tool + " add " + one.name) + " has " + tool + " build " + one.name + " " +
@@ -1522,6 +1526,12 @@ Result<int> execute(const Args& args) {
       if (one.table == "dev-dependencies" && !args.dev) {
         warning(ticked(one.name) + " is for tests only: to use it elsewhere, move its entry in " +
                 manifest_name + " from [dev-dependencies] to [dependencies]");
+      }
+      if (!one.only.empty() && args.only.empty()) {
+        const bool both = !one.only.profiles.empty() && !one.only.systems.empty();
+        warning(ticked(one.name) + " is " + only_text(one.only) + ": to have it in every build, remove " +
+                (both ? "`profiles` and `systems`" : one.only.systems.empty() ? "`profiles`" : "`systems`") +
+                " from its entry in " + manifest_name);
       }
     }
     return 0;
@@ -1552,9 +1562,20 @@ Result<int> execute(const Args& args) {
     if (updated->changed.empty()) {
       status("Updating", "nothing: " + lockfile_name + " is up to date");
     }
+    // Those of mud.toml that mud does not build; without a mud.toml, none.
+    std::vector<Unbuilt> unbuilt;
+    if (workspace != nullptr) {
+      unbuilt = workspace->manifest.unbuilt;
+    } else if (const auto manifest = load_manifest(*root / manifest_name)) {
+      unbuilt = manifest->unbuilt;
+    }
     for (const Updated& entry : updated->changed) {
       if (entry.after.empty()) {
-        status("Removing", entry.name + " from " + lockfile_name + ": no library of the project needs it any more");
+        const bool elsewhere =
+            std::ranges::find(unbuilt, entry.name, &Unbuilt::name) != unbuilt.end();
+        status("Removing", entry.name + " from " + lockfile_name +
+                               (elsewhere ? ": " + manifest_name + " has it as one that " + tool + " does not build"
+                                              : ": no library of the project needs it any more"));
       } else if (entry.before.empty()) {
         const std::string_view now = label_detail(entry.name, entry.after);
         status("Updating", now.empty() ? entry.name : entry.name + " " + std::string(now));

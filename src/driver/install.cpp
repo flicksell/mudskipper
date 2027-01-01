@@ -191,7 +191,11 @@ void say_left(const fs::path& build_dir, const std::set<std::string>& linked) {
   for (const FoundUnbuilt& found : read_found_unbuilt(build_dir / names::project_hook_dir)) {
     const bool inside = !found.files.empty() &&
                         std::ranges::all_of(found.files, [](const std::string& file) { return file.ends_with(".a"); });
-    if (found.origin == FoundUnbuilt::Origin::machine && linked.contains(found.name) && !inside) {
+    // What Apple's SDK has a stub of, such as its zlib, is on every Mac.
+    const bool everywhere = !found.files.empty() && std::ranges::all_of(found.files, [](const std::string& file) {
+      return file.ends_with(".tbd") && file.find(".sdk/") != std::string::npos;
+    });
+    if (found.origin == FoundUnbuilt::Origin::machine && linked.contains(found.name) && !inside && !everywhere) {
       status("Leaving", found.name + " out: it is this machine's" +
                             (found.folder.empty() ? "" : " (" + found.folder + ")") +
                             ", and has to be installed wherever this is used");
@@ -247,7 +251,7 @@ void say_installed(const std::vector<std::string>& files, const std::set<std::st
     if (name.ends_with('/')) {
       text += " (" + std::to_string(count) + (count == 1 ? " file)" : " files)");
     } else if (copies.contains(name)) {
-      text += ": built by " + std::string(names::tool) + ", and loaded from there";
+      text += ": a shared library, loaded from there";
     }
     status("Installing", text);
   }
@@ -457,7 +461,9 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
     return std::unexpected(written.error());
   }
   const std::string destdir = get_env("DESTDIR").value_or("");
-  const std::string place = (destdir.empty() ? "" : "$DESTDIR") + prefix.string();
+  // CMake puts what is below `C:/` into DESTDIR without the drive, and lists it so.
+  const fs::path below = destdir.empty() ? prefix : (fs::path("/") / prefix.relative_path()).make_preferred();
+  const std::string place = (destdir.empty() ? "" : "$DESTDIR") + below.string();
   Command command;
   command.program = tools->cmake;
   command.args = {"-DCMAKE_INSTALL_PREFIX=" + prefix.generic_string(), "-P", script.generic_string()};
@@ -471,7 +477,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
     print_tool_output(*ran);
     const std::string said = ran->out + ran->err;
     const bool refused = said.find("ermission denied") != std::string::npos ||
-                         said.find("administrative privileges") != std::string::npos;
+                         said.find("administrative") != std::string::npos; // CMake breaks the line after it
     return fail("installing to " + ticked(place) + " failed",
                 refused ? "choose a folder you can write to, or set DESTDIR to one: the files then go "
                           "below it, for you to copy as an administrator"
@@ -479,7 +485,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
   }
   std::vector<std::string> files;
   for (const std::string& file : lines_of(manifest)) {
-    const std::string inside = fs::path(file).lexically_relative(prefix).generic_string();
+    const std::string inside = fs::path(file).lexically_relative(below).generic_string();
     files.push_back(inside.empty() || inside.starts_with("..") ? file : inside);
   }
   if (files.empty()) {
@@ -497,7 +503,11 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
       copies.insert(std::move(file));
     }
   }
-  status("Installing", ticked(name) + " in " + place);
+  std::string chosen;
+  for (const std::string& member : options.members) {
+    chosen += (chosen.empty() ? "" : ", ") + ticked(member);
+  }
+  status("Installing", (chosen.empty() ? ticked(name) : chosen) + " in " + place);
   say_installed(files, copies);
   say_left(build_dir, unbuilt);
   for (const Part& part : parts) {
