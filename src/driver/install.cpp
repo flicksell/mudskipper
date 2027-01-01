@@ -21,6 +21,7 @@
 #include "util/names.hpp"
 #include "util/process.hpp"
 #include "util/project_dir.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -499,8 +500,8 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
   if (ran->exit_code != 0) {
     print_tool_output(*ran);
     const std::string said = ran->out + ran->err;
-    const bool refused = said.find("ermission denied") != std::string::npos ||
-                         said.find("administrative") != std::string::npos; // CMake breaks the line after it
+    const bool refused = signs::says(said, signs::no_permission) ||
+                         said.find(signs::install_refused) != std::string::npos;
     return fail("installing to " + ticked(place) + " failed",
                 refused ? "choose a folder you can write to, or set DESTDIR to one: the files then go "
                           "below it, for you to copy as an administrator"
@@ -508,8 +509,7 @@ Result<void> install(const BuildOptions& options, const fs::path& prefix) {
   }
   std::vector<std::string> files;
   for (const std::string& file : lines_of(manifest)) {
-    const std::string inside = fs::path(file).lexically_normal().lexically_relative(below).generic_string();
-    files.push_back(inside.empty() || inside.starts_with("..") ? file : inside);
+    files.push_back(path_inside(file, below).value_or(file).generic_string());
   }
   if (files.empty()) {
     return fail(is_wrapped(built->package)

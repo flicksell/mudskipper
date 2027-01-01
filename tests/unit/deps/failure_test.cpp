@@ -60,6 +60,8 @@ TEST_CASE("a missing header points at a submodule the command searches") {
                   "directory\n") == "third_party/foo");
   CHECK(points_at("cc -Ithird_party/foo -c a.c\na.c:1:10: fatal error: 'foo.h' file not found\n") ==
         "third_party/foo");
+  CHECK(points_at("cc -Ithird_party/foo -c a.c\na.c:1:10: error: 'foo.h' file not found with <angled> "
+                  "include; use \"quotes\" instead\n") == "third_party/foo");
 }
 
 TEST_CASE("a message about submodules points at one that is not known") {

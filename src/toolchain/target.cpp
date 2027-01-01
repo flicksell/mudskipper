@@ -20,11 +20,13 @@
 #include "nlohmann/json.hpp"
 #include "toolchain/internal.hpp"
 #include "util/cmake_text.hpp"
+#include "util/distribution.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
+#include "util/signs.hpp"
 
 namespace mud {
 namespace {
@@ -363,13 +365,14 @@ bool machine_folder(const fs::path& path) {
   }
   static const std::set<std::string> folders = {
       "/",          "/usr",           "/lib",           "/lib32",        "/lib64",
-      "/usr/lib",   "/usr/lib32",     "/usr/lib64",     "/usr/include",  "/usr/local",
-      "/usr/local/lib", "/usr/local/include", "/opt/homebrew", "/opt/local"};
+      "/usr/lib",   "/usr/lib32",     "/usr/lib64",     "/usr/include",
+      "/usr/local/lib", "/usr/local/include"};
   std::string text = path.lexically_normal().generic_string();
   while (text.size() > 1 && text.ends_with('/')) {
     text.pop_back();
   }
-  return folders.contains(text);
+  return folders.contains(text) ||
+         std::ranges::find(package_manager_folders, text) != package_manager_folders.end();
 }
 
 // The files CMake's File API lists as read, without its own and those in `scratch`.
@@ -391,8 +394,7 @@ std::vector<fs::path> files_read(const fs::path& build, const fs::path& scratch)
         continue;
       }
       const fs::path path = fs::path(input.value("path", std::string())).lexically_normal();
-      const fs::path inside = path.lexically_relative(scratch);
-      if (path.is_absolute() && (inside.empty() || *inside.begin() == "..") &&
+      if (path.is_absolute() && !is_inside(path, scratch) &&
           std::ranges::find(out, path) == out.end()) {
         out.push_back(path);
       }
@@ -403,7 +405,7 @@ std::vector<fs::path> files_read(const fs::path& build, const fs::path& scratch)
 
 // CMake's first error, on one line: what follows its place in the file.
 std::string first_error(const std::string& output) {
-  const std::size_t at = output.find("CMake Error");
+  const std::size_t at = output.find(signs::cmake_error);
   if (at == std::string::npos) {
     return {};
   }

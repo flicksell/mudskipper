@@ -251,7 +251,7 @@ An open project is configured with its own file alone, as always.
 
 **Another system than this one** is a target whose `CMAKE_SYSTEM_NAME` is not this machine's, and on Linux and Windows also one with another processor (x86 on x86-64 is not) or a `CMAKE_SYSROOT`. For it:
 
-- the platform roots are its sysroot, `CMAKE_FIND_ROOT_PATH` and the folders the compilers search by themselves, without `/`, a drive's root, `/usr`, `/lib` and the folders in them that hold the machine's own files; with Visual Studio's compiler also the platform roots of its environment (below, "Roots"). Everything below them is the platform's, as the SDK is on macOS;
+- the platform roots are its sysroot, `CMAKE_FIND_ROOT_PATH` and the folders the compilers search by themselves, without `/`, a drive's root, `/usr`, `/lib`, the folders in them that hold the machine's own files and the ignored prefixes; with Visual Studio's compiler also the platform roots of its environment (below, "Roots"). Everything below them is the platform's, as the SDK is on macOS;
 - the libraries of the platform a configure found are in `machine` ([store.md](store.md));
 - the machine's `.pc` files and its Vulkan SDK are not offered;
 - what the build runs on this machine is built for this machine (next).

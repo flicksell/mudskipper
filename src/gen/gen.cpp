@@ -1144,6 +1144,7 @@ function(_mud_library_stem out file)
     string(REGEX REPLACE "(.)([-_]?static|_a)?d?$" "\\1" name "${CMAKE_MATCH_1}")
     string(TOLOWER "${name}" name)
   endif()
+  string(REGEX REPLACE "[.]dll$" "" name "${name}") # libz.dll.a
   set(${out} "${name}" PARENT_SCOPE)
 endfunction()
 function(_mud_shared_folders own)

@@ -539,8 +539,7 @@ std::vector<std::string> members_below(const fs::path& folder) {
   for (const std::string& member : member_folders(**root, **spec).members) {
     const std::string relative =
         generic_relative(case_on_disk(**root / fs::path(member)), case_on_disk(folder));
-    if (relative != "." && relative != ".." && !relative.starts_with("../") &&
-        !fs::path(relative).is_absolute()) {
+    if (relative != "." && is_inside(relative, ".")) {
       below.push_back(relative);
     }
   }

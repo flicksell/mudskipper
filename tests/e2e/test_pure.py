@@ -295,6 +295,21 @@ class Pure(MudTestCase):
         self.assertEqual(self.compared(project, 1)[0],
                          "the CMake build generates the header `planets.inc`, the mud.pure.toml build does not")
 
+    def test_a_library_of_the_machine_keeps_the_name_of_its_file(self):
+        if self.cmake_version() < (4, 1):
+            self.skipTest("an older CMake does not log its find commands")
+        sdk = self.tmp / "sdk"
+        sdk.mkdir()
+        (sdk / ("TernKit-1.2.lib" if WINDOWS else "libTernKit-1.2.a")).write_bytes(b"!<arch>\n")
+        project = self.make_project("app", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(app CXX)\n"
+                              f'find_library(TERNKIT_LIBRARY NAMES TernKit-1.2 PATHS "{sdk.as_posix()}" REQUIRED)\n'
+                              "add_executable(app main.cpp)\n"
+                              "target_link_libraries(app PRIVATE ${TERNKIT_LIBRARY})\n",
+            "main.cpp": "int main() {}\n"})
+        self.assertOk(self.mud("init", "--pure", cwd=project))
+        self.assertIn('libs = ["TernKit-1.2"]', (project / "mud.pure.toml").read_text(encoding="utf-8"))
+
     def test_libraries_in_the_tree_and_declared_ones(self):
         project = self.make_project("tree", {
             "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(tree CXX)\n"

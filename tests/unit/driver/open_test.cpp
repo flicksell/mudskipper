@@ -73,6 +73,10 @@ TEST_CASE("open: where a find's result comes from") {
   CHECK_FALSE(vendored.machine);
   CHECK(vendored.source == "the project: third_party/foo/lib/libfoo.a");
   CHECK(mud::place_of(root, (root / "build" / "lib" / "libbuilt.a").generic_string()).machine);
+  // The project's own folder, and one whose name starts with two dots.
+  CHECK_FALSE(mud::place_of(root, root.generic_string()).machine);
+  CHECK(mud::place_of(root, (root / "..data" / "libfoo.a").generic_string()).source ==
+        "the project: ..data/libfoo.a");
   const std::string outside = (root.parent_path() / "opt" / "lib" / "libx.a").generic_string();
   const mud::Place machine = mud::place_of(root, outside);
   CHECK(machine.machine);

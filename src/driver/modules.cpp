@@ -13,6 +13,7 @@
 #include "util/cmake_text.hpp"
 #include "util/fs.hpp"
 #include "util/hash.hpp"
+#include "util/library_names.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/process.hpp"
@@ -27,20 +28,6 @@ constexpr std::string_view stamp_file = "stamp.txt";
 // A folder as CMake writes one: its FindPkgConfig reads a backslash as the start of an escape.
 std::string slashed(const std::string& folder) { return fs::path(folder).generic_string(); }
 
-// The name `-l` takes for a library file, as written: libFoo.a and Foo.lib give Foo. Nothing for
-// one whose name a linker does not look for (libz.so.1).
-std::optional<std::string> link_name(const fs::path& file) {
-  std::string name = file.filename().string();
-  if (name.ends_with(".lib") && name.size() > 4) return name.substr(0, name.size() - 4);
-  if (!name.starts_with("lib")) return std::nullopt;
-  for (const std::string_view extension : {".a", ".so", ".dylib", ".tbd"}) {
-    if (name.ends_with(extension) && name.size() > extension.size() + 3) {
-      return name.substr(3, name.size() - extension.size() - 3);
-    }
-  }
-  return std::nullopt;
-}
-
 // The file `-l<name>` means in the first of `folders` that has one.
 std::optional<fs::path> library_in(const std::vector<fs::path>& folders, const std::string& name) {
   std::error_code error;
@@ -51,11 +38,6 @@ std::optional<fs::path> library_in(const std::vector<fs::path>& folders, const s
     }
   }
   return std::nullopt;
-}
-
-bool within(const fs::path& root, const fs::path& path) {
-  const fs::path relative = path.lexically_normal().lexically_relative(root.lexically_normal());
-  return !relative.empty() && *relative.begin() != "..";
 }
 
 // Copies of the libraries of store entries whose folders the linker does not search, each under a
@@ -70,7 +52,7 @@ struct StoreCopies {
 
   std::optional<std::pair<fs::path, std::string>> name(const fs::path& file) {
     for (const auto& [package, prefix] : unsearched) {
-      if (!within(prefix, file)) continue;
+      if (!is_inside(file, prefix)) continue;
       const std::string base =
           "mud-" + package + "-" + link_name(file).value_or(file.stem().string());
       std::string name = base;
@@ -299,7 +281,6 @@ std::string module_text(const std::string& package, const std::string& version,
   const auto add_folder = [&](const std::string& folder) {
     if (seen.insert(folder).second) folders += " " + pc_word("-L" + slashed(folder));
   };
-  const std::string root = prefix.parent_path().generic_string() + "/";
   for (const std::string& value : {use.link_path, use.link_libraries}) {
     for (const std::string& word : one_word_frameworks(build_words(value))) {
       // MSVC's linker, which CMake gives folders this way.
@@ -317,7 +298,7 @@ std::string module_text(const std::string& package, const std::string& version,
         libraries += " " + pc_word(word);
         continue;
       }
-      if (file.generic_string().starts_with(root)) {
+      if (is_inside(file, prefix.parent_path())) {
         if (const auto named = namer ? namer(file) : std::nullopt) {
           add_folder(named->first.generic_string());
           libraries += " " + pc_word("-l" + named->second);
@@ -370,7 +351,7 @@ std::optional<std::string> project_module(const std::string& text, const fs::pat
   for (const std::string& word : words) {
     const fs::path folder = word.starts_with("-L") ? word.substr(2) : std::string();
     if (std::ranges::any_of(prefixes, [&](const fs::path& prefix) {
-          return !folder.empty() && within(prefix, folder);
+          return is_inside(folder, prefix);
         })) {
       folders.push_back(folder);
     }

@@ -10,6 +10,7 @@
 #include "spec/spec.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
+#include "util/signs.hpp"
 #include "util/text.hpp"
 
 namespace mud {
@@ -67,7 +68,7 @@ std::string complaints(std::string_view output) {
   bool begun = false;
   for (const std::string_view line : lines_of(output)) {
     begun = begun || line.find("rror") != std::string_view::npos ||
-            line.starts_with("FAILED: ") || line.find("undefined ") != std::string_view::npos;
+            line.starts_with(signs::step_failed) || signs::says(line, signs::undefined_symbol);
     if (begun && line.find(": warning") == std::string_view::npos &&
         line.find(" -o ") == std::string_view::npos &&
         line.find(" /Fo") == std::string_view::npos && line.find(" /out:") == std::string_view::npos) {

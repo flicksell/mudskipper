@@ -626,7 +626,7 @@ def grow(report):
 
 def theirs(report, number, repository, commit, library, toolchain, program, refused=()):
     """Somebody's project as it is, then with one library from the store, then as it was. `refused`: what
-    the error says when the project turns the store's version of that library away."""
+    `mud add` says when the index has no version of that library that the project takes."""
     s = Session(report, f"{number} {repository.split('/')[1]}", "PowerShell", home() / "source" / "repos")
     s.run(f"git clone -q https://github.com/{repository}", timeout=900, slow=600)
     s.cd(repository.split("/")[1])
@@ -656,14 +656,17 @@ def theirs(report, number, repository, commit, library, toolchain, program, refu
     s.run("mud status", lacks=[] if toolchain else ["this machine"])
     s.run(program)
     s.run("mud test", timeout=600, slow=600)
-    s.run(f"mud add {library}")
-    s.run("Get-Content mud.toml")
-    s.run("mud build", timeout=2100, slow=2000, code=1 if refused else 0, has=refused)
-    s.run("mud status", has=["mud store"])
-    if not refused:
+    if refused:  # said at once, and nothing is changed
+        s.run(f"mud add {library}", code=1, has=refused)
+        s.run("mud build", lacks=["Configuring"])
+    else:
+        s.run(f"mud add {library}")
+        s.run("Get-Content mud.toml")
+        s.run("mud build", timeout=2100, slow=2000)
+        s.run("mud status", has=["mud store"])
         s.run(program)
-    s.run(f"mud remove {library}")
-    s.run("mud build", timeout=2100, slow=2000)
+        s.run(f"mud remove {library}")
+        s.run("mud build", timeout=2100, slow=2000)
     s.run("mud status")
     s.run("git status --short")
 
@@ -679,7 +682,7 @@ def manifests(report):
     subprocess.run(["git", "-C", "C:/vcpkg", "pull", "-q"], check=False)
     subprocess.run(["C:/vcpkg/bootstrap-vcpkg.bat", "-disableMetrics"], check=False)
     theirs(report, "73", "microsoft/cppgraphqlgen", "7df6c3f5dd97e4601335ab589b8ea656ea756abd", "pegtl", True,
-           "mud run --bin schemagen -- --version", refused=["the project asks for `pegtl` 3.2.7"])
+           "mud run --bin schemagen -- --version", refused=["the project asks CMake for `pegtl` 3.2.7"])
 
 
 # ---------------------------------------------------------------- what goes wrong

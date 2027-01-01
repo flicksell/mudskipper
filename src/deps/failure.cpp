@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <iterator>
 
+#include "util/signs.hpp"
+
 namespace mud::deps {
 namespace {
 
@@ -67,26 +69,6 @@ bool is_command(std::string_view line) {
   return false;
 }
 
-// The header `line` says is missing, as the source writes it; empty when it says no such thing.
-std::string_view missing_header(std::string_view line) {
-  const auto between = [&](std::string_view before, std::string_view after) -> std::string_view {
-    const std::size_t begin = line.find(before);
-    if (begin == npos) {
-      return {};
-    }
-    const std::string_view rest = line.substr(begin + before.size());
-    const std::size_t end = rest.find(after);
-    return end == npos ? std::string_view() : rest.substr(0, end);
-  };
-  if (const auto clang = between("fatal error: '", "' file not found"); !clang.empty()) {
-    return clang;
-  }
-  if (const auto gcc = between("fatal error: ", ": No such file or directory"); !gcc.empty()) {
-    return gcc;
-  }
-  return between("Cannot open include file: '", "'");
-}
-
 std::string lower(std::string_view text) {
   std::string out(text);
   std::transform(out.begin(), out.end(), out.begin(), [](char c) {
@@ -98,10 +80,7 @@ std::string lower(std::string_view text) {
 } // namespace
 
 bool foreign_program(std::string_view output, std::string_view build_ninja) {
-  constexpr std::string_view signs[] = {"Exec format error", "cannot execute binary file",
-                                        "Bad CPU type in executable", // macOS
-                                        "is not compatible with the version of Windows"};
-  if (std::ranges::any_of(signs, [&](std::string_view sign) { return contains(output, sign); })) {
+  if (signs::says(output, signs::foreign_program)) {
     return true;
   }
   const std::string name = absent_program(output, build_ninja);
@@ -147,8 +126,10 @@ std::optional<std::string> unfetched_submodule(std::string_view output,
                                                const std::vector<std::string>& roots) {
   std::string text(output);
   std::replace(text.begin(), text.end(), '\\', '/');
-  const bool marked = text.starts_with("CMake Error") || contains(text, "\nCMake Error") ||
-                      text.starts_with("FAILED: ") || contains(text, "\nFAILED: ");
+  const auto marks = [&](signs::Sign sign) {
+    return text.starts_with(sign) || contains(text, "\n" + std::string(sign));
+  };
+  const bool marked = marks(signs::cmake_error) || marks(signs::step_failed);
   bool speaks_of_submodules = false;
   bool cmake_error = false;    // in the text of one, which is indented
   bool failed_command = false; // after `FAILED: `, up to the next step
@@ -166,11 +147,11 @@ std::optional<std::string> unfetched_submodule(std::string_view output,
       command_next = false;
       continue;
     }
-    if (line.starts_with("FAILED: ")) {
+    if (line.starts_with(signs::step_failed)) {
       failed_command = command_next = true;
       continue;
     }
-    if (line.starts_with("CMake Error")) {
+    if (line.starts_with(signs::cmake_error)) {
       cmake_error = true;
     } else if (!line.empty() && line.front() != ' ') {
       cmake_error = false;
@@ -184,7 +165,7 @@ std::optional<std::string> unfetched_submodule(std::string_view output,
         return folder;
       }
     }
-    const std::string_view header = missing_header(line);
+    const std::string_view header = signs::header_missing_in(line);
     if (contains(header.substr(header.rfind('/') == npos ? 0 : header.rfind('/')), ".")) {
       for (const std::string& folder : folders) {
         if (names_folder(command, folder, roots)) {
@@ -207,7 +188,7 @@ std::vector<std::string> missing_modules(std::string_view output) {
     std::string_view line = output.substr(0, output.find('\n'));
     output.remove_prefix(std::min(line.size() + 1, output.size()));
     line.remove_prefix(std::min(line.find_first_not_of(' '), line.size()));
-    if (contains(line, "required packages were not found:")) {
+    if (contains(line, signs::modules_not_found)) {
       listed = true;
     } else if (listed && line.starts_with("- ")) {
       line.remove_prefix(2);

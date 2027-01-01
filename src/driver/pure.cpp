@@ -17,6 +17,7 @@
 #include "model/package.hpp"
 #include "spec/spec.hpp"
 #include "util/fs.hpp"
+#include "util/library_names.hpp"
 #include "util/log.hpp"
 #include "util/names.hpp"
 #include "util/text.hpp"
@@ -91,7 +92,7 @@ std::vector<ScriptCommand> commands_of(const BuildDescription& build) {
   const fs::path real = fs::weakly_canonical(build.root, error);
   for (const fs::path& file : project_cmake_files(build.root)) {
     const std::string relative = generic_relative(file, build.root);
-    if (relative == names::pure_script || relative.starts_with("..")) continue;
+    if (relative == names::pure_script || !is_inside(relative, ".")) continue;
     const bool used = read.contains(file.lexically_normal().generic_string()) ||
                       read.contains((real / relative).lexically_normal().generic_string()) ||
                       read.contains((build.root / relative).lexically_normal().generic_string());
@@ -265,9 +266,11 @@ private:
       entry += ", pkg-config = " + toml_list({way.name});
     } else if (way.kind == Way::Kind::variable) {
       const auto value = build_.cache.find(way.name);
-      const auto stem = value == build_.cache.end() ? std::nullopt : library_stem(fs::path(value->second));
-      if (!stem) return; // a program, or a folder of headers alone
-      entry += ", libs = " + toml_list({*stem});
+      if (value == build_.cache.end()) return;
+      auto library = link_name(value->second); // of that very file when there is one
+      if (!library) library = library_name(value->second);
+      if (!library) return; // a program, or a folder of headers alone
+      entry += ", libs = " + toml_list({*library});
     } else {
       return;
     }
@@ -360,7 +363,7 @@ void complete_description(BuildDescription& build, const std::vector<ScriptComma
         while (text.ends_with('/')) text.pop_back();
         if (folder.empty() && word.find("SOURCE_DIR}") == std::string::npos) continue;
         if (text.empty()) text = ".";
-        if (text.starts_with("..")) continue;
+        if (!is_inside(text, ".")) continue;
         if (std::ranges::find(target->interface_includes, text) == target->interface_includes.end()) {
           target->interface_includes.push_back(text);
         }
