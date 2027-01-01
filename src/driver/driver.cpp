@@ -2239,6 +2239,20 @@ struct ConfigureJob {
   bool reset_build = false; // the build directory is started afresh
   bool stale_cache = false; // its cache is
   bool needs_configure = false;
+  // For the runs of CMake.
+  fs::path trace_file = {};
+  std::vector<fs::path> traced = {};
+  bool verbose = false;
+  // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
+  // during a configure"): each one found makes one more configure.
+  std::vector<Download> given = {};
+};
+
+// What one run of CMake gave.
+struct ConfigureRun {
+  Captured result;
+  int exit_code = 0;
+  std::optional<Captured> captured; // what is still to be shown of it
 };
 
 // The steps of regenerate(), in their order; what each does is said there. One that gives true has
@@ -2255,6 +2269,17 @@ void judge_build_dir(ConfigureJob& job);
 Result<void> forget_replaced(ConfigureJob& job);
 Result<void> write_generated(ConfigureJob& job);
 Result<bool> run_configure(ConfigureJob& job);
+// Those of run_configure().
+Result<void> start_configure(ConfigureJob& job);
+void announce_configure(ConfigureJob& job);
+Result<void> run_cmake(ConfigureJob& job, ConfigureRun& run);
+std::vector<MissingLookup> show_missing(const ConfigureJob& job, const ConfigureRun& run,
+                                        const Error* error);
+Result<bool> answer_failed_configure(ConfigureJob& job, ConfigureRun& run);
+Result<DownloadOutcome> give_downloads(ConfigureJob& job, ConfigureRun& run);
+std::unexpected<Error> explain_failed_configure(ConfigureJob& job, ConfigureRun& run,
+                                                DownloadOutcome& downloads);
+// The last ones of regenerate().
 bool lacks_plain_links(ConfigureJob& job);
 Result<bool> check_compiler(ConfigureJob& job);
 Result<void> record_configure(ConfigureJob& job);
@@ -2275,8 +2300,10 @@ Result<void> record_configure(ConfigureJob& job);
 //     by this command; if not, whether its cache or all of it has to go.
 //  7. forget_replaced: takes what is about to be replaced out of the state file, and removes it.
 //  8. write_generated: the files of steps 1 and 4, and the hook's.
-//  9. run_configure, when it has to be configured: runs CMake, again for each
-//     download it stops at that mud can give it, or says why it failed.
+//  9. run_configure, when it has to be configured: start_configure, announce_configure, then
+//     CMake until there is nothing more to give it. One run: run_cmake, answer_failed_configure
+//     (stops for what the caller can answer, or at an error that says itself what is wrong),
+//     give_downloads (runs it again when there are any), explain_failed_configure.
 // 10. lacks_plain_links: whether the project links a declared library by a name it lacks.
 // 11. check_compiler: whether it compiles with the compiler that its libraries were built with.
 // 12. record_configure: the state file.
@@ -2774,19 +2801,66 @@ Result<void> write_generated(ConfigureJob& job) {
 }
 
 Result<bool> run_configure(ConfigureJob& job) {
-  const BuildOptions& options = job.options;
   const Package& package = job.project.package;
-  const Tools& tools = job.tools;
-  const Compiler& compiler = job.compiler;
-  const Graph& graph = job.graph;
-  State& state = job.state;
-  const std::string& profile_name = job.profile_name;
+  if (auto done = start_configure(job); !done) {
+    return std::unexpected(done.error());
+  }
+  announce_configure(job);
+  // CMake's own output is noise unless something is wrong or it was asked for.
+  job.verbose = verbosity() == Verbosity::verbose && job.shown.empty();
+  OldCompileCommands old_commands(job.build_dir);
+  for (;;) {
+    ConfigureRun run;
+    if (auto done = run_cmake(job, run); !done) {
+      return std::unexpected(done.error());
+    }
+    const bool unsatisfied =
+        !job.open && run.exit_code == 0 && populate_unsatisfied(run.result.out + run.result.err);
+    if (run.exit_code == 0 && !unsatisfied) {
+      break;
+    }
+    if (run.exit_code != 0) {
+      if (auto stopped = answer_failed_configure(job, run); !stopped || *stopped) {
+        return stopped;
+      }
+    }
+    auto downloads = give_downloads(job, run);
+    if (!downloads) {
+      return std::unexpected(downloads.error());
+    }
+    if (downloads->retry) {
+      continue;
+    }
+    if (!downloads->populate.empty()) {
+      for (const Download& download : downloads->populate) {
+        Declaration declaration{download.populate, download.url, download.git, download.ref,
+                                download.hash, download_place(download, job.options.project_root)};
+        declaration.populate = true;
+        declaration.subdir = download.subdir;
+        job.unanswered.populate.push_back(std::move(declaration));
+      }
+      return true;
+    }
+    if (run.exit_code == 0) {
+      // Nothing mud can give: configured as it is, which CMake says only in its own output.
+      if (downloads->error) {
+        warning(ticked(package.manifest.name) + " is configured without a download mud stopped: " +
+                downloads->stopped + ": " + downloads->error->help);
+      }
+      break;
+    }
+    return explain_failed_configure(job, run, *downloads);
+  }
+  old_commands.configured();
+  return false;
+}
+
+Result<void> start_configure(ConfigureJob& job) {
   const fs::path& build_dir = job.build_dir;
-  const fs::path& hook_dir = job.hook_dir;
   Command& configure = job.configure;
   std::error_code error;
   if (auto free = check_build_files(build_dir); !free) {
-    return std::unexpected(free.error());
+    return free;
   }
   // Unset removed entries before our own and the manifest's -D flags, so removing an entry
   // that shadowed a mud-controlled variable restores mud's value.
@@ -2802,12 +2876,20 @@ Result<bool> run_configure(ConfigureJob& job) {
   if (job.wrapped) {
     fs::remove(error_file, error);
   }
-  if (job.wrapped || options.pure) {
+  if (job.wrapped || job.options.pure) {
     if (auto written = write_file_if_changed(wrapped::query_file(build_dir), ""); !written) {
       return std::unexpected(written.error());
     }
   }
-  status("Configuring", job.project.configured + " (" + profile_name + ")" +
+  return {};
+}
+
+void announce_configure(ConfigureJob& job) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  const Compiler& compiler = job.compiler;
+  Command& configure = job.configure;
+  status("Configuring", job.project.configured + " (" + job.profile_name + ")" +
                             (!options.host_programs.empty() ? " for this machine"
                              : options.pure ? " from " + std::string(names::pure_manifest)
                              : job.open ? " as CMake does on this machine" : ""));
@@ -2818,15 +2900,14 @@ Result<bool> run_configure(ConfigureJob& job) {
     status("Using", "the toolchain file " + ticked(*package.manifest.toolchain));
   }
   // The downloads an open configure makes are its own to make; which they were is said after.
-  const fs::path trace_file = build_dir / names::project_hook_dir / "trace.json";
-  std::vector<fs::path> traced;
+  job.trace_file = job.build_dir / names::project_hook_dir / "trace.json";
   if (job.open) {
-    traced = download_sources(project_cmake_files(options.project_root));
-    if (!traced.empty()) {
-      for (std::string& argument : trace_arguments(trace_file)) {
+    job.traced = download_sources(project_cmake_files(options.project_root));
+    if (!job.traced.empty()) {
+      for (std::string& argument : trace_arguments(job.trace_file)) {
         configure.args.push_back(std::move(argument));
       }
-      for (const fs::path& file : traced) {
+      for (const fs::path& file : job.traced) {
         configure.args.push_back("--trace-source=" + file.generic_string());
       }
     }
@@ -2839,216 +2920,210 @@ Result<bool> run_configure(ConfigureJob& job) {
               "there it is not found");
     }
   }
-  // CMake's own output is noise unless something is wrong or it was asked for.
-  const bool verbose = verbosity() == Verbosity::verbose && job.shown.empty();
-  // Downloads the configure makes itself that mud gives it (interception.md, "Downloads
-  // during a configure"): each one found makes one more configure.
-  std::vector<Download> given;
-  OldCompileCommands old_commands(build_dir);
-  for (;;) {
-    detail(display(configure));
-    // Captured in every case, and shown as it comes with -v: a configure that succeeds may
-    // still say that a FetchContent_Populate found no source.
-    auto result = verbose ? capture_and_print(configure) : capture(configure);
-    project_files_changed();
-    if (!result) {
-      return std::unexpected(result.error());
-    }
-    const int exit_code = result->exit_code;
-    std::optional<Captured> captured;
-    if (!verbose) {
-      captured = *result;
-    }
-    // Kept for what mud says about lookups it answered "not found" (wrapped.md).
-    (void)write_file(configure_output_file(hook_dir), result->out + result->err);
-    if (job.open) {
-      if (auto recorded =
-              record_open_finds(build_dir, options.project_root, job.platform, compiler);
-          !recorded) {
-        return std::unexpected(recorded.error());
-      }
-      if (auto recorded = record_downloads(hook_dir, read_file(trace_file).value_or(""),
-                                           options.project_root, traced);
-          !recorded) {
-        return std::unexpected(recorded.error());
-      }
-      fs::remove(trace_file, error);
-    }
-    const bool unsatisfied =
-        !job.open && exit_code == 0 && populate_unsatisfied(result->out + result->err);
-    if (exit_code == 0 && !unsatisfied) {
-      break;
-    }
-    // Lookups mud answered "not found" that something could answer, the likely cause first
-    // (wrapped.md, "Lookups answered not found"), whatever the error is: shown before it, less
-    // the one an error found otherwise already names. Nothing is added to the build by itself.
-    const auto show_missing = [&](const Error* error) {
-      std::set<std::string> known = dependency_names(graph);
-      for (const LeftOut& dep : graph.left_out) {
-        known.insert(dep.name); // has a help of its own
-      }
-      std::vector<MissingLookup> missing = missing_lookups(build_dir, known);
-      std::erase_if(missing, [&](const MissingLookup& lookup) {
-        return error != nullptr && names_missing(error->message, lookup, this_os());
-      });
-      // An open build refused nothing. With an earlier build that worked, or an error about a
-      // library that was moved, an optional lookup that finds nothing on this machine is no
-      // news: it is left out unless CMake's error names it.
-      const bool moved =
-          job.open && (state.built_with.contains(profile_name) ||
-                       !pointed_at(dependency_names(package.manifest), Error{},
-                                   {result->out + result->err, store_packages(graph)})
-                            .empty());
-      std::erase_if(missing, [&](const MissingLookup& lookup) {
-        return moved && !lookup.required && !lookup.mentioned;
-      });
-      for (const MissingLookup& lookup : missing) {
-        status("Missing", missing_text(lookup));
-      }
-      return missing;
-    };
-    if (exit_code != 0) {
-      if (auto unbuilt = read_unbuilt_error(hook_dir, package.manifest, this_os(),
-                                            host_os_release())) {
-        return std::unexpected(std::move(*unbuilt));
-      }
-      // The toolchain and hook checks of wrapped.md say what went wrong themselves.
-      if (job.wrapped && !job.open) {
-        if (auto wrapped_error = read_wrapped_error(build_dir)) {
-          return std::unexpected(std::move(*wrapped_error));
-        }
-      }
-      // Before the lookups: the checks that a library's own configuration runs fail for it too.
-      if (!job.wrapped) {
-        if (auto standard =
-                missing_standard(result->out + result->err, package.manifest, compiler, tools)) {
-          return std::unexpected(std::move(*standard));
-        }
-      }
-      // Before anything the failure is explained by: a library built in the project's tree, or
-      // built at all, can make a missing lookup or a stopped download of this pass moot.
-      if (!job.plain_fetch) { // else FetchContent itself was asked, and is what failed
-        job.unanswered.pending = pending_declarations(hook_dir);
-      }
-      job.unanswered.in_tree = changed_declared_targets(
-          wrapped::imported_target_changes(result->out + result->err), lockfile_of(options),
-          job.source_dir, hook_dir, source_folders(graph));
-      if (job.unanswered.any()) {
-        return true;
-      }
-      // Not after a build that went through with the same libraries: then it is what was edited
-      // since that fails.
-      const auto built = state.built.find(profile_name);
-      if (job.open && (built == state.built.end() || built->second != job.stamp) &&
-          std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
-        job.unanswered.plain_fetch = "the configure failed with them";
-        return true;
-      }
-      if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, job.plain_fetch,
-                                                     result->err)) {
-        show_missing(&*diagnosed);
-        return std::unexpected(std::move(*diagnosed));
-      }
-    }
-    // What is built or populated in the project's tree is configured with it: the downloads of
-    // its CMake files are the project's. FetchContent has the source of each already; before
-    // CMake 3.30 its FetchContent_MakeAvailable goes through FetchContent_Populate, which the
-    // trace shows.
-    std::vector<fs::path> source_roots = {options.project_root};
-    std::set<std::string> handed = job.populated;
-    std::set<std::string> in_tree;
-    for (const ResolvedPackage& dep : graph.packages) {
-      if (dep.in_tree) {
-        source_roots.push_back(dep.source_dir);
-        in_tree.insert(dep.name);
-      }
-    }
-    if (const auto requests = read_requests(hook_dir)) {
-      for (const Request& request : *requests) {
-        if (request.kind == Request::Kind::fetch_content && in_tree.contains(request.package)) {
-          std::string name = request.name;
-          std::transform(name.begin(), name.end(), name.begin(),
-                         [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-          handed.insert(std::move(name));
-        }
-      }
-    }
-    auto downloads = job.open ? Result<DownloadOutcome>(DownloadOutcome{}) : handle_downloads(
-        package.manifest.name, source_roots, build_dir, options.project_root, false,
-        result->out + result->err, given, handed,
-        [&](const std::vector<std::string>& trace) -> Result<int> {
-          Command traced = configure;
-          traced.args.insert(traced.args.end(), trace.begin(), trace.end());
-          detail(display(traced));
-          auto ran = capture(traced);
-          project_files_changed();
-          if (!ran) {
-            return std::unexpected(ran.error());
-          }
-          return ran->exit_code;
-        },
-        job.home, tools.cmake);
-    if (!downloads) {
-      show_missing(&downloads.error());
-      return std::unexpected(downloads.error());
-    }
-    if (downloads->retry) {
-      continue;
-    }
-    if (!downloads->populate.empty()) {
-      for (const Download& download : downloads->populate) {
-        Declaration declaration{download.populate, download.url, download.git, download.ref,
-                                download.hash, download_place(download, options.project_root)};
-        declaration.populate = true;
-        declaration.subdir = download.subdir;
-        job.unanswered.populate.push_back(std::move(declaration));
-      }
-      return true;
-    }
-    if (exit_code == 0) {
-      // Nothing mud can give: configured as it is, which CMake says only in its own output.
-      if (downloads->error) {
-        warning(ticked(package.manifest.name) + " is configured without a download mud stopped: " +
-                downloads->stopped + ": " + downloads->error->help);
-      }
-      break;
-    }
-    if (captured && !says_only(captured->err, job.shown)) {
-      captured->err = without_flag_talk(captured->err);
-      print_tool_output(*captured);
-    }
-    if (downloads->error) {
-      show_missing(&*downloads->error);
-      return std::unexpected(std::move(*downloads->error));
-    }
-    const std::vector<MissingLookup> missing = show_missing(nullptr);
-    // In an open build mud refused nothing: an optional lookup CMake's error does not name is
-    // not why it stopped.
-    const bool cause = !missing.empty() && (!missing.front().open || missing.front().mentioned ||
-                                            missing.front().required);
-    std::string help = left_out_configure_help(result->out + result->err,
-                                               configured_requests(build_dir), graph.left_out);
-    if (help.empty() && cause) {
-      help = missing_help(missing.front());
-    }
-    if (help.empty() && job.open && !graph.packages.empty()) {
-      help = mixed_copies_help(result->out + result->err, PackageNamer{});
-    }
-    if (help.empty() && !graph.packages.empty()) {
-      help = missing_target_help(result->out + result->err, PackageNamer{},
-                                 dependency_names(package.manifest));
-    }
-    if (help.empty()) {
-      help = refused_version_help(configured_requests(build_dir), graph);
-    }
-    if (help.empty()) {
-      // CMake tries the compiler on files whose paths are about 95 characters longer.
-      help = long_path_help(build_dir, 160);
-    }
-    return fail("configuring " + ticked(package.manifest.name) + " failed", help);
+}
+
+Result<void> run_cmake(ConfigureJob& job, ConfigureRun& run) {
+  const BuildOptions& options = job.options;
+  Command& configure = job.configure;
+  std::error_code error;
+  detail(display(configure));
+  // Captured in every case, and shown as it comes with -v: a configure that succeeds may
+  // still say that a FetchContent_Populate found no source.
+  auto result = job.verbose ? capture_and_print(configure) : capture(configure);
+  project_files_changed();
+  if (!result) {
+    return std::unexpected(result.error());
   }
-  old_commands.configured();
+  run.result = std::move(*result);
+  run.exit_code = run.result.exit_code;
+  if (!job.verbose) {
+    run.captured = run.result;
+  }
+  // Kept for what mud says about lookups it answered "not found" (wrapped.md).
+  (void)write_file(configure_output_file(job.hook_dir), run.result.out + run.result.err);
+  if (job.open) {
+    if (auto recorded = record_open_finds(job.build_dir, options.project_root, job.platform,
+                                          job.compiler);
+        !recorded) {
+      return recorded;
+    }
+    if (auto recorded = record_downloads(job.hook_dir, read_file(job.trace_file).value_or(""),
+                                         options.project_root, job.traced);
+        !recorded) {
+      return recorded;
+    }
+    fs::remove(job.trace_file, error);
+  }
+  return {};
+}
+
+// Lookups mud answered "not found" that something could answer, the likely cause first
+// (wrapped.md, "Lookups answered not found"), whatever the error is: shown before it, less
+// the one an error found otherwise already names. Nothing is added to the build by itself.
+std::vector<MissingLookup> show_missing(const ConfigureJob& job, const ConfigureRun& run,
+                                        const Error* error) {
+  const Package& package = job.project.package;
+  const Graph& graph = job.graph;
+  std::set<std::string> known = dependency_names(graph);
+  for (const LeftOut& dep : graph.left_out) {
+    known.insert(dep.name); // has a help of its own
+  }
+  std::vector<MissingLookup> missing = missing_lookups(job.build_dir, known);
+  std::erase_if(missing, [&](const MissingLookup& lookup) {
+    return error != nullptr && names_missing(error->message, lookup, this_os());
+  });
+  // An open build refused nothing. With an earlier build that worked, or an error about a
+  // library that was moved, an optional lookup that finds nothing on this machine is no
+  // news: it is left out unless CMake's error names it.
+  const bool moved =
+      job.open && (job.state.built_with.contains(job.profile_name) ||
+                   !pointed_at(dependency_names(package.manifest), Error{},
+                               {run.result.out + run.result.err, store_packages(graph)})
+                        .empty());
+  std::erase_if(missing, [&](const MissingLookup& lookup) {
+    return moved && !lookup.required && !lookup.mentioned;
+  });
+  for (const MissingLookup& lookup : missing) {
+    status("Missing", missing_text(lookup));
+  }
+  return missing;
+}
+
+Result<bool> answer_failed_configure(ConfigureJob& job, ConfigureRun& run) {
+  const Package& package = job.project.package;
+  const Graph& graph = job.graph;
+  State& state = job.state;
+  const fs::path& hook_dir = job.hook_dir;
+  if (auto unbuilt = read_unbuilt_error(hook_dir, package.manifest, this_os(),
+                                        host_os_release())) {
+    return std::unexpected(std::move(*unbuilt));
+  }
+  // The toolchain and hook checks of wrapped.md say what went wrong themselves.
+  if (job.wrapped && !job.open) {
+    if (auto wrapped_error = read_wrapped_error(job.build_dir)) {
+      return std::unexpected(std::move(*wrapped_error));
+    }
+  }
+  // Before the lookups: the checks that a library's own configuration runs fail for it too.
+  if (!job.wrapped) {
+    if (auto standard = missing_standard(run.result.out + run.result.err, package.manifest,
+                                         job.compiler, job.tools)) {
+      return std::unexpected(std::move(*standard));
+    }
+  }
+  // Before anything the failure is explained by: a library built in the project's tree, or
+  // built at all, can make a missing lookup or a stopped download of this pass moot.
+  if (!job.plain_fetch) { // else FetchContent itself was asked, and is what failed
+    job.unanswered.pending = pending_declarations(hook_dir);
+  }
+  job.unanswered.in_tree = changed_declared_targets(
+      wrapped::imported_target_changes(run.result.out + run.result.err), lockfile_of(job.options),
+      job.source_dir, hook_dir, source_folders(graph));
+  if (job.unanswered.any()) {
+    return true;
+  }
+  // Not after a build that went through with the same libraries: then it is what was edited
+  // since that fails.
+  const auto built = state.built.find(job.profile_name);
+  if (job.open && (built == state.built.end() || built->second != job.stamp) &&
+      std::ranges::any_of(graph.packages, &ResolvedPackage::declared)) {
+    job.unanswered.plain_fetch = "the configure failed with them";
+    return true;
+  }
+  if (auto diagnosed = diagnose_wrapped_configure(package, graph, hook_dir, job.plain_fetch,
+                                                 run.result.err)) {
+    show_missing(job, run, &*diagnosed);
+    return std::unexpected(std::move(*diagnosed));
+  }
   return false;
+}
+
+Result<DownloadOutcome> give_downloads(ConfigureJob& job, ConfigureRun& run) {
+  const BuildOptions& options = job.options;
+  const Package& package = job.project.package;
+  // What is built or populated in the project's tree is configured with it: the downloads of
+  // its CMake files are the project's. FetchContent has the source of each already; before
+  // CMake 3.30 its FetchContent_MakeAvailable goes through FetchContent_Populate, which the
+  // trace shows.
+  std::vector<fs::path> source_roots = {options.project_root};
+  std::set<std::string> handed = job.populated;
+  std::set<std::string> in_tree;
+  for (const ResolvedPackage& dep : job.graph.packages) {
+    if (dep.in_tree) {
+      source_roots.push_back(dep.source_dir);
+      in_tree.insert(dep.name);
+    }
+  }
+  if (const auto requests = read_requests(job.hook_dir)) {
+    for (const Request& request : *requests) {
+      if (request.kind == Request::Kind::fetch_content && in_tree.contains(request.package)) {
+        std::string name = request.name;
+        std::transform(name.begin(), name.end(), name.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        handed.insert(std::move(name));
+      }
+    }
+  }
+  auto downloads = job.open ? Result<DownloadOutcome>(DownloadOutcome{}) : handle_downloads(
+      package.manifest.name, source_roots, job.build_dir, options.project_root, false,
+      run.result.out + run.result.err, job.given, handed,
+      [&](const std::vector<std::string>& trace) -> Result<int> {
+        Command traced = job.configure;
+        traced.args.insert(traced.args.end(), trace.begin(), trace.end());
+        detail(display(traced));
+        auto ran = capture(traced);
+        project_files_changed();
+        if (!ran) {
+          return std::unexpected(ran.error());
+        }
+        return ran->exit_code;
+      },
+      job.home, job.tools.cmake);
+  if (!downloads) {
+    show_missing(job, run, &downloads.error());
+    return std::unexpected(downloads.error());
+  }
+  return downloads;
+}
+
+std::unexpected<Error> explain_failed_configure(ConfigureJob& job, ConfigureRun& run,
+                                                DownloadOutcome& downloads) {
+  const Package& package = job.project.package;
+  const Graph& graph = job.graph;
+  const fs::path& build_dir = job.build_dir;
+  if (run.captured && !says_only(run.captured->err, job.shown)) {
+    run.captured->err = without_flag_talk(run.captured->err);
+    print_tool_output(*run.captured);
+  }
+  if (downloads.error) {
+    show_missing(job, run, &*downloads.error);
+    return std::unexpected(std::move(*downloads.error));
+  }
+  const std::vector<MissingLookup> missing = show_missing(job, run, nullptr);
+  // In an open build mud refused nothing: an optional lookup CMake's error does not name is
+  // not why it stopped.
+  const bool cause = !missing.empty() && (!missing.front().open || missing.front().mentioned ||
+                                          missing.front().required);
+  std::string help = left_out_configure_help(run.result.out + run.result.err,
+                                             configured_requests(build_dir), graph.left_out);
+  if (help.empty() && cause) {
+    help = missing_help(missing.front());
+  }
+  if (help.empty() && job.open && !graph.packages.empty()) {
+    help = mixed_copies_help(run.result.out + run.result.err, PackageNamer{});
+  }
+  if (help.empty() && !graph.packages.empty()) {
+    help = missing_target_help(run.result.out + run.result.err, PackageNamer{},
+                               dependency_names(package.manifest));
+  }
+  if (help.empty()) {
+    help = refused_version_help(configured_requests(build_dir), graph);
+  }
+  if (help.empty()) {
+    // CMake tries the compiler on files whose paths are about 95 characters longer.
+    help = long_path_help(build_dir, 160);
+  }
+  return fail("configuring " + ticked(package.manifest.name) + " failed", help);
 }
 
 bool lacks_plain_links(ConfigureJob& job) {
