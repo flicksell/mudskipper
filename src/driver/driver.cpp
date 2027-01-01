@@ -374,6 +374,15 @@ struct State {
   std::map<std::string, BuiltFor> built_for;
 };
 
+// What `map`, one of State's, has for `profile`, or an empty one. Its operator[] would add that one
+// to the state, and so to the file.
+template <class Value>
+const Value& recorded_for(const std::map<std::string, Value>& map, const std::string& profile) {
+  static const Value none{};
+  const auto found = map.find(profile);
+  return found == map.end() ? none : found->second;
+}
+
 void read_lists(const nlohmann::json& json, const char* key,
                 std::map<std::string, std::vector<std::string>>& out) {
   const auto all = json.find(key);
@@ -2811,7 +2820,7 @@ void judge_build_dir(ConfigureJob& job) {
       !job.reset_build && cache_exists &&
       (configured == state.configured.end() || old_prefixes == state.prefixes.end() ||
        old_prefixes->second != job.graph_prefixes ||
-       state.modules[profile_name] != job.modules_stamp ||
+       recorded_for(state.modules, profile_name) != job.modules_stamp ||
        (old_host == state.host_prefixes.end() ? !job.host_prefixes.empty()
                                               : old_host->second != job.host_prefixes) ||
        machine_entry_gone);
@@ -3864,7 +3873,6 @@ struct BuildEnd {
   std::string configure; // configure_id
   bool unseen = false;   // that one was not looked at to its end yet
   bool fetched_by_cmake = false; // a library the project declares, by FetchContent itself
-  char seconds[32] = {};
   std::string kind;
   std::size_t from_machine = 0;
   std::size_t downloaded = 0;
@@ -3876,6 +3884,7 @@ struct BuildEnd {
 Result<void> read_last_build(BuildJob& job);
 Result<void> check_cmake_files(BuildJob& job);
 Result<void> find_compiler(BuildJob& job);
+Result<void> need_compiler(BuildJob& job);
 void read_targets(BuildJob& job);
 // What the rounds may find out, and do about it.
 Result<bool> follow_runtime(BuildJob& job);
@@ -4050,6 +4059,21 @@ Result<void> find_compiler(BuildJob& job) {
   return {};
 }
 
+// The compiler itself, for a step that needs it where find_compiler gave only its environment.
+Result<void> need_compiler(BuildJob& job) {
+  if (job.have_compiler) {
+    return {};
+  }
+  auto found = project_compiler_for(true, job.options, job.project.package.manifest, job.state,
+                                    job.tools, &job.host);
+  if (!found) {
+    return std::unexpected(found.error());
+  }
+  job.compiler = std::move(*found);
+  job.have_compiler = true;
+  return {};
+}
+
 void read_targets(BuildJob& job) {
   const Package& package = job.project.package;
   State& state = job.state;
@@ -4079,13 +4103,8 @@ Result<bool> follow_runtime(BuildJob& job) {
   if (job.compiler.stdlib != "msvc" || job.runtime_followed) {
     return false;
   }
-  if (!job.have_compiler) {
-    auto found = project_compiler_for(true, options, package.manifest, state, tools, &job.host);
-    if (!found) {
-      return std::unexpected(found.error());
-    }
-    job.compiler = std::move(*found);
-    job.have_compiler = true;
+  if (auto done = need_compiler(job); !done) {
+    return std::unexpected(done.error());
   }
   const auto text = read_file(job.build_dir / "compile_commands.json");
   if (!text) {
@@ -4131,7 +4150,8 @@ Result<bool> follow_macos_target(BuildJob& job) {
   const Package& package = job.project.package;
   State& state = job.state;
   const std::string& profile_name = job.profile_name;
-  if (this_os() != Os::macos || job.macos_followed || state.prefixes[profile_name].empty()) {
+  if (this_os() != Os::macos || job.macos_followed ||
+      recorded_for(state.prefixes, profile_name).empty()) {
     return false;
   }
   const auto text = read_file(job.build_dir / compile_commands);
@@ -4142,14 +4162,8 @@ Result<bool> follow_macos_target(BuildJob& job) {
   if (wanted == job.macos_target) {
     return false;
   }
-  if (!job.have_compiler) {
-    auto found = project_compiler_for(true, job.options, package.manifest, state, job.tools,
-                                      &job.host);
-    if (!found) {
-      return std::unexpected(found.error());
-    }
-    job.compiler = std::move(*found);
-    job.have_compiler = true;
+  if (auto done = need_compiler(job); !done) {
+    return std::unexpected(done.error());
   }
   if (!follows_macos_target(job.compiler)) {
     return false; // the toolchain file says it
@@ -4333,17 +4347,10 @@ Result<bool> configure_project(BuildJob& job) {
 
 Result<void> prepare_libraries(BuildJob& job) {
   const BuildOptions& options = job.options;
-  const Package& package = job.project.package;
   State& state = job.state;
   const std::string& profile_name = job.profile_name;
-  if (!job.have_compiler) {
-    auto found =
-        project_compiler_for(true, options, package.manifest, state, job.tools, &job.host);
-    if (!found) {
-      return std::unexpected(found.error());
-    }
-    job.compiler = std::move(*found);
-    job.have_compiler = true;
+  if (auto done = need_compiler(job); !done) {
+    return std::unexpected(done.error());
   }
   if (!job.written_declarations) {
     job.written_declarations = written_declarations_of(options.project_root);
@@ -4362,7 +4369,7 @@ Result<void> prepare_libraries(BuildJob& job) {
   }
   // Why libraries that nobody touched are built again.
   const int built_with = state.store_abi.try_emplace(profile_name, 13).first->second;
-  if (built_with != mud_abi && !state.prefixes[profile_name].empty()) {
+  if (built_with != mud_abi && !recorded_for(state.prefixes, profile_name).empty()) {
     status("Using", std::string(names::tool) + " " MUD_VERSION
                     ", which builds libraries in another way than the version before: "
                     "each is built once more, unless it has been already");
@@ -4495,7 +4502,14 @@ Result<bool> configure_with(BuildJob& job, const Graph& graph) {
       if (left && *left) {
         return true;
       }
-      return std::unexpected(taken.error());
+      Error error = std::move(taken.error());
+      if (!left) {
+        error.message += "; " + left.error().message;
+        if (!left.error().help.empty()) {
+          error.help += "; " + left.error().help;
+        }
+      }
+      return std::unexpected(std::move(error));
     }
     job.in_tree.insert(unanswered.in_tree.begin(), unanswered.in_tree.end());
     return true;
@@ -4626,7 +4640,7 @@ Result<bool> build_own_programs(BuildJob& job, BuildRound& round) {
     const std::string emulator =
         built_for.emulator.empty() ? std::string() : built_for.emulator.front();
     const std::string configure = configure_id(build_dir, job.hook_dir);
-    const bool given = state.own_programs_given[profile_name] == configure;
+    const bool given = recorded_for(state.own_programs_given, profile_name) == configure;
     std::set<std::string> programs(state.own_programs[profile_name].begin(),
                                    state.own_programs[profile_name].end());
     if (!given) {
@@ -4714,20 +4728,14 @@ Result<void> run_build(BuildJob& job, BuildRound& round) {
 
 Result<bool> record_by_ninja(BuildJob& job, BuildRound& round) {
   const BuildOptions& options = job.options;
-  const Package& package = job.project.package;
   const Tools& tools = job.tools;
   State& state = job.state;
   const Captured* const built = &round.ran;
   if (round.by_ninja) {
     (void)write_file(configure_output_file(job.hook_dir), built->out + built->err);
     if (job.open) {
-      if (!job.have_compiler) {
-        auto found = project_compiler_for(true, options, package.manifest, state, tools, &job.host);
-        if (!found) {
-          return std::unexpected(found.error());
-        }
-        job.compiler = std::move(*found);
-        job.have_compiler = true;
+      if (auto done = need_compiler(job); !done) {
+        return std::unexpected(done.error());
       }
       const auto platform = hook_state(Graph{}, tools, job.compiler);
       if (!platform) {
@@ -4975,10 +4983,12 @@ Result<void> record_built(BuildJob& job, BuildRound& round) {
   if (other) {
     state.built_with[profile_name] = std::move(built_with);
   }
+  const std::string& configured = recorded_for(state.configured, profile_name);
+  const auto built = state.built.find(profile_name); // that there is one says that it was built
   const bool configured_anew =
-      job.open && state.built[profile_name] != state.configured[profile_name];
+      job.open && (built == state.built.end() || built->second != configured);
   if (configured_anew) {
-    state.built[profile_name] = state.configured[profile_name];
+    state.built[profile_name] = configured;
   }
   if (configured_anew || other) {
     if (auto written = write_state(job.dir / "state.json", state); !written) {
@@ -5002,7 +5012,7 @@ Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
   // FetchContent call behind it). No log means no configure since the hook was last told
   // anything.
   end.configure = configure_id(job.build_dir, hook_dir);
-  end.unseen = !job.current || state.seen[profile_name] != end.configure;
+  end.unseen = !job.current || recorded_for(state.seen, profile_name) != end.configure;
   if (end.unseen) {
     warn_sources_twice(job.project, job.build_dir);
   }
@@ -5052,8 +5062,6 @@ Result<void> keep_made_declarations(BuildJob& job, BuildEnd& end) {
 void say_taken(BuildJob& job, BuildEnd& end) {
   const BuildOptions& options = job.options;
   const Package& package = job.project.package;
-  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - job.started;
-  std::snprintf(end.seconds, sizeof end.seconds, "%.2fs", elapsed.count());
   // Which kind of build it was, after one line, never more, while a project's own CMake may take
   // anything from the machine (wrapped.md, "What is said").
   end.kind = ", isolated";
@@ -5177,9 +5185,12 @@ Result<void> finish_build(BuildJob& job, BuildEnd& end) {
     }
   }
   say_held_warnings();
+  char seconds[32] = {};
+  const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - job.started;
+  std::snprintf(seconds, sizeof seconds, "%.2fs", elapsed.count());
   status("Finished", profile_name +
                          (job.compiler.target ? " for " + job.compiler.target->name : "") +
-                         " in " + end.seconds + end.kind);
+                         " in " + seconds + end.kind);
   return {};
 }
 

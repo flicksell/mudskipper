@@ -2,8 +2,11 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -265,6 +268,46 @@ class BuildAndCleanTest(MudTestCase):
         self.assertTrue((proj / "compile_commands.json").is_file())
         self.assertFalse((subdir / ".mud").exists())
         self.assertFalse((subdir / "compile_commands.json").exists())
+
+    @unittest.skipIf(os.name == "nt", "needs a named pipe in a folder")
+    def test_the_time_it_took_has_the_last_checks_in_it(self):
+        proj = self.make_project("timed", {
+            "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(timed C)\nadd_executable(timed main.c)\n",
+            "main.c": "int main(void) { return 0; }\n"})
+        self.assertOk(self.mud("build", cwd=proj))
+        # As if that configure had not been looked at yet, and with a file that only the look at it
+        # reads, and that takes a second to read.
+        path = proj / ".mud" / "state.json"
+        state = json.loads(path.read_text(encoding="utf-8"))
+        del state["seen"]
+        path.write_text(json.dumps(state), encoding="utf-8")
+        slow = proj / ".mud" / "build" / "dev" / "CMakeFiles" / "CMakeConfigureLog.yaml"
+        slow.unlink(missing_ok=True)
+        os.mkfifo(slow)
+        read, done = threading.Event(), threading.Event()
+
+        def give():
+            while not done.is_set():
+                try:
+                    pipe = os.open(slow, os.O_WRONLY | os.O_NONBLOCK)  # fails until somebody reads
+                except OSError:
+                    time.sleep(0.01)
+                    continue
+                time.sleep(0 if read.is_set() else 1)
+                read.set()
+                os.close(pipe)
+
+        giver = threading.Thread(target=give)
+        giver.start()
+        try:
+            built = self.mud("build", cwd=proj, timeout=60)
+        finally:
+            done.set()
+            giver.join()
+        self.assertOk(built)
+        self.assertTrue(read.is_set(), msg=repr(built))
+        self.assertNotIn("Configuring", built.err)
+        self.assertGreaterEqual(float(re.search(r"Finished dev in ([\d.]+)s", built.err)[1]), 1, msg=repr(built))
 
     def test_rebuilt_mud_regenerates_with_the_same_version(self):
         # A copy of mud that can be "rebuilt" in place: same path, same version.

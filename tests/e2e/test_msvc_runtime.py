@@ -163,6 +163,41 @@ class MsvcRuntime(MudTestCase):
         self.assertIn("/MDd in 1, /MTd in 3 compile commands", run.err)
         self.assertEqual(self.state(proj)["msvc_runtime"], {"dev": "MTd"})
 
+    @unittest.skipUnless(WINDOWS, "only the MSVC runtime has a choice")
+    def test_a_runtime_chosen_by_a_configure_that_ninja_ran_is_followed(self):
+        # An edit of CMakeLists.txt alone: Ninja configures, and mud has looked up no compiler.
+        url, rev = self.alpha()
+        for name, toolchain in (("plain", ""), ("target", 'toolchain = "target.cmake"\n')):
+            with self.subTest(name):
+                lists = (
+                    "cmake_minimum_required(VERSION 3.15)\n"
+                    f"project({name} LANGUAGES C CXX)\n"
+                    "find_package(alpha CONFIG REQUIRED)\n"
+                    "add_executable(app main.c)\n"
+                    "target_link_libraries(app PRIVATE alpha::alpha)\n"
+                )
+                proj = self.make_project(name, {
+                    "mud.toml": f'[package]\nname = "{name}"\nversion = "0.1.0"\n\n'
+                                f'[cmake]\nroot = "CMakeLists.txt"\n{toolchain}\n'
+                                f'[dependencies]\nalpha = {{ git = "{url}", rev = "{rev}" }}\n',
+                    "CMakeLists.txt": lists,
+                    "target.cmake": "set(CMAKE_SYSTEM_NAME Windows)\n",
+                    "main.c": MAIN_C,
+                })
+                run = self.mud("run", cwd=proj)
+                self.assertOk(run)
+                self.assertNotIn("Using the MSVC runtime", run.err)
+                self.assertEqual("for Windows" in run.err, bool(toolchain), msg=repr(run))
+
+                (proj / "CMakeLists.txt").write_text(lists.replace(
+                    "find_package", 'set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")\n'
+                                    "find_package"), encoding="utf-8")
+                run = self.mud("run", cwd=proj)
+                self.assertOk(run)
+                self.assertEqual(run.out, "11\n", msg=repr(run))
+                self.assertIn(f"Using the MSVC runtime library /MTd of `{name}` for its dependencies", run.err)
+                self.assertEqual(self.state(proj)["msvc_runtime"], {"dev": "MTd"})
+
     def test_a_mud_project_with_the_static_runtime(self):
         url, rev = self.alpha()
         manifest = (

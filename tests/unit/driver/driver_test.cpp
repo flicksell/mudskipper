@@ -654,6 +654,30 @@ TEST_CASE("a failed configure is an error and is not remembered as done") {
   }
 }
 
+TEST_CASE("comparing with what the state file lacks adds nothing to it") {
+  Fixture f;
+  REQUIRE(mud::build(f.options()).has_value());
+  const fs::path file = f.root / ".mud/state.json";
+  const std::string recorded = ",\n  \"modules\": {\n    \"dev\": \"\"\n  }";
+  std::string state = test::get(file);
+  REQUIRE(contains(state, recorded));
+  // As a mud wrote it that did not record them. The cache is what they are compared for.
+  test::put(file, state.erase(state.find(recorded), recorded.size()));
+  test::put(f.build_dir() / "CMakeCache.txt", "");
+
+  test::put(f.root / "src/extra.cpp", "int extra() { return 1; }\n");
+  test::put(f.temp.path / "fail-configure", "");
+  REQUIRE_FALSE(mud::build(f.options()).has_value());
+  CHECK_FALSE(contains(test::get(file), "\"modules\""));
+  // None is the same as an empty one: the cache was not dropped for it.
+  CHECK(fs::exists(f.build_dir() / "CMakeCache.txt"));
+
+  // And it is read as before.
+  fs::remove(f.temp.path / "fail-configure");
+  REQUIRE(mud::build(f.options()).has_value());
+  CHECK(contains(test::get(file), recorded));
+}
+
 TEST_CASE("build tools write to stderr, never to stdout") {
   Fixture f;
   mud::Result<mud::BuildResult> built = mud::fail("not run");
