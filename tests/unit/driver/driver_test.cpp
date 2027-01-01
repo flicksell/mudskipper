@@ -277,7 +277,7 @@ struct Fixture {
          "-DCMAKE_TOOLCHAIN_FILE=" +
              (root / ".mud" / "toolchain" / (profile + ".cmake")).generic_string(),
          "-DCMAKE_BUILD_TYPE=" + build_type, "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-         "-DMUD_PROFILE=" + profile,
+         "-DMUD_PROFILE=" + profile, "-DMUD_INSTALL=OFF",
          "-DCMAKE_PROJECT_TOP_LEVEL_INCLUDES=" + hook_file().generic_string(),
          "-DMUD_HOOK_DIR=" + (build_dir(profile) / ".mud-hook").generic_string()});
     // The chosen interpreter, as ensure_tools picks it.

@@ -28,7 +28,7 @@ class Guides(unittest.TestCase):
         self.play("docs/adding-libraries.md", "docs/recipes.md", "docs/library-authors.md")
 
     def test_build_cmake(self):
-        self.play("docs/build-cmake.md", "docs/from-machine.md")
+        self.play("docs/build-cmake.md", "docs/from-machine.md", "docs/ship.md")
 
     def test_workspaces(self):
         self.play("docs/workspaces.md")
