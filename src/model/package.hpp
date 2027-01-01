@@ -59,6 +59,10 @@ Result<void> check_source_case(const Package& package);
 // (docs/contracts/wrapped.md), named after the folder, with no version, targets or script.
 Result<Package> load_package(const std::filesystem::path& project_root);
 
+// The package that mud.pure.toml and build.pure.cmake describe (docs/contracts/pure.md): as if they
+// were the project's mud.toml and build.cmake, and there were no CMakeLists.txt.
+Result<Package> load_pure_package(const std::filesystem::path& project_root);
+
 // The package in `folder`, whose mud.toml is `manifest`, when another project uses it: resolved
 // from the files its own project builds it from, those of other members below it left out.
 Result<Package> load_used_package(const std::filesystem::path& folder, const Manifest& manifest);
