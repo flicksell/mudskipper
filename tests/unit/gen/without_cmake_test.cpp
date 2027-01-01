@@ -162,3 +162,13 @@ include = ["tools"]
                        "_mud_own_headers(app \"${MUD_PROJECT_DIR}/src\")\n"));
   CHECK(contains(text, "target_include_directories(bin_app PRIVATE \"${MUD_PROJECT_DIR}/tools\")\n"));
 }
+
+TEST_CASE("gen: a project that has <x.h> for its own headers is built as mud 0.1.1 did") {
+  mud::Package p = package_of("", {"src/a.cpp", "src/main.cpp", "tests/t.cpp"});
+  p.angled = {{"src/a.cpp", 1, "x.h", "src/x.h"}};
+  const std::string text = text_of(p);
+  CHECK_FALSE(contains(text, "_mud_own_headers"));
+  CHECK(contains(text, "target_include_directories(app PRIVATE \"${MUD_PROJECT_DIR}/src\")\n"));
+  CHECK(contains(text, "target_include_directories(test_t PRIVATE \"${MUD_PROJECT_DIR}/src\" "
+                       "\"${MUD_PROJECT_DIR}/tests\")\n"));
+}

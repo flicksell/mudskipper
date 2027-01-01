@@ -481,7 +481,18 @@ The prefixes mean an executable, a test and the library can share a name without
 | Test | `src/` and `tests/` | `include` besides |
 
 - **`src/` and `tests/` are for `#include "x.h"` alone.** `#include <x.h>` finds a header of a library or of the system. Else a `src/getopt.h` or `src/signal.h` would take the place of the system's, in the system's own headers too, and the error would be far from its reason. GCC and Clang have a flag for it (`-iquote`). Visual C++ has none, and `clang-cl` is kept like it: there both forms look in `src/`, so a header in `src/` with the name of a system's is to be avoided.
-- **The folders that `mud.toml` names are for both forms**, before those of the libraries and the system. So code that writes `#include <util/log.h>` for its own `src/util/log.h` needs `include = ["src"]` in `[[bin]]` and `[[test]]`, and `private-include = ["src"]` in `[lib]`. A build that fails for the lack of it gets a help that says so. mud 0.1.1 and older looked in `src/` for both forms.
+- **A project that has `<x.h>` for a header of its own is built as mud 0.1.1 built it**, with `src/` and `tests/` for both forms, on every compiler. So the same source builds or fails alike everywhere, and what built before still does. It is told once for each configure, also where the compiler makes no difference, so that it is heard on Windows too:
+
+  ```
+  warning: src/app.cpp:3 includes `<util.h>`, which is this project's own `src/util.h`: write `"util.h"`; the same in 2 more places
+  ```
+
+  - `mud` reads the lines for the preprocessor in the sources of all targets, and in the headers of `src/`, `tests/`, the include directories and the folders of the sources: `#include`, `__has_include`, and a macro that an `#include` goes by. A line that no compiler sees on this system counts as well. This is done in each build, so a change counts at once.
+  - A header that a folder named in `mud.toml` holds (next) is not meant.
+  - **A name of the system's.** `<getopt.h>` beside a `src/getopt.h` may mean either. When the project also writes `"getopt.h"`, and Linux and macOS both have a header of that name, the system's is meant, and there is no warning. In every other case the project's was found before and still is: the warning then says `and not the system's`, and what to do if that was meant. The names are listed in `model/own_includes.cpp`.
+  - While a project is built so, its other headers with a name of the system's are in the way again. The warning names them: ``Until then `<...>` looks in the project first, and `src/signal.h` may be taken for the system's header of that name``.
+  - In a workspace each member is built by what its own files have, and one warning counts for all. A library that another project uses is built by the same rule and says nothing there.
+- **The folders that `mud.toml` names are for both forms**, before those of the libraries and the system. So code that is to keep `#include <util/log.h>` for its own `src/util/log.h` has `include = ["src"]` in `[[bin]]` and `[[test]]`, and `private-include = ["src"]` in `[lib]`.
 - What only the library needs to be compiled goes into `private-include` and not into `include`, which its users get and `mud install` copies. 41 of the sixty projects have such a folder. mud 0.1.1 and older refuse `private-include`, and `include` in `[[bin]]` and `[[test]]`.
 
 ### Tests

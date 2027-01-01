@@ -172,9 +172,17 @@ A test has three keys more:
 | `#include "x.h"` | The folder of the file, `src/`, in a test also `tests/`, and then where `<x.h>` looks |
 | `#include <x.h>` | Your `include` folders, your libraries, the system |
 
-So a `src/signal.h` of yours never takes the place of the system's `<signal.h>`. If you do write `<...>` for headers in `src/`, name the folder: `include = ["src"]` for a program or a test, `private-include = ["src"]` for the library.
+So a `src/signal.h` of yours doesn't take the place of the system's `<signal.h>`.
 
-With Visual C++ and `clang-cl`, both look in `src/`. Don't name a header in `src/` like one of the system. `mud` 0.1.1 and older look in `src/` for both everywhere.
+If you write `<...>` for a header in `src/`, your project still builds, but without this protection. `mud` tells you:
+
+```
+warning: src/app.cpp:3 includes `<util.h>`, which is this project's own `src/util.h`: write `"util.h"`; the same in 2 more places
+```
+
+To keep the `<...>`, name the folder: `include = ["src"]` for a program or a test, `private-include = ["src"]` for the library.
+
+With Visual C++ and `clang-cl`, both forms always look in `src/`. Don't name a header there like one of the system. In `mud` 0.1.1 and older it was so everywhere.
 
 ## Files to fill in
 

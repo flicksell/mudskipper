@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "model/included_sources.hpp"
+#include "model/own_includes.hpp"
 #include "util/fs.hpp"
 #include "util/names.hpp"
 
@@ -138,9 +139,9 @@ Result<Package> package_in(const std::filesystem::path& folder, Manifest manifes
   if (auto checked = check_folders(*package, folder); !checked) {
     return std::unexpected(checked.error());
   }
-  find_included_sources(*package, files, [&](const std::string& file) {
-    return read_file(folder / file).value_or("");
-  });
+  const auto read = [&](const std::string& file) { return read_file(folder / file).value_or(""); };
+  find_included_sources(*package, files, read);
+  find_own_includes(*package, files, read);
   return package;
 }
 

@@ -27,12 +27,12 @@
 #include "deps/downloads.hpp"
 #include "driver/install.hpp"
 #include "driver/modules.hpp"
-#include "driver/own_headers.hpp"
 #include "driver/uses.hpp"
 #include "driver/wrapped.hpp"
 #include "deps/unbuilt.hpp"
 #include "gen/gen.hpp"
 #include "index/index.hpp"
+#include "model/own_includes.hpp"
 #include "model/source_kind.hpp"
 #include "intercept/intercept.hpp"
 #include "lockfile/lockfile.hpp"
@@ -1754,20 +1754,8 @@ std::string left_out_configure_help(const std::string& output, const std::vector
 // that mud.toml has in other builds only; for a native package, one of the index too. Else empty.
 std::string missing_dependency_help(const std::string& output, const Project& project,
                                     const fs::path& project_root, ProfileName profile) {
-  const std::vector<MissingFile> missing = missing_files(output);
-  if (missing.empty()) {
+  if (missing_files(output).empty()) {
     return {};
-  }
-  if (!is_wrapped(project.package)) {
-    std::vector<fs::path> folders = {project_root};
-    if (project.workspace) {
-      for (const Member& member : project.workspace->members) {
-        folders.push_back(member_folder(project_root, member.dir));
-      }
-    }
-    if (std::string help = own_header_help(missing, folders); !help.empty()) {
-      return help;
-    }
   }
   const PackageNamer namer;
   std::vector<StoreLibrary> others;
@@ -3173,9 +3161,17 @@ bool ninja_configured(const fs::path& build_dir) {
   return !error && fs::last_write_time(build_dir / "build.ninja", error) > recorded_at && !error;
 }
 
-// Names the sources that build.cmake adds although a target has them, which the last configure
-// compiles once (gen.hpp, twice_file).
+// What a project hears of itself, once for each configure: headers of its own that it includes as the
+// system's, and the sources that build.cmake adds although a target has them, which the last
+// configure compiles once (gen.hpp, twice_file).
 void warn_sources_twice(const Project& project, const fs::path& build_dir) {
+  std::vector<std::pair<std::string, const Package*>> packages;
+  for (std::size_t i = 0; project.workspace && i < project.members.size(); ++i) {
+    packages.emplace_back(project.workspace->members[i].dir, &project.members[i]);
+  }
+  if (packages.empty()) packages.emplace_back(".", &project.package);
+  if (const std::string text = own_includes_warning(packages); !text.empty()) warning(text);
+
   const auto warn = [](const fs::path& dir, const std::string& member, const std::string& script) {
     std::string files;
     const std::string text = read_file(dir / twice_file).value_or("");

@@ -1,6 +1,7 @@
 // The manifest plus the layout conventions, resolved into a concrete list of targets.
 // Rules: docs/contracts/manifest.md, "Layout conventions" and "Target model".
 #pragma once
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -41,6 +42,14 @@ struct Target {
   bool links_whole = true;
 };
 
+// `#include <x.h>` in a file of the package, or a like line, for a header in its own src/ or tests/.
+struct OwnInclude {
+  std::string file;
+  std::size_t line = 0;
+  std::string name;   // "util/log.h"
+  std::string header; // "src/util/log.h"
+};
+
 // A test that is a command: `script` in [[test]].
 struct ScriptTest {
   std::string name;
@@ -56,6 +65,10 @@ struct Package {
   std::vector<ScriptTest> script_tests = {}; // sorted by name
   // Sorted by file. The targets name what is filled in (`src/version.cpp`) as if it were there.
   std::vector<Template> templates = {};
+  // With one of these, `quote_includes` are for <x.h> too, as they were in mud 0.1.1, and the files in
+  // `hiding` may then be taken for headers of the system (model/own_includes.hpp).
+  std::vector<OwnInclude> angled = {};
+  std::vector<std::string> hiding = {};
   std::optional<std::string> script; // the escape-hatch script, when the file exists
 };
 

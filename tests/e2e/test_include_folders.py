@@ -36,19 +36,106 @@ class IncludeFolders(MudTestCase):
                             "int a();\nint main() { std::signal(SIGINT, SIG_IGN); return a() - 1; }\n"})
         self.assertOk(self.mud("run", cwd=proj))
 
-    @unittest.skipIf(WINDOWS, "Visual C++ has one list of folders for both kinds of include")
-    def test_an_angle_include_of_a_header_in_src_is_explained(self):
+    def warnings(self, res):
+        return [line for line in res.err.splitlines() if line.startswith("warning: ") and " includes `<" in line]
+
+    def test_a_project_that_has_its_own_headers_in_angle_brackets_builds_and_is_told(self):
+        """As with mud 0.1.1, and the same on every system: src/ and tests/ for both forms."""
         proj = self.make_project("app", {
             "mud.toml": PACKAGE.format("app"), "src/util/log.hpp": "#define LOG 1\n",
+            "src/log.cpp": "#include <util/log.hpp>\nint log_level() { return LOG; }\n",
+            "src/main.cpp": "#if !__has_include(<util/log.hpp>)\n#error was there with 0.1.1\n#endif\n"
+                            "int log_level();\nint main() { return log_level() - 1; }\n",
+            "tests/check.hpp": "#define CHECK(x) return !(x)\n",
+            "tests/t.cpp": "#include <check.hpp>\nint log_level();\nint main() { CHECK(log_level() == 1); }\n"})
+        told = ("warning: src/log.cpp:1 includes `<util/log.hpp>`, which is this project's own "
+                '`src/util/log.hpp`: write `"util/log.hpp"`; the same in 2 more places')
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [told])
+        # Once for each configure.
+        res = self.mud("test", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [])
+        res = self.mud("build", "--release", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [told])
+
+        # Put right, it is built the new way; and back, without another word of the user's.
+        for name in ("src/log.cpp", "src/main.cpp", "tests/t.cpp"):
+            path = proj / name
+            path.write_text(path.read_text(encoding="utf-8").replace("<util/log.hpp>", '"util/log.hpp"')
+                            .replace("<check.hpp>", '"check.hpp"'), encoding="utf-8")
+        res = self.mud("test", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [])
+        (proj / "src/log.cpp").write_text("#include <util/log.hpp>\nint log_level() { return LOG; }\n",
+                                          encoding="utf-8")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [told.split(";")[0]])
+
+    def test_the_warning_names_a_header_that_hides_the_systems(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app"), "src/util.hpp": "#define UTIL 1\n",
+            "src/getopt.h": "#define OWN 1\n",
+            "src/main.cpp": '#include <util.hpp>\n#include "getopt.h"\nint main() { return UTIL - OWN; }\n'})
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [
+            "warning: src/main.cpp:1 includes `<util.hpp>`, which is this project's own `src/util.hpp`: write "
+            '`"util.hpp"`. Until then `<...>` looks in the project first, and `src/getopt.h` may be taken for '
+            "the system's header of that name"])
+
+    def test_a_header_that_is_called_as_the_systems_and_never_in_quotes(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app"), "src/search.h": "inline int find_it() { return 0; }\n",
+            "src/main.cpp": "#include <search.h>\nint main() { return find_it(); }\n"})
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(len(self.warnings(res)), 1)
+        self.assertIn("own `src/search.h` and not the system's", res.err)
+
+    def test_a_folder_that_mud_toml_names_is_for_both_forms(self):
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app") + '\n[[bin]]\nname = "app"\nmain = "src/main.cpp"\ninclude = ["src"]\n',
+            "src/util/log.hpp": "#define LOG 1\n",
             "src/main.cpp": "#include <util/log.hpp>\nint main() { return LOG - 1; }\n"})
-        res = self.mud("build", cwd=proj)
-        self.assertExit(res, 1)
-        self.assertIn('write `#include "util/log.hpp"`', res.err.replace("\n        ", " "))
-        manifest = proj / "mud.toml"
-        manifest.write_text(PACKAGE.format("app") +
-                            '\n[[bin]]\nname = "app"\nmain = "src/main.cpp"\ninclude = ["src"]\n',
-                            encoding="utf-8")
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [])
+
+    def test_a_member_and_a_library_of_another_project(self):
+        files = {"include/lib.hpp": "int lib();\n", "src/own.hpp": "#define OWN 3\n",
+                 "src/lib.cpp": "#include <own.hpp>\nint lib() { return OWN; }\n"}
+        user = {"src/main.cpp": "#include <lib.hpp>\nint main() { return lib() - 3; }\n"}
+        self.make_project("lib", {"mud.toml": PACKAGE.format("lib"), **files})
+        proj = self.make_project("user", {
+            "mud.toml": PACKAGE.format("user") + '\n[dependencies]\nlib = { path = "../lib" }\n', **user})
+        res = self.mud("run", cwd=proj)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [])  # it is the library's author who can change it
+        root = self.make_project("space", {
+            "mud.toml": '[workspace]\nmembers = ["lib", "user"]\n',
+            "lib/mud.toml": PACKAGE.format("lib"), **{"lib/" + name: text for name, text in files.items()},
+            "user/mud.toml": PACKAGE.format("user") + '\n[dependencies]\nlib = { path = "../lib" }\n',
+            **{"user/" + name: text for name, text in user.items()}})
+        res = self.mud("run", "-p", "user", cwd=root)
+        self.assertOk(res)
+        self.assertEqual(self.warnings(res), [
+            "warning: lib/src/lib.cpp:1 includes `<own.hpp>`, which is this project's own `lib/src/own.hpp`: "
+            'write `"own.hpp"`'])
+
+    def test_headers_and_definitions_of_the_project_are_not_for_muds_own_source(self):
+        """With Visual C++ a dev build has a source of mud's in each program, which includes <io.h> and
+        <signal.h>."""
+        proj = self.make_project("app", {
+            "mud.toml": PACKAGE.format("app") + '\n[build]\ndefines = ["_CRT_ASSERT=broken"]\n',
+            "src/io.h": "#define OWN_IO 1\n", "src/signal.h": "#define OWN_SIGNAL 2\n",
+            "src/main.cpp": '#include "io.h"\n#include "signal.h"\nint main() { return OWN_IO + OWN_SIGNAL - 3; }\n',
+            "tests/t.cpp": '#include "io.h"\nint main() { return OWN_IO - 1; }\n'})
         self.assertOk(self.mud("run", cwd=proj))
+        self.assertOk(self.mud("test", cwd=proj))
 
     def test_folders_of_one_target_reach_no_other(self):
         self.make_project("lib", {

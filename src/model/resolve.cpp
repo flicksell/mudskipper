@@ -684,6 +684,7 @@ std::string read_from_files(const Package& package) {
     for (const std::string& name : one.names) out += ' ' + name;
     out += '\n';
   }
+  if (!package.angled.empty()) out += "<src>\n";
   for (const Target& test : package.tests) {
     if (!test.links_whole) out += test.cmake_name + '\n';
   }

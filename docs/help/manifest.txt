@@ -72,7 +72,7 @@ Folder layout, used where [lib], [[bin]] or [[test]] does not override:
   tests/<name>.cpp      test called <name>: passes when it exits 0
   src/version.h.in      version.h with @PROJECT_VERSION@, @GIT_COMMIT@ filled in
 
-#include "x.h" looks in src/ (tests/ too in a test); <x.h> does not, but with
-Visual C++.
+#include "x.h" looks in src/ (tests/ too in a test); <x.h> is for libraries and
+the system. A project that has it for its own headers builds, with a warning.
 
 In build.cmake, targets are <pkg> (<pkg>::<pkg>), bin_<name>, and test_<name>.

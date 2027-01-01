@@ -66,7 +66,7 @@ if(BUILD_TESTING)
 endif()
 """
 SHAPES_FILES = {
-    "src/lexer.cc": "int lex() { return 1; }\n",
+    "src/lexer.cc": '#include "time.h"\nint lex() { return NOT_THE_SYSTEMS; }\n',
     "src/time.h": "#define NOT_THE_SYSTEMS 1\n",
     "src/core.cc": '#include <time.h>\n#ifdef NOT_THE_SYSTEMS\n#error src/time.h is no header of the system\n'
                    '#endif\n#include "shapes_export.h"\nSHAPES_EXPORT int core() { return time(nullptr) != 0; }\n',

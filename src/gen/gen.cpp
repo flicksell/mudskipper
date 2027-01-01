@@ -73,8 +73,10 @@ std::string own_headers_text(const Package& package, const Target& target) {
     if (std::ranges::find(made, folder) == made.end()) made.push_back(folder);
   }
   if (target.quote_includes.empty() && made.empty()) return {};
-  return "_mud_own_headers(" + target.cmake_name + joined(target.quote_includes, project_path) +
-         joined(made, filled_path) + ")\n";
+  const bool both_forms = !package.angled.empty();
+  return (both_forms ? "target_include_directories(" + target.cmake_name + " PRIVATE"
+                     : "_mud_own_headers(" + target.cmake_name) +
+         joined(target.quote_includes, project_path) + joined(made, filled_path) + ")\n";
 }
 
 struct WarningFlags {
@@ -391,7 +393,8 @@ std::string targets_text(const Package& package, const Shape& shape, Form form =
                               : form == Form::member ? "${CMAKE_SOURCE_DIR}"
                                                      : "${CMAKE_CURRENT_LIST_DIR}";
   out += fill_text(package, gen_dir);
-  if (std::ranges::any_of(shape.targets,
+  if (package.angled.empty() &&
+      std::ranges::any_of(shape.targets,
                           [](const Target* target) { return !target->quote_includes.empty(); })) {
     out += '\n' + own_headers_function;
   }
