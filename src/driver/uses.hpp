@@ -36,6 +36,10 @@ struct PackageNamer {
 // pcre2; `libsixel` libsixel and sixel; `gtk+-3.0` gtk+-3.0, gtk+ and gtk.
 std::vector<std::string> candidates(std::string_view name);
 
+// `foo` of FOO_LIBRARY, FOO_INCLUDE_DIR and the like, the result variables Find modules use; the
+// whole name in lower case otherwise.
+std::string variable_base(std::string_view variable);
+
 // The name a linker takes for a library file: libz.so.1, libz.a, libz.1.dylib and z.lib give `z`.
 // Nothing for a file that is no library.
 std::optional<std::string> library_stem(const std::filesystem::path& file);
@@ -130,10 +134,39 @@ std::vector<MovesAlong> moves_along(const std::vector<Request>& requests, const 
 std::vector<MovesAlong> packages_along(const std::filesystem::path& project_root,
                                        const std::vector<std::string>& names);
 
+// What a `mud add` of `names` can say of the version the project asks for before anything is built:
+// the project asks for another first number of its version (SFML 2, where the index has 3).
+struct VersionAsked {
+  // The library's package takes its own first number only, as this machine's copy shows: the add
+  // stops.
+  std::optional<Error> refused;
+  // A Find module of the project's own decides, which nothing tells: a warning each.
+  std::vector<std::string> doubts;
+};
+
+// Not for a name with a version ("fmt@11.2.0"): that one the user chose. From the last configure;
+// empty when there is none.
+VersionAsked version_asked(const std::filesystem::path& project_root,
+                           const std::vector<std::string>& names);
+
 // The help for a configure that stops because a package of this machine was made for this machine's
 // copy of a library that is now the store's ("The INTERFACE_SDL2_SHARED property of
 // "SDL2_mixer::SDL2_mixer" does not agree"), else empty.
 std::string mixed_copies_help(std::string_view output, const PackageNamer& namer);
+
+// What to say when a build fails after `moved` came to mud and what it says names a library of this
+// machine that was made for this machine's copy of one of them: protobuf for abseil, whose names
+// hold its version. Such a library has to move too. Empty when there is none.
+std::string made_for_help(std::string_view output, const std::vector<Request>& requests,
+                          const std::vector<StoreLibrary>& store,
+                          const std::set<std::string>& moved,
+                          const std::set<std::string>& dependencies, const PackageNamer& namer);
+
+// What to say when CMake stops at a target that the project links and that the package of
+// `dependencies` it belongs to does not have: libevent::openssl of a libevent built without OpenSSL.
+// Empty when `output` says nothing of the kind.
+std::string missing_target_help(std::string_view output, const PackageNamer& namer,
+                                const std::set<std::string>& dependencies);
 
 // "7 packages from this machine and 2 files its configure downloads, with no hash"; empty for
 // nothing.

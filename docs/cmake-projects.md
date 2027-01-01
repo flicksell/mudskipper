@@ -1,6 +1,6 @@
 # More about CMake projects
 
-[Build a CMake project with `mud`](adopting.md) is the place to start. This page is for projects that use FetchContent, vcpkg or Conan, that keep libraries in their own tree, or that download files.
+[Build a CMake project with `mud`](adopting.md) is the place to start. This page is for projects that use FetchContent, vcpkg, Conan or Homebrew, that keep libraries in their own tree, or that download files.
 
 ## FetchContent and CPM
 
@@ -43,6 +43,34 @@ from-machine = ["fmt", "nlohmann_json"]
 ```
 
 `mud add fmt` then moves `fmt` alone.
+
+If you already build with vcpkg's file in `CMAKE_TOOLCHAIN_FILE`, you don't need `mud init`: keep the variable set, and run `mud build`. When a library has moved, take it out of your `vcpkg.json`.
+
+vcpkg on Windows gives you DLLs, and `mud` static libraries, which go into your program. If your project insists on the DLL, the error tells you how to [get one](dependencies.md#use-a-shared-library).
+
+## Homebrew
+
+`mud` finds what you installed with Homebrew, as CMake does. `mud status` shows where each library comes from, and `mud add` moves one:
+
+```mud
+$ mud status
+Package    From                                                                                     To move it to mud
+PkgConfig  the platform
+PNG        this machine: /opt/homebrew/Cellar/libpng/1.6.58, not isolated                           mud add libpng
+ZLIB       this machine: /Library/Developer/CommandLineTools/SDKs/MacOSX27.3.sdk/usr, not isolated  mud add zlib
+libzstd    pkg-config: /opt/homebrew/Cellar/zstd/1.5.7_1, not isolated                              mud add zstd
+$ mud add libpng
+$ mud build
+$ mud status
+Package    From                                                         To move it to mud
+libpng     mud store 1.6.59, isolated
+PkgConfig  the platform
+libzstd    pkg-config: /opt/homebrew/Cellar/zstd/1.5.7_1, not isolated  mud add zstd
+```
+
+A library can bring others along. Here, `libpng` came with its own zlib, and your program now uses that one too.
+
+If CMake needs `CMAKE_PREFIX_PATH` to find a library that Homebrew keeps apart, so does `mud`. After you move the library, you don't need the variable for it.
 
 ## Libraries in your own tree
 
