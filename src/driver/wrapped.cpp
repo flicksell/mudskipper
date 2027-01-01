@@ -688,7 +688,9 @@ fs::path reply_dir(const fs::path& build_dir) {
   return build_dir / ".cmake" / "api" / "v1" / "reply";
 }
 
-// The latest index file's reply to our query: the codemodel file, or empty.
+} // namespace
+
+// By the latest index file.
 fs::path codemodel_file(const fs::path& build_dir) {
   std::error_code error;
   fs::path latest;
@@ -715,6 +717,8 @@ fs::path codemodel_file(const fs::path& build_dir) {
   if (file == codemodel->end() || !file->is_string()) return {};
   return reply_dir(build_dir) / file->get<std::string>();
 }
+
+namespace {
 
 Result<nlohmann::json> read_json(const fs::path& path) {
   auto text = read_file(path);

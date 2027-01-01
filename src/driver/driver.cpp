@@ -149,7 +149,51 @@ Result<Project> load_workspace_project(const BuildOptions& options) {
   return project;
 }
 
+// The lockfile of a build: the project's, or the one of its build without CMake files.
+fs::path lockfile_of(const BuildOptions& options) {
+  return options.pure ? options.project_root / names::project_dir / names::pure_dir / names::lockfile
+                      : lockfile_path(options.project_root);
+}
+
+// The first build from mud.pure.toml starts with the versions that the project has. What its CMake
+// files declare is not in it: mud.pure.toml names those libraries itself.
+Result<void> start_pure_lockfile(const BuildOptions& options) {
+  const fs::path file = lockfile_of(options);
+  std::error_code error;
+  if (fs::exists(file, error)) {
+    return {};
+  }
+  auto lockfile = load_project_lockfile(options.project_root);
+  if (!lockfile) {
+    return std::unexpected(lockfile.error());
+  }
+  std::erase_if(lockfile->packages, [](const LockedPackage& package) { return package.declared; });
+  if (lockfile->packages.empty()) {
+    return {};
+  }
+  if (auto saved = save_lockfile_at(file, *lockfile); !saved) {
+    return std::unexpected(saved.error());
+  }
+  return {};
+}
+
 Result<Project> load_as_written(const BuildOptions& options) {
+  if (options.pure) {
+    auto package = load_pure_package(options.project_root);
+    if (!package) {
+      return std::unexpected(package.error());
+    }
+    if (auto started = start_pure_lockfile(options); !started) {
+      return std::unexpected(started.error());
+    }
+    choose_build(package->manifest, to_string(options.profile));
+    Project project;
+    project.package = std::move(*package);
+    project.name = project.package.manifest.name;
+    project.built = versioned(project.package.manifest);
+    project.configured = project.built;
+    return project;
+  }
   if (const auto text = read_file(options.project_root / names::manifest)) {
     // An error in the table is one of the workspace's, which says it.
     const auto own = parse_workspace(*text, names::manifest);
@@ -209,6 +253,9 @@ Result<Project> load(const BuildOptions& options) {
 // second file of that name gets a number. In each, `toolchain.txt` says whose it is.
 std::string work_folder(const BuildOptions& options) {
   const std::string own(names::project_dir);
+  if (options.pure) {
+    return own + "/" + std::string(names::pure_dir);
+  }
   if (!options.host_programs.empty()) {
     return own + "/" + std::string(names::host_dir);
   }
@@ -771,6 +818,10 @@ std::string input_hash(const BuildOptions& options, const Project& project, cons
   add(read_file(options.project_root / names::manifest).value_or(""));
   add(read_file(options.project_root / names::lockfile).value_or(""));
   add(read_file(options.project_root / names::project_dir / names::lockfile).value_or(""));
+  if (options.pure) {
+    add(read_file(options.project_root / names::pure_manifest).value_or(""));
+    add(read_file(lockfile_of(options)).value_or(""));
+  }
   const auto add_target = [&](const Target& target) {
     add(target.cmake_name);
     for (const auto* paths : {&target.sources, &target.public_includes}) {
@@ -1244,7 +1295,8 @@ private:
 // build of host programs: the file is that of the build that runs them.
 Result<void> refresh_compile_commands(const BuildOptions& options, const fs::path& build_dir) {
   const fs::path& project_root = options.project_root;
-  if (!has_manifest(project_root) || !options.host_programs.empty()) {
+  if (!has_manifest(project_root) || !options.host_programs.empty() || options.pure ||
+      options.configure_only) {
     return {};
   }
   // The copy gets the time of the file it is of, and one with its size and time is not read again:
@@ -1396,9 +1448,9 @@ constexpr Os this_os() {
 }
 
 // The names of the packages the lockfile pins for the project's FetchContent declarations.
-std::set<std::string> declared_names(const fs::path& project_root) {
+std::set<std::string> declared_names(const fs::path& file) {
   std::set<std::string> names;
-  if (const auto lockfile = load_lockfile_at(lockfile_path(project_root))) {
+  if (const auto lockfile = load_lockfile_at(file)) {
     for (const LockedPackage& package : lockfile->packages) {
       if (package.declared) {
         names.insert(package.name);
@@ -1819,7 +1871,7 @@ Result<Captured> run_ninja(const Tools& tools, const fs::path& build_dir,
   }
   command.share_stdin = true;
   BuildOutput output({terminal, verbose, false, options.project_root.generic_string(),
-                      [&] { status("Building", title); }});
+                      [&] { status(options.configure_only ? "Configuring" : "Building", title); }});
   command.on_output = [&](std::string_view text) { output.write(text); };
   // A first step that takes long is announced before Ninja says anything of it.
   std::mutex mutex;
@@ -1947,13 +1999,13 @@ std::string other_compiler(const fs::path& build_dir, const Compiler& compiler) 
 // prints the files of its errors, and `sources` the source folders of the packages.
 std::map<std::string, std::string>
 changed_declared_targets(const std::vector<wrapped::ImportedTargetChange>& changes,
-                         const fs::path& project_root, const fs::path& source_dir,
+                         const fs::path& lockfile_file, const fs::path& source_dir,
                          const fs::path& hook_dir, const std::map<std::string, fs::path>& sources) {
   std::map<std::string, std::string> out;
   if (changes.empty()) {
     return out;
   }
-  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  const auto lockfile = load_lockfile_at(lockfile_file);
   const auto requests = read_requests(hook_dir);
   if (!lockfile || !requests) {
     return out;
@@ -2036,14 +2088,14 @@ std::string file_ending_with(const fs::path& folder, const std::string& name) {
 // the header is where the project looks for it (wrapped.md, "Built with the project"). Without
 // `sources`, the source folders of the packages, those that may be such.
 std::map<std::string, std::string>
-moved_header_packages(const std::vector<MissingFile>& files, const fs::path& project_root,
+moved_header_packages(const std::vector<MissingFile>& files, const fs::path& lockfile_file,
                       const std::vector<std::string>& prefixes,
                       const std::optional<std::map<std::string, fs::path>>& sources) {
   std::map<std::string, std::string> out;
   if (std::ranges::all_of(files, &MissingFile::library)) {
     return out;
   }
-  const auto lockfile = load_lockfile_at(lockfile_path(project_root));
+  const auto lockfile = load_lockfile_at(lockfile_file);
   if (!lockfile) {
     return out;
   }
@@ -2541,12 +2593,15 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
     const fs::path error_file = build_dir / wrapped_error_file;
     if (wrapped) {
       fs::remove(error_file, error);
+    }
+    if (wrapped || options.pure) {
       if (auto written = write_file_if_changed(wrapped::query_file(build_dir), ""); !written) {
         return std::unexpected(written.error());
       }
     }
     status("Configuring", project.configured + " (" + profile_name + ")" +
                               (!options.host_programs.empty() ? " for this machine"
+                               : options.pure ? " from " + std::string(names::pure_manifest)
                                : open ? " as CMake does on this machine" : ""));
     if (compiler.target) {
       status("Using", "the toolchain file " + ticked(*package.manifest.toolchain) + ", for " +
@@ -2667,7 +2722,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
           unanswered.pending = pending_declarations(hook_dir);
         }
         unanswered.in_tree = changed_declared_targets(
-            wrapped::imported_target_changes(result->out + result->err), options.project_root,
+            wrapped::imported_target_changes(result->out + result->err), lockfile_of(options),
             source_dir, hook_dir, source_folders(graph));
         if (unanswered.any()) {
           return {};
@@ -2796,7 +2851,7 @@ Result<void> regenerate(const BuildOptions& options, const Project& project, con
          linked_by_name(read_file(build_dir / "build.ninja").value_or(""))) {
       linked.push_back({{}, 0, std::move(name), true});
     }
-    unanswered.in_tree = changed_declared_targets(linked, options.project_root, {}, hook_dir,
+    unanswered.in_tree = changed_declared_targets(linked, lockfile_of(options), {}, hook_dir,
                                                   source_folders(graph));
     if (unanswered.any()) {
       return {};
@@ -3201,7 +3256,7 @@ std::string missing_main_help(const std::string& output, const Project& project)
 
 // Says whose the folder `dir` of the build is, and that it is the one built last.
 Result<void> record_work_dir(const BuildOptions& options, const fs::path& dir) {
-  if (!options.host_programs.empty()) {
+  if (!options.host_programs.empty() || options.pure) {
     return {};
   }
   const fs::path last = options.project_root / names::project_dir / names::last_target;
@@ -3318,6 +3373,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                        toolchain_unchanged(state.toolchain) &&
                        machine_unchanged(state, home_dir().value_or(fs::path())) &&
                        found_unchanged(state, profile_name) &&
+                       (!options.pure || wrapped::has_reply(build_dir)) &&
                        (!is_wrapped(package) ||
                         (wrapped::has_reply(build_dir) &&
                          (open || !foreign_toolchain(build_dir,
@@ -3495,7 +3551,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
   };
   // What the lockfile pins before this build, which giving up on mud's copies leaves there: another
   // profile may use it, and a committed mud.lock is the project's.
-  const std::set<std::string> pinned_before = declared_names(options.project_root);
+  const std::set<std::string> pinned_before = declared_names(lockfile_of(options));
   // An open build takes the libraries the project declares from mud's store where that works, and
   // leaves all of them to FetchContent where it does not, from then on: one that mud cannot
   // build, or whose copy the project does not configure or build with. All of them, because what
@@ -3516,7 +3572,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     }
     declared.clear();
     in_tree.clear();
-    if (auto kept = keep_declared(options.project_root, pinned_before, {}); !kept) {
+    if (auto kept = keep_declared(lockfile_of(options), pinned_before, {}); !kept) {
       return std::unexpected(kept.error());
     }
     if (say) {
@@ -3597,7 +3653,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
                       runs == state.host_programs.end()
                           ? std::set<std::string>()
                           : std::set<std::string>(runs->second.begin(), runs->second.end()),
-                      !options.host_programs.empty()},
+                      !options.host_programs.empty(), lockfile_of(options)},
           compiler, tools);
       if (!graph) {
         // The project may be edited to ask for another target, because of this very failure, and
@@ -3832,6 +3888,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       current = false;
       continue;
     }
+    if (options.configure_only) {
+      wanted = {"build.ninja"}; // again, when a CMake file was edited
+    }
     for (const std::string& member : project.selected) {
       // Everything in its folder of the build, and through Ninja what that needs.
       wanted.push_back(member_part(member) + "/all");
@@ -3916,7 +3975,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         continue;
       }
       if (auto changed = changed_declared_targets(
-              changes, options.project_root,
+              changes, lockfile_of(options),
               is_wrapped(package) ? source_folder(options.project_root, package) : dir / "gen",
               hook_dir, source_dirs.value_or(std::map<std::string, fs::path>{}));
           !changed.empty()) {
@@ -3925,7 +3984,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         continue;
       }
       const std::vector<MissingFile> files = missing_files(built->out + built->err);
-      if (const auto moved = moved_header_packages(files, options.project_root,
+      if (const auto moved = moved_header_packages(files, lockfile_of(options),
                                                    state.prefixes[profile_name], source_dirs);
           !moved.empty()) {
         if (source_dirs) {
@@ -3956,7 +4015,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
       }
       // A first build that fails with mud's copies in it is tried with the project's own. Not
       // one after a build that went through: that one failed for what was edited since.
-      if (!state.built.contains(profile_name) && !declared_names(options.project_root).empty()) {
+      if (!state.built.contains(profile_name) && !declared_names(lockfile_of(options)).empty()) {
         auto left = leave_declared("the build failed with them");
         if (!left) {
           return std::unexpected(left.error());
@@ -4051,6 +4110,9 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
         continue;
       }
     }
+    if (options.configure_only) {
+      return BuildResult{std::move(project.package), build_dir};
+    }
     if (auto placed = place_dlls(package, build_dir, dlls); !placed) {
       return std::unexpected(placed.error());
     }
@@ -4123,7 +4185,7 @@ Result<BuildResult> build_package(const BuildOptions& options, Project project,
     for (const std::string& name : state.populated[std::string(to_string(options.profile))]) {
       made.insert(name);
     }
-    auto kept = keep_declared(options.project_root, made, sources);
+    auto kept = keep_declared(lockfile_of(options), made, sources);
     if (!kept) {
       return std::unexpected(kept.error());
     }

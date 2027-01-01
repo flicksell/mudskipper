@@ -4395,7 +4395,7 @@ Result<void> Engine::prepare(Lockfile lockfile) {
 }
 
 Result<Graph> Engine::run() {
-  lock_path_ = lockfile_path(request_.project_root);
+  lock_path_ = lockfile_path(request_);
   auto lockfile = load_lockfile_at(lock_path_);
   if (!lockfile) {
     return std::unexpected(lockfile.error());
@@ -4717,7 +4717,7 @@ Result<Graph> built_dependencies(const Manifest& manifest, const DepsRequest& re
   // The project's CMake may declare packages too: new ones, or those the lockfile records.
   std::error_code ignored;
   const bool nothing = entries.empty() && request.declared.empty() &&
-                       !fs::exists(lockfile_path(request.project_root), ignored);
+                       !fs::exists(lockfile_path(request), ignored);
   // MUD_REGISTRY is checked whenever it is set, with dependencies or without.
   const auto registry = get_env(names::env_registry);
   if (nothing && !(registry && !registry->empty())) {
@@ -4730,7 +4730,7 @@ Result<Graph> built_dependencies(const Manifest& manifest, const DepsRequest& re
   // A dependency that the lockfile does not pin yet may need a newer index; a locked build
   // never asks for one (index.md, "When it is refreshed").
   bool refreshed = false; // once in a build
-  if (const auto lockfile = load_lockfile_at(lockfile_path(request.project_root)); lockfile) {
+  if (const auto lockfile = load_lockfile_at(lockfile_path(request)); lockfile) {
     if (const auto when = deps::index_refresh_for(entries, *lockfile, *index)) {
       const bool fetched = refresh_index(*when);
       refreshed = fetched || when == IndexRefresh::always;
@@ -4743,7 +4743,7 @@ Result<Graph> built_dependencies(const Manifest& manifest, const DepsRequest& re
     }
   }
   if (request.declared.empty() &&
-      !fs::exists(lockfile_path(request.project_root), ignored) &&
+      !fs::exists(lockfile_path(request), ignored) &&
       std::all_of(entries.begin(), entries.end(),
                   [](const ManifestDep& dep) { return dep.is_override && !dep.left_out; })) {
     Graph graph;
@@ -4848,9 +4848,8 @@ Result<Lockfile> load_project_lockfile(const fs::path& project_root) {
   return load_lockfile_at(path);
 }
 
-Result<bool> keep_declared(const fs::path& project_root, const std::set<std::string>& declared,
+Result<bool> keep_declared(const fs::path& path, const std::set<std::string>& declared,
                            const std::set<std::string>& sources) {
-  const fs::path path = lockfile_path(project_root);
   std::error_code ignored;
   if (!fs::exists(path, ignored)) {
     return false;

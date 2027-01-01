@@ -551,8 +551,42 @@ def adopting(guide):
             guide.play()
         elif block.lang == "mud":
             guide.play()
+        elif block.lang == "sh":
+            guide.played()
+            guide.expect("mud init --pure", has="Creating mud.pure.toml: 1 program")
+            guide.expect("mud compare", has="No difference")
         else:
             guide.wrote()
+
+
+@page("docs/drop-cmake.md")
+def drop_cmake(guide):
+    machine_zlib(guide)
+    for block in guide:
+        heading = block.heading
+        if block.lang == "cmake":
+            guide.new(None, "viewer")
+            guide.write("CMakeLists.txt")
+            guide.write("version.h.in", '#define VIEWER_VERSION "@PROJECT_VERSION@"\n')
+            guide.write("include/image.h", "int width();\n")
+            guide.write("src/image.cpp", '#include "image.h"\nint width() { return 64; }\n')
+            guide.write("src/scale.cpp", "int scale() { return 2; }\n")
+            guide.write("main.cpp", '#include <zlib.h>\n#include "image.h"\n#include "version.h"\n'
+                                    "int main() { return width() == 64 && zlibVersion() ? 0 : 1; }\n")
+            guide.expect("mud add zlib")
+            guide.expect("mud build")
+        elif block.lang == "mud" and "1 difference" in block.text:
+            written = (guide.cwd / "mud.pure.toml").read_text(encoding="utf-8")
+            guide.write("mud.pure.toml", written.replace('defines = ["USE_SSL"]\n', ""))
+            guide.play()
+            guide.write("mud.pure.toml", written)
+        elif block.lang == "mud":
+            guide.play()
+        elif block.lang == "toml":
+            guide.wrote("mud.pure.toml")
+        elif block.lang == "sh":
+            guide.played()
+            guide.expect("mud test --pure")
 
 
 @page("docs/cmake-projects.md")

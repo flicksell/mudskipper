@@ -4,6 +4,8 @@ What changed for people who use `mud`, by version. The versions are [releases](h
 
 ## Unreleased
 
+- **From a CMake project to one without CMake files**, if you ever want to. `mud init --pure` writes a first `mud.pure.toml` from what CMake builds, `mud build --pure` builds from it, and `mud compare` lists what is different. Your CMake files go on working until you delete them ([how](docs/drop-cmake.md)).
+
 Fixed:
 
 - `find_library` and its kin with `REQUIRED`, whose variable `variables-from-machine` lists, stopped the configure before the machine was searched.

@@ -9,6 +9,8 @@ Wrapped mode drives a project that has its own `CMakeLists.txt`, unchanged. The 
 3. Some targets in `mud.toml`, linking targets still defined in CMake, and the reverse.
 4. Mostly `mud.toml`, with leftover CMake in `build.cmake`.
 
+The step to a project with no CMake files is in [pure.md](pure.md).
+
 Everything not stated here is as in native mode ([generated-cmake.md](generated-cmake.md), [toolchain.md](toolchain.md), [cli.md](cli.md)).
 
 ## Choosing the mode

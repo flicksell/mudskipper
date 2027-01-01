@@ -8,10 +8,12 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 |---|---|
 | `mud new <name> [--lib] [--no-agents]` | Creates folder `<name>` with `mud.toml`, a starter source file, `.gitignore` and `AGENTS.md`. |
 | `mud init [--lib \| --isolated] [-D <name>=<value>]... [--name <name>] [--no-agents]` | The same, in the current folder. |
+| `mud init --pure` | In a CMake project: writes `mud.pure.toml` and `build.pure.cmake`, a first version of a build without its CMake files ([pure.md](pure.md)). |
 | `mud build` | Fetches and builds missing dependencies, generates, configures when needed, builds every target. |
 | `mud run [--bin <name>] [-- <args>...]` | Builds, then runs an executable with the user's current directory. |
 | `mud test [<name>...]` | Builds, then runs tests. Names filter which tests run. |
 | `mud install --prefix <folder> [--profile <name>]` | Builds, then installs programs and the library into the folder ([install.md](install.md)). |
+| `mud compare` | Says what differs between the build from the CMake files and the one from `mud.pure.toml` ([pure.md](pure.md)). |
 | `mud clean` | Empties `.mud/` (keeping the folder, `.mud/lock`, `.mud/mud.lock` and `.mud/.gitignore` when they are files, not links) and removes the root `compile_commands.json`. |
 | `mud add <name>... [source] [--dev]` | Adds dependencies to `mud.toml` and pins them in `mud.lock`. |
 | `mud remove <name>...` | Removes dependencies from `mud.toml` and `mud.lock`. |
@@ -30,11 +32,12 @@ Status: Implemented (M1). What changes in wrapped mode, a project with its own `
 
 | Flag | Applies to | Meaning |
 |---|---|---|
-| `--release` | `build`, `run`, `test` | Use the release profile. |
+| `--release` | `build`, `run`, `test`, `compare` | Use the release profile. |
+| `--pure` | `init`, `build`, `run`, `test` | For `init`, see above; with no other flag of its own. For the others: build from `mud.pure.toml` and not from the CMake files ([pure.md](pure.md)). Not in a workspace, and not with `--toolchain`. |
 | `--prefix <folder>` | `install` | Where to install to, from the current folder. Required. |
 | `--profile <name>` | `add`, `install` | For `add`, the profile that gets the library. For `install`, the one profile to install: `release` by default. |
 | `-p <member>`, `--package <member>` | `build`, `run`, `test`, `install`, `add`, `remove` | In a workspace: the member it is about ([workspace.md](workspace.md), "Commands"). May be repeated for `build`, `test` and `install`. |
-| `-j <n>`, `--jobs <n>` | `build`, `run`, `test`, `install` | Parallel build jobs, 1 or more. Default: Ninja's default. |
+| `-j <n>`, `--jobs <n>` | `build`, `run`, `test`, `install`, `compare` | Parallel build jobs, 1 or more. Default: Ninja's default. |
 | `--toolchain <file>` | `build`, `run`, `test`, `install` | Build with this CMake toolchain file, in place of `[cmake] toolchain` and with `mud.toml` unchanged ([toolchain.md](toolchain.md), "A toolchain file that names a target"). A path from the current folder; one that is no file is a usage error. The build has a folder of its own for each file ([generated-cmake.md](generated-cmake.md), "Files in the project"), so going from one to another builds nothing again. In a workspace it is for all of it. |
 | `-v`, `--verbose` | all | Show the commands `mud` runs and full compiler command lines. |
 | `-q`, `--quiet` | all | Print nothing but errors and the program's own output. |
@@ -290,7 +293,7 @@ When nothing matches, stdout is empty, a warning says so (``no library in the in
 
 ## Output
 
-- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`, and the tables of `mud status` and of `mud init` in a CMake project.
+- **stdout** carries what the user asked for: the program's output for `mud run`, the test results for `mud test`, the text of `--version`, `help`, `tree`, `search`, `info`, `doctor` and `completions`, the lines of `mud compare`, and the tables of `mud status` and of `mud init` in a CMake project.
 - **stderr** carries everything `mud` says about its own work: status lines and errors.
 - **Build tools go to stderr.** The output of CMake, Ninja and the compiler is sent to stderr, both streams, so that `mud run prog > out.txt` captures only the program. The project is built by Ninja, which `mud` runs itself in the build folder; what it prints is also kept, for what a failure says it could not find ([wrapped.md](wrapped.md), "Lookups answered not found"). `mud` shows of it:
   - The steps (`[3/10] Building CXX object src/a.cpp.o`), without the `CMakeFiles/<target>.dir/` and the project's path that CMake puts before a source's name. On a terminal each is written over the one before, shortened in the middle to its width. `CLICOLOR_FORCE=1` is set when colour is on.
