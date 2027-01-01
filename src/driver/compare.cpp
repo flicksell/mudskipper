@@ -102,12 +102,14 @@ std::map<std::string, std::string> definitions(const BuildDescription& build, co
 class Comparing {
 public:
   Comparing(const BuildDescription& cmake, const BuildDescription& pure, const CompareHelp& help)
-      : cmake_(cmake), pure_(pure), help_(help) {}
+      : cmake_(cmake), pure_(pure), help_(help) {
+    pair_tests();
+  }
 
   Comparison run() {
     for (const BuildTarget& target : cmake_.targets) {
       if (target.is_library()) continue;
-      const BuildTarget* other = program(pure_, program_key(target));
+      const BuildTarget* other = program(pure_, paired_key(target));
       if (other == nullptr) {
         say(ticked(target.output) + ": " + cmake_build + " makes this program, " + pure_build + " does not");
         missing_.insert(target.id);
@@ -115,7 +117,7 @@ public:
       ++out_.programs;
     }
     for (const BuildTarget& target : pure_.targets) {
-      if (!target.is_library() && program(cmake_, program_key(target)) == nullptr) {
+      if (!target.is_library() && program(cmake_, paired_key(target)) == nullptr) {
         say(ticked(shown(target)) + ": " + pure_build + " makes this program, " + cmake_build + " does not");
       }
     }
@@ -137,6 +139,31 @@ public:
   }
 
 private:
+  // A [[test]] is called as the test, which the project may have given another name than the program
+  // that it starts: `sky`, which starts sky-test. It is that program.
+  void pair_tests() {
+    for (const BuildTest& test : pure_.tests) {
+      const BuildTarget* made = program_of(pure_, test);
+      if (made == nullptr || !made->output.starts_with("test_")) continue;
+      const auto named = std::ranges::find_if(cmake_.tests, [&](const BuildTest& other) {
+        return key_name(other.name) == key_name(test.name) && !other.target.empty();
+      });
+      if (named == cmake_.tests.end()) continue;
+      const BuildTarget* meant = program_of(cmake_, *named);
+      if (meant == nullptr) continue;
+      const bool program_too = std::ranges::any_of(pure_.targets, [&](const BuildTarget& other) {
+        return !other.is_library() && !other.output.starts_with("test_") && program_key(other) == program_key(*meant);
+      });
+      if (!program_too) paired_[made] = program_key(*meant);
+    }
+  }
+
+  // The name that the programs of both builds are compared by.
+  std::string paired_key(const BuildTarget& target) const {
+    const auto paired = paired_.find(&target);
+    return paired == paired_.end() ? program_key(target) : paired->second;
+  }
+
   // Of a whole target: the same of another goes into one line with it.
   void say_of(const std::string& name, const std::string& what) {
     const auto at = std::ranges::find(together_, what, &Together::what);
@@ -159,9 +186,9 @@ private:
     }
   }
 
-  static const BuildTarget* program(const BuildDescription& build, const std::string& key) {
+  const BuildTarget* program(const BuildDescription& build, const std::string& wanted) const {
     for (const BuildTarget& target : build.targets) {
-      if (!target.is_library() && program_key(target) == key) return &target;
+      if (!target.is_library() && paired_key(target) == wanted) return &target;
     }
     return nullptr;
   }
@@ -185,7 +212,7 @@ private:
   // a library's, in every program that links it.
   std::optional<Compiled> counterpart(const BuildTarget& target, const std::string& key) const {
     if (!target.is_library()) {
-      if (const BuildTarget* same = program(pure_, program_key(target))) {
+      if (const BuildTarget* same = program(pure_, paired_key(target))) {
         if (auto found = in(*same, key)) return found;
       }
     }
@@ -197,7 +224,7 @@ private:
     std::optional<Compiled> found;
     for (const BuildTarget& user : cmake_.targets) {
       if (user.is_library() || std::ranges::find(user.uses, target.id) == user.uses.end()) continue;
-      const BuildTarget* same = program(pure_, program_key(user));
+      const BuildTarget* same = program(pure_, paired_key(user));
       if (same == nullptr) continue;
       found = in(*same, key);
       if (!found) return std::nullopt;
@@ -343,7 +370,7 @@ private:
 
   void only_pure_sources() {
     for (const BuildTarget& target : pure_.targets) {
-      const BuildTarget* same = target.is_library() ? nullptr : program(cmake_, program_key(target));
+      const BuildTarget* same = target.is_library() ? nullptr : program(cmake_, paired_key(target));
       if (!target.is_library() && same == nullptr) continue;
       std::vector<std::string> extra;
       for (const BuildSource& source : target.sources) {
@@ -365,7 +392,7 @@ private:
   }
 
   void compare_link(const BuildTarget& target) {
-    const BuildTarget* other = program(pure_, program_key(target));
+    const BuildTarget* other = program(pure_, paired_key(target));
     std::set<std::string> there;
     for (const BuildItem& item : other->linked) {
       there.insert(linked_name(item.text));
@@ -470,11 +497,11 @@ private:
 
   // What a test runs: the program's key, or the name of another program's file, and its arguments,
   // in which the programs of the project are named alike, and its files as they are from `folder`.
-  static std::vector<std::string> command(const BuildDescription& build, const BuildTest& test,
+  std::vector<std::string> command(const BuildDescription& build, const BuildTest& test,
                                           const std::string& folder) {
     std::vector<std::string> out;
     if (const BuildTarget* target = program_of(build, test)) {
-      out.push_back("program " + program_key(*target));
+      out.push_back("program " + paired_key(*target));
     }
     for (const std::string& argument : test.args) {
       std::string text = argument;
@@ -490,7 +517,7 @@ private:
         end = end == std::string::npos ? text.size() : end;
         std::string file = file_name(text.substr(at, end - at));
         if (file.ends_with(".exe")) file.resize(file.size() - 4);
-        if (file == target.output) text.replace(at, end - at, "<program " + program_key(target) + ">");
+        if (file == target.output) text.replace(at, end - at, "<program " + paired_key(target) + ">");
       }
       out.push_back(seen_from(std::move(text), folder));
     }
@@ -565,6 +592,7 @@ private:
   const BuildDescription& cmake_;
   const BuildDescription& pure_;
   const CompareHelp& help_;
+  std::map<const BuildTarget*, std::string> paired_;
   struct Together {
     std::size_t line; // in `differences`
     std::string what;

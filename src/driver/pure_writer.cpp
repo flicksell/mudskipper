@@ -223,7 +223,10 @@ private:
       Part part;
       part.is = whole != nullptr ? Part::Is::test : Part::Is::program;
       if (whole != nullptr) {
-        part.name = free_name(target.output, test_names_); // `mud compare` pairs them by it
+        // As people call it: `mud test sky` goes on working. The cases in a program have names of
+        // their own.
+        const bool cases = runs_whole(*whole) && (whole->discovered || !whole->args.empty());
+        part.name = free_name(cases ? target.output : whole->name, test_names_);
         part.target = "test_" + part.name;
         registered_.insert(whole);
       } else {

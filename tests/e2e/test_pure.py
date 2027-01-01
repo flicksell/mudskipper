@@ -149,7 +149,7 @@ class Pure(MudTestCase):
         for part in ('name = "viewer"\nversion = "1.2.0"\ncpp = 17\n',
                      'sources = ["src/*.cpp"]\ninclude = ["include"]\ndefines = ["IMAGE_MAX=64"]\n',
                      '[[bin]]\nname = "viewer"\nmain = "apps/viewer.cpp"\ninclude = ["third_party/stb"]\ndefines = ["TITLE=\\"a viewer\\"", "USE_SSL"]\n',
-                     '[[test]]\nname = "image_test"\nmain = "checks/image_test.cpp"\n',
+                     '[[test]]\nname = "imagetest"\nmain = "checks/image_test.cpp"\n',
                      '[[test]]\nname = "smoke"\nscript = ["{bin.viewer}", "--check", "viewer.cpp"]\nfolder = "apps"\n',
                      'basic-leaf = "1.0.0"\n',
                      'kit = { from-machine = true, find = ["Kit"], targets = ["Kit::widget"] }\n'):

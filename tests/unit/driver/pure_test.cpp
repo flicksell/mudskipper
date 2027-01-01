@@ -305,6 +305,23 @@ TEST_CASE("pure: libraries by name or by package") {
   CHECK(pair.differences(help).empty());
 }
 
+TEST_CASE("pure: a test that is not called as the program it starts") {
+  Pair pair;
+  // The program `viewer` and the test `viewer`, which starts viewer-test.
+  pair.cmake.targets.push_back(target("viewer-test", Kind::program, {"tests/a.cpp"}, group("CXX", "17")));
+  pair.pure.targets.push_back(target("test_viewer", Kind::program, {"tests/a.cpp"}, group("CXX", "17")));
+  pair.pure.targets[2].from = pair.pure.targets[1].from;
+  mud::BuildTest test;
+  test.name = "viewer";
+  test.target = "viewer-test";
+  pair.cmake.tests = {test};
+  test.target = "test_viewer";
+  pair.pure.tests = {test};
+  CHECK(pair.differences().empty());
+  pair.cmake.targets[2].groups[0].defines = {item("ONLY_HERE")};
+  CHECK(pair.differences() == Words{"`viewer-test`: the CMake build defines `ONLY_HERE`, the mud.pure.toml build does not"});
+}
+
 TEST_CASE("pure: generated headers, by name and by what they say") {
   Pair pair;
   pair.cmake.headers["version.h"] = {"version.h", "/* made */\n#define V  \"1.2\"  // note\n"};
@@ -469,7 +486,7 @@ main = "app/viewer.cpp"
 defines = ["TITLE=\"a b\""]
 
 [[test]]
-name = "image_test"
+name = "imagetest"
 main = "check/a.cpp"
 
 [[test]]
